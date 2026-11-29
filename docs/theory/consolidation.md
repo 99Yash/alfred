@@ -8,7 +8,7 @@ Read first: [journal.md](./journal.md) §3 (what a matter is), [memory.md](./mem
 
 ## 1. The job
 
-**Alfred joins new evidence to the open matters of the user's life, and for each matter decides whether it ends, escalates, or becomes durable.** The user should never have to grant permission for this: it is read-side work, and read-side work runs autonomously and silently.
+**Alfred joins new evidence to the open matters of the user's life, and for each matter decides whether it ends, escalates, or becomes durable. It fills what the user model still cannot answer about the user's life.** The user should never have to grant permission for this: it is read-side work, and read-side work runs autonomously and silently.
 
 The example that opened this page (owner, 2026-11-29, from prod data): two Uber round-trips home → Hospital Campus, Unit 6, Bhubaneswar on 2026-11-28 (10:42 and 16:11 IST), and a Netmeds order for CARTIGEN PRO processed the same evening (18:49 IST). Each item alone was `receipt`-class noise. Joined, they say something true about the user's life: a hospital matter, probably the user's own treatment, possibly a purchase for someone else. A year-earlier medicine order would have meant nothing. **Proximity carries the meaning.**
 
@@ -26,6 +26,8 @@ The example that opened this page (owner, 2026-11-29, from prod data): two Uber 
 - **Horizons are judged, not coded.** No code-owned expectation of how long a matter should last. The model judges each matter's expected shape from its evidence and general knowledge: a cold resolves in days and opens no matter at all (the importance gate, journal.md §4, already excludes it); a fracture follow-up runs weeks. Code keeps only the attention guarantees: lookout lives and remark caps (journal.md §6), unchanged.
 - **Following up is wanted.** The owner intends the interfaces to get more conversational. Alfred may follow up on an open matter within a chat turn — a question is content there, not noise. The silence default and the 3-remark cap stay for *pushed* remarks only.
 - **Everything is a version.** Settled in [memory.md](./memory.md) §3, restated because it is the point: a new value supersedes, nothing is deleted. The user's older address is not a correction to forget — it is context a personal assistant uses ("you moved since that delivery address"). The supersede chain is queryable history, and the check job's rules protect it (a user-asserted claim is superseded only by evidence dated after the user said it).
+- **The user model digs for its own gaps, offline, and the gaps are model-judged.** The agent's tools can gather what extraction missed: an address lives scattered across receipts and delivery mails, and no document states it. So the user model holds its open gaps as facts of its own — questions about the user's life that no claim answers — and the correlate tier digs for them on the offline cadence (owner, 2026-11-29: no demand-time dig; the gap list is judged by the model, not a code-owned slot list, by principle 4).
+- **A contradiction is an event, and time decides what it means.** Owner correction, 2026-11-29: facts can contradict with time, and the contradiction may not be obvious while integrations or context are missing. Evidence dated before a user-asserted claim is history, not conflict; recent evidence that contradicts a confirmed claim never supersedes silently — both readings are held with their evidence, and the change goes to a visible confirm. (Section 5.)
 
 ## 3. The shape: three tiers, one raw record
 
@@ -58,40 +60,60 @@ Demotion is the same path in reverse: the medicine that never recurs retires the
 
 **Where sensitive content lives.** Episodic health information lives in the journal, never in `user_facts` (the write policy, [briefing.md](../reference/briefing.md), and the memory write policy). A durable health claim exists only after the user confirms it, and health is the case where the confirm should be a visible act on the memory page — not a side effect of a chat "yes".
 
-## 5. What the model owns, and what code owns
+## 5. The user model grows the same way
+
+The correlate tier reads matters. It reads the user model too.
+
+**A gap is a fact about the model, not a slot in a list.** A gap is a question about the user's life that no claim answers: where the user lives, who the people around the user are, what the user's weeks shape into. The model judges its own gaps from its failures and from the record — the mirror of the evidence map, which tells the model what it can find out; the gap list tells it what it does not yet know. There is no code-owned set of profile slots: a fixed list goes stale exactly the way a sender list does (principle 4).
+
+**The enrichment dig.** When the check job runs, it reads the open gaps and, for each, runs a bounded read over the raw record it already reads for matters: mail, activity, receipts, chat, page snapshots. A finding is a proposed claim with cited evidence — agent-concluded, confirmed by the user like any claim ([memory.md](./memory.md) §5). The dig stays silent and asks no permission (§2, read-side autonomy). Cold start is the first gap-fill, and the mailbox and calendar as its inputs feed it ([README.md §3](./README.md#3-the-user-lifecycle), the open piece).
+
+**Where the address example lands.** Two Uber round-trips and a Netmeds order carry delivery and pickup addresses; the capture pass reads one document at a time and so never writes "where the user lives." The gap list can. The dig joins the addresses across the record, proposes the most probable one as a claim, and holds the alternative with its evidence — the same shape as a matter's working interpretation (§2).
+
+**Contradiction is the guard, not sensitivity.** Owner correction, 2026-11-29 (§2): a fact can contradict an older fact, and the contradiction can stay hidden until Alfred asserts the stale one. So:
+
+- Evidence dated before a user-asserted claim is history, not conflict. An old receipt with another address says nothing against the current one.
+- Recent evidence that contradicts a confirmed claim is its own event. The check job does not supersede silently: it holds both readings with their evidence and proposes the change for a visible confirm, the way a durable health claim confirms (§4).
+- Until the user confirms, the use rule holds ([memory.md](./memory.md) §9): the unconfirmed reading informs, but it never supports a factual statement in a draft, closes a loop, or lowers a security label.
+
+## 6. What the model owns, and what code owns
 
 | Question | Owner |
 | --- | --- |
 | Is this matter worth opening, what is its expected shape, has the evidence outlived it | Model |
 | The working interpretation and the alternative, each with cited evidence | Model |
 | Whether to promote, demote, or keep watching | Model |
+| Which gaps the user model holds, and whether a gap is worth a dig | Model |
 | Web research credibility metadata per claim ([memory.md](./memory.md) §5) | Model |
 | Each entry and claim links to stored sources | Code |
 | An unconfirmed interpretation never closes a loop, lowers a security label, or supports a factual statement in a draft | Code |
+| Evidence dated before a user-asserted claim never starts a supersede | Code |
+| A contradiction with a confirmed claim holds both readings and proposes; it never supersedes silently | Code |
 | Lookout lives, remark caps, asked-before-noticed (journal.md §6–§7) | Code |
 | A promotion is proposed, never applied as confirmed | Code |
 | Every version superseded, none deleted | Code |
 
-## 6. How we know that it works
+## 7. How we know that it works
 
-- **Back-test first.** Replay months of the owner's history through the correlate pass and read every matter it opens and every promotion it proposes. Each one the owner rejects is a labelled eval case; so is each escalation it missed (the capture_miss pattern, [memory.md](./memory.md) §6).
+- **Back-test first.** Replay months of the owner's history through the correlate pass and read every matter it opens, every promotion it proposes, and every gap it fills. Each one the owner rejects is a labelled eval case; so is each escalation it missed (the capture_miss pattern, [memory.md](./memory.md) §6). The address gap is a named case: the back-test must fill it from the Nov 28 receipts alone.
 - **The Nov 28 hospital trail is the first named case**, alongside the A56 trail ([journal.md](./journal.md) §8).
-- **Confirm latency.** A durable claim that waited weeks for a confirm the user never gave is a signal, not a fault — the report lists it.
+- **Confirm latency.** A durable claim that waited weeks for a confirm the user never gave is a signal, not a fault — the report lists it. So is a gap that stayed open across weeks of runs.
 - **A weekly report**, as for memory and the journal.
 
-## 7. Theory state and code state
+## 8. Theory state and code state
 
 | Part | Theory | Code | The gap today |
 | --- | --- | --- | --- |
 | Read-side autonomy (no permission asks) | Settled (this page, owner 2026-11-29) | — | A behavior rule; it rides the surfaces that exist |
 | Matter lifecycle (acute → escalating → durable, demotion) | Draft, in review | Not built | The journal entry store does not exist yet ([journal.md](./journal.md) §10) |
+| User-model gaps and the enrichment dig (contradiction guard included) | Draft, in review | Not built | Rides the check job (#535); the gap list starts as a prompt fact, not a table |
 | Correlate + consolidate as the check job's second scope | Draft, in review | Not built | The check job itself is not built (#535); its Code Mode dependency is built |
 | Capture coverage fix (the 20-doc/day pick) | Settled ([memory.md](./memory.md) §5) | Not built | First build slice; needs no new design |
 | Versioning and supersede chains | Settled ([memory.md](./memory.md) §3) | Built | No gap |
 
-## 8. Order of work
+## 9. Order of work
 
 1. **Capture coverage fix** (settled theory, builds now): the extraction pick reaches the whole day's mail.
 2. **Journal build, in the order of [journal.md](./journal.md) §11** — entries, back-test, pre-briefing pass.
-3. **The check job, with matters as its second scope** (#535), so consolidation arrives with the check instead of after it.
+3. **The check job, with matters and user-model gaps as its two scopes** (#535), so consolidation arrives with the check instead of after it.
 4. Surfaces read the three time-scales: profile (durable), now section (acute), matters (open threads) — the context that user-authored workflows will read.
