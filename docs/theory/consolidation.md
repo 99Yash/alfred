@@ -76,6 +76,28 @@ The correlate tier reads matters. It reads the user model too.
 - Recent evidence that contradicts a confirmed claim is its own event. The check job does not supersede silently: it holds both readings with their evidence and proposes the change for a visible confirm, the way a durable health claim confirms (§4).
 - Until the user confirms, the use rule holds ([memory.md](./memory.md) §9): the unconfirmed reading informs, but it never supports a factual statement in a draft, closes a loop, or lowers a security label.
 
+**What the record answers besides an address.** Owner ask, 2026-11-29: name the other classes the dig can infer that per-document capture cannot. Each class joins stores that exist today (verified against the schemas and reducers, 2026-11-29), and each rides a question group of the probe table:
+
+| Class | The evidence it joins | The gap it fills |
+| --- | --- | --- |
+| Where the user lives and moves | Delivery and pickup addresses in receipts; calendar locations; the place lines the mail facts already copy; the account's timezone | Home address and home city. The fact ontology has no address key today; it gains one only as a proposed key at build time |
+| Who the people around the user are | Correspondent history and the participant reducers; one delivery address with several names; family names in chat and mail | Reconciled with the cold-start keys ([resolution.md](./resolution.md) §12). The third-party rules hold as written: no dossier, no address for another person, the relation guard for minors (ADR-0031, [cold-start.md](../reference/cold-start.md)) |
+| The user's work | The verified org-domain observation (`user_org_affiliation`); push and merge hours; sent-mail hours | Employer, work hours, the shape of the work week (Q-B) |
+| Services and possessions | The vendor list the triage categories give; order, renewal, and insurance mails | What the user owns, subscribes to, and pays for |
+| The shape of the user's weeks | Recurring charges, salary and rent dates, commute rhythms | Q-B patterns. The pattern-cache decision stays where [evidence-map.md §9](./evidence-map.md#9-not-settled) put it: after the first gather |
+| Times in the future | Expiry, renewal, and refund dates, read as text — code parses no column ([stores.md §3](./stores.md#3-the-two-times)) | Money in flight, renewals, expiries. The surfaced path (lookouts, advance reminders) is parked, so this class reads and waits |
+
+The dig reads the record and judges. It builds no stored graph of people or habits — the dropped projection is the reason ([stores.md §5](./stores.md#5-the-people-store): 434 runs, 133k rows, 0 edges).
+
+**How the dig stays honest over time:**
+
+- **It writes only through the claim path.** A finding is a `proposeFact` row: author `agent`, status `proposed`, evidence cited, and the fact policy's not-writable keys unwritten. The capture-hardening lesson is the floor: per-document capture once filled `home_city` with contacts' cities (241 junk rows of 921), and the dig must never reopen that failure. The join across the record plus the visible confirm is what separates the dig from that fault. The dig is the one path that mints new claim rows; the check job's own verdicts keep their never-creates rule ([memory.md](./memory.md) §6).
+- **A rejection binds.** A user rejection writes the `rejected_inferences` row (built), the dig reads it before it proposes, and each rejection becomes a labelled eval case (principle 1).
+- **A gap closes only with positive sight.** Months of readable mail with zero mentions is looked-and-found-nothing (the ADR-0135 rule) and closes the gap. A store whose reach is blind — the calendar persists only as briefing-window slices — keeps the gap open, with what was searched in the note. Absence over a blind reach never closes a gap (ADR-0048 decision D).
+- **A new store reopens the blind searches.** When an integration connects, the reach facts grow, and the gaps whose search was blind are dug again. The hook is a connect domain event (today only the Google OAuth callback publishes one); it reopens the dig, it does not add a schedule (§3).
+- **The proposals of one run are capped.** The check job's change cap (at most 3 or 15% of the work set, whichever is larger) bounds the proposals of one run, for the same reason: a model that finds half the profile missing is more likely to be wrong itself.
+- **The gate is named before the first slice** (ADR-0133). The back-test runs as the check job's Code Mode read eval, with fake hosts and deterministic scorers, over the named cases: the Nov 28 receipts must fill the address; the A56 trail and the other named cases stay distinct.
+
 ## 6. What the model owns, and what code owns
 
 | Question | Owner |
@@ -84,11 +106,14 @@ The correlate tier reads matters. It reads the user model too.
 | The working interpretation and the alternative, each with cited evidence | Model |
 | Whether to promote, demote, or keep watching | Model |
 | Which gaps the user model holds, and whether a gap is worth a dig | Model |
+| Whether a searched reach was fully readable, so a "nothing" closes the gap | Model |
 | Web research credibility metadata per claim ([memory.md](./memory.md) §5) | Model |
 | Each entry and claim links to stored sources | Code |
 | An unconfirmed interpretation never closes a loop, lowers a security label, or supports a factual statement in a draft | Code |
 | Evidence dated before a user-asserted claim never starts a supersede | Code |
 | A contradiction with a confirmed claim holds both readings and proposes; it never supersedes silently | Code |
+| The dig proposes through `proposeFact` with the fact policy's not-writable keys unwritten; every proposal carries evidence | Code |
+| A rejection writes `rejected_inferences` and the dig reads it before it proposes again | Code |
 | Lookout lives, remark caps, asked-before-noticed (journal.md §6–§7) | Code |
 | A promotion is proposed, never applied as confirmed | Code |
 | Every version superseded, none deleted | Code |
@@ -106,7 +131,7 @@ The correlate tier reads matters. It reads the user model too.
 | --- | --- | --- | --- |
 | Read-side autonomy (no permission asks) | Settled (this page, owner 2026-11-29) | — | A behavior rule; it rides the surfaces that exist |
 | Matter lifecycle (acute → escalating → durable, demotion) | Draft, in review | Not built | The journal entry store does not exist yet ([journal.md](./journal.md) §10) |
-| User-model gaps and the enrichment dig (contradiction guard included) | Draft, in review | Not built | Rides the check job (#535); the gap list starts as a prompt fact, not a table |
+| User-model gaps and the enrichment dig (contradiction guard included) | Draft, in review | Not built | Rides the check job (#535); the gap list starts as a prompt fact, not a table. No address fact key exists; the connect-reopen event is not published |
 | Correlate + consolidate as the check job's second scope | Draft, in review | Not built | The check job itself is not built (#535); its Code Mode dependency is built |
 | Capture coverage fix (the 20-doc/day pick) | Settled ([memory.md](./memory.md) §5) | Not built | First build slice; needs no new design |
 | Versioning and supersede chains | Settled ([memory.md](./memory.md) §3) | Built | No gap |
@@ -115,5 +140,5 @@ The correlate tier reads matters. It reads the user model too.
 
 1. **Capture coverage fix** (settled theory, builds now): the extraction pick reaches the whole day's mail.
 2. **Journal build, in the order of [journal.md](./journal.md) §11** — entries, back-test, pre-briefing pass.
-3. **The check job, with matters and user-model gaps as its two scopes** (#535), so consolidation arrives with the check instead of after it.
+3. **The check job, with matters and user-model gaps as its two scopes** (#535), so consolidation arrives with the check instead of after it. The connect event that reopens blind searches rides the same slice.
 4. Surfaces read the three time-scales: profile (durable), now section (acute), matters (open threads) — the context that user-authored workflows will read.
