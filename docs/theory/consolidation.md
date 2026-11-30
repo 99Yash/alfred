@@ -37,8 +37,12 @@ Owner direction from 2026-11-29 and 2026-11-30:
 - **Valid time decides conflict; received time orders work** (2026-11-30). This refines the 2026-11-29 rule "evidence dated before a user-asserted claim is history" (section 6).
 - **An asked transaction proves the loop first** (2026-11-30). The A56 trail becomes an offline security-negative fixture (section 11).
 - **Re-proposal after rejection or lapse needs material new evidence or a new user request** (2026-11-30). A model-judged need does not count. Section 7 owns this rule.
+- **Memory reconciles across all integrations** (2026-11-30). Any new evidence can change what Alfred holds: a mail, a chat turn, a provider event, or a new integration connect. One generic workflow does this work, not a separate path for each source (section 3.1).
+- **Queue live, judge in batches** (2026-11-30). Producers add candidates as events happen. The reconcile workflow judges them on the offline cadence. This keeps the 2026-11-29 offline-only direction.
+- **Inference classes are an open list with a wildcard** (2026-11-30). Classes label candidates; they never block one. A kind outside the list is kept as `other`, with a kind name that the model writes (section 3.2).
+- **Verification asks use the existing ask surfaces** (2026-11-30): the briefing and the next chat, inside the shared attention budget, through the ADR-0132 proposal. No new surface.
 
-This draft adds the alignment that the earlier design missed: consumer-led gaps, temporal place episodes, review-before-memory, code-backed coverage, and a named attention budget.
+This draft adds the alignment that the earlier design missed: one reconcile queue, consumer-led gaps, temporal place episodes, review-before-memory, code-backed coverage, and a named attention budget.
 
 **Earlier directions on this branch.** The realignment changed some directions that earlier commits recorded. This table makes each change explicit:
 
@@ -47,10 +51,10 @@ This draft adds the alignment that the earlier design missed: consumer-led gaps,
 | Gap work runs on the offline cadence only | 2026-11-29 (`3e413ba5`) | Kept |
 | The gap list is model-judged, with no code-owned slot list | 2026-11-29 (`3e413ba5`) | Kept, under the consumer rule (section 4.5) |
 | A contradiction never supersedes a confirmed claim silently | 2026-11-29 (`3e413ba5`) | Kept, with the valid-time refinement (section 6) |
-| Six inference classes: places, people, work, possessions, weekly shape, future dates | 2026-11-29 (`d120229b`) | Not in this draft. Gaps start from a consumer, not from a class list. **Owner decision pending** |
+| Six inference classes: places, people, work, possessions, weekly shape, future dates | 2026-11-29 (`d120229b`) | Kept as an open list with a wildcard; classes label and never block (owner, 2026-11-30; section 3.2) |
 | A new store reopens the blind searches through a connect event | 2026-11-29 (`d120229b`) | Kept as a rule: new reach reopens an exhausted or blocked gap (section 4.5) |
-| Proposals use `proposeFact` with the fact-policy floor | 2026-11-29 (`d120229b`) | Replaced for sensitive cross-record claims by review-before-memory (section 7). **Owner decision pending** |
-| One run's proposals carry the check job's change cap | 2026-11-29 (`d120229b`) | Not in this draft. Proposals need their own cap. **Owner decision pending** |
+| Proposals use `proposeFact` with the fact-policy floor | 2026-11-29 (`d120229b`) | `proposeFact` stays the write path for claims that the existing authority already allows. A claim that needs verification goes to the user as an ADR-0132 proposal (owner, 2026-11-30; sections 3.1 and 7) |
+| One run's proposals carry the check job's change cap | 2026-11-29 (`d120229b`) | Replaced: verification asks share the one attention budget (owner, 2026-11-30; section 8) |
 
 ## 3. Existing primitives and cadence
 
@@ -73,6 +77,33 @@ The check job's `max(3, 15%)` cap applies to `correct`, `merge`, and `retire` ve
 - Free-text background research is outside this boundary. It needs an explicitly accepted residual risk from the owner.
 
 The model's judgment that a query is safe is not a security boundary. The first slice has no network, so this path is closed for it.
+
+### 3.1 One reconcile queue for every source
+
+Memory is reconciled across integrations, not inside one document or one source. The work has two halves:
+
+- **Enqueue, as events happen.** Email tagging (on the triage classified seam), chat capture, provider events, a new integration connect, and the pre-briefing pass add **memory candidates** to one queue. A candidate holds its source occurrence, its raw evidence links, its class, and its producer. Enqueue does no judgment and no model call beyond the producer's own.
+- **Judge, in batches on the offline cadence.** One reconcile workflow reads the queue in the pre-briefing pass and the nightly run. For each candidate, it gathers evidence across all integrations, then chooses one outcome:
+
+| Outcome | When |
+| --- | --- |
+| **Write** | The existing authority already allows the claim, for example a user-authored statement under the fact policy |
+| **Keep as hypothesis** | The evidence supports a candidate, but no write authority exists and nothing needs the user now |
+| **Ask** | A consumer needs the claim and only the user can confirm it. The ask is an ADR-0132 proposal on the briefing or the next chat, inside the attention budget (section 8) |
+| **Drop** | The evidence does not support it. The reason is recorded |
+
+Each outcome removes the candidate from the runnable queue (section 4.5). One source occurrence gives at most one candidate of each kind (section 4.3).
+
+The queue is also the coverage contract. A candidate that is not judged stays in the queue, and its age is visible. Nothing ages out unread, as documents do today in the 20-document extraction pick. Backlog size, age, and cost for each judged candidate are measured. The storage of the queue is open; it waits for the identity contract in section 4.3.
+
+### 3.2 An open class list with a wildcard
+
+The classes are **places, people, work, possessions, weekly shape, and future dates**, plus **`other`**. An `other` candidate carries a kind name that the model writes, such as `other: subscriptions`.
+
+- A class labels a candidate for counting, routing, and eval. It never blocks one. Today a document-derived claim with an unknown key is dropped without a trace (`proposeFact` in `packages/assistant/src/knowledge/facts.ts`). Under this theory, it becomes an `other` candidate instead.
+- An `other` claim is always agent-concluded and needs the user's confirmation before it is written as confirmed.
+- Code counts `other` candidates by kind name. After a few months of use, the owner reviews the counts and promotes frequent kinds into named classes.
+- memory.md states no closed key list. The closed list is in code (`classifyDocumentFactKey` in `packages/assistant/src/knowledge/fact-policy.ts`). This is therefore a code change under this theory, not an amendment of memory.md.
 
 Alfred's own labels, briefings, journal notes, hypotheses, and earlier gaps are never independent evidence. They can guide a read. A new judgment must cite the raw record.
 
@@ -253,7 +284,7 @@ Until these controls exist, ship **journal-only correlation**, not a weaker memo
 | No hypothesis closes a loop, lowers a security label, or drives an action | Code |
 | Durable identity or sensitive claims, corrections, rejections, forgetting, and consequential actions | User |
 
-**One attention budget, named but not yet designed.** It spans briefing and next-chat remarks, approvals, and any future push of asks, results, or confirmations. It creates no journal-remark push surface. Independent per-surface caps would let one matter interrupt the user several times. The unit is one interruption about one underlying record: when the briefing and the next chat show the same remark, that is one interruption, not two. Asked-watch renewal questions come first (section 4.4). Live-chat questions that answer the user's turn remain distinct from unprompted interruptions. The reconciliation of the settled 3-remark cap ([journal.md §6](./journal.md#6-speak-and-what-happens-after)) and 5-ask cap (ADR-0121) with this budget is open.
+**One attention budget, named but not yet designed.** It spans briefing and next-chat remarks, approvals, and any future push of asks, results, or confirmations. It creates no journal-remark push surface. Independent per-surface caps would let one matter interrupt the user several times. The unit is one interruption about one underlying record: when the briefing and the next chat show the same remark, that is one interruption, not two. Asked-watch renewal questions come first (section 4.4). Verification asks from the reconcile queue use the same budget and the same surfaces: the briefing and the next chat. Live-chat questions that answer the user's turn remain distinct from unprompted interruptions. The reconciliation of the settled 3-remark cap ([journal.md §6](./journal.md#6-speak-and-what-happens-after)) and 5-ask cap (ADR-0121) with this budget is open.
 
 ## 9. Location-specific chat is a separate, small surface
 
@@ -294,6 +325,7 @@ Each case names the theory section and the principle it protects ([ADR-0133 deci
 | **Travel:** a confirmed home city survives a short trip and its rides. A booking-free out-of-city cluster does not start relocation. Repeated episodes can form a destination pattern without becoming preference or home. | §5 |
 | **Valid time:** a pre-assertion record with unknown validity stays conflicted; a pre-assertion record whose validity ended is history; an old backfill received today is not recent. | §6 |
 | **Rejection and re-proposal:** a rejected inference reworded or normalized is blocked; the same inference with material new evidence or a new user request can return. | §7 |
+| **Reconcile queue:** on a day with more new items than one batch can judge, every candidate is still judged later, and its age is visible. A kind outside the class list becomes `other`, not a silent drop. The same mail seen by tagging and by the pre-briefing pass gives one candidate. | §3.1, §3.2, §4.3 |
 | **Gap termination:** a blocked gap is parked and not retried on the next run; a new store connection reopens it once. | §4.5 |
 | **Company evidence:** a product login notice does not become employment or a user act. An unconnected inbox produces an explicit coverage gap. | §6 |
 | **Closure:** passed dates can produce attention closure; blind reaches produce no closure. Positive evidence is required for world-state closure. | §4.1, §5 |
@@ -312,12 +344,13 @@ Each case names the theory section and the principle it protects ([ADR-0133 deci
 | Temporal places and recurring destination patterns | Draft; pattern cache remains open | Not built | Needs owner-labelled replay |
 | Valid-time conflict model | Owner direction (2026-11-30) | Not built | Claim and evidence rows must carry the four times |
 | Maps URLs for user-initiated location questions | Proposed separate surface | Not built | No GPS or Maps API dependency |
-| Capture coverage | Draft | Not built | Define coverage over the whole eligible reach, with a backlog rule, cost, and a capture-recall gate |
+| One reconcile queue and the open class list | Owner direction (2026-11-30) | Not built | Queue storage, producer hooks, the reconcile workflow, and `other` counts |
+| Capture coverage | Draft | Not built | Coverage is defined over the reconcile queue: backlog, age, cost, and a capture-recall gate |
 | Claim versions and rejection records | Settled | Built | Semantic rejection remains open |
 
 Order of work:
 
-1. Settle the section 4 contracts and the open decisions below that block the first slice. Define capture coverage and its recall gate.
+1. Settle the section 4 contracts and the open decisions below that block the first slice. Define capture coverage over the reconcile queue, with its recall gate. The queue and its first producer (email tagging) can then replace the 20-document extraction pick as a separate slice.
 2. Build asked journal entries and their source links for one asked transaction, such as refund initiation to positive credit evidence. No general gap dig, network research, item-opened matters, pattern cache, or claim creation.
 3. Run as-of replay with the asked transaction, the A56 security fixture, false joins, late evidence, retries, stale work, rejection, and correct-silence cases. Then run live shadow.
 4. Run one limited live loop: the briefing and the next chat refer to one underlying record, with correction, stop, rejection, and positive-evidence closure.
@@ -328,7 +361,7 @@ Order of work:
 
 **Open owner decisions:**
 
-- The three earlier directions marked pending in section 2.
+- Retrieval at scale. The default is the raw records and their embeddings (mail chunks, chat exchanges, and Alfred's own summaries), a small confirmed profile that is always loaded, and on-demand search by time and matter. A cache or a new storage shape enters only after replay shows a retrieval miss or a cost problem.
 - The meaning of forgetting: deletion of derived records, exclusion from future reads, or both, and its scope over entries, hypotheses, remarks, proposals, embeddings, and claims. The first journal slice needs at least the stop and reject fences of section 4.3.
 - Gap representation and budgets, and the live-research surface.
 - The claim action and its ontology, and the sensitive-claim confirmation surface.
