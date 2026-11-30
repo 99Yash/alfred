@@ -40,6 +40,7 @@ Owner direction from 2026-11-29 and 2026-11-30:
 - **Memory reconciles across all integrations** (2026-11-30). Any new evidence can change what Alfred holds: a mail, a chat turn, a provider event, or a new integration connect. One generic workflow does this work, not a separate path for each source (section 3.1).
 - **Queue live, judge in batches** (2026-11-30). Producers add candidates as events happen. The reconcile workflow judges them on the offline cadence. This keeps the 2026-11-29 offline-only direction.
 - **Inference classes are an open list with a wildcard** (2026-11-30). Classes label candidates; they never block one. A kind outside the list is kept as `other`, with a kind name that the model writes (section 3.2).
+- **Proposed claims grow support over time; deep work happens only when needed; idle ones retire after 90 days** (2026-11-30, section 7.1).
 - **Verification asks use the existing ask surfaces** (2026-11-30): the briefing and the next chat, inside the shared attention budget, through the ADR-0132 proposal. No new surface.
 
 This draft adds the alignment that the earlier design missed: one reconcile queue, consumer-led gaps, temporal place episodes, review-before-memory, code-backed coverage, and a named attention budget.
@@ -263,6 +264,22 @@ This path needs a curated claim action; the existing memory-page create and edit
 
 Until these controls exist, ship **journal-only correlation**, not a weaker memory write.
 
+### 7.1 Proposed claims over time (owner, 2026-11-30)
+
+**The record.** On 2026-11-30, production held 161 proposed claims. All came from the daily memory-extraction run, and 158 of them are `relationship:<email>` claims. Each has exactly one evidence link. No user confirmation or rejection has ever been recorded, because no review surface exists. In the last 30 days, the extraction read 600 of the 3,140 documents authored in that period.
+
+**Unconfirmed is a lasting state, not a backlog.** A proposed claim stays usable as weak evidence with its label ([memory.md §9](./memory.md#9-not-settled)). Alfred does not ask the user about each one. The effort for a claim follows its use, in three tiers:
+
+1. **Corroborate passively.** When the check job keeps a row and has read new independent evidence that supports it, it appends those evidence links to the row. Support grows over time with no extra model call, because the check already reads that evidence. Code verifies each appended id against the host-call ledger, as it does for every cited id. Repeats from one account or one sender are not independent. This never confirms a claim. It amends the `keep` verdict of [memory.md §6](./memory.md#6-the-check-job), which adds nothing today.
+2. **Go deep only when needed.** A deeper search, and later live research, runs for a proposed claim only when a consumer depends on it (section 4.5). The cost follows use, not the number of rows.
+3. **Ask last.** When a consumer needs the claim and the evidence cannot settle it, Alfred asks through the existing ask surfaces (section 3.1).
+
+**Contradiction uses the existing check.** A row whose thing has new evidence enters the check job's work set ([memory.md §6](./memory.md#6-the-check-job)). The check cost thus follows new evidence, not the size of memory. Semantic matching is the model's judgment inside that set; no separate sweep over all rows is needed.
+
+**Idle retirement.** An agent-concluded claim that stays unconfirmed, receives no new evidence, and has no recorded use for 90 days is retired with the reason `idle`. Retirement keeps the history. A later capture with new evidence can propose the claim again. A user-asserted or confirmed claim never retires for idleness. Idle retirement is a code rule from timestamps, not a model verdict, so the `max(3, 15%)` cap on model verdicts does not apply to it.
+
+"Recorded use" needs code that records when a consumer cites a claim: a name resolution hit, a remark, a proposal, a draft, or a chat answer. Without that record, idle means only "no new evidence and no user action".
+
 ## 8. Ownership and attention
 
 | Question | Owner |
@@ -326,6 +343,7 @@ Each case names the theory section and the principle it protects ([ADR-0133 deci
 | **Valid time:** a pre-assertion record with unknown validity stays conflicted; a pre-assertion record whose validity ended is history; an old backfill received today is not recent. | §6 |
 | **Rejection and re-proposal:** a rejected inference reworded or normalized is blocked; the same inference with material new evidence or a new user request can return. | §7 |
 | **Reconcile queue:** on a day with more new items than one batch can judge, every candidate is still judged later, and its age is visible. A kind outside the class list becomes `other`, not a silent drop. The same mail seen by tagging and by the pre-briefing pass gives one candidate. | §3.1, §3.2, §4.3 |
+| **Proposed claims over time:** a second independent source is appended to a kept claim; repeats from one sender are not independent; an unconfirmed claim with no evidence, use, or user action for 90 days retires as `idle`; a confirmed claim never does. | §7.1 |
 | **Gap termination:** a blocked gap is parked and not retried on the next run; a new store connection reopens it once. | §4.5 |
 | **Company evidence:** a product login notice does not become employment or a user act. An unconnected inbox produces an explicit coverage gap. | §6 |
 | **Closure:** passed dates can produce attention closure; blind reaches produce no closure. Positive evidence is required for world-state closure. | §4.1, §5 |
@@ -347,6 +365,7 @@ Each case names the theory section and the principle it protects ([ADR-0133 deci
 | One reconcile queue and the open class list | Owner direction (2026-11-30) | Not built | Queue storage, producer hooks, the reconcile workflow, and `other` counts |
 | Capture coverage | Draft | Not built | Coverage is defined over the reconcile queue: backlog, age, cost, and a capture-recall gate |
 | Claim versions and rejection records | Settled | Built | Semantic rejection remains open |
+| Proposed claims over time: corroboration, need-driven depth, idle retirement | Owner direction (2026-11-30); amends memory.md §6 | Not built | Needs the check job (#535) and a record of claim use |
 
 Order of work:
 
