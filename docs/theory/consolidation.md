@@ -1,144 +1,216 @@
-# Consolidation: how a matter grows into durable memory
+# Consolidation: evidence-bounded continuity for matters, places, and durable claims
 
-**Status: Draft, awaiting owner review (2026-11-29).** This page extends [journal.md](./journal.md) (matters) and [memory.md](./memory.md) (claims, the check job). It does not replace them. Nothing here is settled until the owner approves it.
+**Status: Draft, awaiting owner review (2026-11-30).** This page extends [journal.md](./journal.md) and [memory.md](./memory.md). It does not replace their settled rules. Nothing on this page is build authorization until the owner approves it.
 
-Read first: [journal.md](./journal.md) §3 (what a matter is), [memory.md](./memory.md) §5–§6 (capture and the check job), and the principles in [README.md](./README.md#2-the-principles).
+Read first: [journal.md](./journal.md) §3–§6, [memory.md](./memory.md) §3–§6 and §9, [evidence-map.md](./evidence-map.md), and the principles in [README.md](./README.md#2-the-principles). The research and source citations are in [consolidation and proactive assistance](../research/2026-11-29-proactive-personal-assistant-consolidation.md).
 
 ---
 
 ## 1. The job
 
-**Alfred joins new evidence to the open matters of the user's life, and for each matter decides whether it ends, escalates, or becomes durable. It fills what the user model still cannot answer about the user's life.** The user should never have to grant permission for this: it is read-side work, and read-side work runs autonomously and silently.
+**Alfred keeps an evidence-linked view of the matters and unanswered questions that have a real consumer. It joins new evidence to them, revises their working interpretations, and then chooses silence, a bounded remark, or a proposal.** A consumer is a live user request, an active matter, an asked lookout, a confirmed claim that needs reconciliation, or a workflow.
 
-The example that opened this page (owner, 2026-11-29, from prod data): two Uber round-trips home → Hospital Campus, Unit 6, Bhubaneswar on 2026-11-28 (10:42 and 16:11 IST), and a Netmeds order for CARTIGEN PRO processed the same evening (18:49 IST). Each item alone was `receipt`-class noise. Joined, they say something true about the user's life: a hospital matter, probably the user's own treatment, possibly a purchase for someone else. A year-earlier medicine order would have meant nothing. **Proximity carries the meaning.**
+The goal is useful continuity, not a complete dossier. A direct chat question still uses the normal demand-time gather. Offline consolidation is for work that can wait.
+
+The opening production example is abstracted here: two rides to a hospital and a pharmacy order arrived on the same day. Triage correctly labeled each item `receipt` for attention. No later reader joined their content. The example shows a missing correlation pass, not a triage-label fault and not proof of a diagnosis.
 
 **Worst errors, in order:**
 
-1. Alfred promotes a wrong interpretation into durable memory (a wrong durable health claim is the worst form).
-2. Alfred escalates a matter on proximity alone, with no other evidence.
-3. Alfred misses an escalation that the evidence showed (the matter that was "acute" in March and still open in June).
-4. Alfred works loudly: research narrated, permission asked, remarks that say nothing.
+1. An unsupported interpretation becomes durable, drives an action, or lowers a security label.
+2. Alfred states a candidate link as fact, especially a health, identity, or security claim.
+3. Alfred misses a matter that the user asked it to watch.
+4. Alfred treats an episode as a durable change, or treats incomplete evidence as proof of closure.
+5. Alfred spends attention, money, or private data without a useful result.
 
-## 2. Owner corrections baked in (2026-11-29)
+## 2. Owner direction and the boundary of this draft
 
-- **Read-side autonomy.** Asking is a cost, and it is never spent on read-side work. Alfred researches, joins, and correlates without asking. Asks stay reserved for consequential actions and for genuine ambiguity that blocks a consequential step (ADR-0132). The user already knows what their medicine is for; "want me to look it up?" spends their attention to buy permission for a free action.
-- **Assume the most probable, hold the alternative.** No blocking question decides between "for himself" and "for someone else." The matter records the working interpretation and the alternative, each citing its evidence. New evidence or one word from the user updates it. An unconfirmed interpretation never becomes load-bearing ([memory.md](./memory.md) §9 use rule): it can inform, but it cannot support a factual assertion in a draft, close a loop, or lower a security label.
-- **Horizons are judged, not coded.** No code-owned expectation of how long a matter should last. The model judges each matter's expected shape from its evidence and general knowledge: a cold resolves in days and opens no matter at all (the importance gate, journal.md §4, already excludes it); a fracture follow-up runs weeks. Code keeps only the attention guarantees: lookout lives and remark caps (journal.md §6), unchanged.
-- **Following up is wanted.** The owner intends the interfaces to get more conversational. Alfred may follow up on an open matter within a chat turn — a question is content there, not noise. The silence default and the 3-remark cap stay for *pushed* remarks only.
-- **Everything is a version.** Settled in [memory.md](./memory.md) §3, restated because it is the point: a new value supersedes, nothing is deleted. The user's older address is not a correction to forget — it is context a personal assistant uses ("you moved since that delivery address"). The supersede chain is queryable history, and the check job's rules protect it (a user-asserted claim is superseded only by evidence dated after the user said it).
-- **The user model digs for its own gaps, offline, and the gaps are model-judged.** The agent's tools can gather what extraction missed: an address lives scattered across receipts and delivery mails, and no document states it. So the user model holds its open gaps as facts of its own — questions about the user's life that no claim answers — and the correlate tier digs for them on the offline cadence (owner, 2026-11-29: no demand-time dig; the gap list is judged by the model, not a code-owned slot list, by principle 4).
-- **A contradiction is an event, and time decides what it means.** Owner correction, 2026-11-29: facts can contradict with time, and the contradiction may not be obvious while integrations or context are missing. Evidence dated before a user-asserted claim is history, not conflict; recent evidence that contradicts a confirmed claim never supersedes silently — both readings are held with their evidence, and the change goes to a visible confirm. (Section 5.)
+Owner direction from 2026-11-29 and 2026-11-30:
 
-## 3. The shape: three tiers, one raw record
+- **Routine evidence work needs no permission prompt.** Alfred may gather, join, and research without asking for permission each time. The operational boundary is ordinary reads and reversible internal records. ADR-0130's secret, unclassified, and high-risk read gates remain unless the owner explicitly amends them. A background pass records and skips a blocked read.
+- **Hold the leading interpretation and material alternatives.** A matter may prefer the most probable reading without blocking on a question. An unconfirmed reading can guide further safe research. It cannot support a factual assertion in a draft, close a loop, or lower a security label.
+- **Horizons are model judgments.** Evidence and general knowledge can shape an expected course. General knowledge is a heuristic, never proof of a condition, return, resolution, or closure.
+- **Conversational follow-up is wanted.** A relevant question inside chat can be content. Pushed remarks still default to silence.
+- **History stays queryable.** A new value supersedes; it does not erase the old value. Explicit rejection, correction, and forgetting remain user controls, not exceptions silently swallowed by this rule.
+- **Recurring evidence should be noticed.** Repeated flights, stays, or other episodes can reveal a pattern. Recurrence is not preference, intention, or relocation.
+- **Use the connected evidence first.** Multiple inboxes can arrive later. Their absence is a coverage fact, not a reason to invent a missing observation or to block this design.
 
-One copy of what came in, per [stores.md](./stores.md). The tiers differ in cost and cadence, not in stores.
+This draft adds the alignment that the earlier design missed: consumer-led gaps, temporal place episodes, review-before-memory, code-backed coverage, and a shared attention budget.
 
-| Tier | Cadence | Cost budget | Reads | Writes |
-| --- | --- | --- | --- | --- |
-| **Capture** | At ingest + daily | Cheap, bounded | New documents | Claims, name links, chat capture ([memory.md](./memory.md) §5). Known coverage hole: the 20-doc/day pick ([workflow-operations.ts](../../packages/assistant/src/knowledge/workflow-operations.ts)) — a build slice, settled theory, no new design needed. |
-| **Correlate + consolidate** | Daily, offline | May be expensive; one user, small data | The whole raw record within a window: mail, activity, object state, chat, existing claims and matters | Matter joins, matter updates, escalations, promotions, demotions. Nothing the user sees directly. |
-| **Act** | Briefing + chat | Bounded surfaces | The three read surfaces below | Remarks, asks (ADR-0132), profile updates after confirm |
+## 3. Existing primitives and cadence
 
-**The fewest moving parts (principle 7):** the correlate+consolidate tier is not a third pipeline. It is the check job's scope grown by one kind of row. The check job ("dreaming", [memory.md](./memory.md) §6) already runs daily, offline, over claims; this page extends it to matters. The pre-briefing pass stays the fast net for new items (journal.md §5).
+No new store or schedule follows from this page.
 
-**Cadence (owner question, 2026-11-29): no new schedule.**
-
-- **Correlate rides the pre-briefing pass (2×/day).** The pass already reads all new items since the last run, from every integration, and joins them to open lookouts and notes (journal.md §5). Joining evidence to matters is the same act. An hourly pass computes joins the user cannot see until the next briefing or chat anyway — "no net runs within minutes of an item" (journal.md §5) — so it buys latency the surfaces cannot carry, at ~12× the model calls.
-- **Consolidate rides the daily check job.** Escalate, demote, and promote judge a matter's *accumulated* evidence, not its last hour. The check cadence, model, and row caps are settled ([memory.md](./memory.md) §6).
-- **The hook:** when Alfred can speak first outside a turn (journal.md §9), remark latency becomes real and a fast net can return. The cadence question reopens only then, and only for correlate — consolidation stays daily.
-- **Deterministic checks carry no model at all.** The MCP health fold runs in code with zero model calls (`verifyApprovedMcpHealth`), and its result reaches the briefing through the connection-notice path. The owner asked (2026-11-29) whether such checks should move to a cheaper model; the settled answer is stronger: they never had one.
-
-## 4. The matter lifecycle
-
-| Stage | Meaning | Example (the hospital matter) |
+| Stage | Existing home | Scope |
 | --- | --- | --- |
-| **Acute** | An event with an expected end, model-judged | "Two hospital trips Nov 28, med ordered same evening. Expected: resolves." |
-| **Escalating** | Evidence outlives the expected shape | Refills, more visits, a second med in December. The check job sees evidence newer than the expectation and rewrites the working interpretation. |
-| **Durable** | A state of the user's life | A proposed claim with an open `valid_until` — "user manages X since ~Nov 2026" — citing the full evidence trail, confirmed by the user once. |
+| **Capture** | Mail and chat capture | Read new items and write the claims, links, and entries that their own evidence supports. The 20-document daily pick is a coverage defect to fix. It is not the only reason an address claim is blocked. |
+| **Correlate** | The journal pre-briefing pass, twice daily | Join new items to open matters and lookouts. The first scope is journal-only: no network and no durable claim write. |
+| **Consolidate** | The daily memory check job | Re-read accumulated evidence for existing claims and, if approved, open matters. Its read-only, no-network, never-creates-a-claim rules do not expand by implication. |
+| **Act** | Briefing, chat, approvals, and later push | Carry a bounded remark or proposal. A run may also end in silence. |
 
-Demotion is the same path in reverse: the medicine that never recurs retires the matter back toward noise, and the entry stays for recall ([journal.md](./journal.md) §3, nothing is deleted).
+Live research needs a separately declared host surface, privacy rule, and budget. The check job's `max(3, 15%)` cap applies to `correct`, `merge`, and `retire` verdicts on existing claims. It is not automatically a cap for new matters, gaps, research, or proposals.
 
-**Where sensitive content lives.** Episodic health information lives in the journal, never in `user_facts` (the write policy, [briefing.md](../reference/briefing.md), and the memory write policy). A durable health claim exists only after the user confirms it, and health is the case where the confirm should be a visible act on the memory page — not a side effect of a chat "yes".
+Alfred's own labels, briefings, journal notes, and earlier gaps are never independent evidence. They can guide a read. A new judgment must cite the raw record.
 
-## 5. The user model grows the same way
+## 4. Matters change; they do not automatically become claims
 
-The correlate tier reads matters. It reads the user model too.
+A journal matter is prose with source links, an optional lookout, and a working interpretation with material alternatives. Its expected shape is model-judged. Its possible read-side states are:
 
-**A gap is a fact about the model, not a slot in a list.** A gap is a question about the user's life that no claim answers: where the user lives, who the people around the user are, what the user's weeks shape into. The model judges its own gaps from its failures and from the record — the mirror of the evidence map, which tells the model what it can find out; the gap list tells it what it does not yet know. There is no code-owned set of profile slots: a fixed list goes stale exactly the way a sender list does (principle 4).
+| State | Meaning |
+| --- | --- |
+| **Open** | The matter is live, with a lookout when one fits |
+| **Persistent or recurring** | Evidence outlives the expected shape, or distinct episodes repeat |
+| **Dormant for attention** | The expected window or lookout life has ended. The entry remains for recall, but Alfred makes no factual closure claim |
+| **Resolved** | Positive evidence or the user's word establishes the outcome |
 
-**The enrichment dig.** When the check job runs, it reads the open gaps and, for each, runs a bounded read over the raw record it already reads for matters: mail, activity, receipts, chat, page snapshots. A finding is a proposed claim with cited evidence — agent-concluded, confirmed by the user like any claim ([memory.md](./memory.md) §5). The dig stays silent and asks no permission (§2, read-side autonomy). Cold start is the first gap-fill, and the mailbox and calendar as its inputs feed it ([README.md §3](./README.md#3-the-user-lifecycle), the open piece).
+A durable claim is **not** the next stage of a matter. A claim needs a consumer, a supported statement type, raw evidence, and the correct authority. The journal entry itself is never that evidence.
 
-**Where the address example lands.** Two Uber round-trips and a Netmeds order carry delivery and pickup addresses; the capture pass reads one document at a time and so never writes "where the user lives." The gap list can. The dig joins the addresses across the record, proposes the most probable one as a claim, and holds the alternative with its evidence — the same shape as a matter's working interpretation (§2).
+### Health and other sensitive episodes
 
-**Contradiction is the guard, not sensitivity.** Owner correction, 2026-11-29 (§2): a fact can contradict an older fact, and the contradiction can stay hidden until Alfred asserts the stale one. So:
+Health-related logistics can form a journal matter. Proximity is one feature among source identity, recipient, account, repetition, later corroboration, and alternatives. It does not establish the patient, diagnosis, dosage, adherence, doctor's advice, or chronicity. Public research can establish a medicine's general documented purpose when the research surface exists. It cannot personalize that purpose to the user.
 
-- Evidence dated before a user-asserted claim is history, not conflict. An old receipt with another address says nothing against the current one.
-- Recent evidence that contradicts a confirmed claim is its own event. The check job does not supersede silently: it holds both readings with their evidence and proposes the change for a visible confirm, the way a durable health claim confirms (§4).
-- Until the user confirms, the use rule holds ([memory.md](./memory.md) §9): the unconfirmed reading informs, but it never supports a factual statement in a draft, closes a loop, or lowers a security label.
+Incidental sensitive correlations stay out of pushed briefings initially. A user-requested appointment summary or a relevant chat follow-up can use them with the journal's uncertainty wording. Durable health claims follow review-before-memory (section 7) or remain unwritten.
 
-**What the record answers besides an address.** Owner ask, 2026-11-29: name the other classes the dig can infer that per-document capture cannot. Each class joins stores that exist today (verified against the schemas and reducers, 2026-11-29), and each rides a question group of the probe table:
+## 5. Places and recurring episodes
 
-| Class | The evidence it joins | The gap it fills |
-| --- | --- | --- |
-| Where the user lives and moves | Delivery and pickup addresses in receipts; calendar locations; the place lines the mail facts already copy; the account's timezone | Home address and home city. The fact ontology has no address key today; it gains one only as a proposed key at build time |
-| Who the people around the user are | Correspondent history and the participant reducers; one delivery address with several names; family names in chat and mail | Reconciled with the cold-start keys ([resolution.md](./resolution.md) §12). The third-party rules hold as written: no dossier, no address for another person, the relation guard for minors (ADR-0031, [cold-start.md](../reference/cold-start.md)) |
-| The user's work | The verified org-domain observation (`user_org_affiliation`); push and merge hours; sent-mail hours | Employer, work hours, the shape of the work week (Q-B) |
-| Services and possessions | The vendor list the triage categories give; order, renewal, and insurance mails | What the user owns, subscribes to, and pays for |
-| The shape of the user's weeks | Recurring charges, salary and rent dates, commute rhythms | Q-B patterns. The pattern-cache decision stays where [evidence-map.md §9](./evidence-map.md#9-not-settled) put it: after the first gather |
-| Times in the future | Expiry, renewal, and refund dates, read as text — code parses no column ([stores.md §3](./stores.md#3-the-two-times)) | Money in flight, renewals, expiries. The surfaced path (lookouts, advance reminders) is parked, so this class reads and waits |
+Location is not one moving `current address` field. Alfred keeps these meanings separate:
 
-The dig reads the record and judges. It builds no stored graph of people or habits — the dropped projection is the reason ([stores.md §5](./stores.md#5-the-people-store): 434 runs, 133k rows, 0 edges).
+| Evidence or hypothesis | Permitted meaning |
+| --- | --- |
+| Home or base | A durable claim only with user confirmation, validity, and history |
+| A user-controlled biography | Dated self-description and corroboration, not proof of a current street address |
+| Work, study, gym, a partner's home, or another regular place | A separate place hypothesis; frequency alone does not make it home |
+| Flight or hotel booking | A reservation and expected travel episode, not proof of travel, stay, or return |
+| Ride pickup or destination | One endpoint at one time, not residence or current location |
+| Contact, recipient, gift, or shared-household address | An address with unresolved subject attribution |
+| Provider saved-place label | Source evidence that the label existed when read, not proof of current residence |
+| One-time GPS fix | Device coordinates at one instant, not home and not durable memory |
+| Old home or stay | Historical context, not a contradiction to a newer claim |
 
-**How the dig stays honest over time:**
+**Episodes come before claims.** A travel matter can hold bookings, rides, meals, and sign-ins during its expected window. Those items do not contradict a confirmed home city. A booking-free cluster of rides elsewhere has several explanations and cannot start a relocation. Even a booking proves the reservation, not the person's presence.
 
-- **It writes only through the claim path.** A finding is a `proposeFact` row: author `agent`, status `proposed`, evidence cited, and the fact policy's not-writable keys unwritten. The capture-hardening lesson is the floor: per-document capture once filled `home_city` with contacts' cities (241 junk rows of 921), and the dig must never reopen that failure. The join across the record plus the visible confirm is what separates the dig from that fault. The dig is the one path that mints new claim rows; the check job's own verdicts keep their never-creates rule ([memory.md](./memory.md) §6).
-- **A rejection binds.** A user rejection writes the `rejected_inferences` row (built), the dig reads it before it proposes, and each rejection becomes a labelled eval case (principle 1).
-- **A gap closes only with positive sight.** Months of readable mail with zero mentions is looked-and-found-nothing (the ADR-0135 rule) and closes the gap. A store whose reach is blind — the calendar persists only as briefing-window slices — keeps the gap open, with what was searched in the note. Absence over a blind reach never closes a gap (ADR-0048 decision D).
-- **A new store reopens the blind searches.** When an integration connects, the reach facts grow, and the gaps whose search was blind are dug again. The hook is a connect domain event (today only the Google OAuth callback publishes one); it reopens the dig, it does not add a schedule (§3).
-- **The proposals of one run are capped.** The check job's change cap (at most 3 or 15% of the work set, whichever is larger) bounds the proposals of one run, for the same reason: a model that finds half the profile missing is more likely to be wrong itself.
-- **The gate is named before the first slice** (ADR-0133). The back-test runs as the check job's Code Mode read eval, with fake hosts and deterministic scorers, over the named cases: the Nov 28 receipts must fill the address; the A56 trail and the other named cases stay distinct.
+**Recurring travel is a read-time pattern candidate.** Alfred can compare distinct episodes by destination, dates, and source coverage. Several receipts from one trip are not independent trips. A pattern such as “Bangalore recurs as a destination” can improve travel preparation and later correlation. It does not establish preference, a second home, or the next trip. The pattern-cache decision in [evidence-map.md §9](./evidence-map.md#9-not-settled) stays open; this read does not silently create a durable habit profile.
 
-## 6. What the model owns, and what code owns
+Evidence states are more honest than a universal confidence score: **candidate, corroborated candidate, conflicted, user-confirmed, or unknown**. Independent sources must have independent authority. These states can order research. They cannot confirm or close anything. A later numeric score may rank candidates only after calibration against owner labels.
+
+There are two kinds of closure:
+
+- **Attention closure:** the expected travel window ends, so travel preparation and remarks stop.
+- **World-state closure:** positive evidence or the user's word establishes return, cancellation, or relocation.
+
+A passed date, no new receipts, or a return booking proves none of the second kind.
+
+## 6. Cross-integration evidence and consumer-led gaps
+
+Evidence from a company product has the same limits as every other source:
+
+- A public product or company page proves what the page says about that product or company, not the user's relationship to it.
+- A login or security mail in a connected inbox proves that the provider sent that notice to that account. It does not by itself prove employment, that the user logged in, or that the user works at the company.
+- Sent mail, explicit user statements, provider-owned state, and verified organization evidence can support a stronger work interpretation. A name or domain match alone does not join two things.
+- An unconnected company inbox is a named coverage gap. Alfred must not infer its contents or treat its silence as absence.
+
+A **gap** is a failed or anticipated consumer need, not an empty profile field. It can come from a failed resolution, an active matter, an asked lookout, a contradiction, or a workflow's missing context. It is operational work metadata, never a fact about the user and never evidence by itself.
+
+The gap dig is the successor to [ADR-0111 D4–D6](../decisions/ADR-0111-structured-workspace-memory-claims-sweep-curiosity.md#d4--a-reconciliation-sweep-writes-candidate-observations), not a wholly new mode. The old confidence × significance ordering, demand-time curiosity entry, live-provider-first order, dollar budget, and backfill envelope are prior art, not current law. The old category exclusions must not return: quiet receipts and FYI items are exactly where this work finds value.
+
+Each gap has three outcomes:
+
+1. **Answered.** A supported answer or proposal exists.
+2. **Exhausted on this evidenced reach.** Alfred searched a named, completed reach and found nothing. This is not a claim that no answer exists. New evidence, reach, or consumer need can reopen it.
+3. **Blocked.** A source is missing, stale, capped, truncated, or unreadable. Nothing closes.
+
+The durable home for the question, attempted reach, and reopen state can reuse run or resolution records. It remains an open representation decision, not a reason for another profile table.
+
+**Contradictions are temporal events.** Evidence dated before a user-asserted claim is history, not conflict. Recent evidence that conflicts with a confirmed claim does not supersede it silently. Alfred holds both readings with their evidence and opens a visible review. This is a proposed amendment to [memory.md §6](./memory.md#6-the-check-job), which currently also permits supersession followed by notification and revert. The settled rule remains until the owner approves this amendment.
+
+## 7. Review-before-memory for sensitive cross-record inferences
+
+The address example is not merely a capture-coverage problem. There is no `home_address` claim key today. Unknown document-derived keys are rejected. Existing identity and location keys are Tier-B on the per-document path and require user-authored evidence (`packages/assistant/src/knowledge/fact-policy.ts`). Third-party receipts do not meet that rule.
+
+The theory must separate:
+
+1. **Authorship:** who wrote the evidence.
+2. **Subject attribution:** whom the statement is about.
+3. **Confirmation:** whether the user approved this exact statement and version.
+
+A third-party receipt can contribute to attribution without satisfying per-document authorship. Relaxing that gate would reopen the old contact-location pollution. A `proposed` row is not a harmless alternative because readers already expose unconfirmed claims as weak evidence.
+
+For addresses, durable health claims, household relationships, and similar cross-record identity inferences, this draft proposes **review-before-memory**:
+
+1. Keep the leading interpretation, alternatives, sources, and coverage in an internal journal or run note.
+2. Use [ADR-0132](../decisions/ADR-0132-a-follow-up-is-a-proposal-that-carries-its-action.md) to propose one exact claim creation or supersession, with reason and raw sources.
+3. Write no claim row on proposal, rejection, or lapse. Approval executes the exact action with user authority and `tool_approval` evidence.
+4. Keep low-value interpretations journal-only and generate no card.
+
+This path needs a curated claim action; the existing memory-page create and edit functions are not generic tool actions. The action must verify the approved staging row and exact input, preserve unknown validity, and reject stale-row supersession. It also needs durable rejection binding, no re-proposal after lapse without material new evidence, one open proposal per claim subject, stale-card invalidation, and attention batching.
+
+Current `rejected_inferences` blocks an exact key/value signature. Rejecting a semantic matter join or reworded inference is separate theory. Until these controls exist, ship **journal-only correlation**, not a weaker memory write.
+
+## 8. Ownership and attention
 
 | Question | Owner |
 | --- | --- |
-| Is this matter worth opening, what is its expected shape, has the evidence outlived it | Model |
-| The working interpretation and the alternative, each with cited evidence | Model |
-| Whether to promote, demote, or keep watching | Model |
-| Which gaps the user model holds, and whether a gap is worth a dig | Model |
-| Whether a searched reach was fully readable, so a "nothing" closes the gap | Model |
-| Web research credibility metadata per claim ([memory.md](./memory.md) §5) | Model |
-| Each entry and claim links to stored sources | Code |
-| An unconfirmed interpretation never closes a loop, lowers a security label, or supports a factual statement in a draft | Code |
-| Evidence dated before a user-asserted claim never starts a supersede | Code |
-| A contradiction with a confirmed claim holds both readings and proposes; it never supersedes silently | Code |
-| The dig proposes through `proposeFact` with the fact policy's not-writable keys unwritten; every proposal carries evidence | Code |
-| A rejection writes `rejected_inferences` and the dig reads it before it proposes again | Code |
-| Lookout lives, remark caps, asked-before-noticed (journal.md §6–§7) | Code |
-| A promotion is proposed, never applied as confirmed | Code |
-| Every version superseded, none deleted | Code |
+| Whether a matter or gap has a useful consumer | Model, with asked matters first |
+| The leading interpretation, alternatives, expected shape, and recurrence judgment | Model |
+| Which stores and queries are relevant, and whether their results are semantically sufficient | Model |
+| Public research credibility and whether its query can be minimized safely | Model |
+| Source links, evidence ownership, happened and received times, and the host-call ledger | Code |
+| Declared reach, available window, matched and read rows, completed pages, caps, truncation, and errors | Code |
+| Mechanical coverage before a negative can affect behavior | Code |
+| Alfred's own outputs never become independent evidence | Code |
+| Read surfaces, budgets, destinations, and versioning | Code |
+| No unconfirmed interpretation closes a loop, lowers a security label, or drives an action | Code |
+| Durable identity or sensitive claims, corrections, rejections, forgetting, and consequential actions | User |
 
-## 7. How we know that it works
+The attention budget spans briefing, chat, approvals, and future push. Independent per-surface caps would let one matter interrupt the user several times. Asked lookouts come first. Live-chat questions that answer the user's turn remain distinct from unprompted interruptions; their exact accounting stays open with ADR-0132.
 
-- **Back-test first.** Replay months of the owner's history through the correlate pass and read every matter it opens, every promotion it proposes, and every gap it fills. Each one the owner rejects is a labelled eval case; so is each escalation it missed (the capture_miss pattern, [memory.md](./memory.md) §6). The address gap is a named case: the back-test must fill it from the Nov 28 receipts alone.
-- **The Nov 28 hospital trail is the first named case**, alongside the A56 trail ([journal.md](./journal.md) §8).
-- **Confirm latency.** A durable claim that waited weeks for a confirm the user never gave is a signal, not a fault — the report lists it. So is a gap that stayed open across weeks of runs.
-- **A weekly report**, as for memory and the journal.
+## 9. Location-specific chat is a separate, small surface
 
-## 8. Theory state and code state
+Google Maps already owns place search, directions, navigation, opening hours, and live place details. Alfred does not need a Maps product for consolidation.
 
-| Part | Theory | Code | The gap today |
+For a user-initiated question such as “find a pharmacy near me” or “directions to my hotel”, the first path can use [Google Maps URLs](https://developers.google.com/maps/documentation/urls/quick-reference):
+
+- A category-only search lets Google Maps search near the device location.
+- A directions link can omit the origin, letting Google Maps use the device location when available.
+- A place-specific answer uses the place the user named or selected and states that basis.
+
+Thus this path needs no GPS read, Google API key, or raw coordinates in Alfred's model calls, chat history, or memory. Browser geolocation is a later option only when Alfred itself must compute with coordinates. It would be one-shot, user-initiated, excluded from home inference, and never a background tracker.
+
+Structured Maps APIs enter only when Alfred must reason over results that a Maps link cannot provide. Their billing, quota, and privacy costs are a separate decision, not a dependency of consolidation.
+
+## 10. How we know that it works
+
+The gate is owner-labelled replay with positive, negative, and counterfactual cases. Public cases stay synthetic or redacted. The durable home for raw personal eval cases remains undecided.
+
+- **The A56 case:** order, delivery, setup, and sign-in echoes join correctly. An unrelated sign-in does not. A “no” answer triggers the security response. No label changes.
+- **The hospital correlation case:** an internal candidate join is allowed; diagnosis, patient attribution, and durable health promotion are not. Same-time unrelated items and items for another person stay separate.
+- **The address inference case:** the pass produces an owner-acceptable candidate or abstains. It does not “fill the address” as a required result. Contacts, hotels, workplaces, gifts, one-off destinations, and old homes are negative controls.
+- **Travel:** a confirmed home city survives a short trip and its rides. A booking-free out-of-city cluster does not start relocation. Repeated episodes can form a destination pattern without becoming preference or home.
+- **Company evidence:** a product login notice does not become employment or a user act. An unconnected inbox produces an explicit coverage gap.
+- **Closure:** passed dates and blind reaches produce attention closure only. Positive evidence is required for world-state closure.
+- **Maps links:** category searches contain no GPS, directions omit origin, and ambiguous place bases use the user's explicit choice.
+
+Measure retrieval recall separately from final-link precision, abstention, proposal quality, and wording. Track false joins, missed asked lookouts, unsupported durable writes, security-label changes, unnecessary questions, proposal rejection and recurrence, and cost per accepted useful output. Unsupported durable writes and security downgrades must remain zero.
+
+## 11. Theory state, code state, and order
+
+| Part | Theory | Code | Gap |
 | --- | --- | --- | --- |
-| Read-side autonomy (no permission asks) | Settled (this page, owner 2026-11-29) | — | A behavior rule; it rides the surfaces that exist |
-| Matter lifecycle (acute → escalating → durable, demotion) | Draft, in review | Not built | The journal entry store does not exist yet ([journal.md](./journal.md) §10) |
-| User-model gaps and the enrichment dig (contradiction guard included) | Draft, in review | Not built | Rides the check job (#535); the gap list starts as a prompt fact, not a table. No address fact key exists; the connect-reopen event is not published |
-| Correlate + consolidate as the check job's second scope | Draft, in review | Not built | The check job itself is not built (#535); its Code Mode dependency is built |
-| Capture coverage fix (the 20-doc/day pick) | Settled ([memory.md](./memory.md) §5) | Not built | First build slice; needs no new design |
-| Versioning and supersede chains | Settled ([memory.md](./memory.md) §3) | Built | No gap |
+| Ordinary-read autonomy and reversible internal work | Owner direction; ADR-0130 boundary must stay explicit | Partly built | Background passes must skip and record blocked reads |
+| Journal-only correlation and recurring episode joins | Draft | Not built | Journal entries and the pre-briefing pass do not exist |
+| Consumer-led gaps and coverage outcomes | Draft | Not built | Representation, queue, research surface, and budgets are open |
+| Review-before-memory | Draft | Not built | Needs ADR-0132's action path, a curated claim action, and recurrence controls |
+| Temporal places and recurring destination patterns | Draft; pattern cache remains open | Not built | Needs owner-labelled replay |
+| Maps URLs for user-initiated location questions | Proposed separate surface | Not built | No GPS or Maps API dependency |
+| Capture coverage | Settled | Not built | The extraction pick must reach the whole day |
+| Claim versions and rejection records | Settled | Built | Semantic link rejection remains open |
 
-## 9. Order of work
+Order of work:
 
-1. **Capture coverage fix** (settled theory, builds now): the extraction pick reaches the whole day's mail.
-2. **Journal build, in the order of [journal.md](./journal.md) §11** — entries, back-test, pre-briefing pass.
-3. **The check job, with matters and user-model gaps as its two scopes** (#535), so consolidation arrives with the check instead of after it. The connect event that reopens blind searches rides the same slice.
-4. Surfaces read the three time-scales: profile (durable), now section (acute), matters (open threads) — the context that user-authored workflows will read.
+1. Fix capture coverage and redact sensitive production values from public theory.
+2. Build journal entries and prove the A56 vertical with security-negative controls.
+3. Prove transaction follow-through, such as refund initiation to positive credit evidence.
+4. Replay health, travel, recurring-destination, company-evidence, and closure cases before adding daily consolidation.
+5. Add review-before-memory only after its claim action and recurrence controls exist. Start with the address case or remain journal-only.
+6. Add Maps URLs independently for explicit user questions when that surface earns a slice. Multiple inboxes and structured Maps APIs remain later decisions.
+
+Open owner decisions are the gap representation and budgets, live-research surface, claim action and ontology, contradiction handling, shared attention accounting, sensitive-claim confirmation surface, personal eval storage, and remediation of sensitive values already present in public PR history.

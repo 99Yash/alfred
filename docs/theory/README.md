@@ -11,7 +11,7 @@ Read this page before you design a change, add a prompt rule, a floor, a table, 
 | [context-graph.md](./context-graph.md)       | The settled model of things, links, and state.                               |
 | [memory.md](./memory.md)                     | The settled theory of memory: claims, name links, and the check job (ADR-0123). |
 | [resolution.md](./resolution.md)             | Draft, awaiting owner review: find what the user means (a name, a set, a relation, a topic, an episode) before Alfred acts. |
-| [consolidation.md](./consolidation.md)       | Draft, awaiting owner review: correlate evidence into matters, how a matter ends, escalates, or becomes durable memory, and how the user model fills its own gaps. |
+| [consolidation.md](./consolidation.md)       | Draft, awaiting owner review: evidence-bounded continuity for matters, temporal places and recurring episodes, consumer-led enrichment, and review-before-memory. |
 | [journal.md](./journal.md)                   | The theory of the journal: recall a past talk, and connect it to what happens later. |
 | [core-agent.md](./core-agent.md)             | The settled theory of the core agent: one runner, its destination, the push, and the voice. |
 | [workflows.md](./workflows.md)               | The settled theory of the workflow class: defaults, implicit, and user-authored as metadata on one row. |
