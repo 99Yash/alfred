@@ -29,7 +29,7 @@ Owner direction from 2026-11-29 and 2026-11-30:
 - **Routine evidence work needs no permission prompt.** Alfred may gather, join, and research without asking for permission each time. The operational boundary is ordinary reads and reversible internal records. ADR-0130's secret, unclassified, and high-risk read gates remain unless the owner explicitly amends them. A background pass records and skips a blocked read.
 - **Hold the leading interpretation and material alternatives.** A matter may prefer the most probable reading without blocking on a question. An unconfirmed reading can guide further safe research. It cannot support a factual assertion in a draft, close a loop, or lower a security label.
 - **Horizons are model judgments.** Evidence and general knowledge can shape an expected course. General knowledge is a heuristic, never proof of a condition, return, resolution, or closure.
-- **Conversational follow-up is wanted.** A relevant question inside chat can be content. Pushed remarks still default to silence.
+- **Conversational follow-up is wanted.** A relevant question inside chat can be content. Briefing and next-chat remarks still default to silence. Push remains limited to asks, results, and confirmations under [core-agent.md §4](./core-agent.md#4-the-push); this page creates no journal-remark push surface.
 - **History stays queryable.** A new value supersedes; it does not erase the old value. Explicit rejection, correction, and forgetting remain user controls, not exceptions silently swallowed by this rule.
 - **Recurring evidence should be noticed.** Repeated flights, stays, or other episodes can reveal a pattern. Recurrence is not preference, intention, or relocation.
 - **Use the connected evidence first.** Multiple inboxes can arrive later. Their absence is a coverage fact, not a reason to invent a missing observation or to block this design.
@@ -45,7 +45,7 @@ No new store or schedule follows from this page.
 | **Capture** | Mail and chat capture | Read new items and write the claims, links, and entries that their own evidence supports. The 20-document daily pick is a coverage defect to fix. It is not the only reason an address claim is blocked. |
 | **Correlate** | The journal pre-briefing pass, twice daily | Join new items to open matters and lookouts. The first scope is journal-only: no network and no durable claim write. |
 | **Consolidate** | The daily memory check job | Re-read accumulated evidence for existing claims and, if approved, open matters. Its read-only, no-network, never-creates-a-claim rules do not expand by implication. |
-| **Act** | Briefing, chat, approvals, and later push | Carry a bounded remark or proposal. A run may also end in silence. |
+| **Act** | Briefing, next chat, and approvals | Carry a bounded remark or proposal. A run may also end in silence. Future push carries only asks, results, and confirmations under core-agent.md §4. |
 
 Live research needs a separately declared host surface, privacy rule, and budget. The check job's `max(3, 15%)` cap applies to `correct`, `merge`, and `retire` verdicts on existing claims. It is not automatically a cap for new matters, gaps, research, or proposals.
 
@@ -68,7 +68,7 @@ A durable claim is **not** the next stage of a matter. A claim needs a consumer,
 
 Health-related logistics can form a journal matter. Proximity is one feature among source identity, recipient, account, repetition, later corroboration, and alternatives. It does not establish the patient, diagnosis, dosage, adherence, doctor's advice, or chronicity. Public research can establish a medicine's general documented purpose when the research surface exists. It cannot personalize that purpose to the user.
 
-Incidental sensitive correlations stay out of pushed briefings initially. A user-requested appointment summary or a relevant chat follow-up can use them with the journal's uncertainty wording. Durable health claims follow review-before-memory (section 7) or remain unwritten.
+Incidental sensitive correlations stay out of briefings initially. A user-requested appointment summary or a relevant chat follow-up can use them with the journal's uncertainty wording. Durable health claims follow review-before-memory (section 7) or remain unwritten.
 
 ## 5. Places and recurring episodes
 
@@ -104,7 +104,7 @@ A passed date, no new receipts, or a return booking proves none of the second ki
 Evidence from a company product has the same limits as every other source:
 
 - A public product or company page proves what the page says about that product or company, not the user's relationship to it.
-- A login or security mail in a connected inbox proves that the provider sent that notice to that account. It does not by itself prove employment, that the user logged in, or that the user works at the company.
+- A login or security mail in a connected inbox establishes the received notice, the account it names, and the event it states. It does not establish provider authenticity or account attribution without further evidence. It does not by itself prove employment, that the user logged in, or that the user works at the company.
 - Sent mail, explicit user statements, provider-owned state, and verified organization evidence can support a stronger work interpretation. A name or domain match alone does not join two things.
 - An unconnected company inbox is a named coverage gap. Alfred must not infer its contents or treat its silence as absence.
 
@@ -161,7 +161,7 @@ Current `rejected_inferences` blocks an exact key/value signature. Rejecting a s
 | No unconfirmed interpretation closes a loop, lowers a security label, or drives an action | Code |
 | Durable identity or sensitive claims, corrections, rejections, forgetting, and consequential actions | User |
 
-The attention budget spans briefing, chat, approvals, and future push. Independent per-surface caps would let one matter interrupt the user several times. Asked lookouts come first. Live-chat questions that answer the user's turn remain distinct from unprompted interruptions; their exact accounting stays open with ADR-0132.
+The attention budget spans briefing and next-chat remarks, approvals, and any future push of asks, results, or confirmations. It creates no journal-remark push surface. Independent per-surface caps would let one matter interrupt the user several times. Asked lookouts come first. Live-chat questions that answer the user's turn remain distinct from unprompted interruptions; their exact accounting stays open with ADR-0132.
 
 ## 9. Location-specific chat is a separate, small surface
 
@@ -186,7 +186,7 @@ The gate is owner-labelled replay with positive, negative, and counterfactual ca
 - **The address inference case:** the pass produces an owner-acceptable candidate or abstains. It does not “fill the address” as a required result. Contacts, hotels, workplaces, gifts, one-off destinations, and old homes are negative controls.
 - **Travel:** a confirmed home city survives a short trip and its rides. A booking-free out-of-city cluster does not start relocation. Repeated episodes can form a destination pattern without becoming preference or home.
 - **Company evidence:** a product login notice does not become employment or a user act. An unconnected inbox produces an explicit coverage gap.
-- **Closure:** passed dates and blind reaches produce attention closure only. Positive evidence is required for world-state closure.
+- **Closure:** passed dates can produce attention closure; blind reaches produce no closure. Positive evidence is required for world-state closure.
 - **Maps links:** category searches contain no GPS, directions omit origin, and ambiguous place bases use the user's explicit choice.
 
 Measure retrieval recall separately from final-link precision, abstention, proposal quality, and wording. Track false joins, missed asked lookouts, unsupported durable writes, security-label changes, unnecessary questions, proposal rejection and recurrence, and cost per accepted useful output. Unsupported durable writes and security downgrades must remain zero.
