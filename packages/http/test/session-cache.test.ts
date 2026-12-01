@@ -191,7 +191,7 @@ describe("session cache (#454)", () => {
     );
   });
 
-  test("any successful auth POST drops every cached token without a route list", async (t) => {
+  test("a successful forwarded auth POST drops every cached token", async (t) => {
     clearSessionTokenCache();
 
     const victim = new Request("http://localhost/api/auth/get-session", {
@@ -215,7 +215,7 @@ describe("session cache (#454)", () => {
     t.mock.method(auth(), "handler", async () => new Response(null, { status: 200 }));
 
     const mutated = await app.handle(
-      new Request("http://localhost/api/auth/future-mutation", {
+      new Request("http://localhost/api/auth/revoke-other-sessions", {
         method: "POST",
         headers: { cookie: "better-auth.session_token=token-this-device" },
       }),
@@ -231,7 +231,7 @@ describe("session cache (#454)", () => {
     assert.equal(
       getSession.mock.callCount(),
       2,
-      "a new auth mutation must invalidate without joining a route list",
+      "a forwarded auth mutation must invalidate the whole cache",
     );
   });
 
@@ -255,19 +255,19 @@ describe("session cache (#454)", () => {
       async () => new Response(null, { status: 200 }),
     );
 
-    const read = await app.handle(new Request("http://localhost/api/auth/future-read"));
+    const read = await app.handle(new Request("http://localhost/api/auth/error"));
     assert.equal(read.status, 200);
 
     const nearMatch = await app.handle(
-      new Request("http://localhost/api/authz/future-mutation", { method: "POST" }),
+      new Request("http://localhost/api/authz/revoke-other-sessions", { method: "POST" }),
     );
 
-    assert.equal(nearMatch.status, 200);
+    assert.equal(nearMatch.status, 404);
 
     handler.mock.mockImplementation(async () => new Response(null, { status: 401 }));
 
     const refused = await app.handle(
-      new Request("http://localhost/api/auth/future-mutation", {
+      new Request("http://localhost/api/auth/revoke-other-sessions", {
         method: "POST",
         headers: { cookie: "better-auth.session_token=token-this-device" },
       }),
@@ -324,7 +324,7 @@ describe("session cache (#454)", () => {
     t.mock.method(auth(), "handler", async () => new Response(null, { status: 204 }));
 
     const mutation = await app.handle(
-      new Request("http://localhost/api/auth/future-mutation", { method: "POST" }),
+      new Request("http://localhost/api/auth/revoke-other-sessions", { method: "POST" }),
     );
 
     assert.equal(mutation.status, 204);

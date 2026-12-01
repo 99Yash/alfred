@@ -30,6 +30,7 @@ import { sharingRoutes } from "./sharing";
 import { events } from "./realtime/events";
 import { skillsRoutes } from "./skills";
 import { replicache } from "./sync/replicache";
+import { isAllowedBetterAuthRequest } from "./better-auth-routes";
 import { assertRouteAuthInventory } from "./route-auth-inventory";
 import { resendWebhookRoutes } from "./resend-webhook";
 import { workflowRoutes } from "./workflows";
@@ -197,17 +198,15 @@ export const app = new Elysia({ name: "api", normalize: "typebox" })
       invalidateSessionToken(request.headers);
     }
   })
+  // Deny by default (#1916): only a `BETTER_AUTH_HTTP_ROUTES` row reaches Better Auth. The empty
+  // 404 is the same answer that Better Auth gives for a path it does not know.
   .mount(async (request: Request) => {
+    if (!isAllowedBetterAuthRequest(request)) return new Response(null, { status: 404 });
+
     const response = await auth().handler(request);
 
-    // Any Better Auth POST can change a session. The trailing slash excludes `/api/authz/...`.
-    if (
-      request.method === "POST" &&
-      response.ok &&
-      new URL(request.url).pathname.startsWith("/api/auth/")
-    ) {
-      clearSessionTokenCache();
-    }
+    // Any forwarded Better Auth POST can change a session.
+    if (request.method === "POST" && response.ok) clearSessionTokenCache();
 
     return response;
   });
