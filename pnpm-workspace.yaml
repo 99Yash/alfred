@@ -190,41 +190,7 @@ patchedDependencies:
 # critical advisory that no Alfred code path reaches, with the reason. Remove an entry when
 # its package is upgraded, or when a code change makes the path reachable. An id here hides
 # the advisory for EVERY package that carries it, so the reason names the reachable copies
-# that were upgraded instead.
+# that were upgraded instead. The list is empty: the 2026-12-01 lockfile refresh and the
+# nanoid bump moved every copy that the old entries named to a patched release.
 auditConfig:
-  ignoreGhsas:
-    # files-sdk (packages/assistant/src/chat/attachments/storage.ts) imports only `files-sdk`
-    # and `files-sdk/s3`. Neither entry imports fastify, express or @modelcontextprotocol/sdk;
-    # those are optional peers for its server adapters and its MCP server, which Alfred never
-    # starts. So no request reaches the advisories below.
-    - GHSA-22jm-h49p-29qw # @modelcontextprotocol/sdk via files-sdk: server tasks
-    - GHSA-46jr-4wx8-v453 # @modelcontextprotocol/sdk via files-sdk: server request size
-    - GHSA-f897-62hf-6gxq # @modelcontextprotocol/sdk via files-sdk: server transports
-    # Also filed against @modelcontextprotocol/client, the copy Alfred runs. That copy is
-    # 2.4.0, which is fixed (>=2.2.0); only the unused files-sdk copy is left.
-    - GHSA-6qxp-vccf-f47h # @modelcontextprotocol/sdk via files-sdk: OAuth client
-    - GHSA-jqcg-44mw-7w3h # proxy-addr (critical) via files-sdk > sdk > express: trust proxy
-    - GHSA-27r3-jxmh-p828 # body-parser via files-sdk > sdk > express
-    - GHSA-667r-xxjv-c9mm # fastify via files-sdk: body replacement
-    - GHSA-9q9j-q6p8-xq58 # fastify via files-sdk: header validation
-    - GHSA-hwr6-493r-vm6h # fastify via files-sdk: boolean validation
-    - GHSA-p68q-wchp-6fh7 # fastify via files-sdk: malformed URLs
-    # fast-uri 4.x only under files-sdk > fastify. The 3.x copy under ajv, which the MCP
-    # schema validator runs, resolves to a fixed release (>=3.1.7).
-    - GHSA-58mr-gqgx-xq4g # fast-uri via files-sdk > fastify: unclosed bracket
-    - GHSA-qw65-cvwx-89v3 # fast-uri via files-sdk > fastify: unvalidated port
-    # better-auth declares vitest as an optional peer for its `test-utils` entry only.
-    # packages/auth never imports that entry, so vite and postcss never load in production.
-    - GHSA-587h-7wmj-h5pm # vite via better-auth > vitest: dev-server launch-editor
-    - GHSA-68fv-2mgg-jv7q # source-map-js via better-auth > vitest > vite > postcss
-    # packages/db `createId` calls `customAlphabet` with a constant alphabet and a constant
-    # length (default 12; no caller passes another). The advisories need a zero, negative or
-    # overflowing size from outside.
-    - GHSA-28wg-ghj8-5hjv # nanoid: negative size
-    - GHSA-2v37-7h3g-55p8 # nanoid: zero size
-    - GHSA-xwg4-73v4-xw9w # nanoid: integer overflow
-    # The ReDoS is in the Markdown spec helpers (`create*MarkdownSpec`). apps/web installs no
-    # Markdown extension and calls none of them, and it runs in the owner's browser only.
-    - GHSA-j95f-988m-3j2f # @tiptap/core: Markdown attribute parsing
-    # cross-spawn 7.0.6 reachable only via cron-parser (unused path); patched 7.1.2 used elsewhere.
-    - GHSA-ghv9-86vm-4v8m # cross-spawn: command injection on Windows batch files
+  ignoreGhsas: []
