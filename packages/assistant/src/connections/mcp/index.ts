@@ -49,6 +49,7 @@ export {
 
 export {
   builtInBorrowsGoogleCredential,
+  builtInEndpointHref,
   builtInProviderForEndpoint,
   builtInReadOnlyResourceTool,
   type BuiltInProvider,

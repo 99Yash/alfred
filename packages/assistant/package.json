@@ -60,6 +60,7 @@
     "./reply-drafting": "./src/reply-drafting/index.ts",
     "./reply-drafting/workflow-input": "./src/reply-drafting/workflow-input.ts",
     "./briefings": "./src/briefings/index.ts",
+    "./briefings/footprint": "./src/briefings/footprint.ts",
     "./briefings/gather": "./src/briefings/gather.ts",
     "./briefings/preferences": "./src/briefings/preferences.ts",
     "./briefings/run": "./src/briefings/run.ts",

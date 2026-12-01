@@ -19,6 +19,7 @@ export const BRIEFING_CONTEXT_SIGNAL_KINDS = [
   "open_loop",
   "pattern",
   "constraint",
+  "footprint",
 ] as const;
 
 export const briefingContextSignalKindSchema = z.enum(BRIEFING_CONTEXT_SIGNAL_KINDS);
@@ -38,6 +39,14 @@ export const BRIEFING_CONTEXT_SIGNALS = {
   constraint: {
     description:
       "A grounded limitation, dependency, or uncertainty affecting what the user can do or what Alfred can know.",
+  },
+  // ADR-0135: the footprint projection's verdict, carried as a signal so a provider
+  // broadcast is weighed by whether its subject exists in the user's world at all.
+  // Legitimacy is not relevance: a real notice from a real provider still may not be
+  // about the user's life.
+  footprint: {
+    description:
+      "A provider broadcast weighed against the user's footprint: whether the thing the broadcast is about exists in the user's world (a connection, an owned object, or their own mail touching it), or confidently does not.",
   },
 } as const satisfies Record<BriefingContextSignalKind, BriefingContextSignalDef>;
 
@@ -65,3 +74,16 @@ export const briefingContextSignalSchema = z
   .strict();
 
 export type BriefingContextSignal = z.infer<typeof briefingContextSignalSchema>;
+
+/**
+ * The footprint projection's three-state verdict (ADR-0135 D1), as the composer's items
+ * carry it. Only a confident `not-in-footprint` may change a ranking; `unknown` keeps
+ * today's weight with softened wording, and `in-footprint` keeps it unconditionally.
+ */
+export const briefingFootprintVerdictSchema = z.enum([
+  "in-footprint",
+  "not-in-footprint",
+  "unknown",
+]);
+
+export type BriefingFootprintVerdict = z.infer<typeof briefingFootprintVerdictSchema>;

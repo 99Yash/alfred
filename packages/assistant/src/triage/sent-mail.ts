@@ -1,11 +1,11 @@
 import { parseEmailAddress } from "@alfred/contracts";
-import { documents } from "@alfred/db/schemas";
-import { sql, type SQL } from "drizzle-orm";
 
 /**
- * "Did the user send this?" in JS and SQL. Sent means `metadata.isSent` OR a
- * `SENT` label. Keep both forms checking both signals.
+ * "Did the user send this?" for triage. The SQL rule has one owner below triage and knowledge,
+ * `@alfred/db/gmail-sent-mail`; the inbox filters are re-exported from it here for the callers
+ * that already read them through triage. The JS twin is `isSentGmailMetadata`.
  */
+export { gmailSentSql, notSentGmailDocumentWhere } from "@alfred/db/gmail-sent-mail";
 
 /**
  * Could a stored "not sent" doc still be the user's sent mail? If not, skip the
@@ -28,15 +28,4 @@ export function mayBeUnflaggedSentMail(args: {
   if (!mailboxAddress) return true;
 
   return from === mailboxAddress;
-}
-
-/** SQL form of {@link isSentGmailMetadata}. */
-export function gmailSentSql(): SQL<boolean> {
-  return sql<boolean>`(COALESCE((${documents.metadata} ->> 'isSent')::boolean, false)
-    OR COALESCE(${documents.metadata} -> 'labelIds', '[]'::jsonb) ? 'SENT')`;
-}
-
-/** The inbox filter. */
-export function notSentGmailDocumentWhere(): SQL<boolean> {
-  return sql<boolean>`NOT ${gmailSentSql()}`;
 }

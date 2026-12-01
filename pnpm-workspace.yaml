@@ -11,6 +11,13 @@ overrides:
   # all sit on @ai-sdk/provider-utils@5.0.76, which pins @ai-sdk/provider 4.0.37.
   # Bump them together: a second provider-utils copy splits the `ToolSet` type.
   "@ai-sdk/provider": 4.0.37
+  # >=7.1.0 fixes GHSA-ghv9-86vm-4v8m (critical, published 2026-12-01): command injection
+  # on Windows when spawning batch files. The transitive copies ride
+  # @modelcontextprotocol/client, files-sdk, and react-email, and no Alfred production
+  # path spawns a batch file, but the audit gate is version-based, so the override
+  # holds the floor until the parents bump themselves. Drop it when every parent
+  # resolves the patched version on its own.
+  cross-spawn: ^7.1.0
   "@types/pg": ^8.23.1
   exact-mirror: 1.0.0
 

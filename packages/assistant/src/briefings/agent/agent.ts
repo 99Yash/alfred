@@ -1,6 +1,7 @@
 import { route, meteredGenerateText, isStepCount, type ModelMessage } from "@alfred/ai";
 import {
   assertNever,
+  type BriefingFootprintVerdict,
   type BriefingGather,
   type BriefingLoop,
   type DayShape,
@@ -52,6 +53,12 @@ export interface RunBriefingAgentArgs {
   stepId: string;
   /** The verdict of each loop, from this run's gather (`verifyLoops`). */
   loops: BriefingLoop[];
+  /**
+   * The footprint verdict of each broadcast the gather weighed (ADR-0135 slice 2), keyed by
+   * document id. `list_emails_since` merges it into its items, so the composer weighs the same
+   * verdicts the morning gate saw. Absent on a run from before this field.
+   */
+  footprintVerdicts?: Readonly<Record<string, BriefingFootprintVerdict>> | undefined;
   /** The gather's day shape, so `get_day_shape` does not repeat the live GitHub read. */
   dayShape?: DayShape | undefined;
   /**
@@ -378,6 +385,7 @@ export async function runBriefingAgent(
     briefingDate: args.briefingDate,
     timezone: args.timezone,
     loops: args.loops,
+    footprintVerdicts: args.footprintVerdicts,
     dayShape: args.dayShape,
     calendar: args.calendar,
     officialWarnings: args.officialWarnings,
