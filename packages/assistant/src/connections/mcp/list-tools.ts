@@ -11,7 +11,6 @@ import {
   mcpToolRefSchema,
   mcpToolSearchInputSchema,
   parseJsonWith,
-  summarizeBody,
   toMcpToolRef,
   type ExternalToolRef,
   type JsonObject,
@@ -31,6 +30,7 @@ import { z } from "zod";
 import { catalogWords } from "./catalog-query";
 import { MCP_DISCOVERY_SCAN_BUDGET } from "./discovery-policy";
 import {
+  type CatalogSummaryText,
   listOwnedCurrentCatalogSlices,
   readOwnedCurrentCatalogDescriptor,
   readOwnedCurrentCatalogSlice,
@@ -38,9 +38,6 @@ import {
   type OwnedCurrentCatalogRow,
   type OwnedCurrentCatalogSliceRow,
 } from "./persistence";
-
-/** The bound on each server-written summary string (`title`, `description`) the model can read. */
-const MAX_SUMMARY_TEXT_CHARS = 240;
 
 const cursorPositionSchema = z
   .object({
@@ -62,10 +59,11 @@ const discoveryCursorSchema = z
 
 type DiscoveryCursor = z.infer<typeof discoveryCursorSchema>;
 
+/** Server-written text is `CatalogSummaryText`, so an unbounded string does not type-check. */
 interface Summary {
   remoteName: string;
-  title?: string;
-  description?: string;
+  title?: CatalogSummaryText;
+  description?: CatalogSummaryText;
 }
 
 interface NormalizedSearch {
@@ -137,16 +135,12 @@ function encodeCursor(
   return Buffer.from(JSON.stringify(cursor)).toString("base64url");
 }
 
-/** Turn one stored summary into bounded text. */
+/** One stored summary. The catalog read already bounded its text. */
 function toSummary(
   stored: OwnedCurrentCatalogSliceRow["summaries"][number] | undefined,
 ): Summary | undefined {
   if (!stored) return undefined;
-  const title = stored.title ? summarizeBody(stored.title, MAX_SUMMARY_TEXT_CHARS) : undefined;
-
-  const description = stored.description
-    ? summarizeBody(stored.description, MAX_SUMMARY_TEXT_CHARS)
-    : undefined;
+  const { title, description } = stored;
 
   return {
     remoteName: stored.name,

@@ -3,7 +3,7 @@
  * The invocation ledger lives in `tool-runtime/mcp`; never import it here.
  */
 
-import { BUILT_IN_MCP_CATALOG } from "@alfred/contracts";
+import { BUILT_IN_MCP_CATALOG, summarizeBody } from "@alfred/contracts";
 import { db, rowsFromExecute, type DbTransaction } from "@alfred/db";
 import { requireRow, runAtomic, type DbRunner } from "@alfred/db/helpers";
 import {
@@ -500,13 +500,35 @@ export type OwnedCurrentCatalogRow = Pick<McpConnection, "instanceKey" | "label"
 } & Pick<McpCatalogRevision, "revisionHash">;
 
 /**
+ * The bound on each server-written summary string (`title`, `description`) the model can read
+ * (#1866). A longer string keeps this many characters, then a `…[+N chars]` marker.
+ */
+const MAX_CATALOG_SUMMARY_TEXT_CHARS = 240;
+
+declare const catalogSummaryTextBrand: unique symbol;
+
+/**
+ * Server-written catalog text after `summarizeBody` redacted it and cut it to
+ * `MAX_CATALOG_SUMMARY_TEXT_CHARS`. A plain `string` does not type-check where this type is
+ * required. A cast still does, and no gate stops it.
+ */
+export type CatalogSummaryText = string & { readonly [catalogSummaryTextBrand]: true };
+
+/** The brand's mint: the read boundary bounds the text, so no reader gets the raw string. */
+const catalogSummaryTextSchema = z.string().transform((value) => {
+  // SAFETY: `summarizeBody` bounded and redacted the value, which is what the brand names.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the brand's mint, after the bound
+  return summarizeBody(value, MAX_CATALOG_SUMMARY_TEXT_CHARS) as CatalogSummaryText;
+});
+
+/**
  * One stored descriptor summary. A malformed `title` or `description` is dropped, not fatal:
  * the SQL projection gives JSON `null` for a missing key.
  */
 const catalogSummarySchema = z.object({
   name: z.string().min(1),
-  title: z.string().optional().catch(undefined),
-  description: z.string().optional().catch(undefined),
+  title: catalogSummaryTextSchema.optional().catch(undefined),
+  description: catalogSummaryTextSchema.optional().catch(undefined),
 });
 
 /** A malformed entry becomes `null`, not a gap, so index `i` stays descriptor `offset + i`. */
