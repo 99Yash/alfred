@@ -11,27 +11,35 @@
  * negative back, so the demotion bar is positive sight, never "we couldn't look".
  *
  * The match is identity-keyed, never word-keyed (decision D3): a provider's identity is its
- * domain set, and `isDomainOrSubdomain` on a parsed sender domain, link host, or typed
- * object row is the only match. The word a broadcast repeats is not evidence — a personal
- * project named "render" on Railway stays out of Render's footprint.
+ * set of registrable domains (Public Suffix List, through `tldts`), and `isDomainOrSubdomain`
+ * on a parsed sender domain, link host, or typed object row is the only match. A public
+ * suffix (`co.uk`, `onrender.com`) never enters the set. The word a broadcast repeats is not
+ * evidence — a personal project named "render" on Railway stays out of Render's footprint.
  */
 
 import {
   builtInMCPProvidersOf,
+  CATALOG_SLUGS,
   collectLinkParts,
   credentialProviderOf,
   credentialSatisfies,
   domainSchema,
   extractGmailDocumentBody,
+  getObjectDef,
+  gmailEmailMessagePayloadSchema,
   INTEGRATIONS,
   isCatalogSlug,
   isDomainOrSubdomain,
   isLiveProviderSlug,
+  isObjectStateProvider,
   parseGmailDocumentMetadata,
   parseMailbox,
+  type briefingFootprintVerdictSchema,
+  type CatalogSlug,
   type IntegrationSlug,
 } from "@alfred/contracts";
-import { db } from "@alfred/db";
+import { db, rowsFromExecute, type DbTransaction } from "@alfred/db";
+import { gmailSentMessageSql, gmailSentUnknowableSql } from "@alfred/db/gmail-sent-mail";
 import {
   documents,
   emailTriage,
@@ -41,10 +49,11 @@ import {
 } from "@alfred/db/schemas";
 import {
   proposeReconcileCandidates,
-  readGmailDeliveryFacts,
+  readGmailMailSight,
   reconcileEvidence,
 } from "@alfred/assistant/connections";
 import {
+  builtInEndpointHref,
   builtInProviderForEndpoint,
   listOwnedConnections,
 } from "@alfred/assistant/connections/mcp";
@@ -54,8 +63,14 @@ import {
   parseStoredGmailMessage,
 } from "@alfred/integrations/google";
 import { logger } from "@alfred/logging";
-import { and, desc, eq, gte, ilike, isNull, lte, or, sql } from "drizzle-orm";
-import { gmailHeaderLookup } from "./gmail-reducer";
+import { and, eq, gte, ilike, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { getDomain } from "tldts";
+import { z } from "zod";
+import {
+  gmailHeaderLookup,
+  reduceGmailDocument,
+  type GmailDocumentForReduction,
+} from "./gmail-reducer";
 
 /** How far back the triaged-mail corpus leg looks. "Months of mail", per decision D5. */
 export const FOOTPRINT_LOOKBACK_DAYS = 90;
@@ -76,8 +91,11 @@ export const FOOTPRINT_MIN_CORPUS_THREADS = 1_000;
  */
 export const FOOTPRINT_CORPUS_CONFIRM_CAP = 25;
 
-/** The three states. Only a confident `not-in-footprint` may change a ranking. */
-export type FootprintVerdict = "in-footprint" | "not-in-footprint" | "unknown";
+/**
+ * The three states. Only a confident `not-in-footprint` may change a ranking. The contracts
+ * schema owns the values, so the reader and the briefing carrier cannot drift apart.
+ */
+export type FootprintVerdict = z.infer<typeof briefingFootprintVerdictSchema>;
 
 /**
  * One store leg's answer, each state its own value: a complete read with hits, a complete
@@ -114,7 +132,10 @@ export interface FootprintObjectHit {
   readonly matched: FootprintObjectMatch;
 }
 
-/** A triaged thread whose decoded mail touches the provider's domains without being its own. */
+/**
+ * A stored message of a triaged thread whose decoded mail touches the provider's domains without
+ * being the provider's own.
+ */
 export interface FootprintMailHit {
   readonly documentId: string;
   readonly threadId: string | null;
@@ -122,6 +143,18 @@ export interface FootprintMailHit {
   readonly matchedDomain: string;
   /** A link host on the provider's domains, or a whole-label mention in the decoded text. */
   readonly via: "link" | "mention";
+}
+
+/**
+ * The user's own sent mail in the window, addressed to the provider's domains (ADR-0135 D5
+ * amendment, slice 2; owner call 2026-11-27). The user's own act is durable truth, so it is
+ * positive footprint evidence that holds a broadcast demotion back: the user wrote to the
+ * provider, whatever the triaged corpus never says.
+ */
+export interface FootprintOutboundHit {
+  readonly documentId: string;
+  /** The recipient's domain that matched, in normalized form. */
+  readonly matchedDomain: string;
 }
 
 /** The pure touch question the corpus reader asks of one mail's decoded identities. */
@@ -163,6 +196,236 @@ export function footprintMailTouch(
   return mention === null ? null : { via: "mention", domain: mention };
 }
 
+/** One stored mail header, as the Gmail message keeps it. */
+export interface FootprintMailHeader {
+  readonly name: string;
+  readonly value: string;
+}
+
+/**
+ * The bulk and automation headers that prove a mail is a broadcast from the sender's side
+ * (owner decision 2026-12-01): `List-Id` (RFC 2919), `List-Unsubscribe` (RFC 2369),
+ * `Auto-Submitted` other than `no` (RFC 3834), and `Precedence: bulk` or `list`. Lowercase,
+ * because header names are case-insensitive.
+ */
+export const FOOTPRINT_BULK_HEADER_NAMES = [
+  "list-id",
+  "list-unsubscribe",
+  "auto-submitted",
+  "precedence",
+] as const;
+
+/** Which bulk or automation header proved the broadcast. */
+export type FootprintBroadcastProof = (typeof FOOTPRINT_BULK_HEADER_NAMES)[number];
+
+/** The `Precedence` values that mark mass mail. `junk` is not a broadcast mark here. */
+const BULK_PRECEDENCE_VALUES: ReadonlySet<string> = new Set(["bulk", "list"]);
+
+/**
+ * The first bulk or automation header the mail carries, or null. A header with an empty value
+ * proves nothing. `Auto-Submitted` reads its keyword before any parameter (`auto-generated;
+ * owner-email=…`), and `no` is the RFC 3834 value for mail a person sent.
+ */
+export function footprintBroadcastProof(
+  headers: readonly FootprintMailHeader[],
+): FootprintBroadcastProof | null {
+  for (const header of headers) {
+    const name = header.name.trim().toLowerCase();
+    const value = header.value.trim();
+
+    if (value === "") continue;
+
+    switch (name) {
+      case "list-id":
+      case "list-unsubscribe":
+        return name;
+      case "auto-submitted": {
+        const keyword = value.split(";")[0]?.trim().toLowerCase() ?? "";
+
+        if (keyword !== "" && keyword !== "no") return name;
+
+        break;
+      }
+
+      case "precedence":
+        if (BULK_PRECEDENCE_VALUES.has(value.toLowerCase())) return name;
+
+        break;
+
+      default:
+        break;
+    }
+  }
+
+  return null;
+}
+
+/** The mail facts the broadcast-identity rule reads: the raw From header and the stored headers. */
+export interface FootprintBroadcastMail {
+  /** The raw From header, or null when the caller has none. */
+  readonly from: string | null;
+  /**
+   * The mail's stored headers, or the bulk subset of them. `null` when the store kept none: no
+   * headers is no proof, so the mail is never a broadcast candidate.
+   */
+  readonly headers: readonly FootprintMailHeader[] | null;
+}
+
+/** What one broadcast candidate asks the fold. */
+export interface FootprintBroadcastIdentity {
+  /** The registry slug the sender's registrable domain resolves to, when one does. */
+  readonly slug: IntegrationSlug | null;
+  /**
+   * The provider's identity domains: the sender's registrable domain, then the slug's own
+   * registrable domains. Never a link host: a link names the subject, not the provider.
+   */
+  readonly domains: readonly string[];
+  /** The sender's parsed domain, so the caller can cite who the mail rode in from. */
+  readonly senderDomain: string;
+  /** The bulk or automation header that proved the broadcast. */
+  readonly proof: FootprintBroadcastProof;
+}
+
+/**
+ * The broadcast class (decision D2; owner decisions 2026-11-27 and 2026-12-01). A mail is a
+ * provider broadcast only with sender-side proof: the sender's registrable domain names the
+ * provider, AND the mail carries a bulk or automation header ({@link footprintBroadcastProof}).
+ * A mail without such a header is never a candidate and keeps today's weight, so a person's
+ * first-contact request (`sam@acme.co` linking `acme.co`) is never demoted.
+ *
+ * The provider is the sender's registrable domain, resolved against every registry slug, live
+ * or planned ({@link footprintSlugForDomain}). Links never pick the provider: an incidental
+ * Google link cannot move a Render notice to Gmail. The links of the mail name only the
+ * subject, which the notice resolver reads (`resolveNotices`). No sender list or subject match
+ * enters (decision D3).
+ */
+export function footprintBroadcastIdentity(
+  mail: FootprintBroadcastMail,
+): FootprintBroadcastIdentity | null {
+  const senderDomain = parseMailbox(mail.from)?.domain;
+
+  if (senderDomain === undefined) return null;
+
+  const provider = registrableDomain(senderDomain);
+
+  if (provider === null) return null;
+
+  const proof = footprintBroadcastProof(mail.headers ?? []);
+
+  if (proof === null) return null;
+
+  const slug = footprintSlugForDomain(provider);
+
+  return {
+    slug,
+    domains: footprintDomains([provider, ...(slug === null ? [] : slugIdentityDomains(slug))]),
+    senderDomain,
+    proof,
+  };
+}
+
+/** One stored mail's bulk and automation headers, as {@link readFootprintBroadcastHeaders} reads them. */
+const broadcastHeaderRowSchema = z.object({
+  documentId: z.string(),
+  name: z.string(),
+  value: z.string(),
+});
+
+/**
+ * The bulk and automation headers ({@link FOOTPRINT_BULK_HEADER_NAMES}) of each stored Gmail
+ * mail, read out of the stored raw message's top-level headers in one statement. A mail whose
+ * store kept no such header is absent from the map, which {@link footprintBroadcastIdentity}
+ * reads as no proof. A read fault rejects: the caller keeps every mail's weight.
+ */
+export async function readFootprintBroadcastHeaders(args: {
+  userId: string;
+  documentIds: readonly string[];
+}): Promise<ReadonlyMap<string, readonly FootprintMailHeader[]>> {
+  const out = new Map<string, FootprintMailHeader[]>();
+
+  if (args.documentIds.length === 0) return out;
+
+  const rows = rowsFromExecute(
+    await db().execute(sql`
+      select ${documents.id} as "documentId",
+             header.field ->> 'name' as name,
+             header.field ->> 'value' as value
+        from ${documents}
+        cross join lateral jsonb_path_query(${documents.raw}, 'lax $.payload.headers[*]') as header(field)
+       where ${documents.userId} = ${args.userId}
+         and ${documents.source} = 'gmail'
+         and ${inArray(documents.id, [...args.documentIds])}
+         and jsonb_typeof(header.field -> 'name') = 'string'
+         and jsonb_typeof(header.field -> 'value') = 'string'
+         and lower(header.field ->> 'name') in (${sql.join(
+           FOOTPRINT_BULK_HEADER_NAMES.map((name) => sql`${name}`),
+           sql`, `,
+         )})
+    `),
+    broadcastHeaderRowSchema,
+  );
+
+  for (const row of rows) {
+    out.set(row.documentId, [
+      ...(out.get(row.documentId) ?? []),
+      { name: row.name, value: row.value },
+    ]);
+  }
+
+  return out;
+}
+
+/**
+ * The registrable domain of a host under the Public Suffix List, private section included, or
+ * null for a public suffix itself, an IP, or a string that is not a domain. The private section
+ * matters: `foo.onrender.com` is one customer's app, never Render, and `onrender.com` alone is a
+ * suffix, so it is no identity.
+ */
+function registrableDomain(host: string): string | null {
+  const parsed = domainSchema.safeParse(host);
+
+  if (!parsed.success) return null;
+
+  const domain = getDomain(parsed.data, { allowPrivateDomains: true });
+
+  if (domain === null) return null;
+
+  const normalized = domainSchema.safeParse(domain);
+
+  return normalized.success ? normalized.data : null;
+}
+
+/**
+ * The registrable domains a catalog slug declares, from every registry fact that names one: a
+ * live entry's `domain`, the object-state definition's `domains` (Railway's `railway.app` and
+ * `railway.com`), and the host of each built-in MCP endpoint (`mcp.notion.com`). Each reduces to
+ * its registrable domain, so `mail.google.com` is `google.com`.
+ */
+function slugIdentityDomains(slug: CatalogSlug): readonly string[] {
+  const entry = INTEGRATIONS[slug];
+  const hosts: string[] = [];
+
+  if (entry.status === "live") hosts.push(entry.domain);
+
+  if (isObjectStateProvider(slug)) hosts.push(...getObjectDef(slug).domains);
+
+  for (const builtIn of builtInMCPProvidersOf(slug)) {
+    hosts.push(new URL(builtInEndpointHref(builtIn)).hostname);
+  }
+
+  return footprintDomains(hosts);
+}
+
+/**
+ * The registry slug a registrable domain names, first in registry order, across every catalog
+ * slug — live or planned — so a Railway advisory finds a ready Railway MCP connection. The test
+ * is equality of registrable domains: a subdomain never stands for its parent, and a parent never
+ * stands for one of its subdomains.
+ */
+function footprintSlugForDomain(provider: string): CatalogSlug | null {
+  return CATALOG_SLUGS.find((slug) => slugIdentityDomains(slug).includes(provider)) ?? null;
+}
+
 /** The corpus leg of one query: what the reader could actually see, not what exists. */
 export type FootprintCorpusLeg =
   | {
@@ -172,13 +435,30 @@ export type FootprintCorpusLeg =
       readonly threadsRead: number;
       /** Triaged threads in the window with no stored mail. A positive count holds the negative. */
       readonly unreadMail: number;
-      /** Prefilter nominations. The confirm cap bounds the parses, never this count. */
+      /**
+       * Prefilter nominations: stored messages of the window's triaged threads, every message of
+       * each thread, not only its latest. The confirm cap bounds the parses, never this count.
+       */
       readonly nominated: number;
       /** Nominated mails actually parsed and checked against the domains. */
       readonly mailsChecked: number;
-      /** Gmail recorded an unrepaired history gap; a gapped window backs no negative. */
+      /** The window's Gmail sight is not proven (`readGmailSightProven`); it backs no negative. */
       readonly historyGapped: boolean;
       readonly hits: readonly FootprintMailHit[];
+      /**
+       * Sent mail in the window whose stored recipients name a query domain, before the typed
+       * parse. The confirm cap bounds the parses, never this count.
+       */
+      readonly outboundNominated: number;
+      /** Nominated sent mails actually parsed and checked against the domains. */
+      readonly outboundChecked: number;
+      /**
+       * Gmail documents in the window whose stored labels cannot say sent or not: metadata with
+       * no array `labelIds`. A positive count holds the negative, because the user's own act
+       * would be invisible to the outbound leg (decision D5 amendment, slice 2).
+       */
+      readonly outboundUnidentifiable: number;
+      readonly outboundHits: readonly FootprintOutboundHit[];
     }
   | { readonly status: "skipped"; readonly reason: "named-scope" | "no-domains" }
   | { readonly status: "unreadable" };
@@ -188,6 +468,7 @@ export type FootprintEvidence =
   | { readonly store: "connection"; readonly hit: FootprintConnectionHit }
   | { readonly store: "object"; readonly hit: FootprintObjectHit }
   | { readonly store: "mail"; readonly hit: FootprintMailHit }
+  | { readonly store: "outbound"; readonly hit: FootprintOutboundHit }
   | {
       readonly store: "corpus";
       readonly threadsRead: number;
@@ -195,6 +476,10 @@ export type FootprintEvidence =
       readonly nominated: number;
       readonly mailsChecked: number;
       readonly lookbackDays: number;
+      /** The outbound leg's coverage: the negative also stands on the user's own sent mail. */
+      readonly outboundNominated: number;
+      readonly outboundChecked: number;
+      readonly outboundUnidentifiable: number;
     };
 
 /** What one projection query asks about (decision D3). */
@@ -246,25 +531,22 @@ export interface FootprintNotice {
   readonly sender: string | null;
 }
 
-/** Parse, lowercase, drop a trailing dot, and keep only valid domains, in first-seen order. */
+/**
+ * Each domain reduced to its registrable domain ({@link registrableDomain}), in first-seen
+ * order, deduplicated. A public suffix, an IP, or an invalid entry drops out, so the set never
+ * admits every sender under `co.uk`, and the broadcast-sender rule never discards a customer's
+ * mail as the provider's own.
+ */
 function footprintDomains(domains: readonly string[]): readonly string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
+  return [
+    ...new Set(
+      domains.flatMap((raw) => {
+        const domain = registrableDomain(raw);
 
-  for (const raw of domains) {
-    const parsed = domainSchema.safeParse(raw);
-
-    if (!parsed.success) continue;
-
-    const domain = parsed.data;
-
-    if (seen.has(domain)) continue;
-
-    seen.add(domain);
-    out.push(domain);
-  }
-
-  return out;
+        return domain === null ? [] : [domain];
+      }),
+    ),
+  ];
 }
 
 /** The first query domain that covers `host`, or null. Both sides normalized. */
@@ -384,6 +666,14 @@ export function foldFootprint(query: FootprintQuery, sight: FootprintSight): Foo
     unreadable = true;
   }
 
+  // The user's own act: sent mail to the provider's domains is durable truth, so it is a
+  // positive on its own, ahead of any negative (decision D5 amendment, slice 2).
+  if (sight.corpus.status === "read" && sight.corpus.outboundHits.length > 0) {
+    for (const hit of sight.corpus.outboundHits) evidence.push({ store: "outbound", hit });
+  } else if (sight.corpus.status === "unreadable") {
+    unreadable = true;
+  }
+
   if (evidence.length > 0) return { verdict: "in-footprint", evidence };
 
   // The negative needs every leg readable: a faulted leg is a store the fold could not ask.
@@ -407,6 +697,17 @@ export function foldFootprint(query: FootprintQuery, sight: FootprintSight): Foo
 
   if (corpus.mailsChecked !== corpus.nominated) return { verdict: "unknown", evidence: [] };
 
+  // The outbound leg's own blindness and coverage (decision D5 amendment, slice 2): a window
+  // whose stored labels cannot say sent or not, a nomination past the cap, or a nomination the
+  // parse never reached, each hides the user's own act from the fold, so the negative waits.
+  if (corpus.outboundUnidentifiable > 0) return { verdict: "unknown", evidence: [] };
+
+  if (corpus.outboundNominated > FOOTPRINT_CORPUS_CONFIRM_CAP)
+    return { verdict: "unknown", evidence: [] };
+
+  if (corpus.outboundChecked !== corpus.outboundNominated)
+    return { verdict: "unknown", evidence: [] };
+
   return {
     verdict: "not-in-footprint",
     evidence: [
@@ -417,15 +718,26 @@ export function foldFootprint(query: FootprintQuery, sight: FootprintSight): Foo
         nominated: corpus.nominated,
         mailsChecked: corpus.mailsChecked,
         lookbackDays: corpus.lookbackDays,
+        outboundNominated: corpus.outboundNominated,
+        outboundChecked: corpus.outboundChecked,
+        outboundUnidentifiable: corpus.outboundUnidentifiable,
       },
     ],
   };
 }
 
+/** One ask of a batched read: the caller's key, the query, and the notice when it holds one. */
+export interface FootprintAsk {
+  /** The caller's own key for the answer, such as the broadcast's document id. */
+  readonly key: string;
+  readonly query: FootprintQuery;
+  /** The broadcast mail itself, when the caller holds it. Its named keys resolve the scope. */
+  readonly notice?: FootprintNotice;
+}
+
 /**
- * Reads the sight from the live stores and folds it. Every leg degrades on its own: a read
- * fault marks the leg unreadable, which holds the negative verdict back instead of ever
- * producing an unbacked absence proof.
+ * Reads the sight of one query from the live stores and folds it. A thin form of
+ * {@link readFootprints} for a caller with one question.
  */
 export async function readFootprint(args: {
   userId: string;
@@ -436,94 +748,170 @@ export async function readFootprint(args: {
   notice?: FootprintNotice;
   abortSignal?: AbortSignal;
 }): Promise<FootprintAnswer> {
-  const { userId } = args;
+  const key = "query";
+
+  const answers = await readFootprints({
+    userId: args.userId,
+    asks: [
+      { key, query: args.query, ...(args.notice === undefined ? {} : { notice: args.notice }) },
+    ],
+    ...(args.at === undefined ? {} : { at: args.at }),
+    ...(args.abortSignal === undefined ? {} : { abortSignal: args.abortSignal }),
+  });
+
+  return answers.get(key) ?? { verdict: "unknown", evidence: [] };
+}
+
+/**
+ * Reads the sight of many queries from the live stores and folds each one. Each store is read
+ * once for the whole set, never once per query (no query in a loop), and the corpus legs share
+ * one snapshot. Every leg degrades on its own: a read fault marks the leg unreadable, which
+ * holds the negative verdict back instead of ever producing an unbacked absence proof. An abort
+ * rejects the whole read, so a cancelled caller never receives a partial sight.
+ */
+export async function readFootprints(args: {
+  userId: string;
+  asks: readonly FootprintAsk[];
+  /** The read instant; the corpus window ends here. Defaults to now. */
+  at?: Date;
+  abortSignal?: AbortSignal;
+}): Promise<ReadonlyMap<string, FootprintAnswer>> {
+  const { userId, abortSignal } = args;
   const at = args.at ?? new Date();
 
-  // The identity is the broadcast's own domains plus the registry entry's domain when the
-  // slug is known (decision D3): the reader never trusts caller input alone.
-  const domains = footprintDomains([
-    ...args.query.domains,
-    ...(args.query.slug !== null && isLiveProviderSlug(args.query.slug)
-      ? [INTEGRATIONS[args.query.slug].domain]
-      : []),
-  ]);
+  abortSignal?.throwIfAborted();
 
-  const notice = args.notice
-    ? await resolveNotice(userId, args.notice, args.abortSignal)
-    : { namedKeys: [] as readonly string[], hits: [] as readonly FootprintObjectHit[] };
+  const notices = await resolveNotices(userId, args.asks, abortSignal);
 
-  const namedKeys = [...new Set([...(args.query.namedKeys ?? []), ...notice.namedKeys])];
+  // The identity is the caller's domains plus the slug's own registry domains, live or planned,
+  // each reduced to its registrable domain (decision D3): the reader never trusts caller input
+  // alone, and no public suffix enters.
+  const prepared = args.asks.map((ask) => {
+    const domains = footprintDomains([
+      ...ask.query.domains,
+      ...(ask.query.slug !== null && isCatalogSlug(ask.query.slug)
+        ? slugIdentityDomains(ask.query.slug)
+        : []),
+    ]);
 
-  const query: FootprintQuery = { slug: args.query.slug, domains, namedKeys };
+    const notice = notices.get(ask.key) ?? NO_NOTICE;
+    const namedKeys = [...new Set([...(ask.query.namedKeys ?? []), ...notice.namedKeys])];
+    const query: FootprintQuery = { slug: ask.query.slug, domains, namedKeys };
 
-  const connections = await readConnections(userId, query);
-  const objects = await readFootprintObjects(userId, query, domains);
-  const corpus = await readCorpus(userId, domains, at, namedKeys);
+    return { key: ask.key, query, notice };
+  });
 
-  const sight: FootprintSight = {
-    connections,
-    objects:
-      notice.hits.length > 0
-        ? {
-            status: "hit",
-            hits: [...(objects.status === "hit" ? objects.hits : []), ...notice.hits],
-          }
-        : objects,
-    // A named-scope query never reads the corpus: the fold answers at the named
-    // granularity, so a provider-wide corpus sight decides nothing.
-    corpus: namedKeys.length > 0 ? { status: "skipped", reason: "named-scope" } : corpus,
-  };
+  const queries = prepared.map((item) => item.query);
 
-  return foldFootprint({ slug: query.slug, domains, namedKeys }, sight);
+  abortSignal?.throwIfAborted();
+
+  const connections = await readConnections(userId, queries);
+
+  abortSignal?.throwIfAborted();
+
+  const objects = await readFootprintObjects(userId, queries);
+
+  abortSignal?.throwIfAborted();
+
+  const corpus = await readCorpus(userId, queries, at, abortSignal);
+
+  // A leg that caught the abort reads as unreadable; the rejection keeps that from reaching
+  // the caller as a sight.
+  abortSignal?.throwIfAborted();
+
+  const answers = new Map<string, FootprintAnswer>();
+
+  for (const { key, query, notice } of prepared) {
+    const objectLeg = objects.get(query) ?? UNREADABLE_LEG;
+
+    const sight: FootprintSight = {
+      connections: connections.get(query) ?? UNREADABLE_LEG,
+      objects:
+        notice.hits.length > 0
+          ? {
+              status: "hit",
+              hits: [...(objectLeg.status === "hit" ? objectLeg.hits : []), ...notice.hits],
+            }
+          : objectLeg,
+      corpus: corpus.get(query) ?? { status: "unreadable" },
+    };
+
+    answers.set(key, foldFootprint(query, sight));
+  }
+
+  return answers;
 }
+
+const UNREADABLE_LEG = { status: "unreadable" } as const;
+
+const NO_NOTICE: ResolvedNotice = { namedKeys: [], hits: [] };
 
 async function readConnections(
   userId: string,
-  query: FootprintQuery,
-): Promise<FootprintLeg<FootprintConnectionHit>> {
-  if (query.slug === null) return { status: "empty" };
-
-  const slug = query.slug;
-  const hits: FootprintConnectionHit[] = [];
+  queries: readonly FootprintQuery[],
+): Promise<ReadonlyMap<FootprintQuery, FootprintLeg<FootprintConnectionHit>>> {
+  const out = new Map<FootprintQuery, FootprintLeg<FootprintConnectionHit>>();
+  const slugs = [...new Set(queries.flatMap((query) => (query.slug === null ? [] : [query.slug])))];
 
   try {
-    // A live provider holds a credential row. A connected credential is durable truth.
-    if (isLiveProviderSlug(slug)) {
-      const entry = INTEGRATIONS[slug];
+    // A live provider holds a credential row. A connected credential is durable truth. One
+    // read for every live slug of the set.
+    const providers = [...new Set(slugs.filter(isLiveProviderSlug).map(credentialProviderOf))];
 
-      const rows = await db()
-        .select({
-          status: integrationCredentials.status,
-          scopes: integrationCredentials.scopes,
-          installationId: integrationCredentials.installationId,
-          accountLabel: integrationCredentials.accountLabel,
-        })
-        .from(integrationCredentials)
-        .where(
-          and(
-            eq(integrationCredentials.userId, userId),
-            eq(integrationCredentials.provider, credentialProviderOf(slug)),
-          ),
-        );
-
-      for (const row of rows) {
-        if (credentialSatisfies(entry.credential, row)) {
-          hits.push({ slug, account: row.accountLabel, via: "credential" });
-        }
-      }
-    }
+    const credentials =
+      providers.length > 0
+        ? await db()
+            .select({
+              provider: integrationCredentials.provider,
+              status: integrationCredentials.status,
+              scopes: integrationCredentials.scopes,
+              installationId: integrationCredentials.installationId,
+              accountLabel: integrationCredentials.accountLabel,
+            })
+            .from(integrationCredentials)
+            .where(
+              and(
+                eq(integrationCredentials.userId, userId),
+                inArray(integrationCredentials.provider, providers),
+              ),
+            )
+        : [];
 
     // A connection endpoint is evidence too (decision D3): a ready MCP connection to the
     // provider counts, which is the only connection a planned provider such as Railway has.
-    // The readiness test is the verified-pull reader's own: status ready, endpoint owned by
-    // the provider's built-in.
-    if (isCatalogSlug(slug)) {
-      const builtIns = builtInMCPProvidersOf(slug);
+    const needsMcp = slugs.some(
+      (slug) => isCatalogSlug(slug) && builtInMCPProvidersOf(slug).length > 0,
+    );
 
-      if (builtIns.length > 0) {
-        const owned = await listOwnedConnections(userId);
+    const owned = needsMcp ? await listOwnedConnections(userId) : [];
 
-        for (const connection of owned) {
+    for (const query of queries) {
+      const slug = query.slug;
+
+      if (slug === null) {
+        out.set(query, { status: "empty" });
+        continue;
+      }
+
+      const hits: FootprintConnectionHit[] = [];
+
+      if (isLiveProviderSlug(slug)) {
+        const entry = INTEGRATIONS[slug];
+        const provider = credentialProviderOf(slug);
+
+        for (const row of credentials) {
+          if (row.provider === provider && credentialSatisfies(entry.credential, row)) {
+            hits.push({ slug, account: row.accountLabel, via: "credential" });
+          }
+        }
+      }
+
+      // The readiness test is the verified-pull reader's own: status ready, endpoint owned by
+      // the provider's built-in.
+      if (isCatalogSlug(slug)) {
+        const builtIns = builtInMCPProvidersOf(slug);
+
+        for (const connection of builtIns.length > 0 ? owned : []) {
           const provider = builtInProviderForEndpoint(connection.server.endpointUrl);
 
           if (
@@ -535,13 +923,15 @@ async function readConnections(
           }
         }
       }
+
+      out.set(query, hits.length > 0 ? { status: "hit", hits } : { status: "empty" });
     }
 
-    return { status: hits.length > 0 ? "hit" : "empty", hits };
+    return out;
   } catch (err) {
-    logger.warn({ err, slug }, "footprint: the connection leg could not be read");
+    logger.warn({ err, slugs }, "footprint: the connection leg could not be read");
 
-    return { status: "unreadable" };
+    return new Map(queries.map((query) => [query, UNREADABLE_LEG]));
   }
 }
 
@@ -574,12 +964,21 @@ export function admitsFootprintObject(args: {
 
 async function readFootprintObjects(
   userId: string,
-  query: FootprintQuery,
-  domains: readonly string[],
-): Promise<FootprintLeg<FootprintObjectHit>> {
-  if (query.slug === null && domains.length === 0) return { status: "empty" };
+  queries: readonly FootprintQuery[],
+): Promise<ReadonlyMap<FootprintQuery, FootprintLeg<FootprintObjectHit>>> {
+  const out = new Map<FootprintQuery, FootprintLeg<FootprintObjectHit>>();
+  const slugs = [...new Set(queries.flatMap((query) => (query.slug === null ? [] : [query.slug])))];
+  const domains = [...new Set(queries.flatMap((query) => query.domains))];
+
+  if (slugs.length === 0 && domains.length === 0) {
+    for (const query of queries) out.set(query, { status: "empty" });
+
+    return out;
+  }
 
   try {
+    // One read per table for the whole set: the union of every query's slugs and domains.
+    // The `ILIKE` rows are a prefilter; the admission rule decides per query below.
     const direct = await db()
       .select({
         objectId: integrationObjects.id,
@@ -596,7 +995,7 @@ async function readFootprintObjects(
           eq(integrationObjects.userId, userId),
           isNull(integrationObjects.validUntil),
           or(
-            query.slug === null ? undefined : eq(integrationObjects.provider, query.slug),
+            slugs.length > 0 ? inArray(integrationObjects.provider, slugs) : undefined,
             ...domains.map((domain) => ilike(integrationObjects.url, `%${domain}%`)),
           ),
         ),
@@ -620,101 +1019,144 @@ async function readFootprintObjects(
           eq(integrationObjectKeys.userId, userId),
           isNull(integrationObjects.validUntil),
           or(
-            query.slug === null ? undefined : eq(integrationObjectKeys.provider, query.slug),
+            slugs.length > 0 ? inArray(integrationObjectKeys.provider, slugs) : undefined,
             ...domains.map((domain) => ilike(integrationObjectKeys.keyValue, `%${domain}%`)),
           ),
         ),
       );
 
-    // One admission and citation path for both queries. The `ILIKE` rows are a prefilter;
-    // the admission rule decides. The first citation stands.
-    const byObject = new Map<string, FootprintObjectHit>();
+    for (const query of queries) {
+      if (query.slug === null && query.domains.length === 0) {
+        out.set(query, { status: "empty" });
+        continue;
+      }
 
-    for (const row of [...direct, ...keyed]) {
-      if (byObject.has(row.objectId)) continue;
+      // One admission and citation path for both reads. The first citation stands.
+      const byObject = new Map<string, FootprintObjectHit>();
 
-      const matched = admitsFootprintObject({
-        slug: query.slug,
-        domains,
-        row: { provider: row.provider, identity: row.identity, url: row.url },
-      });
+      for (const row of [...direct, ...keyed]) {
+        if (byObject.has(row.objectId)) continue;
 
-      if (matched === null) continue;
+        const matched = admitsFootprintObject({
+          slug: query.slug,
+          domains: query.domains,
+          row: { provider: row.provider, identity: row.identity, url: row.url },
+        });
 
-      byObject.set(row.objectId, {
-        objectId: row.objectId,
-        provider: row.provider,
-        kind: row.kind,
-        title: row.title,
-        url: row.url,
-        matched,
-      });
+        if (matched === null) continue;
+
+        byObject.set(row.objectId, {
+          objectId: row.objectId,
+          provider: row.provider,
+          kind: row.kind,
+          title: row.title,
+          url: row.url,
+          matched,
+        });
+      }
+
+      out.set(
+        query,
+        byObject.size > 0 ? { status: "hit", hits: [...byObject.values()] } : { status: "empty" },
+      );
     }
 
-    return { status: byObject.size > 0 ? "hit" : "empty", hits: [...byObject.values()] };
+    return out;
   } catch (err) {
     logger.warn({ err }, "footprint: the object leg could not be read");
 
-    return { status: "unreadable" };
+    return new Map(queries.map((query) => [query, UNREADABLE_LEG]));
   }
 }
 
+/** A notice's named keys and the owned objects they resolve to. */
+interface ResolvedNotice {
+  /**
+   * What the notice names: the adapters' explicit keys, then the id values of each provider link
+   * the identity probe holds. Non-empty means the notice names one thing, so the fold answers at
+   * that granularity and never falls through to the provider-wide answer.
+   */
+  readonly namedKeys: readonly string[];
+  readonly hits: readonly FootprintObjectHit[];
+}
+
 /**
- * The notice's named keys and the owned objects they resolve to. The matching is the triage
+ * Each notice's named keys and the owned objects they resolve to. The matching is the triage
  * step's own mail-to-object resolver (`object-links.ts`): the same propose-and-resolve pair
- * the `about` observation runs, read-only, so the footprint never re-derives it. Keys that
- * resolve to nothing are the honest answer: the notice named a thing and no owned object
- * answered, which the fold reads as unknown, never a negative.
+ * the `about` observation runs, read-only, so the footprint never re-derives it. One resolve
+ * call covers every notice of the set.
+ *
+ * Named scope (owner decision 2026-12-01): a notice names a thing when the adapters propose a
+ * key OR the identity probe holds a provider link. A Railway deployment link proposes no key
+ * (`railway-adapter.ts` proposes nothing from text); it names its deployment only through the
+ * probe. Either way the notice is scoped, so an inconclusive resolution — nothing resolved, or a
+ * resolve that faulted — is `unknown` in the fold, never the provider-wide answer and never a
+ * negative.
  */
-async function resolveNotice(
+async function resolveNotices(
   userId: string,
-  notice: FootprintNotice,
+  asks: readonly FootprintAsk[],
   abortSignal?: AbortSignal,
-): Promise<{ namedKeys: readonly string[]; hits: readonly FootprintObjectHit[] }> {
-  const candidates = proposeReconcileCandidates(
-    {
-      id: `footprint:notice:${userId}`,
-      text: { subject: notice.subject ?? "", content: notice.content },
-    },
-    { reading: "about", sender: notice.sender },
-  );
+): Promise<ReadonlyMap<string, ResolvedNotice>> {
+  const proposals = asks.flatMap((ask) => {
+    if (ask.notice === undefined) return [];
 
-  if (candidates === null) return { namedKeys: [], hits: [] };
+    const candidates = proposeReconcileCandidates(
+      {
+        id: `footprint:notice:${ask.key}`,
+        text: { subject: ask.notice.subject ?? "", content: ask.notice.content },
+      },
+      { reading: "about", sender: ask.notice.sender },
+    );
 
-  const namedKeys = candidates.keys.map((key) => key.keyValue);
+    return candidates === null ? [] : [{ key: ask.key, candidates }];
+  });
+
+  const out = new Map<string, ResolvedNotice>();
+
+  if (proposals.length === 0) return out;
+
+  let resolved: Awaited<ReturnType<typeof reconcileEvidence>> | null = null;
 
   try {
-    const resolved =
-      (
-        await reconcileEvidence({
-          userId,
-          subjects: [candidates],
-          ...(abortSignal === undefined ? {} : { abortSignal }),
-        })
-      ).get(candidates.id) ?? [];
+    resolved = await reconcileEvidence({
+      userId,
+      subjects: proposals.map((proposal) => proposal.candidates),
+      ...(abortSignal === undefined ? {} : { abortSignal }),
+    });
+  } catch (err) {
+    // A fault leaves every scoped notice unresolved, which the fold reads as unknown.
+    logger.warn({ err }, "footprint: the notice keys could not be resolved");
+  }
 
-    return {
-      namedKeys,
-      hits: resolved.map(({ key, state }) => ({
+  for (const { key, candidates } of proposals) {
+    const states = resolved?.get(candidates.id) ?? [];
+
+    const probeValues = (candidates.probe?.references ?? []).flatMap((reference) => [
+      ...reference.labeled.map(({ value }) => value),
+      ...reference.strong,
+    ]);
+
+    out.set(key, {
+      namedKeys: [
+        ...new Set([...candidates.keys.map((candidate) => candidate.keyValue), ...probeValues]),
+      ],
+      hits: states.map(({ key: matchedKey, state }) => ({
         objectId: state.objectId,
         provider: state.provider,
         kind: state.kind,
         title: state.title,
         url: state.url,
-        matched: { via: "named-key" as const, value: key.keyValue },
+        matched: { via: "named-key" as const, value: matchedKey.keyValue },
       })),
-    };
-  } catch (err) {
-    logger.warn({ err }, "footprint: the notice keys could not be resolved");
-
-    return { namedKeys, hits: [] };
+    });
   }
+
+  return out;
 }
 
 /** One nominated triage row: the stored mail the confirm step parses in full. */
 interface NominatedMail {
-  readonly documentId: string | null;
-  readonly threadId: string | null;
   readonly title: string | null;
   readonly content: string;
   readonly raw: unknown;
@@ -744,8 +1186,8 @@ function storedMailTouch(
         subject: mail.title,
       });
 
-  // `extractMessageContent` strips tags, which drops anchor hrefs. The full HTML part keeps
-  // them, and `collectLinkParts` reads a link out of an href, so the target survives.
+  // `extractMessageContent` keeps only each anchor's origin. The full HTML part keeps the whole
+  // href, and `collectLinkParts` reads a link out of an href, so the full target survives.
   const html = message ? extractMessageHtml(message) : null;
 
   const hostText = [body, html].filter((part): part is string => part !== null && part !== "");
@@ -760,20 +1202,102 @@ function storedMailTouch(
   );
 }
 
+/** One row of a batched nomination: the ask it answers, the ask's full count, and one mail. */
+const nominationRowSchema = z.object({
+  ask: z.number().int().nonnegative(),
+  nominated: z.number().int().nonnegative(),
+  documentId: z.string(),
+  threadId: z.string().nullable(),
+});
+
+type NominatedRow = z.output<typeof nominationRowSchema>;
+
+/** The per-ask nomination totals and the capped mails each ask confirms. */
+interface Nominations {
+  readonly count: ReadonlyMap<number, number>;
+  readonly mails: ReadonlyMap<number, readonly NominatedRow[]>;
+}
+
+function nominationsOf(rows: readonly NominatedRow[]): Nominations {
+  const count = new Map<number, number>();
+  const mails = new Map<number, NominatedRow[]>();
+
+  for (const row of rows) {
+    count.set(row.ask, row.nominated);
+    mails.set(row.ask, [...(mails.get(row.ask) ?? []), row]);
+  }
+
+  return { count, mails };
+}
+
+/** The distinct document ids of every ask's capped nominations. */
+function nominatedDocumentIds(nominations: Nominations): string[] {
+  return [
+    ...new Set(
+      [...nominations.mails.values()].flatMap((rows) => rows.map((row) => row.documentId)),
+    ),
+  ];
+}
+
+/**
+ * The `(ask, pattern)` rows that drive a batched nomination: one row per query domain, so a
+ * single statement answers every ask of the set. The patterns are a substring prefilter; the
+ * typed parse decides.
+ */
+function askPatterns(asked: readonly FootprintQuery[]): SQL {
+  return sql.join(
+    asked.flatMap((query, index) =>
+      query.domains.map((domain) => sql`(${index}::int, ${`%${domain}%`}::text)`),
+    ),
+    sql`, `,
+  );
+}
+
+/**
+ * Whether the Gmail sight of the lookback window is proven, read inside the corpus snapshot.
+ * This is the single coverage call site of the projection: `not-in-footprint` requires proven
+ * sight over the whole window (owner decision 2026-12-01), and nothing else in the reader decides
+ * coverage. Every Gmail credential of the user must hold proven sight since `windowStart`; a user
+ * with no Gmail credential has no sight. A read that faults fails the snapshot, so the leg is
+ * unreadable and the verdict stays unknown.
+ */
+async function readGmailSightProven(
+  tx: DbTransaction,
+  userId: string,
+  windowStart: Date,
+  at: Date,
+): Promise<boolean> {
+  const sight = await readGmailMailSight({ userId, since: windowStart, now: at, runner: tx });
+
+  if (sight.size === 0) return false;
+
+  return [...sight.values()].every((credential) => credential.sighted);
+}
+
 async function readCorpus(
   userId: string,
-  domains: readonly string[],
+  queries: readonly FootprintQuery[],
   at: Date,
-  namedKeys: readonly string[],
-): Promise<FootprintCorpusLeg> {
+  abortSignal?: AbortSignal,
+): Promise<ReadonlyMap<FootprintQuery, FootprintCorpusLeg>> {
   const lookbackDays = FOOTPRINT_LOOKBACK_DAYS;
   const windowStart = new Date(at.getTime() - lookbackDays * 24 * 60 * 60 * 1000);
+  const out = new Map<FootprintQuery, FootprintCorpusLeg>();
+  const asked: FootprintQuery[] = [];
 
-  // A named-scope query never searches the corpus: the fold answers at the named
-  // granularity, so the provider-wide corpus sight decides nothing.
-  if (namedKeys.length > 0) return { status: "skipped", reason: "named-scope" };
+  for (const query of queries) {
+    // A named-scope query never searches the corpus: the fold answers at the named
+    // granularity, so the provider-wide corpus sight decides nothing.
+    if ((query.namedKeys ?? []).length > 0) {
+      out.set(query, { status: "skipped", reason: "named-scope" });
+    } else if (query.domains.length === 0) {
+      out.set(query, { status: "skipped", reason: "no-domains" });
+    } else {
+      asked.push(query);
+    }
+  }
 
-  if (domains.length === 0) return { status: "skipped", reason: "no-domains" };
+  if (asked.length === 0) return out;
 
   // The window closes at the read instant on both ends: a message classified after `at` is
   // outside the sight the verdict answers for.
@@ -783,106 +1307,303 @@ async function readCorpus(
     lte(emailTriage.classifiedAt, at),
   );
 
-  // A substring scan only nominates candidates; the stored-message parse and the typed
-  // domain match decide, so a word lookalike (`render.commerce.io`) matches nothing.
-  const nominatedWhere = and(
-    windowWhere,
-    or(...domains.map((domain) => sql`${documents.content} ilike ${`%${domain}%`}`)),
-  );
+  // The outbound window's time base is the mail's own written time, with the store's arrival
+  // time as the fallback: the user's act is when they wrote it, and a Gmail history backfill
+  // carries old sent mail in late. The corpus leg's triage rows keep `classifiedAt`.
+  const writtenAtSql = sql`coalesce(${documents.authoredAt}, ${documents.ingestedAt})`;
+
+  const windowDocumentSql = sql`${documents.userId} = ${userId}
+    and ${documents.source} = 'gmail'
+    and ${writtenAtSql} >= ${windowStart}
+    and ${writtenAtSql} <= ${at}`;
 
   try {
-    // Gmail records unrepaired history gaps; a window over a gap-ridden corpus does not
-    // back a confident negative, and a gap read that faults counts as gapped.
-    let historyGapped = false;
+    // One snapshot for every corpus read (`REPEATABLE READ`, read-only): the gap check, the
+    // counts, and the nomination scans see the same rows, so no write between two statements
+    // can make both a count and a search report zero for the same mail.
+    const sight = await db().transaction(
+      async (tx) => {
+        // The one coverage call site: a window whose Gmail sight is not proven backs no
+        // negative (see `readGmailSightProven`).
+        const historyGapped = !(await readGmailSightProven(tx, userId, windowStart, at));
 
-    try {
-      const delivery = await readGmailDeliveryFacts(userId);
+        abortSignal?.throwIfAborted();
 
-      historyGapped = [...delivery.values()].some((facts) => facts.coverageGap);
-    } catch (err) {
-      logger.warn({ err }, "footprint: the gmail delivery facts could not be read");
-      historyGapped = true;
-    }
+        // Triaged threads in the window, and those whose mail is stored, in one statement.
+        const [window] = await tx
+          .select({
+            triage: sql<number>`count(*)::int`,
+            mail: sql<number>`count(${documents.id})::int`,
+          })
+          .from(emailTriage)
+          .leftJoin(documents, eq(documents.id, emailTriage.documentId))
+          .where(windowWhere);
 
-    // One snapshot: the counts and the nomination scan read the same rows, so the corpus
-    // evidence never pairs a count from before a write with a search from after it.
-    const { triageRows, mailRows, nominatedCount, rows } = await db().transaction(async (tx) => {
-      const [triage] = await tx
-        .select({ rows: sql<number>`count(*)::int` })
-        .from(emailTriage)
-        .where(windowWhere);
+        // Gmail documents in the window whose stored labels cannot say sent or not
+        // (`gmailSentUnknowableSql`). The user's act would be invisible to the outbound leg
+        // (decision D5 amendment, slice 2).
+        const [unidentifiable] = await tx
+          .select({ rows: sql<number>`count(*)::int` })
+          .from(documents)
+          .where(sql`${windowDocumentSql} and ${gmailSentUnknowableSql()}`);
 
-      const [mail] = await tx
-        .select({ rows: sql<number>`count(*)::int` })
-        .from(emailTriage)
-        .innerJoin(documents, eq(documents.id, emailTriage.documentId))
-        .where(windowWhere);
+        abortSignal?.throwIfAborted();
 
-      const [nominated] = await tx
-        .select({ rows: sql<number>`count(*)::int` })
-        .from(emailTriage)
-        .innerJoin(documents, eq(documents.id, emailTriage.documentId))
-        .where(nominatedWhere);
+        // The stored messages of the window's triaged threads that mention a query domain, per
+        // ask, with each ask's full count and its newest confirm-cap rows. The search reads every
+        // stored message of each thread — the triage pointer and every message written in the
+        // window — never only the latest classified one, so an earlier handoff link still counts
+        // after a plain "thanks" moved the pointer. The pointer row stays in, so the search
+        // covers every row the thread count read. A substring scan only nominates; the
+        // stored-message parse and the typed domain match decide, so a word lookalike
+        // (`render.commerce.io`) matches nothing.
+        const corpusNominations = nominationsOf(
+          rowsFromExecute(
+            await tx.execute(sql`
+              with asks(ask, pattern) as (values ${askPatterns(asked)}),
+              nominated as (
+                select distinct asks.ask,
+                       ${emailTriage.sourceThreadId} as thread_id,
+                       ${documents.id} as document_id,
+                       ${writtenAtSql} as written_at
+                  from asks
+                  cross join ${emailTriage}
+                  join ${documents}
+                    on ${documents.userId} = ${emailTriage.userId}
+                   and ${documents.source} = 'gmail'
+                   and ${documents.sourceThreadId} = ${emailTriage.sourceThreadId}
+                 where ${windowWhere}
+                   and (${documents.id} = ${emailTriage.documentId} or (${windowDocumentSql}))
+                   and ${documents.content} ilike asks.pattern
+              ),
+              ranked as (
+                select ask, document_id, thread_id,
+                       count(*) over (partition by ask)::int as nominated,
+                       row_number() over (partition by ask order by written_at desc, document_id) as rank
+                  from nominated
+              )
+              select ask, nominated, document_id as "documentId", thread_id as "threadId"
+                from ranked
+               where rank <= ${FOOTPRINT_CORPUS_CONFIRM_CAP}
+            `),
+            nominationRowSchema,
+          ),
+        );
 
-      const scan =
-        (nominated?.rows ?? 0) > 0
-          ? await tx
-              .select({
-                documentId: emailTriage.documentId,
-                threadId: emailTriage.sourceThreadId,
-                title: documents.title,
-                content: documents.content,
-                raw: documents.raw,
-                metadata: documents.metadata,
-              })
-              .from(emailTriage)
-              .innerJoin(documents, eq(documents.id, emailTriage.documentId))
-              .where(nominatedWhere)
-              .orderBy(desc(emailTriage.classifiedAt))
-              .limit(FOOTPRINT_CORPUS_CONFIRM_CAP)
-          : [];
+        abortSignal?.throwIfAborted();
 
-      return {
-        triageRows: triage?.rows ?? 0,
-        mailRows: mail?.rows ?? 0,
-        nominatedCount: nominated?.rows ?? 0,
-        rows: scan,
-      };
-    });
+        // The user's own sent mail in the window addressed to a query domain, per ask (decision
+        // D5 amendment, slice 2). The sent prefilter is the shared rule over every signal the
+        // reducer's sent rule reads (`gmailSentMessageSql`); the recipient prefilter reads the raw To, Cc, and Bcc headers and the
+        // stored To and Cc, as the reducer does; the reducer's parse decides.
+        const outboundNominations = nominationsOf(
+          rowsFromExecute(
+            await tx.execute(sql`
+              with asks(ask, pattern) as (values ${askPatterns(asked)}),
+              nominated as (
+                select distinct asks.ask,
+                       ${documents.id} as document_id,
+                       ${documents.sourceThreadId} as thread_id,
+                       ${writtenAtSql} as written_at
+                  from asks
+                  cross join ${documents}
+                 where ${windowDocumentSql}
+                   and ${gmailSentMessageSql()}
+                   and (
+                     ${documents.metadata} ->> 'to' ilike asks.pattern
+                     or ${documents.metadata} ->> 'cc' ilike asks.pattern
+                     or exists (
+                       select 1
+                         from jsonb_path_query(${documents.raw}, 'lax $.payload.headers[*]') as header(field)
+                        where lower(header.field ->> 'name') in ('to', 'cc', 'bcc')
+                          and header.field ->> 'value' ilike asks.pattern
+                     )
+                   )
+              ),
+              ranked as (
+                select ask, document_id, thread_id,
+                       count(*) over (partition by ask)::int as nominated,
+                       row_number() over (partition by ask order by written_at desc, document_id) as rank
+                  from nominated
+              )
+              select ask, nominated, document_id as "documentId", thread_id as "threadId"
+                from ranked
+               where rank <= ${FOOTPRINT_CORPUS_CONFIRM_CAP}
+            `),
+            nominationRowSchema,
+          ),
+        );
 
-    const hits: FootprintMailHit[] = [];
-    let mailsChecked = 0;
+        abortSignal?.throwIfAborted();
 
-    for (const row of rows) {
-      if (row.documentId === null) continue;
+        // The nominated mails themselves, each read once for the whole set.
+        const corpusIds = nominatedDocumentIds(corpusNominations);
 
-      mailsChecked++;
+        const corpusMail =
+          corpusIds.length > 0
+            ? await tx
+                .select({
+                  documentId: documents.id,
+                  title: documents.title,
+                  content: documents.content,
+                  raw: documents.raw,
+                  metadata: documents.metadata,
+                })
+                .from(documents)
+                .where(inArray(documents.id, corpusIds))
+            : [];
 
-      const touch = storedMailTouch(row, domains);
+        const outboundIds = nominatedDocumentIds(outboundNominations);
 
-      if (touch === null) continue;
+        const outboundMail =
+          outboundIds.length > 0
+            ? await tx
+                .select({
+                  id: documents.id,
+                  userId: documents.userId,
+                  sourceId: documents.sourceId,
+                  sourceThreadId: documents.sourceThreadId,
+                  accountId: documents.accountId,
+                  title: documents.title,
+                  authoredAt: documents.authoredAt,
+                  raw: documents.raw,
+                  metadata: documents.metadata,
+                })
+                .from(documents)
+                .where(inArray(documents.id, outboundIds))
+            : [];
 
-      hits.push({
-        documentId: row.documentId,
-        threadId: row.threadId,
-        matchedDomain: touch.domain,
-        via: touch.via,
+        return {
+          historyGapped,
+          triageRows: window?.triage ?? 0,
+          mailRows: window?.mail ?? 0,
+          unidentifiable: unidentifiable?.rows ?? 0,
+          corpusNominations,
+          outboundNominations,
+          corpusMail: new Map(corpusMail.map((row) => [row.documentId, row])),
+          outboundMail: new Map(outboundMail.map((row) => [row.id, row])),
+        };
+      },
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    );
+
+    for (const [index, query] of asked.entries()) {
+      const hits: FootprintMailHit[] = [];
+      let mailsChecked = 0;
+
+      for (const { documentId, threadId } of sight.corpusNominations.mails.get(index) ?? []) {
+        const mail = sight.corpusMail.get(documentId);
+
+        if (mail === undefined) continue;
+
+        mailsChecked++;
+
+        const touch = storedMailTouch(mail, query.domains);
+
+        if (touch === null) continue;
+
+        hits.push({
+          documentId,
+          threadId,
+          matchedDomain: touch.domain,
+          via: touch.via,
+        });
+      }
+
+      const outboundHits: FootprintOutboundHit[] = [];
+      let outboundChecked = 0;
+
+      for (const { documentId } of sight.outboundNominations.mails.get(index) ?? []) {
+        const mail = sight.outboundMail.get(documentId);
+
+        if (mail === undefined) continue;
+
+        const read = sentMailRecipientDomain(mail, query.domains);
+
+        // Only a mail whose recipients parsed in full is checked; one the reducer could not
+        // read, or whose recipient list dropped an address, keeps the negative back.
+        if (read.status === "unparsed") continue;
+
+        outboundChecked++;
+
+        if (read.status === "matched") {
+          outboundHits.push({ documentId, matchedDomain: read.domain });
+        }
+      }
+
+      out.set(query, {
+        status: "read",
+        lookbackDays,
+        threadsRead: sight.mailRows,
+        unreadMail: sight.triageRows - sight.mailRows,
+        nominated: sight.corpusNominations.count.get(index) ?? 0,
+        mailsChecked,
+        historyGapped: sight.historyGapped,
+        hits,
+        outboundNominated: sight.outboundNominations.count.get(index) ?? 0,
+        outboundChecked,
+        outboundUnidentifiable: sight.unidentifiable,
+        outboundHits,
       });
     }
 
-    return {
-      status: "read",
-      lookbackDays,
-      threadsRead: mailRows,
-      unreadMail: triageRows - mailRows,
-      nominated: nominatedCount,
-      mailsChecked,
-      historyGapped,
-      hits,
-    };
+    return out;
   } catch (err) {
     logger.warn({ err }, "footprint: the corpus leg could not be read");
 
-    return { status: "unreadable" };
+    for (const query of asked) out.set(query, { status: "unreadable" });
+
+    return out;
   }
+}
+
+/**
+ * Who one stored sent mail went to, matched against the query domains. The reader is the Gmail
+ * reducer's own (`reduceGmailDocument`): the raw To, Cc, and Bcc headers first and the stored
+ * metadata as the fallback, so the footprint and the user model agree on who the user wrote to.
+ * A mail the reducer skips, or whose recipient list dropped an unparseable address, is
+ * `unparsed`: a dropped address could be the provider, so it never counts as checked.
+ */
+function sentMailRecipientDomain(
+  row: GmailDocumentForReduction,
+  domains: readonly string[],
+):
+  | { readonly status: "unparsed" }
+  | { readonly status: "matched"; readonly domain: string }
+  | { readonly status: "none" } {
+  const reduced = reduceGmailDocument(row);
+  const observation = reduced.observations[0];
+
+  if (
+    observation === undefined ||
+    reduced.issues.some((issue) => issue.code === "dropped_unparseable_recipient")
+  ) {
+    return { status: "unparsed" };
+  }
+
+  // The reducer's own sent rule decides: `isSent`, or a `SENT` label in the raw message or the
+  // stored metadata. A nominated mail it reads as received is checked, and is no evidence.
+  const payload = gmailEmailMessagePayloadSchema.safeParse(observation.payload);
+
+  if (!payload.success) return { status: "unparsed" };
+
+  if (!payload.data.isSent) return { status: "none" };
+
+  for (const participant of observation.participants?.items ?? []) {
+    if (participant.role !== "to" && participant.role !== "cc" && participant.role !== "bcc") {
+      continue;
+    }
+
+    if (participant.identity.kind !== "email") continue;
+
+    const domain = parseMailbox(participant.identity.value)?.domain;
+
+    if (domain === undefined) continue;
+
+    const matched = matchedDomain(domain, domains);
+
+    if (matched !== null) return { status: "matched", domain: matched };
+  }
+
+  return { status: "none" };
 }

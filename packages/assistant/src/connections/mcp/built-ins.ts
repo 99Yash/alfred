@@ -313,6 +313,11 @@ export function builtInBorrowsGoogleCredential(endpointUrl: string): boolean {
   return lookupBuiltInHref(endpointUrl)?.auth === "google_credential";
 }
 
+/** The pinned endpoint of a built-in. Its host is a registry fact about the provider (ADR-0135 D3). */
+export function builtInEndpointHref(provider: BuiltInProvider): string {
+  return BUILT_IN_REGISTRY[provider].endpointHref;
+}
+
 /** The built-in provider for a stored endpoint. Derived, never stored (ADR-0093). */
 export function builtInProviderForEndpoint(endpointUrl: string): BuiltInProvider | undefined {
   return lookupBuiltInHref(endpointUrl)?.provider;

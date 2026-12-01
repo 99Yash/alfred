@@ -135,5 +135,8 @@ export { GMAIL_POLL_SWEEP_INTERVAL_MS } from "./ingestion/gmail-delivery-policy"
 export {
   gmailPushStaleStatus,
   readGmailDeliveryFacts,
+  readGmailMailSight,
   type GmailDeliveryFacts,
+  type GmailMailSight,
+  type GmailMailSightGap,
 } from "./ingestion/gmail-delivery-facts";

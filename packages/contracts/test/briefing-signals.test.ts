@@ -12,11 +12,15 @@ import {
 
 describe("briefing context signal taxonomy", () => {
   test("uses generic ways that evidence can matter, not domain-specific scenarios", () => {
+    // `footprint` is the ADR-0135 member: the projection's verdict, which the ADR adds to the
+    // ADR-0083 vocabulary by name. It describes how evidence matters — whether the thing a
+    // broadcast is about exists in the user's world at all — not a domain scenario.
     assert.deepEqual(BRIEFING_CONTEXT_SIGNAL_KINDS, [
       "development",
       "open_loop",
       "pattern",
       "constraint",
+      "footprint",
     ]);
   });
 

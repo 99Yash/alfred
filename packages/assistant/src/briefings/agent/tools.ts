@@ -17,6 +17,7 @@ import {
   INTEGRATIONS,
   type ActivityVerb,
   type BriefingConnectionNotice,
+  type BriefingFootprintVerdict,
   type BriefingGather,
   type BriefingLoop,
   type CalendarContribution,
@@ -81,6 +82,12 @@ interface BuildArgs {
   timezone: IanaTimezone;
   /** The verdict of each loop, from the gather (`verifyLoops`). */
   loops: BriefingLoop[];
+  /**
+   * The footprint verdict of each broadcast the gather weighed (ADR-0135 slice 2), keyed by
+   * document id. `list_emails_since` merges it into its items. Absent on a run from before the
+   * field: no item carries a verdict.
+   */
+  footprintVerdicts?: Readonly<Record<string, BriefingFootprintVerdict>> | undefined;
   /**
    * The gather's day shape. It holds the live GitHub read, which a recompute here would repeat.
    * Absent on a run that gathered before this field existed; the tool then recomputes.
@@ -163,7 +170,10 @@ type EmailList =
   | { readonly status: "unknown_cursor"; readonly message: string };
 
 async function listEmails(
-  args: Pick<BuildArgs, "userId" | "sinceIngestedAt" | "untilIngestedAt" | "timezone">,
+  args: Pick<
+    BuildArgs,
+    "userId" | "sinceIngestedAt" | "untilIngestedAt" | "timezone" | "footprintVerdicts"
+  >,
   page: { limit: number; before?: string | undefined },
 ): Promise<EmailList> {
   const window = {
@@ -186,6 +196,10 @@ async function listEmails(
   const listed = await listEmailsSinceWatermark({
     ...window,
     timezone: args.timezone,
+    // The gather's verdicts: the composer weighs what the gate weighed (ADR-0135 slice 2).
+    ...(args.footprintVerdicts === undefined
+      ? {}
+      : { footprintVerdicts: new Map(Object.entries(args.footprintVerdicts)) }),
     limit: page.limit,
     ...(page.before === undefined ? {} : { before: page.before }),
   });
@@ -357,6 +371,12 @@ const dumpInputSchema = z
       "payment loop",
       "open loop",
       "live loop",
+      // ADR-0135: the projection's own tokens never reach the user; the hedge is plain words.
+      // The bare word stays legal, because sourced content can say "carbon footprint".
+      // "in-footprint" also catches "not-in-footprint".
+      "in-footprint",
+      "footprint projection",
+      "footprint verdict",
     ] as const;
 
     for (const field of ["subject", "bodyText", "bodyMarkdown"] as const) {
@@ -402,6 +422,7 @@ export function buildBriefingTools(args: BuildArgs): BriefingToolBag {
       description:
         "List Gmail emails ingested since the last successful briefing of this slot, up to the frozen 'until' instant. Returns subjects, senders, snippets, triage labels, a previouslySurfaced flag (true = this item's loop — the thread OR the underlying task/PR it re-notifies about — already went out in a recent briefing; treat it as a continuation, not a fresh item), and an attentionBand (demanding | normal | muted) — never full bodies. Each item also carries receivedAtLocal (the receipt time as wall-clock in the user's timezone, e.g. 'Fri, Jun 26, 3:10 AM' — phrase overnight items by this, not as if they just arrived; null = no timestamp, don't assert a time) and unread (true = still unread, false = the user already opened it, null = unknown — never assume unseen; soften an already-read item away from a fresh 'you need to do X'). attentionBand adjusts the triage priority for repeat notifications. correspondentHistory gives the sender's prior mail counts and the stored window when available. " +
         `Each item also carries outsideTriage: null for inbox mail in the Primary and Updates tabs, which triage labels; else where a mail that triage did not judge sits: ${OUTSIDE_TRIAGE_VALUES}. ` +
+        "A provider's own broadcast may also carry footprint, the verdict of the check against the user's world (connections, owned things, the user's own mail to it, months of stored mail): 'not-in-footprint' = likely does not apply, never lead and collapse to one trailing hedged sentence; 'unknown' = the check could not look, keep weight but soften; 'in-footprint' = the provider is in the user's world, keep today's weight. An item without the field was not weighed, which proves neither that it is not a broadcast nor that it touches the user's world. " +
         "Call read_email if you need the body for a specific message. " +
         "Returns { status: 'listed', items, before }, or { status: 'unknown_cursor', message } when before names no mail of this window: then fix before, because Alfred read no page. items holds one page, the newest mail first. " +
         "When before is not null, the window holds older mail that this page does not show, and a mail that asks something of the user can be among it: call again with that before value until before is null, or until you know that the older mail cannot change the briefing. Never say that you saw all the mail while before is not null.",

@@ -107,6 +107,17 @@ export const ingestionState = pgTable(
     lastFullSyncAt: timestamp("last_full_sync_at", { withTimezone: true }),
     /** Start of the latest poll that inserted mail no push receipt covered. Spots a stale push. */
     lastFallbackInsertAt: timestamp("last_fallback_insert_at", { withTimezone: true }),
+    /**
+     * Gmail `messages` only. Every message dated at or after this instant is proven stored, up
+     * to the cursor: a complete whole-mailbox listing or the cursor seed set it, and no break
+     * was recorded since. NULL is no proven sight (ADR-0135 D5). A gap sets it to NULL.
+     */
+    coverageSince: timestamp("coverage_since", { withTimezone: true }),
+    /**
+     * Gmail `messages` only. When a coverage gap was last recorded. A listing that started
+     * before this instant cannot prove sight, because mail of the gap can postdate it.
+     */
+    coverageBrokenAt: timestamp("coverage_broken_at", { withTimezone: true }),
     ...lifecycle_dates,
   },
   (t) => [
