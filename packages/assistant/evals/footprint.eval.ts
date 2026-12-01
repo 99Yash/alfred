@@ -4,12 +4,14 @@ import { closeConnections } from "@alfred/db";
 import {
   admitsFootprintObject,
   foldFootprint,
+  footprintBroadcastIdentity,
   footprintMailTouch,
   FOOTPRINT_CORPUS_CONFIRM_CAP,
   FOOTPRINT_LOOKBACK_DAYS,
   FOOTPRINT_MIN_CORPUS_THREADS,
   readFootprint,
   type FootprintAnswer,
+  type FootprintBroadcastIdentity,
   type FootprintCorpusLeg,
   type FootprintLeg,
   type FootprintMailTouch,
@@ -18,6 +20,8 @@ import {
   type FootprintSight,
   type FootprintVerdict,
 } from "@alfred/assistant/knowledge/footprint";
+import { demandItemsOf } from "@alfred/assistant/briefings/footprint";
+import { isQuietMorning, scorePriorityEmailDemand } from "@alfred/assistant/briefings/read";
 import { config as loadEnv } from "dotenv";
 import { evalite } from "evalite";
 import {
@@ -26,18 +30,23 @@ import {
   seedGithubCredential,
   seedObjectRow,
   seedRailwayMcpConnection,
+  seedSentMail,
   seedTriageThread,
 } from "./lib/stored-rows";
 
 /**
- * The ADR-0135 eval deck, slice 1. It grades the footprint projection at three depths
- * (ADR-0133 decision 1: each case cites the decision and the theory line it guards — the
- * `decision` and `guards` fields on every case):
+ * The ADR-0135 eval deck. It grades the footprint projection at four depths (ADR-0133 decision 1:
+ * each case cites the decision and the theory line it guards — the `decision` and `guards` fields
+ * on every case):
  *
  * - **The fold** (`foldFootprint`) against sight snapshots the real stores would hand it —
  *   cheap, no database, run on every touch of the fold.
- * - **The admission and touch rules** (`admitsFootprintObject`, `footprintMailTouch`) on their
- *   own, with the sender input the reader parses, not a pre-matched hit.
+ * - **The admission, touch, and broadcast-identity rules** (`admitsFootprintObject`,
+ *   `footprintMailTouch`, `footprintBroadcastIdentity`) on their own, with the sender input the
+ *   reader parses, not a pre-matched hit.
+ * - **The demotion treatment** (`demotesBroadcast`, `demandItemsOf`, `scorePriorityEmailDemand`,
+ *   `isQuietMorning`): the slice-2 rule that a confidently demoted broadcast is wallpaper for
+ *   the morning gate, driven through the production functions.
  * - **The reader** (`readFootprint`) against real stored rows — redacted synthetic mail in
  *   real `documents`, `email_triage`, `integration_objects`, `integration_object_keys`,
  *   `integration_credentials` and MCP rows in the local Postgres — grading the verdict AND the
@@ -48,6 +57,8 @@ import {
  *
  * The worst error is the ADR's own (D5): a broadcast that does touch the owner's world demoted
  * to a passing line. The Render case is the measured fault that produced the ADR (2026-11-26).
+ * Slice 2 added the person residual's fix: the user's own sent mail to the provider is
+ * positive sight, so a person's thread keeps its weight (owner call 2026-11-27).
  */
 
 loadEnv({ path: path.resolve(import.meta.dirname, "../../../apps/server/.env") });
@@ -74,8 +85,11 @@ interface Case extends Guarded {
   readonly expected: FootprintVerdict;
 }
 
+/** The read arm, so the fixture spreads keep the corpus leg's own fields. */
+type ReadCorpusLeg = Extract<FootprintCorpusLeg, { status: "read" }>;
+
 /** The corpus leg of a confident negative: months of triaged mail, read in full and empty. */
-const READ_CORPUS: FootprintCorpusLeg = {
+const READ_CORPUS: ReadCorpusLeg = {
   status: "read",
   lookbackDays: FOOTPRINT_LOOKBACK_DAYS,
   threadsRead: 1_486,
@@ -84,6 +98,10 @@ const READ_CORPUS: FootprintCorpusLeg = {
   mailsChecked: 0,
   historyGapped: false,
   hits: [],
+  outboundNominated: 0,
+  outboundChecked: 0,
+  outboundUnidentifiable: 0,
+  outboundHits: [],
 };
 
 const NO_CONNECTIONS: FootprintLeg<never> = { status: "empty" };
@@ -181,6 +199,58 @@ const CASES: readonly Case[] = [
     guards: "D5 — the window is checked for unrepaired Gmail history gaps",
     query: { slug: null, domains: ["render.com", "onrender.com"] },
     sight: { ...RENDER_ABSENT, corpus: { ...READ_CORPUS, historyGapped: true } },
+    expected: "unknown",
+  },
+  {
+    name: "The user's own sent mail to the provider is positive sight: the person's thread keeps its weight",
+    decision:
+      "ADR-0135 D5 amendment, slice 2 (owner call 2026-11-27) — the user's own act is durable truth and positive footprint evidence",
+    guards:
+      "D2 — a thread with a person waiting keeps today's weight, even when only that person ever mentions their own domain",
+    query: { slug: null, domains: ["acme.co"] },
+    sight: {
+      ...RENDER_ABSENT,
+      corpus: {
+        ...READ_CORPUS,
+        outboundNominated: 1,
+        outboundChecked: 1,
+        outboundHits: [{ documentId: "doc_sent_1", matchedDomain: "acme.co" }],
+      },
+    },
+    expected: "in-footprint",
+  },
+  {
+    name: "A window whose stored labels cannot say sent or not holds the negative",
+    decision: "ADR-0135 D5 amendment, slice 2 — the outbound leg's own blindness is counted",
+    guards: "D5 — looked-and-found-nothing, not blindness, on every leg the fold asks",
+    query: { slug: null, domains: ["render.com", "onrender.com"] },
+    sight: { ...RENDER_ABSENT, corpus: { ...READ_CORPUS, outboundUnidentifiable: 3 } },
+    expected: "unknown",
+  },
+  {
+    name: "An outbound nomination past the confirm cap holds the negative",
+    decision: "ADR-0135 D5 amendment, slice 2 — a capped outbound read stays unknown",
+    guards: "D5 — the search must read every row it nominated",
+    query: { slug: null, domains: ["render.com", "onrender.com"] },
+    sight: {
+      ...RENDER_ABSENT,
+      corpus: {
+        ...READ_CORPUS,
+        outboundNominated: FOOTPRINT_CORPUS_CONFIRM_CAP + 1,
+        outboundChecked: FOOTPRINT_CORPUS_CONFIRM_CAP,
+      },
+    },
+    expected: "unknown",
+  },
+  {
+    name: "An outbound nomination the parse never reached holds the negative",
+    decision: "ADR-0135 D5 amendment, slice 2 — the outbound leg reads every row it nominated",
+    guards: "D5 — a partial confirm is not a covered look",
+    query: { slug: null, domains: ["render.com", "onrender.com"] },
+    sight: {
+      ...RENDER_ABSENT,
+      corpus: { ...READ_CORPUS, outboundNominated: 2, outboundChecked: 1 },
+    },
     expected: "unknown",
   },
   {
@@ -599,6 +669,285 @@ evalite<MailTouchCase, MailTouchCase["expected"], boolean>(
 );
 
 // ---------------------------------------------------------------------------
+// The broadcast identity (slice 2, decision D2 operationalized), graded on its own
+// ---------------------------------------------------------------------------
+
+/**
+ * The broadcast-identity rule, graded on its own (owner call 2026-11-27): a mail is the
+ * provider's own broadcast only when its sender rides its own links, and the identity it asks
+ * about is the mail's own. Every case gives the raw header and the decoded text, the reader's
+ * own inputs. The class is fail-open: a mail that fails the test keeps today's weight.
+ */
+interface BroadcastCase extends Guarded {
+  readonly name: string;
+  readonly from: string | null;
+  readonly text: string;
+  readonly expected: FootprintBroadcastIdentity | null;
+}
+
+const BROADCAST_CASES: readonly BroadcastCase[] = [
+  {
+    name: "The Render notice: the sender rides its own link, and asks about its own domains",
+    decision:
+      "ADR-0135 D2, slice 2 — the provider's own mail is the broadcast class, and the identity is the mail's own",
+    guards:
+      "D3 — no sender list or subject match; the identity comes from the mail and the registry",
+    from: "Render Security <security@render.com>",
+    text: "Security notice: rotate your keys.\nhttps://render.com/security",
+    expected: {
+      slug: null,
+      domains: ["render.com"],
+      senderDomain: "render.com",
+    },
+  },
+  {
+    name: "A subdomain sender riding its base domain's link is the broadcast class",
+    decision:
+      "ADR-0135 D2, slice 2 — the sender and the link name the same service, subdomains included",
+    guards:
+      "D3 — the identity set gains the service domain its own members share, so the corpus search never runs below it",
+    from: "Render Alerts <alerts@notifications.render.com>",
+    text: "Your service is down.\nhttps://dashboard.render.com/p/prj_1",
+    expected: {
+      slug: null,
+      domains: ["notifications.render.com", "dashboard.render.com", "render.com"],
+      senderDomain: "notifications.render.com",
+    },
+  },
+  {
+    name: "A Google policy mail resolves the registry slug its domains cover",
+    decision: "ADR-0135 D3 — the registry domain the mail's identity covers names the slug",
+    guards:
+      "D2 — a sender list would demote it; the fold answers in-footprint instead, because the connection leg sees Google",
+    from: "Google Workspace <no-reply@google.com>",
+    text: "Workspace policy update.\nhttps://support.google.com/a/answer/123",
+    expected: {
+      slug: "gmail",
+      domains: ["google.com", "support.google.com"],
+      senderDomain: "google.com",
+    },
+  },
+  {
+    name: "A provider relayed through a third-party sender stays out of the class (fail-open)",
+    decision:
+      "ADR-0135 D2, slice 2 — the sender must ride its own links; a relay sender is not the provider's own mail",
+    guards:
+      "D4 — the degrade is to one line, never to silence, so an unclassified mail keeps weight",
+    from: "Render via Postmark <bounce@postmarkapp.com>",
+    text: "Security notice.\nhttps://render.com/security",
+    expected: null,
+  },
+  {
+    name: "A person's mail touching the provider stays out of the class",
+    decision: "ADR-0135 D2 — a thread with a person waiting keeps today's weight unconditionally",
+    guards: "D2 — the sender is not the provider; the mail is not its own broadcast",
+    from: "Sam Contractor <sam@example.test>",
+    text: "Can you check the staging service?\nhttps://dashboard.render.com/p/prj_1",
+    expected: null,
+  },
+  {
+    name: "A person's mail from their own domain rides its own link, and the fold asks about it",
+    decision:
+      "ADR-0135 D2, slice 2 — the class test is structural; the person residual is the outbound leg's job, not the class test's",
+    guards:
+      "D5 amendment, slice 2 — the user's own mail to that domain is positive sight, so the thread keeps its weight",
+    from: "Sam Contractor <sam@acme.co>",
+    text: "Check the staging handoff.\nhttps://acme.co/staging",
+    expected: {
+      slug: null,
+      domains: ["acme.co"],
+      senderDomain: "acme.co",
+    },
+  },
+  {
+    name: "A mail with no links is not a broadcast candidate",
+    decision:
+      "ADR-0135 D2, slice 2 — the sender alone is never enough; that would make every mail its own broadcast",
+    guards: "D2 — the class is the provider's own mail about its own service",
+    from: "Render Security <security@render.com>",
+    text: "Security notice: rotate your keys before Friday.",
+    expected: null,
+  },
+  {
+    name: "A mail with no parseable sender is not a broadcast candidate",
+    decision: "ADR-0135 D2, slice 2 — no identity, no ask; the fold answers questions it resolves",
+    guards: "D3 — identity-keyed, never word-keyed",
+    from: null,
+    text: "Security notice.\nhttps://render.com/security",
+    expected: null,
+  },
+];
+
+evalite<BroadcastCase, FootprintBroadcastIdentity | null, boolean>(
+  "Footprint broadcast identity — the demotion class (ADR-0135 slice 2)",
+  {
+    data: () =>
+      BROADCAST_CASES.map((broadcastCase) => ({
+        input: broadcastCase,
+        expected: broadcastCase.expected !== null,
+      })),
+    task: async (broadcastCase) =>
+      footprintBroadcastIdentity({ from: broadcastCase.from, content: broadcastCase.text }),
+    scorers: [
+      {
+        name: "The class test matches, and the identity carries the slug and the mail's own domains",
+        scorer: ({ output, input }) => {
+          const expected = input.expected;
+
+          const sameShape =
+            output === null
+              ? expected === null
+              : expected !== null &&
+                output.slug === expected.slug &&
+                output.senderDomain === expected.senderDomain &&
+                output.domains.length === expected.domains.length &&
+                output.domains.every((domain, index) => domain === expected.domains[index]);
+
+          return {
+            score: sameShape ? 1 : 0,
+            metadata: `${input.name}: identity=${output ? JSON.stringify(output) : "null"}, expected=${expected ? JSON.stringify(expected) : "null"}`,
+          };
+        },
+      },
+    ],
+  },
+);
+
+// ---------------------------------------------------------------------------
+// The morning-gate treatment (slice 2, decision D4), driven through the production functions
+// ---------------------------------------------------------------------------
+
+/**
+ * The gate treatment, end to end through the production functions: `demandItemsOf` leaves a
+ * confidently demoted broadcast out of the demand scoring, so a morning whose only demanding
+ * mail is a demoted Render advisory stays quiet and suppresses (owner call 2026-11-27: the
+ * silence is the intent — the broadcast cannot justify a send by itself). An `unknown` broadcast
+ * keeps its demand, and the degrade inside a sent briefing stays one trailing line.
+ */
+interface GateCase extends Guarded {
+  readonly name: string;
+  readonly items: readonly {
+    readonly sender: string | null;
+    readonly subject: string | null;
+    readonly category: "urgent" | "action" | "receipt";
+    readonly occurredAtMs: number | null;
+    readonly footprint?: "in-footprint" | "not-in-footprint" | "unknown" | undefined;
+  }[];
+  readonly expectedQuiet: boolean;
+}
+
+const NOW = Date.now();
+
+const GATE_CASES: readonly GateCase[] = [
+  {
+    name: "A demoted Render advisory alone leaves the cron morning quiet: the gate suppresses",
+    decision:
+      "ADR-0135 D4 — a confident not-in-footprint broadcast cannot justify a send by itself; the morning gate treats it as wallpaper",
+    guards:
+      "D4 — owner call 2026-11-27: the silence is the intent, on a covered, confident demotion",
+    items: [
+      {
+        sender: "Render Security <security@render.com>",
+        subject: "[Action required] Rotate your Render API keys",
+        category: "urgent",
+        occurredAtMs: NOW,
+        footprint: "not-in-footprint",
+      },
+    ],
+    expectedQuiet: true,
+  },
+  {
+    name: "The same advisory, unweighed, demands the morning: the fault the slice fixes",
+    decision:
+      "ADR-0135 problem — the measured fault: the Render notice led four briefings a provider the owner does not use",
+    guards: "D4 — today's weight is what the demotion removes, so the control must demand",
+    items: [
+      {
+        sender: "Render Security <security@render.com>",
+        subject: "[Action required] Rotate your Render API keys",
+        category: "urgent",
+        occurredAtMs: NOW,
+      },
+    ],
+    expectedQuiet: false,
+  },
+  {
+    name: "An unknown broadcast keeps its demand: the sight was thin, so nothing demotes",
+    decision:
+      "ADR-0135 D1 — only a confident not-in-footprint changes ranking; unknown keeps today's weight",
+    guards: "D4 — the degrade is to softened wording, never to silence",
+    items: [
+      {
+        sender: "New Provider <security@newprovider.test>",
+        subject: "[Action required] Rotate your keys",
+        category: "urgent",
+        occurredAtMs: NOW,
+        footprint: "unknown",
+      },
+    ],
+    expectedQuiet: false,
+  },
+  {
+    name: "An in-footprint broadcast keeps its demand: the provider is the user's world",
+    decision: "ADR-0135 D4 — an in-footprint broadcast keeps today's weight: leads, full sentences",
+    guards: "D2 — the Railway incident the day Railway matters is exactly this case",
+    items: [
+      {
+        sender: "Railway <notify@notify.railway.app>",
+        subject: "[Railway] Production deploy failed",
+        category: "action",
+        occurredAtMs: NOW,
+        footprint: "in-footprint",
+      },
+    ],
+    expectedQuiet: false,
+  },
+];
+
+evalite<GateCase, { demandingCount: number; quiet: boolean }, boolean>(
+  "Footprint demotion gate — a demoted broadcast is wallpaper (ADR-0135 slice 2)",
+  {
+    data: () =>
+      GATE_CASES.map((gateCase) => ({ input: gateCase, expected: gateCase.expectedQuiet })),
+    task: async (gateCase) => {
+      // The production path: the gather filters the demand items through `demandItemsOf`,
+      // scores what remains with the gate's own scorer, and the gate reads the count.
+      const demand = scorePriorityEmailDemand(
+        demandItemsOf(
+          gateCase.items.map((item, index) => ({ ...item, documentId: `doc_${index}` })),
+        ).map((item) => ({
+          sender: item.sender,
+          subject: item.subject,
+          category: item.category,
+          occurredAtMs: item.occurredAtMs,
+        })),
+      );
+
+      const quiet = isQuietMorning({
+        demandingEmailCount: demand.demandingCount,
+        emailCount: 0,
+        activityCount: 0,
+        meetingCount: 0,
+        brokenConnectionCount: 0,
+        activityGapCount: 0,
+        officialWarningCount: 0,
+      });
+
+      return { demandingCount: demand.demandingCount, quiet };
+    },
+    scorers: [
+      {
+        name: "The gate sees the demoted broadcast as wallpaper, and everything else as substance",
+        scorer: ({ output, input }) => ({
+          score: output.quiet === input.expectedQuiet ? 1 : 0,
+          metadata: `${input.name}: demanding=${output.demandingCount}, quiet=${output.quiet}, expected quiet=${input.expectedQuiet} — ${input.decision}; ${input.guards}`,
+        }),
+      },
+    ],
+  },
+);
+
+// ---------------------------------------------------------------------------
 // The reader, against real stored rows (D5's "real corpus cases")
 // ---------------------------------------------------------------------------
 
@@ -648,6 +997,7 @@ type ExpectedEvidence =
       readonly matchedDomain: string;
       readonly via: "link" | "mention";
     }
+  | { readonly store: "outbound"; readonly matchedDomain: string }
   | {
       readonly store: "object";
       readonly via: FootprintObjectMatch["via"];
@@ -659,6 +1009,12 @@ type ExpectedEvidence =
       readonly via: "credential" | "mcp";
       readonly slug?: string;
     };
+
+/** The outbound fields every corpus expectation pins: none of these cases seeds sent mail. */
+const NO_OUTBOUND = {
+  outboundNominated: 0,
+  outboundChecked: 0,
+} as const;
 
 interface ReaderCase extends Guarded {
   /** Stable id: the throwaway user row, so a crashed run cannot double its rows. */
@@ -691,6 +1047,7 @@ const READER_CASES: readonly ReaderCase[] = [
           nominated: 0,
           mailsChecked: 0,
           lookbackDays: FOOTPRINT_LOOKBACK_DAYS,
+          ...NO_OUTBOUND,
         },
       ],
     },
@@ -744,8 +1101,37 @@ const READER_CASES: readonly ReaderCase[] = [
           nominated: 1,
           mailsChecked: 1,
           lookbackDays: FOOTPRINT_LOOKBACK_DAYS,
+          ...NO_OUTBOUND,
         },
       ],
+    },
+  },
+  {
+    id: "person-residual",
+    name: "The person residual, replayed: the user's own sent mail to the sender's domain keeps the thread's weight",
+    decision:
+      "ADR-0135 D5 amendment, slice 2 (owner call 2026-11-27) — the user's own act is durable truth and positive footprint evidence",
+    guards:
+      "D2 — a thread with a person waiting keeps today's weight: Sam's mail would otherwise ride a confident corpus negative, because the broadcast-sender rule rejects his own mails as evidence",
+    seed: async (userId) => {
+      await seedFillerThreads(userId, FILLER_THREADS);
+      await seedTriageThread(userId, {
+        from: "Sam Contractor <sam@acme.co>",
+        subject: "Staging handoff",
+        body: "Check the staging handoff.\nhttps://acme.co/staging",
+        authoredAt: MAIL_DATE,
+      });
+      await seedSentMail(userId, {
+        to: "Sam Contractor <sam@acme.co>",
+        subject: "Re: Staging handoff",
+        body: "On it — reviewing the staging handoff today.",
+        authoredAt: MAIL_DATE,
+      });
+    },
+    query: { slug: null, domains: ["acme.co"] },
+    expected: {
+      verdict: "in-footprint",
+      evidence: [{ store: "outbound", matchedDomain: "acme.co" }],
     },
   },
   {
@@ -881,6 +1267,12 @@ function evidenceItemMatches(
       if (output.store !== "mail") return false;
 
       return output.hit.matchedDomain === want.matchedDomain && output.hit.via === want.via;
+    }
+
+    case "outbound": {
+      if (output.store !== "outbound") return false;
+
+      return output.hit.matchedDomain === want.matchedDomain;
     }
 
     case "object": {

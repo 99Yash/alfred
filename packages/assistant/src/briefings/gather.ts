@@ -1,5 +1,6 @@
 import type {
   BriefingClosedLoop,
+  BriefingFootprintVerdict,
   BriefingGather,
   BriefingLoop,
   BriefingSlot,
@@ -80,6 +81,7 @@ import {
   type StatedProvenance,
 } from "./provenance";
 import { gatherOfficialWarnings } from "./official-warnings";
+import { demandItemsOf, readBriefingFootprintVerdicts } from "./footprint";
 import { logger } from "@alfred/logging";
 
 /**
@@ -122,6 +124,12 @@ export interface BriefingItem {
   threadId: string | null;
   /** Account email of the connection that holds the thread; null when no credential names it. */
   mailbox: string | null;
+  /**
+   * The footprint verdict when this item is the provider's own broadcast (ADR-0135 slice 2).
+   * Absent for every other mail, which keeps today's weight. A `not-in-footprint` item is
+   * wallpaper for the morning gate: the demand scoring below leaves it out.
+   */
+  footprint?: BriefingFootprintVerdict | undefined;
 }
 
 export interface BriefingDigest {
@@ -141,6 +149,12 @@ export interface BriefingDigest {
    * variants; only `completed` carries a read.
    */
   githubMerged: GithubMergedReadOutcome;
+  /**
+   * The footprint verdict of each broadcast the weigh weighed (ADR-0135 slice 2), keyed by
+   * document id. A priority mail with no entry was not a broadcast candidate, or the weigh cap
+   * passed it, and keeps today's weight.
+   */
+  footprintVerdicts: ReadonlyMap<string, BriefingFootprintVerdict>;
   /**
    * Items whose every thing is `closed` (ADR-0120 decision 8). Feeds the open-ask guard and the
    * `briefings.closed_loops` column. The composer recap reads `loops` through `list_loops`.
@@ -197,6 +211,12 @@ export interface GatherBriefingResult {
   closedLoops: BriefingClosedLoop[];
   /** The verdict of each loop (ADR-0120 decision 8). */
   loops: BriefingLoop[];
+  /**
+   * The footprint verdict of each broadcast the gather weighed (ADR-0135 slice 2), keyed by
+   * document id, plain for the run state. The composer's `list_emails_since` reads it, so the
+   * verdict the gate saw is the verdict the composer sees.
+   */
+  footprintVerdicts: Record<string, BriefingFootprintVerdict>;
 }
 
 const DEFAULT_WINDOW_HOURS = 24;
@@ -222,7 +242,8 @@ export async function gatherBriefingDigest(
 
   const maxPerBucket = args.maxPerBucket ?? DEFAULT_MAX_PER_BUCKET;
 
-  // One query, then partition in JS.
+  // One query, then partition in JS. `content` feeds only the footprint weigh's identity read
+  // (ADR-0135 slice 2); the buckets never carry it.
   const [rows, identity] = await Promise.all([
     db()
       .select({
@@ -237,6 +258,7 @@ export async function gatherBriefingDigest(
         sourceThreadId: documents.sourceThreadId,
         metadata: documents.metadata,
         ingestedAt: documents.ingestedAt,
+        content: documents.content,
       })
       .from(emailTriage)
       .innerJoin(documents, eq(emailTriage.documentId, documents.id))
@@ -272,6 +294,9 @@ export async function gatherBriefingDigest(
   // Every triaged row, including `fyi`, so a failure notice triaged as `fyi` still triggers a live read.
   const triggerItems: VerifiedPullTriggerItem[] = [];
 
+  // The stored content of the priority rows, for the footprint weigh's identity read only.
+  const contents = new Map<string, string>();
+
   for (const r of rows) {
     const meta = parseGmailDocumentMetadata(r.metadata);
     const from = meta.from ?? null;
@@ -292,6 +317,8 @@ export async function gatherBriefingDigest(
     }
 
     if (!isPriority(cat)) continue;
+
+    contents.set(r.documentId, r.content);
 
     buckets[cat].push({
       documentId: r.documentId,
@@ -386,6 +413,32 @@ export async function gatherBriefingDigest(
     buckets[category] = buckets[category].slice(0, maxPerBucket);
   }
 
+  // The footprint weigh (ADR-0135 slice 2): the provider's own broadcasts among the visible
+  // items, asked one question each — is this in the user's world? The bucket cap has already
+  // trimmed what no slot can show, and the demand scoring reads the same buckets, so the weigh
+  // and the gate see the same set. The corpus sight ends at the window's own end instant, so it
+  // matches the run's window.
+  const footprintVerdicts = await readBriefingFootprintVerdicts({
+    userId: args.userId,
+    at: windowEnd,
+    items: PRIORITY_CATEGORIES.flatMap((category) =>
+      buckets[category].map((item) => ({
+        documentId: item.documentId,
+        subject: item.subject,
+        from: item.from,
+        content: contents.get(item.documentId) ?? "",
+      })),
+    ),
+  });
+
+  for (const category of PRIORITY_CATEGORIES) {
+    for (const item of buckets[category]) {
+      const verdict = footprintVerdicts.get(item.documentId);
+
+      if (verdict !== undefined) item.footprint = verdict;
+    }
+  }
+
   const totalPriority = PRIORITY_CATEGORIES.reduce((sum, category) => {
     return sum + buckets[category].length;
   }, 0);
@@ -399,6 +452,7 @@ export async function gatherBriefingDigest(
     suppressedCounts,
     verifiedPull,
     githubMerged,
+    footprintVerdicts,
     closedLoops,
     loops: verified.loops.value,
     loopsProvenance: verified.loops.provenance,
@@ -573,17 +627,19 @@ export async function gatherBriefing(args: GatherBriefingArgs): Promise<GatherBr
     githubMerged: githubMergedRead,
   });
 
-  // Demand over the final buckets (ADR-0064). Use the raw `from`, not the shortened
-  // `sender`, so the recurrence scorer gets the address.
+  // Demand over the final buckets (ADR-0064), with the footprint treatment (ADR-0135 slice 2):
+  // a confidently demoted broadcast is wallpaper, so it cannot make the morning demand, and it
+  // cannot set the top band. Use the raw `from`, not the shortened `sender`, so the recurrence
+  // scorer gets the address.
   const emailDemand = scorePriorityEmailDemand(
-    PRIORITY_CATEGORIES.flatMap((category) =>
-      digest.buckets[category].map((item) => ({
+    demandItemsOf(PRIORITY_CATEGORIES.flatMap((category) => digest.buckets[category])).map(
+      (item) => ({
         sender: item.from,
         subject: item.subject,
         snippet: item.snippet,
         category: item.category,
         occurredAtMs: item.authoredAt?.getTime() ?? null,
-      })),
+      }),
     ),
   );
 
@@ -641,6 +697,7 @@ export async function gatherBriefing(args: GatherBriefingArgs): Promise<GatherBr
     },
     closedLoops: digest.closedLoops,
     loops: digest.loops,
+    footprintVerdicts: Object.fromEntries(digest.footprintVerdicts),
   };
 }
 

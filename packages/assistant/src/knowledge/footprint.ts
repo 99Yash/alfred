@@ -27,6 +27,7 @@ import {
   isCatalogSlug,
   isDomainOrSubdomain,
   isLiveProviderSlug,
+  LIVE_PROVIDER_SLUGS,
   parseGmailDocumentMetadata,
   parseMailbox,
   type IntegrationSlug,
@@ -55,7 +56,7 @@ import {
 } from "@alfred/integrations/google";
 import { logger } from "@alfred/logging";
 import { and, desc, eq, gte, ilike, isNull, lte, or, sql } from "drizzle-orm";
-import { gmailHeaderLookup } from "./gmail-reducer";
+import { gmailHeaderLookup, parseAddressList } from "./gmail-reducer";
 
 /** How far back the triaged-mail corpus leg looks. "Months of mail", per decision D5. */
 export const FOOTPRINT_LOOKBACK_DAYS = 90;
@@ -124,6 +125,18 @@ export interface FootprintMailHit {
   readonly via: "link" | "mention";
 }
 
+/**
+ * The user's own sent mail in the window, addressed to the provider's domains (ADR-0135 D5
+ * amendment, slice 2; owner call 2026-11-27). The user's own act is durable truth, so it is
+ * positive footprint evidence that holds a broadcast demotion back: the user wrote to the
+ * provider, whatever the triaged corpus never says.
+ */
+export interface FootprintOutboundHit {
+  readonly documentId: string;
+  /** The recipient's domain that matched, in normalized form. */
+  readonly matchedDomain: string;
+}
+
 /** The pure touch question the corpus reader asks of one mail's decoded identities. */
 export interface FootprintMailTouchInput {
   /** The sender's parsed domain, or null when the header does not parse. */
@@ -163,6 +176,79 @@ export function footprintMailTouch(
   return mention === null ? null : { via: "mention", domain: mention };
 }
 
+/** The mail facts the broadcast-identity rule reads: the raw From header and the decoded text. */
+export interface FootprintBroadcastMail {
+  /** The raw From header, or null when the caller has none. */
+  readonly from: string | null;
+  /** The mail's decoded text: subject, body, and HTML part, the surface its links sit on. */
+  readonly content: string;
+}
+
+/** What one broadcast candidate asks the fold, when it is the provider's own mail. */
+export interface FootprintBroadcastIdentity {
+  /** The registry slug the mail's own domains resolve to, when they resolve one. */
+  readonly slug: IntegrationSlug | null;
+  /** The mail's own identity domains: the sender's domain and every link host, normalized. */
+  readonly domains: readonly string[];
+  /** The sender's parsed domain, so the caller can cite who the mail rode in from. */
+  readonly senderDomain: string;
+}
+
+/**
+ * The broadcast class (decision D2, operationalized in slice 2; owner call 2026-11-27). The
+ * demotion weighs only the provider's own mail — the broadcast-sender rule's class — and a
+ * person's thread is never it. The structural test is that the sender rides its own links: the
+ * sender's domain is the queried domain set's own, which happens when a link host is the sender
+ * domain, one of its subdomains, or its base (`security@render.com` linking `render.com`;
+ * `notify@notify.railway.app` linking `railway.app`). A mail whose sender is off its own links
+ * — a person, or a provider relaying through a third-party sender domain — stays out of the
+ * class and keeps today's weight, the fail-open direction.
+ *
+ * The provider identity the candidate asks about is the mail's own: its sender domain and its
+ * link hosts, plus the registry domain of the live slug they resolve to. No list of senders or
+ * subjects enters: the identity comes from the mail and the registry (decision D3).
+ */
+export function footprintBroadcastIdentity(
+  mail: FootprintBroadcastMail,
+): FootprintBroadcastIdentity | null {
+  const senderDomain = parseMailbox(mail.from)?.domain;
+
+  if (senderDomain === undefined) return null;
+
+  const hosts = linkHosts(mail.content);
+
+  // The broadcast test: one link host and the sender domain name the same service. Either a
+  // subdomain relation in either direction, or the shared-suffix rule: two or more trailing
+  // labels in common (`security@render.com` beside `render.com`; the sibling subdomains
+  // `notifications.render.com` beside `dashboard.render.com`). The sender alone is never
+  // enough — that would make every mail its own broadcast.
+  const rides = hosts.some(
+    (host) =>
+      host === senderDomain ||
+      isDomainOrSubdomain(host, senderDomain) ||
+      isDomainOrSubdomain(senderDomain, host) ||
+      sharedSuffix(host, senderDomain) !== null,
+  );
+
+  if (!rides) return null;
+
+  const domains = footprintDomains([senderDomain, ...hosts]);
+
+  // The slug the mail's own domains resolve to, first in registry order. The test runs both
+  // ways of the subdomain relation: a mail identity of `google.com` covers the registry's
+  // `mail.google.com`, and a mail identity of `prod.vercel.com` sits under `vercel.com`.
+  const slug =
+    LIVE_PROVIDER_SLUGS.find((candidate) =>
+      domains.some(
+        (domain) =>
+          isDomainOrSubdomain(INTEGRATIONS[candidate].domain, domain) ||
+          isDomainOrSubdomain(domain, INTEGRATIONS[candidate].domain),
+      ),
+    ) ?? null;
+
+  return { slug, domains, senderDomain };
+}
+
 /** The corpus leg of one query: what the reader could actually see, not what exists. */
 export type FootprintCorpusLeg =
   | {
@@ -179,6 +265,20 @@ export type FootprintCorpusLeg =
       /** Gmail recorded an unrepaired history gap; a gapped window backs no negative. */
       readonly historyGapped: boolean;
       readonly hits: readonly FootprintMailHit[];
+      /**
+       * Sent mail in the window whose stored recipients name a query domain, before the typed
+       * parse. The confirm cap bounds the parses, never this count.
+       */
+      readonly outboundNominated: number;
+      /** Nominated sent mails actually parsed and checked against the domains. */
+      readonly outboundChecked: number;
+      /**
+       * Gmail documents in the window whose stored labels cannot say sent or not: metadata with
+       * no array `labelIds`. A positive count holds the negative, because the user's own act
+       * would be invisible to the outbound leg (decision D5 amendment, slice 2).
+       */
+      readonly outboundUnidentifiable: number;
+      readonly outboundHits: readonly FootprintOutboundHit[];
     }
   | { readonly status: "skipped"; readonly reason: "named-scope" | "no-domains" }
   | { readonly status: "unreadable" };
@@ -188,6 +288,7 @@ export type FootprintEvidence =
   | { readonly store: "connection"; readonly hit: FootprintConnectionHit }
   | { readonly store: "object"; readonly hit: FootprintObjectHit }
   | { readonly store: "mail"; readonly hit: FootprintMailHit }
+  | { readonly store: "outbound"; readonly hit: FootprintOutboundHit }
   | {
       readonly store: "corpus";
       readonly threadsRead: number;
@@ -264,7 +365,48 @@ function footprintDomains(domains: readonly string[]): readonly string[] {
     out.push(domain);
   }
 
-  return out;
+  // The service domain the set's own members share (ADR-0135 D3, slice 2): two or more members
+  // that share at least two trailing labels sit under one service domain, and the identity set
+  // gains it. Without it, a provider whose mail names only subdomains
+  // (`dashboard.render.com`) would search the corpus at subdomain granularity and could miss a
+  // plain `render.com` mention — the worst-error direction, a false confident negative. The
+  // merge is structural over the mail's own domains, never a word match. A shared public
+  // suffix (`foo.co.uk` beside `bar.co.uk`) can over-merge, and it errs safe: the wider ask
+  // finds hits that keep the weight, or nominations past the cap that stay unknown.
+  const suffixes: string[] = [];
+
+  for (const [i, first] of out.entries()) {
+    for (const second of out.slice(i + 1)) {
+      const shared = sharedSuffix(first, second);
+
+      if (shared !== null && !seen.has(shared)) {
+        seen.add(shared);
+        suffixes.push(shared);
+      }
+    }
+  }
+
+  return [...out, ...suffixes];
+}
+
+/** The longest shared trailing label run of two normalized domains, or null under two labels. */
+function sharedSuffix(a: string, b: string): string | null {
+  const aLabels = a.split(".").toReversed();
+  const bLabels = b.split(".").toReversed();
+  const shared: string[] = [];
+
+  for (let i = 0; i < Math.min(aLabels.length, bLabels.length); i++) {
+    const aLabel = aLabels[i];
+    const bLabel = bLabels[i];
+
+    if (aLabel === undefined || bLabel === undefined || aLabel !== bLabel) break;
+
+    shared.push(aLabel);
+  }
+
+  if (shared.length < 2) return null;
+
+  return shared.toReversed().join(".");
 }
 
 /** The first query domain that covers `host`, or null. Both sides normalized. */
@@ -384,6 +526,14 @@ export function foldFootprint(query: FootprintQuery, sight: FootprintSight): Foo
     unreadable = true;
   }
 
+  // The user's own act: sent mail to the provider's domains is durable truth, so it is a
+  // positive on its own, ahead of any negative (decision D5 amendment, slice 2).
+  if (sight.corpus.status === "read" && sight.corpus.outboundHits.length > 0) {
+    for (const hit of sight.corpus.outboundHits) evidence.push({ store: "outbound", hit });
+  } else if (sight.corpus.status === "unreadable") {
+    unreadable = true;
+  }
+
   if (evidence.length > 0) return { verdict: "in-footprint", evidence };
 
   // The negative needs every leg readable: a faulted leg is a store the fold could not ask.
@@ -406,6 +556,17 @@ export function foldFootprint(query: FootprintQuery, sight: FootprintSight): Foo
   if (corpus.nominated > FOOTPRINT_CORPUS_CONFIRM_CAP) return { verdict: "unknown", evidence: [] };
 
   if (corpus.mailsChecked !== corpus.nominated) return { verdict: "unknown", evidence: [] };
+
+  // The outbound leg's own blindness and coverage (decision D5 amendment, slice 2): a window
+  // whose stored labels cannot say sent or not, a nomination past the cap, or a nomination the
+  // parse never reached, each hides the user's own act from the fold, so the negative waits.
+  if (corpus.outboundUnidentifiable > 0) return { verdict: "unknown", evidence: [] };
+
+  if (corpus.outboundNominated > FOOTPRINT_CORPUS_CONFIRM_CAP)
+    return { verdict: "unknown", evidence: [] };
+
+  if (corpus.outboundChecked !== corpus.outboundNominated)
+    return { verdict: "unknown", evidence: [] };
 
   return {
     verdict: "not-in-footprint",
@@ -806,49 +967,124 @@ async function readCorpus(
 
     // One snapshot: the counts and the nomination scan read the same rows, so the corpus
     // evidence never pairs a count from before a write with a search from after it.
-    const { triageRows, mailRows, nominatedCount, rows } = await db().transaction(async (tx) => {
-      const [triage] = await tx
-        .select({ rows: sql<number>`count(*)::int` })
-        .from(emailTriage)
-        .where(windowWhere);
+    const { triageRows, mailRows, nominatedCount, rows, outbound } = await db().transaction(
+      async (tx) => {
+        const [triage] = await tx
+          .select({ rows: sql<number>`count(*)::int` })
+          .from(emailTriage)
+          .where(windowWhere);
 
-      const [mail] = await tx
-        .select({ rows: sql<number>`count(*)::int` })
-        .from(emailTriage)
-        .innerJoin(documents, eq(documents.id, emailTriage.documentId))
-        .where(windowWhere);
+        const [mail] = await tx
+          .select({ rows: sql<number>`count(*)::int` })
+          .from(emailTriage)
+          .innerJoin(documents, eq(documents.id, emailTriage.documentId))
+          .where(windowWhere);
 
-      const [nominated] = await tx
-        .select({ rows: sql<number>`count(*)::int` })
-        .from(emailTriage)
-        .innerJoin(documents, eq(documents.id, emailTriage.documentId))
-        .where(nominatedWhere);
+        const [nominated] = await tx
+          .select({ rows: sql<number>`count(*)::int` })
+          .from(emailTriage)
+          .innerJoin(documents, eq(documents.id, emailTriage.documentId))
+          .where(nominatedWhere);
 
-      const scan =
-        (nominated?.rows ?? 0) > 0
-          ? await tx
-              .select({
-                documentId: emailTriage.documentId,
-                threadId: emailTriage.sourceThreadId,
-                title: documents.title,
-                content: documents.content,
-                raw: documents.raw,
-                metadata: documents.metadata,
-              })
-              .from(emailTriage)
-              .innerJoin(documents, eq(documents.id, emailTriage.documentId))
-              .where(nominatedWhere)
-              .orderBy(desc(emailTriage.classifiedAt))
-              .limit(FOOTPRINT_CORPUS_CONFIRM_CAP)
-          : [];
+        const scan =
+          (nominated?.rows ?? 0) > 0
+            ? await tx
+                .select({
+                  documentId: emailTriage.documentId,
+                  threadId: emailTriage.sourceThreadId,
+                  title: documents.title,
+                  content: documents.content,
+                  raw: documents.raw,
+                  metadata: documents.metadata,
+                })
+                .from(emailTriage)
+                .innerJoin(documents, eq(documents.id, emailTriage.documentId))
+                .where(nominatedWhere)
+                .orderBy(desc(emailTriage.classifiedAt))
+                .limit(FOOTPRINT_CORPUS_CONFIRM_CAP)
+            : [];
 
-      return {
-        triageRows: triage?.rows ?? 0,
-        mailRows: mail?.rows ?? 0,
-        nominatedCount: nominated?.rows ?? 0,
-        rows: scan,
-      };
-    });
+        // The user's own sent mail in the window, addressed to the provider's domains (decision
+        // D5 amendment, slice 2). The label test is the one sent-mail rule's stored shape; the
+        // recipient prefilter is a substring scan the typed parse decides. A document whose
+        // labels cannot say sent or not is counted separately: the user's act would be
+        // invisible to this leg, so a positive count holds the negative back.
+        const sentLabelSql = sql`${documents.metadata} -> 'labelIds' ? 'SENT'`;
+        const identifiableLabelsSql = sql`jsonb_typeof(${documents.metadata} -> 'labelIds') = 'array'`;
+
+        // The window's time base is the mail's own written time, with the store's arrival time
+        // as the fallback: the user's act is when they wrote it, and a Gmail history backfill
+        // carries old sent mail in late. The corpus leg's triage rows keep `classifiedAt`, the
+        // triage table's own time.
+        const writtenAtSql = sql`coalesce(${documents.authoredAt}, ${documents.ingestedAt})`;
+
+        const windowDocumentWhere = and(
+          eq(documents.userId, userId),
+          eq(documents.source, "gmail"),
+          sql`${writtenAtSql} >= ${windowStart}`,
+          sql`${writtenAtSql} <= ${at}`,
+        );
+
+        const [unidentifiable] = await tx
+          .select({ rows: sql<number>`count(*)::int` })
+          .from(documents)
+          .where(
+            and(
+              windowDocumentWhere,
+              or(
+                isNull(documents.metadata),
+                sql`not (${documents.metadata} ? 'labelIds')`,
+                sql`not (${identifiableLabelsSql})`,
+              ),
+            ),
+          );
+
+        const outboundWhere = and(
+          windowDocumentWhere,
+          sentLabelSql,
+          identifiableLabelsSql,
+          or(
+            ...domains.map((domain) =>
+              or(
+                sql`${documents.metadata} ->> 'to' ilike ${`%${domain}%`}`,
+                sql`${documents.metadata} ->> 'cc' ilike ${`%${domain}%`}`,
+              ),
+            ),
+          ),
+        );
+
+        const [outboundNominated] = await tx
+          .select({ rows: sql<number>`count(*)::int` })
+          .from(documents)
+          .where(outboundWhere);
+
+        const outboundRows =
+          (outboundNominated?.rows ?? 0) > 0
+            ? await tx
+                .select({
+                  documentId: documents.id,
+                  raw: documents.raw,
+                  metadata: documents.metadata,
+                })
+                .from(documents)
+                .where(outboundWhere)
+                .orderBy(desc(documents.ingestedAt))
+                .limit(FOOTPRINT_CORPUS_CONFIRM_CAP)
+            : [];
+
+        return {
+          triageRows: triage?.rows ?? 0,
+          mailRows: mail?.rows ?? 0,
+          nominatedCount: nominated?.rows ?? 0,
+          rows: scan,
+          outbound: {
+            nominated: outboundNominated?.rows ?? 0,
+            unidentifiable: unidentifiable?.rows ?? 0,
+            rows: outboundRows,
+          },
+        };
+      },
+    );
 
     const hits: FootprintMailHit[] = [];
     let mailsChecked = 0;
@@ -870,6 +1106,19 @@ async function readCorpus(
       });
     }
 
+    const outboundHits: FootprintOutboundHit[] = [];
+    let outboundChecked = 0;
+
+    for (const row of outbound.rows) {
+      outboundChecked++;
+
+      const matched = sentMailRecipientDomain(row, domains);
+
+      if (matched === null) continue;
+
+      outboundHits.push({ documentId: row.documentId, matchedDomain: matched });
+    }
+
     return {
       status: "read",
       lookbackDays,
@@ -879,10 +1128,45 @@ async function readCorpus(
       mailsChecked,
       historyGapped,
       hits,
+      outboundNominated: outbound.nominated,
+      outboundChecked,
+      outboundUnidentifiable: outbound.unidentifiable,
+      outboundHits,
     };
   } catch (err) {
     logger.warn({ err }, "footprint: the corpus leg could not be read");
 
     return { status: "unreadable" };
   }
+}
+
+/**
+ * The recipient domains of one stored sent mail, matched against the query domains. The parse is
+ * the mail-facts reader's own (`parseAddressList` over the stored To and Cc headers, the stored
+ * metadata as the fallback), so the reader and the reducer agree on who the user wrote to.
+ */
+function sentMailRecipientDomain(
+  row: { readonly documentId: string; readonly raw: unknown; readonly metadata: unknown },
+  domains: readonly string[],
+): string | null {
+  const message = parseStoredGmailMessage(row.raw);
+  const metadata = parseGmailDocumentMetadata(row.metadata);
+  const headers = gmailHeaderLookup(message?.payload?.headers);
+
+  for (const [role, header] of [
+    ["to", metadata.to ?? headers.get("to")],
+    ["cc", metadata.cc ?? headers.get("cc")],
+  ] as const) {
+    for (const address of parseAddressList(header ?? null, role).parsed) {
+      const domain = parseMailbox(address.raw)?.domain;
+
+      if (domain === undefined) continue;
+
+      const matched = matchedDomain(domain, domains);
+
+      if (matched !== null) return matched;
+    }
+  }
+
+  return null;
 }

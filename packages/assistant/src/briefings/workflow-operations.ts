@@ -34,6 +34,7 @@ import {
   assertNever,
   briefingClosedLoopSchema,
   briefingConnectionNoticeSchema,
+  briefingFootprintVerdictSchema,
   briefingGatherSchema,
   briefingLoopSchema,
   dayShapeSchema,
@@ -42,6 +43,7 @@ import {
   mcpConnectionAlertSchema,
   type BriefingClosedLoop,
   type BriefingConnectionNotice,
+  type BriefingFootprintVerdict,
   type BriefingGather,
   type BriefingLoop,
   toMessage,
@@ -103,6 +105,13 @@ export const dailyBriefingStateSchema = z.object({
    * reads as closed, because absence never closes a loop.
    */
   loops: z.array(briefingLoopSchema).default([]),
+  /**
+   * The footprint verdict of each broadcast the gather weighed (ADR-0135 slice 2), keyed by
+   * document id. Compose gives it to `list_emails_since`, so the composer weighs the same
+   * verdicts the gate saw. Absent on a run persisted before this field: no mail is weighed,
+   * which keeps today's weight.
+   */
+  footprintVerdicts: z.record(z.string(), briefingFootprintVerdictSchema).optional(),
   /** The gathered day shape. Compose reads it, so the agent does not repeat the GitHub read. */
   dayShape: dayShapeSchema.optional(),
   /**
@@ -261,6 +270,7 @@ export async function runDailyBriefingGather<State extends DailyBriefingOperatio
   let gather: BriefingGather;
   let closedLoops: BriefingClosedLoop[] = [];
   let loops: BriefingLoop[] = [];
+  let footprintVerdicts: Record<string, BriefingFootprintVerdict> = {};
 
   try {
     // Cheap deterministic gather over the same window. Feeds suppression and the surface;
@@ -279,6 +289,7 @@ export async function runDailyBriefingGather<State extends DailyBriefingOperatio
     gather = gathered.gather;
     closedLoops = gathered.closedLoops;
     loops = gathered.loops;
+    footprintVerdicts = gathered.footprintVerdicts;
     await markBriefingGathering({ briefingId: begun.row.id, gather, closedLoops });
   } catch (err) {
     await markBriefingFailed(begun.row.id);
@@ -297,6 +308,13 @@ export async function runDailyBriefingGather<State extends DailyBriefingOperatio
   const brokenConnectionCount = listGatheredBrokenConnections(gather).length;
   const activityGapCount = activityGapCountWithoutRow(gather.provenance ?? []);
 
+  // A confidently demoted broadcast is wallpaper (ADR-0135 slice 2): the demand count above
+  // already left it out, so this line records how many the fold demoted, with their send
+  // decision riding the same number.
+  const demotedBroadcastCount = Object.values(footprintVerdicts).filter(
+    (verdict) => verdict === "not-in-footprint",
+  ).length;
+
   const quietDay = isQuietMorning({
     demandingEmailCount,
     emailCount: counts.email,
@@ -313,7 +331,8 @@ export async function runDailyBriefingGather<State extends DailyBriefingOperatio
       `since=${since ? since.toISOString() : "(first run)"} until=${until.toISOString()} ` +
       `activity_since=${activityWindow.start.toISOString()} ` +
       `email=${counts.email} demanding=${demandingEmailCount ?? "n/a"} topBand=${gather.day_shape?.topEmailBand ?? "n/a"} ` +
-      `activity=${counts.activity} meetings=${counts.meetings} official_warnings=${counts.officialWarnings} sendable_official_warnings=${sendableOfficialWarnings} broken=${brokenConnectionCount} activity_gaps=${activityGapCount} quiet=${quietDay}`,
+      `activity=${counts.activity} meetings=${counts.meetings} official_warnings=${counts.officialWarnings} sendable_official_warnings=${sendableOfficialWarnings} broken=${brokenConnectionCount} activity_gaps=${activityGapCount} ` +
+      `broadcasts_demoted=${demotedBroadcastCount} quiet=${quietDay}`,
   );
 
   return {
@@ -330,6 +349,7 @@ export async function runDailyBriefingGather<State extends DailyBriefingOperatio
       quietDay,
       closedLoops,
       loops,
+      footprintVerdicts,
       dayShape: gather.day_shape,
       calendar: gather.calendar,
       officialWarnings: gather.official_warnings,
@@ -400,7 +420,7 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
   const brokenConnections = listStateBrokenConnections(ctx.state);
   // A step does not parse its stored state at load. Parse it here, so a run persisted before
   // ADR-0120 slice 2 gives the composer no loops and no provenance, not an undefined list.
-  const { loops, provenance } = dailyBriefingStateSchema.parse(ctx.state);
+  const { loops, provenance, footprintVerdicts } = dailyBriefingStateSchema.parse(ctx.state);
 
   // The user's standing instructions in words (triage slice 4a). A fault can be transient, so the
   // step reads one more time. A second failure goes to the composer as a fact (ADR-0117), so the
@@ -424,6 +444,7 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
         runId: ctx.runId,
         stepId: "compose",
         loops,
+        footprintVerdicts,
         dayShape: ctx.state.dayShape,
         calendar: ctx.state.calendar,
         officialWarnings: ctx.state.officialWarnings,

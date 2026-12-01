@@ -4,6 +4,7 @@ import {
   isTriageCategory,
   parseGmailDocumentMetadata,
   scoreAttentionForItems,
+  type BriefingFootprintVerdict,
 } from "@alfred/contracts";
 import type {
   AttentionBand,
@@ -85,6 +86,12 @@ export interface EmailListItem {
    * the user's own sent mail. Null: the mail is in the inbox scope that triage labels.
    */
   outsideTriage: keyof typeof OUTSIDE_TRIAGE_MEANING | null;
+  /**
+   * The footprint verdict when the mail is the provider's own broadcast (ADR-0135 slice 2), from
+   * the gather's weigh. Absent for every other mail, and on a run that gathered before the
+   * field, which keeps today's weight.
+   */
+  footprint?: BriefingFootprintVerdict | undefined;
 }
 
 export interface EmailReadResult {
@@ -120,6 +127,12 @@ interface ListEmailsSinceArgs {
    * names no row of the window gives an empty page, which reads like the end of the list.
    */
   before?: string;
+  /**
+   * The footprint verdict of each broadcast the gather weighed (ADR-0135 slice 2), keyed by
+   * document id. An item whose id is in the map carries its verdict; every other item carries
+   * none and keeps today's weight.
+   */
+  footprintVerdicts?: ReadonlyMap<string, BriefingFootprintVerdict>;
 }
 
 /**
@@ -293,6 +306,14 @@ export async function listEmailsSinceWatermark(args: ListEmailsSinceArgs): Promi
           ? describeCorrespondentHistory(history, facts.arrivedAt.timezone)
           : null,
       outsideTriage: outsideTriageOf(meta, facts),
+      // The gather's verdict, only for a broadcast the gather weighed (ADR-0135 slice 2).
+      ...(args.footprintVerdicts === undefined
+        ? {}
+        : (() => {
+            const footprint = args.footprintVerdicts.get(r.documentId);
+
+            return footprint === undefined ? {} : { footprint };
+          })()),
     } satisfies EmailListItem;
   });
 

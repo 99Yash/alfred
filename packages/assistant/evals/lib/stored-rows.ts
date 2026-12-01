@@ -152,8 +152,7 @@ export async function seedRailwayMcpConnection(userId: string): Promise<void> {
 /**
  * One owned object, optionally with a typed key. `provider` is the row's own typed provider
  * value, which the admission rule may match by itself or pass over for the identity value.
- */
-export async function seedObjectRow(
+ */ export async function seedObjectRow(
   userId: string,
   args: {
     readonly provider: string;
@@ -188,4 +187,54 @@ export async function seedObjectRow(
       keyValue: key.keyValue,
     });
   }
+}
+
+/**
+ * One mail the user authored: a `documents` row with the SENT label and a To header, and no
+ * `email_triage` row, because triage labels inbox mail only. This is the stored shape of the
+ * user's own act, which the footprint outbound leg reads (ADR-0135 D5 amendment, slice 2).
+ */
+export async function seedSentMail(
+  userId: string,
+  args: {
+    readonly to: string;
+    readonly subject: string;
+    readonly body: string;
+    readonly authoredAt: Date;
+  },
+): Promise<string> {
+  const sourceId = `eval_${randomUUID()}`;
+
+  const [document] = await db()
+    .insert(documents)
+    .values({
+      userId,
+      source: "gmail",
+      sourceId,
+      sourceThreadId: sourceId,
+      title: args.subject,
+      content: args.body,
+      contentHash: `${sourceId}_hash`,
+      raw: evalStoredGmailMessage({
+        id: sourceId,
+        from: "Eval User <yash@example.test>",
+        subject: args.subject,
+        body: args.body,
+        authoredAt: args.authoredAt,
+        labelIds: ["SENT"],
+        headers: { To: args.to },
+      }),
+      authoredAt: args.authoredAt,
+      metadata: {
+        from: "Eval User <yash@example.test>",
+        to: args.to,
+        snippet: args.body.slice(0, 160),
+        labelIds: ["SENT"],
+      },
+    })
+    .returning({ id: documents.id });
+
+  if (!document) throw new Error("[stored-rows] the sent document row returned no id");
+
+  return document.id;
 }
