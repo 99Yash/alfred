@@ -136,3 +136,7 @@ logs `[dispatch] full autonomy waived the approval card` with the run, tool, tie
 ## Amendment 2026-11-19 — the formula has a read class ([ADR-0130](./ADR-0130-chat-reads-ask-only-for-secrets-with-one-size-rule-and-discovery-in-the-sandbox.md) decision 1)
 
 The gate is now `riskTier === "high" || (policyMode === "gated" && readClass !== "ordinary")`. `readClass` is the class of a confirmed read, and it is absent for every other call. `high` still always asks. `toolRequiresApproval` in `packages/assistant/src/tool-runtime/approval-rule.ts` holds the one definition.
+
+## Amendment 2026-12-01 — Full Autonomy waives a card only for an effect that ends with the thread ([ADR-0136](./ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md) decision 3, #1892)
+
+The 2026-10-24 amendment assumed that the blast radius stays inside the thread. That is false for a tool whose effect outlives the thread. `system.activate_workflow` moves to the `confirm` arm, and every tool in the `outward` effect group with a lasting effect keeps its card under Full Autonomy. An `mcp.call` on a descriptor that no authority confirmed (no owner review, no code pin, no read-only resource) also still asks. This makes ADR-0130 decision 2 and this ADR agree.

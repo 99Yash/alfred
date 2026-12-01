@@ -406,3 +406,10 @@ Owner decision, from the review of #1897. Decision 2 saved `system.remember` at 
 - Not proved: the card shows the call, and the user approves it. The claim cites the run's user turn and the approval (`tool_approval` with the staging id). Code checks that the user approved that staging row.
 - The run's user turn must be in the thread of the call (ADR-0115 rule 1).
 - Residual risk: the model still chooses `effects`, `scope`, and the directive of a new instruction. Code applies no effect except `block_reply_draft`, and readers read the words. A short phrase that the user said, with effects that the user did not ask for, still saves with no card.
+
+## Amendment 2026-12-01 ([ADR-0136](./ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md)): egress reads, and the Full Autonomy exception
+
+- **Decision 1.** A built-in read takes its class from a pin, not from the integration default. An unpinned read asks (#1886).
+- **Decision 2.** `system.activate_workflow` keeps its card also under Full Autonomy. It moves to the `confirm` arm (#1892).
+- **Decision 3.** The premise "writes are the other path out" is corrected. A read that sends its arguments to a third party is an egress read. The owner's review form for an added server records egress, and an egress read asks under `gated`. `system.fetch_url` gets a cap per run and no repeat (#1885).
+- **Amendment (a).** Its residual risk now names the second direction: the model's arguments go to the server.

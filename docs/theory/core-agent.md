@@ -74,6 +74,7 @@ The wording itself is the model's judgment, checked by eval cases ([journal.md Â
 | Which kind a push carries, within the destination the revision fixed | Model |
 | The passing clause, the question, the implied provenance | Model (eval cases) |
 | A run posts only to its destination, fixed at save | Code |
+| An effect that outlives the turn or sends data out has the owner's authority ([ADR-0136](../decisions/ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md)) | Code |
 | Internal vocabulary never reaches a surface | Code |
 | A push is recorded once, with its kind | Code |
 | The skills of a run are loaded before its first step | Code |

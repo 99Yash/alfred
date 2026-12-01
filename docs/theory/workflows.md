@@ -22,7 +22,7 @@ A workflow is a row that names five things. Provenance is not one of them.
 | Definition artifact | brief prose, a code-referenced spine, or system prompts + gates | this page (below) |
 | Engine | the one runner | core-agent.md §2 |
 | Destination | fixed at save; an internal store is a legal destination | core-agent.md §3 |
-| Approval floor | per external effect; follows from the destination, not the kind | ADR-0069 |
+| Approval floor | per external effect; follows from the destination, not the kind. A revision also lists the outward `system.*` capabilities that it uses | ADR-0069, ADR-0136 |
 
 Rules:
 
@@ -67,6 +67,7 @@ The owner reads theory, not code. One fact from the code belongs in the theory b
 | That an implicit workflow has no toggle and no pause | Code |
 | That settings shows what the user controls and hides what they do not | Code |
 | That a run posts only to its destination, fixed at save | Code (core-agent.md §6) |
+| That a background run uses only the outward capabilities its revision lists, and proposes after third-party content | Code (ADR-0136 decision 2) |
 | Which user workflows exist | Model proposes, the user approves (workflows-v1) |
 
 ## 6. What the builder owes the owner
