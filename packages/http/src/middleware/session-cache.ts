@@ -126,6 +126,16 @@ export async function getSessionCached(request: Request): Promise<Session> {
   return promise;
 }
 
+/**
+ * A new session read for a request that stays open, such as an event stream (#1869).
+ * `getSessionCached` memoizes per `Request`, so a second call with the same request returns the
+ * first answer for ever. This call uses a copy of the request, so only the token cache
+ * (`TOKEN_TTL_MS`) can delay a revoke.
+ */
+export function recheckSessionCached(request: Request): Promise<Session> {
+  return getSessionCached(new Request(request.url, { headers: request.headers }));
+}
+
 export function invalidateSessionToken(headers: Headers): void {
   const token = extractSessionToken(headers);
 

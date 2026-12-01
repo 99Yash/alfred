@@ -28,7 +28,7 @@ export const events = new Elysia({ prefix: "/api/events", normalize: "typebox" }
 
         const userId = user.id;
 
-        return sseResponse(async (conn) => {
+        return sseResponse({ request, userId }, async (conn) => {
           const writeFrame = (frame: EventFrame) => {
             conn.frame({
               id: frame.id,

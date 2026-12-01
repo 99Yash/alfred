@@ -6,7 +6,9 @@
 import { logger } from "@alfred/logging";
 import { unrefTimer } from "@alfred/contracts";
 import type { EventKind } from "@alfred/contracts/events";
+import { recheckSessionCached } from "../middleware/session-cache";
 
+/** Also the longest time that a stream stays open after its session ends, plus the token cache. */
 const HEARTBEAT_INTERVAL_MS = 30_000;
 
 /** A comment frame sent first, to flush headers through a proxy that waits for the first byte. */
@@ -60,12 +62,40 @@ export interface SseConnection {
 }
 
 /**
+ * The session that opened a stream (#1869). The route `auth` guard checks the session one time,
+ * at connect. Without a re-check, a sign-out or a revoke does not close a stream that is open.
+ */
+export interface SseSessionCheck {
+  /** The request that opened the stream. Each heartbeat reads its session again. */
+  request: Request;
+  /** The user that the stream serves. No session, or a different user, closes the stream. */
+  userId: string;
+}
+
+/** A failed read closes the stream: the client reconnects, and the `auth` guard decides. */
+async function sessionStillValid({ request, userId }: SseSessionCheck): Promise<boolean> {
+  try {
+    const session = await recheckSessionCached(request);
+
+    return session?.user.id === userId;
+  } catch (err) {
+    logger.warn({ err, userId }, "[sse] session re-check failed; closing the stream");
+
+    return false;
+  }
+}
+
+/**
  * Build an SSE `Response`. Teardown runs on every exit from `open`.
  * A sync throw from `open` becomes a 500. A rejection gives a 200 whose body errors:
  * awaiting `open` first would hold the headers until replay ends.
  * The heartbeat is unref'd so open tabs do not delay a graceful shutdown.
+ * `session` is required: each heartbeat re-checks it and closes the stream when it ended.
  */
-export function sseResponse(open: (conn: SseConnection) => void | Promise<void>): Response {
+export function sseResponse(
+  session: SseSessionCheck,
+  open: (conn: SseConnection) => void | Promise<void>,
+): Response {
   const encoder = new TextEncoder();
   // Declare above the stream: `new ReadableStream` runs `start` synchronously.
   let teardown: (() => void) | undefined;
@@ -83,8 +113,24 @@ export function sseResponse(open: (conn: SseConnection) => void | Promise<void>)
         }
       };
 
+      // Set below, before the first tick can run.
+      let closeStream = () => {};
+
+      let checking = false;
+
+      // The comment frame goes first, so a slow session read cannot stall the proxy keepalive.
       const heartbeat = setInterval(() => {
         write(": heartbeat\n\n");
+
+        // A read slower than one interval: skip this tick, do not stack reads.
+        if (checking) return;
+        checking = true;
+
+        void sessionStillValid(session).then((valid) => {
+          checking = false;
+
+          if (!valid) closeStream();
+        });
       }, HEARTBEAT_INTERVAL_MS);
 
       unrefTimer(heartbeat);
@@ -141,6 +187,8 @@ export function sseResponse(open: (conn: SseConnection) => void | Promise<void>)
           }
         },
       };
+
+      closeStream = () => conn.close();
 
       write(CONNECTED_PRELUDE);
 

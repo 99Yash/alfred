@@ -8,6 +8,9 @@ import { asUncheckedTestDouble } from "./support/test-double";
 
 // DB-free and env-free on purpose, like the two routes that use the primitive.
 
+/** No test here runs a 30 s heartbeat, so the session re-check never reads this request. */
+const STREAM_SESSION = { request: new Request("http://localhost/api/events"), userId: "user-1" };
+
 /** A body chunk as text. undici types a reader's chunks as `any`; check they are bytes. */
 function decodeChunk(chunk: unknown, decoder = new TextDecoder()): string {
   assert.ok(chunk === undefined || chunk instanceof Uint8Array, "a body chunk is bytes");
@@ -76,7 +79,7 @@ async function countingIntervals(fn: () => Promise<void> | void): Promise<{
 
 describe("sseResponse", () => {
   test("sends the connected prelude before anything the route writes", async () => {
-    const res = sseResponse((conn) => {
+    const res = sseResponse(STREAM_SESSION, (conn) => {
       conn.frame({ event: "poke", data: "{}" });
     });
 
@@ -88,7 +91,7 @@ describe("sseResponse", () => {
 
   test("carries exactly the four base headers, including the proxy-buffering posture", async () => {
     // Routes cannot supply headers. Assert the whole set: a fifth header is a new decision.
-    const res = sseResponse(() => {});
+    const res = sseResponse(STREAM_SESSION, () => {});
     await res.body?.cancel();
 
     assert.equal(res.headers.get("Content-Type"), "text/event-stream");
@@ -105,8 +108,8 @@ describe("sseResponse", () => {
 
   test("gives every response its own headers, so one cannot edit another", async () => {
     // `Headers` is mutable, so a shared instance would leak one response's edit into the next.
-    const first = sseResponse(() => {});
-    const second = sseResponse(() => {});
+    const first = sseResponse(STREAM_SESSION, () => {});
+    const second = sseResponse(STREAM_SESSION, () => {});
     await first.body?.cancel();
     await second.body?.cancel();
 
@@ -117,7 +120,7 @@ describe("sseResponse", () => {
   });
 
   test("frames the parts a route names, and only those", async () => {
-    const res = sseResponse((conn) => {
+    const res = sseResponse(STREAM_SESSION, (conn) => {
       conn.frame({ id: 4, event: "agent.progress", data: '{"step":"one"}' });
       conn.frame({ data: "no id and no event" });
       conn.frame({ data: "one\ntwo" });
@@ -150,7 +153,7 @@ describe("sseResponse", () => {
   test("runs a registered teardown exactly once on client cancel", async () => {
     let calls = 0;
 
-    const res = sseResponse((conn) =>
+    const res = sseResponse(STREAM_SESSION, (conn) =>
       conn.defer(() => {
         calls += 1;
       }),
@@ -163,7 +166,7 @@ describe("sseResponse", () => {
   test("runs a registered teardown exactly once on close(), and close() is idempotent", async () => {
     let calls = 0;
 
-    const res = sseResponse((conn) => {
+    const res = sseResponse(STREAM_SESSION, (conn) => {
       conn.defer(() => {
         calls += 1;
       });
@@ -181,7 +184,7 @@ describe("sseResponse", () => {
   test("does not run teardown twice when a closed stream is then cancelled", async () => {
     let calls = 0;
 
-    const res = sseResponse((conn) => {
+    const res = sseResponse(STREAM_SESSION, (conn) => {
       conn.defer(() => {
         calls += 1;
       });
@@ -201,7 +204,7 @@ describe("sseResponse", () => {
       releaseOpen = resolve;
     });
 
-    const res = sseResponse(async (conn) => {
+    const res = sseResponse(STREAM_SESSION, async (conn) => {
       await subscribed;
       conn.defer(() => {
         calls += 1;
@@ -226,7 +229,7 @@ describe("sseResponse", () => {
     const counts = await countingIntervals(() => {
       assert.throws(
         () =>
-          sseResponse((conn) => {
+          sseResponse(STREAM_SESSION, (conn) => {
             conn.defer(() => {
               calls += 1;
             });
@@ -253,7 +256,7 @@ describe("sseResponse", () => {
     let outcome = "not read";
 
     const counts = await countingIntervals(async () => {
-      const res = sseResponse(async (conn) => {
+      const res = sseResponse(STREAM_SESSION, async (conn) => {
         conn.defer(() => {
           calls += 1;
         });
@@ -292,7 +295,7 @@ describe("sseResponse", () => {
     let outcome = "not read";
 
     const counts = await countingIntervals(async () => {
-      const res = sseResponse((conn) => {
+      const res = sseResponse(STREAM_SESSION, (conn) => {
         conn.defer(() => {
           calls += 1;
         });
@@ -315,7 +318,7 @@ describe("sseResponse", () => {
     // Teardown is a list so a later route can register a second handler.
     const ran: string[] = [];
 
-    const res = sseResponse((conn) => {
+    const res = sseResponse(STREAM_SESSION, (conn) => {
       conn.defer(() => {
         ran.push("first");
         throw new Error("unsubscribe failed");
@@ -332,7 +335,7 @@ describe("sseResponse", () => {
   test("frame after close does not throw", async () => {
     let threw: unknown;
 
-    const res = sseResponse((conn) => {
+    const res = sseResponse(STREAM_SESSION, (conn) => {
       conn.close();
 
       try {
@@ -364,7 +367,7 @@ describe("sseResponse", () => {
         return handle;
       };
 
-      const res = sseResponse(() => {});
+      const res = sseResponse(STREAM_SESSION, () => {});
       await res.body?.cancel();
     } finally {
       globalThis.setInterval = realSetInterval;
