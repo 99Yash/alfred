@@ -10,9 +10,9 @@ import {
 } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
-import { IntegrationGlyph } from "~/lib/integrations/integration-icons";
 import { cn } from "~/lib/utils";
 import { COMPOSER_EDITOR_BOX, ComposerPlaceholder } from "./composer-editor-chrome";
+import { MENTION_CHIP_CLASS, MentionChipContent } from "./mention-chip";
 import { useMentionConnections } from "./mention-connection";
 import { filterMentionOptions, getMentionOption, type MentionOption } from "./mention-options";
 
@@ -369,7 +369,6 @@ function MentionChipNodeView({ node }: NodeViewProps) {
   const id = getStringField(node.attrs, "id") ?? "";
   const label = getStringField(node.attrs, "label") ?? id;
   const option = getMentionOption(id);
-  const Icon = option?.icon;
   const connections = useMentionConnections();
   const disconnected = connections(id) === "connectable";
 
@@ -378,27 +377,9 @@ function MentionChipNodeView({ node }: NodeViewProps) {
       as="span"
       data-mention={id}
       title={disconnected ? `@${label} is not connected` : undefined}
-      className={cn(
-        "inline-flex items-center gap-[3px] align-baseline",
-        "mx-px rounded-control-xs px-1.5 py-px",
-        "bg-app-bg-a2 font-medium text-app-fg-4",
-        "ring-1 ring-app-fg-a1/20 ring-inset",
-        "text-[0.92em] leading-[1.35]",
-        "cursor-default select-none",
-      )}
+      className={MENTION_CHIP_CLASS}
     >
-      <span aria-hidden className="inline-flex shrink-0 items-center">
-        {option?.brand ? (
-          <IntegrationGlyph brand={option.brand} size={11} />
-        ) : Icon ? (
-          <Icon
-            size={11}
-            strokeWidth={2}
-            className={cn("text-app-fg-3", disconnected && "opacity-50")}
-          />
-        ) : null}
-      </span>
-      <span className={cn(disconnected && "opacity-60")}>@{label}</span>
+      <MentionChipContent option={option} label={label} disconnected={disconnected} />
       {disconnected ? <span className="sr-only">Not connected</span> : null}
     </NodeViewWrapper>
   );
