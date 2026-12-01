@@ -1,5 +1,6 @@
 import { auth } from "@alfred/auth";
 import {
+  authSessionListResponseSchema,
   authSessionResponseSchema,
   type AuthSessionResponse,
 } from "@alfred/contracts/auth-session";
@@ -113,6 +114,25 @@ async function readSessionResponse({
   return session ? authSessionResponseSchema.parse(session) : null;
 }
 
+/**
+ * Better Auth's session list, without the cookie token of each row (see
+ * `authSessionListResponseSchema`). Better Auth still runs the request, so its session check,
+ * rate limit, and `Set-Cookie` refresh stay. A failure has no session rows, so it passes as is.
+ */
+async function listSessionsResponse({ request }: Pick<Context, "request">): Promise<Response> {
+  const response = await auth().handler(request);
+
+  if (!response.ok) return response;
+
+  // A shape drift is a loud 500, never the raw rows.
+  const sessions = authSessionListResponseSchema.parse(await response.json());
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  headers.set("Cache-Control", "private, no-store");
+
+  return new Response(JSON.stringify(sessions), { status: response.status, headers });
+}
+
 // `normalize: 'typebox'`: Elysia 1.4's `exact-mirror` cleaner logs a Union error for every
 // `t.Optional` field. TypeBox `Value.Clean` is slower but works.
 export const app = new Elysia({ name: "api", normalize: "typebox" })
@@ -168,6 +188,8 @@ export const app = new Elysia({ name: "api", normalize: "typebox" })
   .get("/api/auth/get-session", readSessionResponse)
   // Better Auth also serves the POST form. Without this override, the mount returns the raw session.
   .post("/api/auth/get-session", readSessionResponse)
+  // Better Auth returns each session row with its `token`. Only GET serves this path.
+  .get("/api/auth/list-sessions", listSessionsResponse)
   .onRequest(({ request }) => {
     const url = new URL(request.url);
 

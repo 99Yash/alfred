@@ -6,6 +6,8 @@ The allowlist rejects any signup whose email is not in `ALFRED_ALLOWED_EMAIL` â€
 
 In Alfred route handlers, call `getSessionCached(request)` from `packages/http/src/middleware/session-cache.ts` to reuse the short request/token cache. Better Auth's mounted routes use their own session reader; the security policy does not depend on this cache.
 
+No response gives a script the session `token`, which is the value behind the HttpOnly cookie (#1867). The root app overrides `GET` and `POST /api/auth/get-session` and `GET /api/auth/list-sessions`, and parses each result through the schemas in `@alfred/contracts/auth-session`. A request for these paths with a different case, a doubled slash, or an encoded character reaches the Better Auth mount, and Better Auth answers 404. A row of the session list has no token, so the SPA cannot use `/api/auth/revoke-session` with it.
+
 ## Session lifetime
 
 `packages/auth/src/session-policy.ts` holds the `session` block that `auth()` takes (#454). Before it, Alfred set no block, so Better Auth's defaults applied and nothing recorded a decision. Three of the four numbers restate a default. The fourth is new.

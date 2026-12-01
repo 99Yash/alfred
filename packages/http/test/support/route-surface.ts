@@ -82,6 +82,7 @@ const ROUTE_SURFACE = [
   "GET /ready",
   "GET /api/auth/get-session",
   "POST /api/auth/get-session",
+  "GET /api/auth/list-sessions",
   "ALL /*",
 ] as const satisfies readonly string[];
 
