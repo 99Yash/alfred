@@ -100,3 +100,7 @@ Only `high` gates, so `low` is already approval-free and costs the user exactly 
 - The section "Why `low` and not `no_risk`" said that `low` was approval-free. That was false under `gated`. The text now carries a correction.
 - Under `gated`, a structural or pinned read runs with no card only when its class is `ordinary`. A pin marks one exact descriptor `ordinary`. A read with no pin gets its integration's default class. GitHub's default is `secret`, so a drifted GitHub pin asks.
 - GitHub reads now have pins in `built-in-tool-pins.ts`. `run_secret_scanning` has no pin and is in `BUILT_IN_SECRET_READS`, so it always asks under `gated`.
+
+## Amendment 2026-12-01 — an unpinned built-in read has no class ([ADR-0136](./ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md) decision 5, #1886)
+
+A built-in read gets its class from a code pin, not from the integration default. An unpinned descriptor has no class and asks under `gated`. The build adds pins for the read tools of each built-in server that has none, and does not pin a tool that fetches a URL from its arguments (Linear `extract_images`, `get_attachment`).

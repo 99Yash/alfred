@@ -226,3 +226,5 @@ auditConfig:
     # The ReDoS is in the Markdown spec helpers (`create*MarkdownSpec`). apps/web installs no
     # Markdown extension and calls none of them, and it runs in the owner's browser only.
     - GHSA-j95f-988m-3j2f # @tiptap/core: Markdown attribute parsing
+    # cross-spawn 7.0.6 reachable only via cron-parser (unused path); patched 7.1.2 used elsewhere.
+    - GHSA-ghv9-86vm-4v8m # cross-spawn: command injection on Windows batch files
