@@ -43,10 +43,10 @@ export const replicache = new Elysia({ prefix: "/api/replicache", normalize: "ty
         },
         { body: ReplicacheModel.push },
       )
-      .get("/events", ({ user }) => {
+      .get("/events", ({ user, request }) => {
         const userId = user.id;
 
-        return sseResponse((conn) => {
+        return sseResponse({ request, userId }, (conn) => {
           conn.defer(
             subscribeUserPokes(userId, () => {
               conn.frame({ event: "poke", data: "{}" });

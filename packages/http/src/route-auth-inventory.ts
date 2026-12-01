@@ -52,7 +52,15 @@ const PUBLIC_ROUTES = [
   { route: "GET /ready", reason: "platform readiness check; no user data" },
   { route: "GET /api/auth/get-session", reason: "returns null with no session" },
   { route: "POST /api/auth/get-session", reason: "returns null with no session" },
-  { route: "ALL /*", reason: "the Better Auth mount checks its own session" },
+  {
+    route: "GET /api/auth/list-sessions",
+    reason: "Better Auth checks the session; the route only projects its rows",
+  },
+  {
+    route: "ALL /*",
+    reason:
+      "the Better Auth mount forwards only `BETTER_AUTH_HTTP_ROUTES` (404 for all else); Better Auth checks its own session",
+  },
 ] as const satisfies readonly PublicRoute[];
 
 /** A lifecycle hook slot holds a function, a `{ fn }` record, or an array of either. */

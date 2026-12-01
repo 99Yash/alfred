@@ -131,7 +131,7 @@ OAuth state and nonce store.
 
 **Web → Auth:** `apps/web/src/lib/auth/auth-client.ts` creates a Better Auth client. The web app calls `authClient.signIn.social({ provider: "google" })` from the login surface; Better Auth redirects through Google and back to `/api/auth/callback/google`, both mounted on the Elysia server.
 
-**HTTP → Auth:** `packages/http/src/middleware/session-cache.ts` calls `auth().api.getSession()` with a two-layer cache (per-request WeakMap + 10-second token cache). Import `getSessionCached()` in route handlers; never call `auth()` directly from routes. The root app delegates its final Better Auth mount through a request-time wrapper so importing `@alfred/http` stays environment-free.
+**HTTP → Auth:** `packages/http/src/middleware/session-cache.ts` calls `auth().api.getSession()` with a two-layer cache (per-request WeakMap + 10-second token cache). Import `getSessionCached()` in route handlers; never call `auth()` directly from routes. The root app delegates its final Better Auth mount through a request-time wrapper so importing `@alfred/http` stays environment-free. The wrapper forwards only the method and path pairs in `packages/http/src/better-auth-routes.ts` and answers 404 for all others (#1916).
 
 **API → DB:** `db()` from `@alfred/db` returns the shared pg pool singleton. Call it inside handlers and workers; do not call it at module init time.
 

@@ -127,7 +127,7 @@ describe("@alfred/http root app", () => {
       throw new Error("auth handler unavailable");
     });
     const logError = t.mock.method(logger, "error", () => {});
-    const authFailure = await app.handle(new Request("http://localhost/api/auth/failure"));
+    const authFailure = await app.handle(new Request("http://localhost/api/auth/error"));
     assert.equal(authFailure.status, 500);
     assert.deepEqual(await authFailure.json(), {
       error: "Internal server error",

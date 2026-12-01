@@ -71,6 +71,8 @@ Each rule has the rule and the reason. Its smell file has a Bad and a Good examp
   Why: a pass that writes nothing never moves the key, so the same rows win every turn. Example: `integration_object_pulls`, #1355.
 - **Give each state its own return value.** A miss and a fault are two variants. [Smell](./smells/one-return-value-per-state.md).
   Why: a miss counter that also counts faults demotes healthy rows in an outage. Example: `VerifiedPullRead`, #1356.
+- **Never return the raw session object from a route.** Parse it through a contract schema that names each field, as `authSessionResponseSchema` in `@alfred/contracts/auth-session` does. [Smell](./smells/raw-session-object.md).
+  Why: a Better Auth session row carries `token`, the value behind the HttpOnly cookie. A script on the web origin that reads the response can use the session from another machine until it ends. Example: `/api/auth/get-session` in #1896 and `/api/auth/list-sessions` in #1867.
 - **Make a script, dry run or backfill call the live owner.** Add the missing verb to the owner. Do not copy its logic. [Smell](./smells/scripts-call-live-owner.md).
   Why: a copy skips the gates of the owner. Example: `setIfUnset`, #1347.
 - **Verify a webhook signature with a timing-safe compare on the raw body.** [Smell](./smells/webhook-signature-raw-body.md).

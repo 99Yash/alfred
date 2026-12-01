@@ -1,10 +1,14 @@
 # Auth
 
-`packages/auth/src/index.ts` exports `auth()` — the full Better Auth instance with Google as the sole social provider and the email allowlist hook. Mount it on the Elysia server via `.mount(auth().handler)`. Google is the only sign-in method; there is no email/OTP path.
+`packages/auth/src/index.ts` exports `auth()` — the full Better Auth instance with Google as the sole social provider and the email allowlist hook. The root app mounts its handler. Google is the only sign-in method; there is no email/OTP path.
+
+The mount denies by default (#1916). It forwards a request to `auth().handler` only when the method and the normalized path match a row of `BETTER_AUTH_HTTP_ROUTES` in `packages/http/src/better-auth-routes.ts`, and it answers 404 for all other requests. Thus `/get-access-token`, `/refresh-token`, and the other endpoints that the app does not use are closed, and a new endpoint after a Better Auth upgrade stays closed until you add a row with its caller. `disabledPaths` in `auth()` also closes the three Google-token endpoints for a direct `auth().handler(request)` call.
 
 The allowlist rejects any signup whose email is not in `ALFRED_ALLOWED_EMAIL` — a comma-separated list parsed (in `packages/env`) into a normalized, lowercased array (a single email is still valid). It throws, which Better Auth converts to a 422. The hook runs for Google signups too — only an allowlisted Google account can sign in.
 
 In Alfred route handlers, call `getSessionCached(request)` from `packages/http/src/middleware/session-cache.ts` to reuse the short request/token cache. Better Auth's mounted routes use their own session reader; the security policy does not depend on this cache.
+
+No response gives a script the session `token`, which is the value behind the HttpOnly cookie (#1867). The root app overrides `GET` and `POST /api/auth/get-session` and `GET /api/auth/list-sessions`, and parses each result through the schemas in `@alfred/contracts/auth-session`. A request for these paths with a different case, a doubled slash, or an encoded character reaches the mount, and the mount answers 404. A row of the session list has no token, so the SPA cannot use `/api/auth/revoke-session` with it.
 
 ## Session lifetime
 
@@ -33,7 +37,7 @@ Settings holds a "Sign out everywhere else" control (`apps/web/src/routes/-setti
 
 The missing freshness check has two sides. A real user can recover from an old session without completing another Google sign-in. But a thief with a valid stolen cookie can also revoke every other session, sign the real user out elsewhere, and keep the stolen session active because the caller's session is the one row this operation preserves. The control and toast say "everywhere else" for this reason; they do not claim to end the caller's session.
 
-The 10-second session cache (`packages/http/src/middleware/session-cache.ts`) would otherwise delay that revocation. The cache is keyed by token, and this control revokes tokens the request does not carry, so `invalidateSessionToken` cannot reach them. The root app therefore clears the whole cache after every successful `POST` below `/api/auth/`. This boundary rule also covers new or renamed Better Auth mutations without a route-list edit. Alfred has one user, so dropping the map costs one extra database read per live token. A positive cache entry is also bounded by the session row's own `expires_at`, so the cache cannot extend Better Auth's deadline.
+The 10-second session cache (`packages/http/src/middleware/session-cache.ts`) would otherwise delay that revocation. The cache is keyed by token, and this control revokes tokens the request does not carry, so `invalidateSessionToken` cannot reach them. The root app therefore clears the whole cache after every successful `POST` that the mount forwards. This rule also covers a new Better Auth mutation when it gets an allowlist row, with no second list to edit. Alfred has one user, so dropping the map costs one extra database read per live token. A positive cache entry is also bounded by the session row's own `expires_at`, so the cache cannot extend Better Auth's deadline.
 
 Two limits remain. There is no cross-process invalidation, so another API process can continue to use its local cache after revocation. A settled entry normally expires within 10 seconds, but a read that is already in flight on that process can resolve after revocation and then populate its cache. That can extend the delay beyond the normal cache lifetime. `/sign-out` keeps its narrow pre-dispatch `invalidateSessionToken` call because it revokes the caller's own token, which the request carries; a successful response also gets the general post-dispatch clear.
 

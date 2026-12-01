@@ -65,6 +65,9 @@ export function auth() {
       }),
     ),
     trustedOrigins: [env.CORS_ORIGIN],
+    // These return or use the owner's Google token (#1916). The HTTP mount already denies them;
+    // this also stops a direct `auth().handler(request)` call. In-process `auth().api` still works.
+    disabledPaths: ["/get-access-token", "/refresh-token", "/account-info"],
     // Read `rate-limit.ts` before adding `customRules`: one replaces the stricter sign-in rule.
     rateLimit: authRateLimit(env.NODE_ENV),
     // From about day 24 to day 30 the cap can cause one write per request. Accepted for one user.
