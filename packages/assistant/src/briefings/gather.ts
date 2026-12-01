@@ -81,7 +81,11 @@ import {
   type StatedProvenance,
 } from "./provenance";
 import { gatherOfficialWarnings } from "./official-warnings";
-import { demandItemsOf, readBriefingFootprintVerdicts } from "./footprint";
+import {
+  demandItemsOf,
+  readBriefingFootprintVerdicts,
+  type BriefingFootprintWeigh,
+} from "./footprint";
 import { logger } from "@alfred/logging";
 
 /**
@@ -137,6 +141,12 @@ export interface BriefingDigest {
   windowEnd: Date;
   /** Empty arrays are kept and render as "nothing here". */
   buckets: Record<PriorityCategory, BriefingItem[]>;
+  /**
+   * Every open priority item that keeps its weight, read before the presentation cap (ADR-0135
+   * amendment 2026-12-01). The morning demand scores this set, so a cap that hides a real request
+   * from the buckets cannot hide it from the gate. A confidently demoted broadcast is not in it.
+   */
+  demandItems: BriefingItem[];
   suppressedCounts: Record<SuppressedCategory, number>;
   /**
    * Verified-pull outcomes, one per pull (#1094, #1192). The pull runs before reconciliation, so
@@ -150,11 +160,12 @@ export interface BriefingDigest {
    */
   githubMerged: GithubMergedReadOutcome;
   /**
-   * The footprint verdict of each broadcast the weigh weighed (ADR-0135 slice 2), keyed by
-   * document id. A priority mail with no entry was not a broadcast candidate, or the weigh cap
-   * passed it, and keeps today's weight.
+   * The footprint verdict and its evidence for each broadcast the weigh weighed (ADR-0135 slice
+   * 2), keyed by document id. A priority mail with no entry was not a broadcast candidate, or
+   * the weigh cap passed it, and keeps today's weight. The weigh runs before the bucket cap, so
+   * an entry can name a mail that no bucket shows.
    */
-  footprintVerdicts: ReadonlyMap<string, BriefingFootprintVerdict>;
+  footprintVerdicts: ReadonlyMap<string, BriefingFootprintWeigh>;
   /**
    * Items whose every thing is `closed` (ADR-0120 decision 8). Feeds the open-ask guard and the
    * `briefings.closed_loops` column. The composer recap reads `loops` through `list_loops`.
@@ -212,11 +223,11 @@ export interface GatherBriefingResult {
   /** The verdict of each loop (ADR-0120 decision 8). */
   loops: BriefingLoop[];
   /**
-   * The footprint verdict of each broadcast the gather weighed (ADR-0135 slice 2), keyed by
-   * document id, plain for the run state. The composer's `list_emails_since` reads it, so the
-   * verdict the gate saw is the verdict the composer sees.
+   * The footprint verdict and its evidence for each broadcast the gather weighed (ADR-0135
+   * slice 2), keyed by document id, plain for the run state. The composer's `list_emails_since`
+   * reads the verdicts, so the verdict the gate saw is the verdict the composer sees.
    */
-  footprintVerdicts: Record<string, BriefingFootprintVerdict>;
+  footprintVerdicts: Record<string, BriefingFootprintWeigh>;
 }
 
 const DEFAULT_WINDOW_HOURS = 24;
@@ -409,18 +420,15 @@ export async function gatherBriefingDigest(
   // Buckets stay uncapped until here, so closed loops do not take visible slots.
   const closedLoops = dropClosedLoops(buckets, verified.closedMails);
 
-  for (const category of PRIORITY_CATEGORIES) {
-    buckets[category] = buckets[category].slice(0, maxPerBucket);
-  }
-
-  // The footprint weigh (ADR-0135 slice 2): the provider's own broadcasts among the visible
-  // items, asked one question each — is this in the user's world? The bucket cap has already
-  // trimmed what no slot can show, and the demand scoring reads the same buckets, so the weigh
-  // and the gate see the same set. The corpus sight ends at the window's own end instant, so it
-  // matches the run's window.
+  // The footprint weigh (ADR-0135 slice 2): the provider's own broadcasts among the open
+  // priority items, asked one question each — is this in the user's world? It runs before the
+  // bucket cap, so the cap below can rank a demoted broadcast after a real request, and the
+  // demand scoring never sees a bucket that demoted broadcasts filled. The corpus sight ends at
+  // the window's own end instant, so it matches the run's window.
   const footprintVerdicts = await readBriefingFootprintVerdicts({
     userId: args.userId,
     at: windowEnd,
+    signal: args.signal,
     items: PRIORITY_CATEGORIES.flatMap((category) =>
       buckets[category].map((item) => ({
         documentId: item.documentId,
@@ -433,10 +441,25 @@ export async function gatherBriefingDigest(
 
   for (const category of PRIORITY_CATEGORIES) {
     for (const item of buckets[category]) {
-      const verdict = footprintVerdicts.get(item.documentId);
+      const weigh = footprintVerdicts.get(item.documentId);
 
-      if (verdict !== undefined) item.footprint = verdict;
+      if (weigh !== undefined) item.footprint = weigh.verdict;
     }
+  }
+
+  // The demand set, read before the cap: every open item that keeps its weight.
+  const demandItems = demandItemsOf(PRIORITY_CATEGORIES.flatMap((category) => buckets[category]));
+
+  // The presentation cap. A confidently demoted broadcast is wallpaper (decision D4), so it
+  // takes a slot only after every item that keeps its weight: a cap filled with demoted
+  // broadcasts can never push a real request out. The sort is stable, so each part keeps its
+  // newest-first order.
+  for (const category of PRIORITY_CATEGORIES) {
+    const kept = demandItemsOf(buckets[category]);
+    const keptSet = new Set(kept);
+    const demoted = buckets[category].filter((item) => !keptSet.has(item));
+
+    buckets[category] = [...kept, ...demoted].slice(0, maxPerBucket);
   }
 
   const totalPriority = PRIORITY_CATEGORIES.reduce((sum, category) => {
@@ -449,6 +472,7 @@ export async function gatherBriefingDigest(
     windowStart,
     windowEnd,
     buckets,
+    demandItems,
     suppressedCounts,
     verifiedPull,
     githubMerged,
@@ -627,20 +651,19 @@ export async function gatherBriefing(args: GatherBriefingArgs): Promise<GatherBr
     githubMerged: githubMergedRead,
   });
 
-  // Demand over the final buckets (ADR-0064), with the footprint treatment (ADR-0135 slice 2):
-  // a confidently demoted broadcast is wallpaper, so it cannot make the morning demand, and it
-  // cannot set the top band. Use the raw `from`, not the shortened `sender`, so the recurrence
-  // scorer gets the address.
+  // Demand over every open priority item before the presentation cap (ADR-0064; ADR-0135
+  // amendment 2026-12-01), so a request that the cap hides still counts. A confidently demoted
+  // broadcast is wallpaper: it is not in the set, so it cannot make the morning demand or set the
+  // top band. Use the raw `from`, not the shortened `sender`, so the recurrence scorer gets the
+  // address.
   const emailDemand = scorePriorityEmailDemand(
-    demandItemsOf(PRIORITY_CATEGORIES.flatMap((category) => digest.buckets[category])).map(
-      (item) => ({
-        sender: item.from,
-        subject: item.subject,
-        snippet: item.snippet,
-        category: item.category,
-        occurredAtMs: item.authoredAt?.getTime() ?? null,
-      }),
-    ),
+    digest.demandItems.map((item) => ({
+      sender: item.from,
+      subject: item.subject,
+      snippet: item.snippet,
+      category: item.category,
+      occurredAtMs: item.authoredAt?.getTime() ?? null,
+    })),
   );
 
   // The activity record reads only the acts whose delivery arrived in the window

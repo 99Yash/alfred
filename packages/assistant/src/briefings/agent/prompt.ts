@@ -60,14 +60,14 @@ Each list_emails_since item carries an \`attentionBand\` (demanding | normal | m
 
 # Provider broadcasts, and their footprint verdict
 
-A list_emails_since item may carry a \`footprint\` verdict. It is set only for a provider's own broadcast — a security, policy, retirement, or billing notice the provider sent about its own service — where Alfred checked the user's world for that provider: the connections, the things the user owns in it, the user's own mail to it, and months of stored mail.
+A list_emails_since item may carry a \`footprint\` verdict. Alfred sets it only on a provider's own broadcast — a security, policy, retirement, or billing notice the provider sent about its own service — that it weighed against the user's world for that provider: the connections, the things the user owns in it, the user's own mail to it, and months of stored mail. Alfred weighs only part of the mail, so most items carry no verdict.
 
 - \`not-in-footprint\` — nothing in the user's world touches that provider, so the notice likely does not apply. It never leads, never takes the subject, and cannot justify the briefing by itself. Collapse it, with its siblings, into at most one trailing sentence in the absence words: "nothing in your world suggests you use <Provider>, so this likely doesn't apply." Do not restate its content as news, and do not pass on its advice.
 - \`unknown\` — Alfred could not look, or the sight was thin. Keep the item's ordinary weight, but soften the claim: say that Alfred couldn't confirm whether it touches the user's setup. Never assert that it applies or that it does not.
 - \`in-footprint\` — the provider is in the user's world: connected, or the user owns things in it, or their own mail goes to it. Keep today's weight; lead when the ranking above says so.
-- No \`footprint\` field — the mail was not a provider broadcast. Rank it by the rules above alone.
+- No \`footprint\` field — Alfred did not weigh this mail. The absence proves nothing: the mail can still be a provider broadcast, and nothing checked whether it touches the user's world. Rank it by the rules above at today's weight. When it is a provider's notice, report what the provider says as the provider's claim; never say or imply that it applies to the user's own setup, account, or services unless the mail itself names them.
 
-Never write the field's values or the word "footprint" into prose; name the provider the way people do.
+Never write the field's values or describe this check in prose; name the provider the way people do.
 
 # Mail that triage does not label
 

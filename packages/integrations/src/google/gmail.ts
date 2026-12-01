@@ -1,5 +1,5 @@
 import { logger } from "@alfred/logging";
-import { decodeHtmlEntities, toMessage } from "@alfred/contracts";
+import { collectLinkParts, decodeHtmlEntities, toMessage } from "@alfred/contracts";
 import { z } from "zod";
 import type { RetryPolicy } from "../shared/retry";
 import { uncheckedResponse } from "../shared/authed-json";
@@ -585,7 +585,7 @@ export interface ExtractedMessage {
   cc: string | null;
   bcc: string | null;
   date: Date | null;
-  /** Plain text, else stripped HTML, else the snippet. */
+  /** Plain text, else stripped HTML (each anchor keeps its link origin), else the snippet. */
   body: string;
   /** Keys are lowercased. */
   headers: ReadonlyMap<string, string>;
@@ -743,11 +743,44 @@ function decodeBase64Url(data: string): string {
   return Buffer.from(normalized, "base64").toString("utf8");
 }
 
-/** Naive tag strip. Good enough for ingestion. */
+/** One closed anchor: its attributes and its inner markup. */
+const ANCHOR_RE = /<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi;
+
+/** The `href` value of an attribute run, in any of the three HTML quoting forms. */
+const HREF_RE = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i;
+
+/**
+ * The link origin an anchor points at (`https://render.com`), or null for a non-web or
+ * unparsable target. Only the origin is kept: it is what a domain search needs, and a query
+ * string or path often carries a sign-in or unsubscribe token.
+ */
+function anchorOrigin(attributes: string): string | null {
+  const match = HREF_RE.exec(attributes);
+  const href = decodeHtmlEntities((match?.[1] ?? match?.[2] ?? match?.[3] ?? "").trim());
+  const scheme = /^(https?):\/\//i.exec(href)?.[1]?.toLowerCase();
+  const host = scheme ? collectLinkParts(href)[0]?.host : undefined;
+
+  return scheme && host ? `${scheme}://${host}` : null;
+}
+
+/**
+ * Naive tag strip. Good enough for ingestion. Each anchor keeps its link origin after its text
+ * (`Review (https://render.com)`), unless the text already names that host: an HTML-only mail
+ * otherwise loses every link target, and the stored text is what the link-domain readers
+ * search (ADR-0135: the broadcast class test and the footprint corpus prefilter).
+ */
 function stripHtml(html: string): string {
   const text = html
     .replace(/<style[\s\S]*?<\/style>/gi, "")
     .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(ANCHOR_RE, (_anchor, attributes: string, inner: string) => {
+      const origin = anchorOrigin(attributes);
+      const host = origin?.slice(origin.indexOf("://") + 3);
+
+      if (!origin || !host || inner.toLowerCase().includes(host)) return inner;
+
+      return `${inner} (${origin})`;
+    })
     .replace(/<[^>]+>/g, "");
 
   return decodeHtmlEntities(text)

@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
+import { GOOGLE_FEATURE_SCOPES, type TriageCategory } from "@alfred/contracts";
 import { db } from "@alfred/db";
 import {
   documents,
   emailTriage,
+  ingestionState,
   integrationCredentials,
   integrationObjectKeys,
   integrationObjects,
@@ -50,16 +52,52 @@ export async function deleteEvalUser(userId: string): Promise<void> {
  * One triaged Gmail thread as the stores hold it: a `documents` row whose `raw` is a stored
  * Gmail message and an `email_triage` row pointing at it. `storedMail: false` seeds the triage
  * row without its mail — `email_triage.document_id` has no FK, by design, so a purged message
- * leaves the row — which is the reader's `unreadMail` sight.
+ * leaves the row — which is the reader's `unreadMail` sight. `earlier` stores older messages of
+ * the same thread; the triage row points at the seeded mail, the latest one, as triage does.
  */
 export async function seedTriageThread(
   userId: string,
   mail: Pick<EvalStoredMail, "from" | "subject" | "body" | "authoredAt"> & {
     /** `false` stores the triage row alone: the thread whose mail never arrived. */
     readonly storedMail?: boolean;
+    /** The triage label. Defaults to `fyi`, the filler label the briefing never shows. */
+    readonly category?: TriageCategory;
+    /** Stored headers beyond From, Subject, and Date, such as a bulk header (`List-Unsubscribe`). */
+    readonly headers?: Readonly<Record<string, string>>;
+    /** Older messages of the thread, stored with the same thread id and no triage pointer. */
+    readonly earlier?: readonly Pick<EvalStoredMail, "from" | "subject" | "body" | "authoredAt">[];
   },
 ): Promise<string> {
   const sourceId = `eval_${randomUUID()}`;
+
+  for (const message of mail.earlier ?? []) {
+    const messageId = `eval_${randomUUID()}`;
+
+    await db()
+      .insert(documents)
+      .values({
+        userId,
+        source: "gmail",
+        sourceId: messageId,
+        sourceThreadId: sourceId,
+        title: message.subject,
+        content: message.body,
+        contentHash: `${messageId}_hash`,
+        raw: {
+          ...evalStoredGmailMessage({
+            id: messageId,
+            from: message.from,
+            subject: message.subject,
+            body: message.body,
+            authoredAt: message.authoredAt,
+            labelIds: ["INBOX"],
+          }),
+          threadId: sourceId,
+        },
+        authoredAt: message.authoredAt,
+        metadata: { from: message.from, snippet: message.body.slice(0, 160), labelIds: ["INBOX"] },
+      });
+  }
 
   let documentId: string;
 
@@ -83,6 +121,7 @@ export async function seedTriageThread(
           body: mail.body,
           authoredAt: mail.authoredAt,
           labelIds: ["INBOX"],
+          headers: mail.headers,
         }),
         authoredAt: mail.authoredAt,
         metadata: { from: mail.from, snippet: mail.body.slice(0, 160), labelIds: ["INBOX"] },
@@ -94,15 +133,17 @@ export async function seedTriageThread(
     documentId = document.id;
   }
 
-  await db().insert(emailTriage).values({
-    userId,
-    sourceThreadId: sourceId,
-    category: "fyi",
-    confidence: 0.9,
-    model: "eval-stored-rows",
-    documentId,
-    classifiedAt: mail.authoredAt,
-  });
+  await db()
+    .insert(emailTriage)
+    .values({
+      userId,
+      sourceThreadId: sourceId,
+      category: mail.category ?? "fyi",
+      confidence: 0.9,
+      model: "eval-stored-rows",
+      documentId,
+      classifiedAt: mail.authoredAt,
+    });
 
   return documentId;
 }
@@ -237,4 +278,64 @@ export async function seedSentMail(
   if (!document) throw new Error("[stored-rows] the sent document row returned no id");
 
   return document.id;
+}
+
+/** The Gmail sight a case seeds: proven, or one named way the proof falls short. */
+export type EvalGmailSight =
+  | "proven"
+  | "no-ingestion-state"
+  | "coverage-gap"
+  | "short-coverage"
+  | "stale-sync";
+
+/**
+ * One active Google credential with the briefing grant (Gmail and Calendar read) and, unless the case
+ * asks for its absence, its `ingestion_state` row, shaped so that `readGmailMailSight` proves or
+ * fails sight of the lookback window that ends at `at`. `proven` holds a cursor, no gap, coverage
+ * since a day before the window starts, and a sync one minute before `at`. Each other value
+ * breaks exactly one of those facts, so a case grades one sight gap at a time.
+ */
+export async function seedGmailSight(
+  userId: string,
+  args: { readonly at: Date; readonly lookbackDays: number; readonly sight: EvalGmailSight },
+): Promise<void> {
+  const day = 24 * 60 * 60 * 1000;
+  const windowStart = args.at.getTime() - args.lookbackDays * day;
+
+  const [credential] = await db()
+    .insert(integrationCredentials)
+    .values({
+      userId,
+      provider: "google",
+      accountId: `eval_${randomUUID()}`,
+      accountLabel: "yash@example.test",
+      // Unsealed on purpose: the sight read never opens the token, and a read that does open
+      // it (the briefing's calendar read) fails to open it and degrades, with no network call.
+      accessToken: sql`'eval-token'`,
+      // A Google row lists as connected only with a refresh token (`listCredentials`).
+      refreshToken: sql`'eval-refresh-token'`,
+      // The briefing grant, so the gather sees a connected Gmail and Calendar, not a missing
+      // scope that would add a repair row to the morning gate.
+      scopes: [...GOOGLE_FEATURE_SCOPES.briefing],
+      status: "active",
+    })
+    .returning({ id: integrationCredentials.id });
+
+  if (!credential) throw new Error("[stored-rows] the credential row returned no id");
+
+  if (args.sight === "no-ingestion-state") return;
+
+  await db()
+    .insert(ingestionState)
+    .values({
+      credentialId: credential.id,
+      userId,
+      provider: "google",
+      stream: "messages",
+      state: { historyId: "1000", coverageGap: args.sight === "coverage-gap" },
+      coverageSince: new Date(
+        args.sight === "short-coverage" ? windowStart + 30 * day : windowStart - day,
+      ),
+      lastSyncAt: new Date(args.at.getTime() - (args.sight === "stale-sync" ? 60 : 1) * 60_000),
+    });
 }

@@ -66,7 +66,11 @@ export interface IngestRecentArgs {
    * the whole mailbox was scanned.
    */
   updateCursor?: boolean | undefined;
-  /** Set when this ingest covers a detected coverage gap (#560b). */
+  /**
+   * Set when this ingest repairs a recorded coverage gap (#560b). A complete read closes the gap
+   * on its own (see `upsertIngestionState`); a read cut at the cap or with a failed message keeps
+   * the gap open.
+   */
   coverageGap?: boolean | undefined;
   /** Deferred attachment ingest sink. Production wires `enqueueGmailMediaIngest`. */
   scheduleMediaIngest?: ScheduleGmailMediaIngest | undefined;
@@ -101,6 +105,27 @@ export interface IngestRecentResult {
 
 const DEFAULT_QUERY = "newer_than:30d";
 
+/** A whole-mailbox window query. Any other term filters the mailbox, so it proves no sight. */
+const WHOLE_MAILBOX_WINDOW_RE = /^newer_than:(\d+)d$/;
+
+/**
+ * Gmail does not document where the `newer_than:<n>d` edge falls (time zone, day rounding), so
+ * the proven window starts one day later than the query asks.
+ */
+const WINDOW_EDGE_MARGIN_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The start of the mail a complete listing of `query` proves stored, or null when the query is
+ * not a whole-mailbox window.
+ */
+function listingWindowStart(query: string, listedAt: Date): Date | null {
+  const days = Number(WHOLE_MAILBOX_WINDOW_RE.exec(query.trim())?.[1]);
+
+  if (!Number.isInteger(days) || days < 1) return null;
+
+  return new Date(listedAt.getTime() - days * 24 * 60 * 60 * 1000 + WINDOW_EDGE_MARGIN_MS);
+}
+
 export async function ingestRecentGmail(args: IngestRecentArgs): Promise<IngestRecentResult> {
   const cred = await loadCredentialOrThrow(args.credentialId);
   const mailbox = gmailMailbox({ credentialId: args.credentialId });
@@ -109,8 +134,12 @@ export async function ingestRecentGmail(args: IngestRecentArgs): Promise<IngestR
   const cap = args.maxMessages ?? 500;
   const pageSize = args.pageSize ?? 100;
 
+  // The listing clock: mail of the window that exists at this instant is in the listing.
+  const listedAt = new Date();
   const refs: { id: string; threadId: string }[] = [];
   let pageToken: string | undefined;
+  // The listing reached its last page. A listing cut at the cap leaves older mail unread.
+  let listExhausted = false;
 
   while (refs.length < cap) {
     const page = await mailbox.listMessages({
@@ -121,7 +150,11 @@ export async function ingestRecentGmail(args: IngestRecentArgs): Promise<IngestR
 
     refs.push(...page.messages);
 
-    if (!page.nextPageToken) break;
+    if (!page.nextPageToken) {
+      listExhausted = true;
+      break;
+    }
+
     pageToken = page.nextPageToken;
   }
 
@@ -185,12 +218,18 @@ export async function ingestRecentGmail(args: IngestRecentArgs): Promise<IngestR
   }
 
   if (args.updateCursor !== false) {
+    // Sight is proven only by a whole-mailbox window that was read to its last page with no
+    // failed message. A listing cut at the cap, or one failed fetch, proves nothing.
+    const windowStart = listingWindowStart(query, listedAt);
+    const complete = listExhausted && errors === 0 && windowStart !== null;
+
     await upsertIngestionState({
       credentialId: cred.credentialId,
       userId: cred.userId,
       historyId: highWaterHistoryId,
       fullSync: true,
-      ...(args.coverageGap ? { coverageGap: true } : {}),
+      ...(complete ? { completeListing: { since: windowStart, listedAt } } : {}),
+      ...(args.coverageGap && !complete ? { coverageGap: true } : {}),
     });
   }
 
@@ -524,8 +563,17 @@ interface UpsertIngestionStateArgs {
   userId: string;
   historyId: string | null;
   fullSync: boolean;
-  /** Coverage gap detected: history gone or cursor jump (#560b). */
+  /**
+   * Coverage gap detected: history gone or cursor jump (#560b). Also clears `coverage_since`
+   * and stamps `coverage_broken_at`, because the lost mail can be of any date.
+   */
   coverageGap?: boolean;
+  /**
+   * A whole-mailbox listing, started at `listedAt`, stored every message dated at or after
+   * `since`. When no break was recorded after `listedAt`, it closes the gap flag and moves
+   * `coverage_since` back to `since`.
+   */
+  completeListing?: { since: Date; listedAt: Date } | undefined;
   /**
    * Start of a fallback poll that inserted an unannounced message. Completion latency must not move
    * it.
@@ -541,6 +589,14 @@ async function upsertIngestionState(args: UpsertIngestionStateArgs): Promise<voi
   const newId = args.historyId; // string | null — drizzle binds null as SQL NULL
   // `coverageGap` clears when the cursor advances.
   const coverageGapValue = args.coverageGap ?? false;
+  const listing = args.completeListing ?? null;
+
+  // The listing proves sight only when no break was recorded after it started: mail of a later
+  // break can postdate the listing, and only the history chain would carry it.
+  const listingHolds = listing
+    ? sql`(${ingestionState.coverageBrokenAt} IS NULL OR ${ingestionState.coverageBrokenAt} <= ${listing.listedAt}::timestamptz)`
+    : sql`false`;
+
   await db()
     .insert(ingestionState)
     .values({
@@ -556,6 +612,8 @@ async function upsertIngestionState(args: UpsertIngestionStateArgs): Promise<voi
       lastWebhookSyncAt: args.webhookSyncCompleted ? now : null,
       lastFullSyncAt: args.fullSync ? now : null,
       lastFallbackInsertAt: fallbackInsertAt,
+      coverageSince: coverageGapValue ? null : (listing?.since ?? null),
+      coverageBrokenAt: coverageGapValue ? now : null,
     })
     .onConflictDoUpdate({
       target: [ingestionState.credentialId, ingestionState.stream],
@@ -577,6 +635,8 @@ async function upsertIngestionState(args: UpsertIngestionStateArgs): Promise<voi
                   END,
                   '{coverageGap}', 'true'
                 )
+              WHEN ${listingHolds}
+                THEN jsonb_set(${ingestionState.state}, '{coverageGap}', 'false')
               WHEN ${newId}::text IS NOT NULL
                 AND (${ingestionState.state}->>'historyId') IS NOT NULL
                 AND ${newId}::bigint > (${ingestionState.state}->>'historyId')::bigint
@@ -601,6 +661,17 @@ async function upsertIngestionState(args: UpsertIngestionStateArgs): Promise<voi
         lastFallbackInsertAt: fallbackInsertAt
           ? sql`greatest(${ingestionState.lastFallbackInsertAt}, ${fallbackInsertAt}::timestamptz)`
           : ingestionState.lastFallbackInsertAt,
+        // `least` skips NULL, so a listing after a break starts the sight over at its window.
+        coverageSince: coverageGapValue
+          ? sql`NULL`
+          : listing
+            ? sql`CASE
+                WHEN ${listingHolds}
+                  THEN least(${ingestionState.coverageSince}, ${listing.since}::timestamptz)
+                ELSE ${ingestionState.coverageSince}
+              END`
+            : ingestionState.coverageSince,
+        coverageBrokenAt: coverageGapValue ? now : ingestionState.coverageBrokenAt,
         updatedAt: now,
       },
     });
@@ -648,6 +719,8 @@ export async function seedGmailHistoryCursorIfAbsent(args: {
       state: { historyId: args.historyId } satisfies GmailIngestionStateInput,
       lastSyncAt: null,
       lastFullSyncAt: null,
+      // The history chain from the watch baseline stores every message added after the seed.
+      coverageSince: new Date(),
     })
     .onConflictDoNothing({
       target: [ingestionState.credentialId, ingestionState.stream],
@@ -800,20 +873,22 @@ export async function pollGmailHistory(args: PollHistoryArgs): Promise<PollHisto
     if (isHistoryGoneError(err)) {
       logger.warn(`[gmail.ingestor] history cursor stale for ${args.credentialId}; full re-ingest`);
 
+      // Record the break before the re-sync lists the mailbox. The listing then starts after
+      // the break, so a complete read closes the gap and proves sight over its window; a read
+      // cut at its cap, or with a failed message, keeps the gap open and proves nothing (#560b).
+      await upsertIngestionState({
+        credentialId: cred.credentialId,
+        userId: cred.userId,
+        historyId: null,
+        fullSync: false,
+        coverageGap: true,
+      });
+
       const recent = await ingestRecentGmail({
         credentialId: args.credentialId,
         maxMessages: 500,
         coverageGap: true,
         scheduleMediaIngest: args.scheduleMediaIngest,
-      });
-
-      // The re-sync closed the gap, so clear the flag set above (#560b).
-      await upsertIngestionState({
-        credentialId: cred.credentialId,
-        userId: cred.userId,
-        historyId: recent.highWaterHistoryId,
-        fullSync: true,
-        coverageGap: false,
       });
 
       return {

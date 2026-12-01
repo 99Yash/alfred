@@ -2,14 +2,11 @@ import { eventDeliveryAccounts, type ProviderAvailability } from "@alfred/contra
 import { pubSubOidcConfigFromEnv, readGmailWatchState } from "@alfred/integrations/google";
 import type { AccountDeliveryHealthReader } from "../event-source-health";
 import type { EventDeliveryHealth } from "../ingress/descriptor";
-import { GMAIL_POLL_SWEEP_INTERVAL_MS } from "./gmail-delivery-policy";
+import { GMAIL_SYNC_MAX_AGE_MS } from "./gmail-delivery-policy";
 import { readGmailDeliveryFacts, type GmailDeliveryFacts } from "./gmail-delivery-facts";
 
 /** Gmail's delivery account space: `google` rows that prove Gmail is connected. */
 const GMAIL_DELIVERY = eventDeliveryAccounts("gmail");
-
-/** Older than three sweeps means the sweep itself is not running, not a quiet mailbox (#998). */
-const GMAIL_EVENT_HEALTH_MAX_AGE_MS = 3 * GMAIL_POLL_SWEEP_INTERVAL_MS;
 
 /** Delivery-path facts for one Gmail credential. */
 export type GmailEventHealth = Pick<
@@ -54,7 +51,7 @@ function gmailAccountDeliveryHealth(
   }
 
   const stale =
-    !facts.lastSyncAt || now.getTime() - facts.lastSyncAt.getTime() > GMAIL_EVENT_HEALTH_MAX_AGE_MS;
+    !facts.lastSyncAt || now.getTime() - facts.lastSyncAt.getTime() > GMAIL_SYNC_MAX_AGE_MS;
 
   if (facts.coverageGap || !facts.cursorReady || stale) {
     return {

@@ -14,6 +14,9 @@ export const GMAIL_RECENT_PUSH_WINDOW_MS = 60_000;
 /** The sweep considers every active Gmail cursor on each run. */
 export const GMAIL_POLL_SWEEP_INTERVAL_MS = 5 * 60_000;
 
+/** Older than three sweeps means the sweep itself is not running, not a quiet mailbox (#998). */
+export const GMAIL_SYNC_MAX_AGE_MS = 3 * GMAIL_POLL_SWEEP_INTERVAL_MS;
+
 /** Grace for a delayed push, measured from the start of the history poll that found the change. */
 export const GMAIL_PUSH_DELIVERY_GRACE_MS = 2 * GMAIL_POLL_SWEEP_INTERVAL_MS;
 
