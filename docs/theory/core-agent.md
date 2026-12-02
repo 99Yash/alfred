@@ -88,15 +88,15 @@ The wording itself is the model's judgment, checked by eval cases ([journal.md �
 | Push kinds for asks and results, and the UI section | Settled (owner, 2026-11-14) | Partly | `notify()` and two kinds exist; no ask/result kind; no section |
 | The voice | Settled as direction (owner, 2026-11-14) | Partly | Practiced in briefs by prompt; not carried by eval cases or the other loops |
 | Skills loaded in a run | Settled (part of the runner) | Not built | Authored, never loaded |
-| Code Mode as the read path | Settled (ADR-0124) | Not built | #535 |
+| Code Mode as the read path | Settled (ADR-0124) | Built (default on) | Chat only; the other loops use direct tool calls |
 | A second surface (Slack, WhatsApp) | Parked (owner, 2026-11-14) | Not built | No work until the owner unparks it |
 
 ## 8. Order of work
 
-Owner direction, 2026-11-14: **not now.** The theory is recorded so that it is settled when building starts; nothing queues behind it today. When it starts, the order follows the dependencies:
+Owner direction, 2026-11-14: **not now.** Lifted by the owner on 2026-12-02: workflows and the harness come first, and the runner is built with the harness ([harness.md §11](./harness.md#11-order-of-work)). The order follows the dependencies:
 
-1. Code Mode (#535) — the read path and the evidence map's home.
-2. The runner, with the destination on the revision.
+1. Code Mode (#535) — the read path and the evidence map's home. Built (ADR-0124, default on).
+2. The runner, with the destination on the revision, on the harness of harness.md.
 3. The push kinds and the UI section.
 4. Budgets — needs research or trial and error before it settles (section 9).
 
