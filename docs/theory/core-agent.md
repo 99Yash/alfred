@@ -102,7 +102,7 @@ Owner direction, 2026-11-14: **not now.** Lifted by the owner on 2026-12-02: wor
 
 ## 9. Not settled
 
-- **Budgets.** Step caps of 40 and 60 exist (`turn-budgets.ts`). Whether cost caps, tool-call caps, or a wrap-up step fit better is not decidable from the armchair — the owner expects research or trial and error. Open until then.
+- **Budgets.** The shape is settled in [harness.md §3.6](./harness.md#36-the-run-record-and-the-budget) (owner review, 2026-12-02): a cost cap and the existing step caps (`turn-budgets.ts`), one wrap-up step at the cap, and a pause after three failed or capped runs in a row. The values are a trial, reviewed after two weeks of run records.
 - **Silence as an act.** Does a run end with an explicit "no reply", as Junior's `noReply` does? It fits "the default verdict is silence" ([journal.md §9](./journal.md#9-not-settled)), but a turn that just ends is what the user knows today. Open.
 - **`ask_user` with no person present.** A yes or no on one action is settled: a proposal ([ADR-0132](../decisions/ADR-0132-a-follow-up-is-a-proposal-that-carries-its-action.md)). Open: a question with a free answer, for example a claim of the memory check job that has no clear action.
 - **Thread binding for a second surface.** Parked with the surfaces. When a second surface arrives, the question returns: a column on `chat_threads` (`packages/db/src/schema/chat.ts` has none today) or a binding table.

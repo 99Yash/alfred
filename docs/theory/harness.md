@@ -1,8 +1,8 @@
 # The harness: what every run sees, remembers, may change, and when it starts
 
-Status: draft, awaiting owner review. The owner decisions dated 2026-12-02 (section 2) are settled; the rest of the page is the design that follows from them and from the research, and it settles when the owner reviews it.
+Status: settled by owner review, 2026-12-02, except the items in section 12. Section 2 holds the owner decisions: the first list is from the design session, and the second list is from the review.
 
-Read first: [workflows.md](./workflows.md) (one class, three provenances), [core-agent.md](./core-agent.md) (one runner, the destination, the voice), [ADR-0132](../decisions/ADR-0132-a-follow-up-is-a-proposal-that-carries-its-action.md) (proposals), [ADR-0136](../decisions/ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md) (an effect past the turn needs the owner's authority), [ADR-0129](../decisions/ADR-0129-effect-is-an-allowed-dependency-and-the-migration-is-gradual.md) (Effect is allowed), and the research that this page uses: [2026-12-02-personal-agent-workflow-primitives.md](../research/2026-12-02-personal-agent-workflow-primitives.md) and [workflow-use-2026-11-14.md](../research/workflow-use-2026-11-14.md).
+Read first: [workflows.md](./workflows.md) (one class, three provenances), [core-agent.md](./core-agent.md) (one runner, the destination, the voice), [memory.md](./memory.md) (claims, versions, author labels), [ADR-0132](../decisions/ADR-0132-a-follow-up-is-a-proposal-that-carries-its-action.md) (proposals), [ADR-0136](../decisions/ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md) (an effect past the turn needs the owner's authority), [ADR-0129](../decisions/ADR-0129-effect-is-an-allowed-dependency-and-the-migration-is-gradual.md) (Effect is allowed), and the research that this page uses: [2026-12-02-personal-agent-workflow-primitives.md](../research/2026-12-02-personal-agent-workflow-primitives.md), [2026-12-02-escalation-model.md](../research/2026-12-02-escalation-model.md), [2026-12-02-harness-eval-sources.md](../research/2026-12-02-harness-eval-sources.md), and [workflow-use-2026-11-14.md](../research/workflow-use-2026-11-14.md).
 
 ---
 
@@ -25,12 +25,29 @@ Why this is the foundation (research, 2026-12-02):
 4. **A run judges without what the owner already said.** It does not find the standing instruction or the claim that applies.
 5. **The small model is left to decide what the harness must guarantee**, for example whether to search or whether to escalate. This is core-agent.md worst error 5 (the core and the edge swap places).
 
-**The eval gate** (ADR-0133, principle 1). Before the first slice is built, these four become eval cases:
+**The eval gate** (ADR-0133, principle 1). An eval measures a model judgment. A code guarantee is proved by the compiler, a constraint, or a `pnpm check` gate, not by an eval (owner review, 2026-12-02). So the gate has two lists.
 
-- A standing instruction that applies to a workflow is in that run's gather pack.
-- A digest that runs two times over the same source does not repeat an item.
-- Every run, including a skipped run and a quiet run, has a recorded outcome and reason.
-- One CI transition to `failed` starts one run, not one run per job.
+**Eval cases (model judgment).** These five are written before the first slice is built:
+
+| Case | The judgment | Seed source ([eval sources](../research/2026-12-02-harness-eval-sources.md)) |
+| --- | --- | --- |
+| Applicable instruction | The gather selection puts the standing instruction that applies to the job into the pack, and leaves out the ones that do not apply | PrefEval and LongMemEval for the shape. The instruction store comes from the owner's real rows |
+| No repeat | A digest that has its seen-set does not mention a seen item again in its prose | Background Summarization timelines; SemEval-2022 Task 8 for an old item under a new headline |
+| Completeness | An escalated report contains each item of its pack that is marked as required. Haiku checks it | TREC 2024 RAG nuggets (`nuggetizer`); RoSE to calibrate the judge |
+| Change gate | The "only if" gate says no to a trivial change (a timestamp, an id) and yes to a real change | No public set fits. A week of real poll results: code labels the trivial pairs, the owner labels the rest |
+| Cited write | A background memory write cites raw evidence, not Alfred's own output | AttributionBench to calibrate the judge. The cases come from the owner's traces (a briefing or a reply that overstates its mail) |
+
+The CC BY-NC sources are permitted only while Alfred is not commercial. Items from the owner's traces are redacted before they go to Langfuse (ADR-0133).
+
+**Code guarantees.** Each one names its proof:
+
+| Guarantee | Proof |
+| --- | --- |
+| Every run, including a skipped run and a quiet run, has an outcome and a reason | The outcome column is a non-null enum and the reason is required (a DB constraint) |
+| One CI transition to `failure` starts one run, not one run per job | The occurrence key is the transition id (ADR-0027 uniqueness) |
+| A digest does not deliver an item two times | The seen-set write in run memory, in the same transaction as the delivery |
+| A background run cannot change a standing instruction | The instruction tools are not in the layers of a background run, so the call does not compile (section 6) |
+| A step over the escalation cap runs on Haiku and the record says why | The escalation route reads the month's spend before it chooses the model |
 
 ## 2. Owner decisions, 2026-12-02
 
@@ -45,17 +62,43 @@ Why this is the foundation (research, 2026-12-02):
 9. **At onboarding, Alfred drafts one or two workflows** from the owner's data and saves them switched off.
 10. **Effect** (`effect`, ADR-0129) is used for the new harness module: services, layers, tagged errors, and a scope for each run.
 
+Owner review of this page, 2026-12-02:
+
+11. **The escalation target is GPT-6.2 Sol at `high`**, with a cap of $25 each month. Sol costs half as much as Opus 5.5 and leads at `high` on the aggregate index and on tool workflows ([escalation research](../research/2026-12-02-escalation-model.md)). A prompt change covers the writing gap. A writing sub-agent is a later measurement, not a commitment (section 3.7).
+12. **Gather has two passes**: a code recall pass that always runs, and a model selection pass that runs only in a background run. In chat, the model of the turn selects. A background run does not need to be fast (section 4).
+13. **A core goes into every run**: the reads, Code Mode, the scratchpad, run memory, artifacts, and the memory tools (section 3.1).
+14. **Memory and instructions are two things.** Memory is implicit and comes from evidence. A background run writes it directly. Each write is a version with its provenance. The owner can ask for the provenance in chat and correct it there; a correction is a new version, not an erase. A background run does not change standing instructions. Permission to do so is deferred to permission composition (section 3.5).
+15. **Typed conditions** are the fields that the fold already stores, with `from` and `to` on the state, equality and one-of checks, and one join: "on a pull request". Each integration declares its poll interval. Calendar polls every 15 minutes (section 5.2).
+16. **A trigger must work across every integration**, also an MCP server whose lifecycle and purpose Alfred does not know. That trigger is "watch a read" (section 5.4).
+17. **Budgets**: a cost cap and the existing step cap for each run, one wrap-up step at the cap, and a pause after three failed or capped runs in a row. The first values are $0.25 for each background run, and $0.75 when the run escalates. Review them after two weeks of run records (section 3.6).
+18. **The eval gate** has five model-judgment cases, seeded from public sources where one fits, and a list of code guarantees with their proofs (section 1).
+
 ## 3. The harness
 
 ### 3.1 Context (read-only, on by default)
 
 Every run gets three things, in this order:
 
-1. **The day block**, put into the prompt: today's briefing, open items (todos and open asks), the connected integrations and their health, the time, and the time zone. It is small and has a fixed size. Dimension's chat prompt carried the same block and told the model to use it "as if you just know it".
+1. **The day block**, put into the prompt: today's briefing, open items (todos and open asks), the connected integrations and their health, the time, and the time zone. It is small and has a fixed size. Dimension's chat prompt carried the same block and told the model to use it "as if you just know it". Earlier briefings are not in the day block. Recall finds them when they apply. Whether the briefings of the last few days go into every run is open until their token size is measured against the day block (section 12).
 2. **The gather pack.** It is made by a gather step that the harness always runs before the loop (section 4). It holds the standing instructions that apply to this run, the relevant claims, the relevant earlier episodes, and the run's own memory (section 3.5), each with its source.
 3. **Search during the run.** The run can read and search, through Code Mode (ADR-0124), every store on the [evidence map](./evidence-map.md): mail, the activity record, object state, claims, past chats, briefings, todos, and workflow history.
 
-Gaps today: chat sees standing instructions only by chance; a workflow that the owner wrote gets only its `allowedTools`; claims can be read but not searched; only the briefing can read the activity record and past briefings.
+**The core** (owner review, 2026-12-02). The first four rows are in every run, also in a workflow that the owner wrote. The other rows are for chat, or need the revision to list them:
+
+| Group | Tools | Chat | Background run |
+| --- | --- | --- | --- |
+| Reads and discovery | `current_time`, `search_tools`, `load_tool`, `load_result`, `read_user_context`, `read_chat_history`, `list_instructions`, `list_todos`, `corpus_search`, `search_context`, `code_run` | Yes | Yes |
+| Run-local state | `read_scratch`, `write_scratch`, `promote`, and run memory (section 3.5) | Yes | Yes |
+| The run's own output | `create_artifact`, `append_artifact_page`, `append_artifact_section`, `update_artifact` | Yes | Yes |
+| Memory | A claim write (no tool exists today; claims come from the extraction and cold-start paths), `suggest_todo`, `resolve_todo` | Yes | Yes, written directly as an agent-authored version (section 3.5) |
+| Standing instructions | `remember` (it stores only standing instructions), `edit_instruction`, `forget_instruction` | Yes. `forget_instruction` already needs no card | No |
+| Outbound web | `web_search`, `fetch_url` | Yes | Only if the revision lists it |
+| Delegation | `spawn_sub_agent` | Yes | Not until the measurement of section 7 |
+| Questions and authoring | `ask_user`, `author_workflow`, `activate_workflow`, `recover_workflow` | Yes | No. A question becomes a proposal in the run's view (ADR-0099, ADR-0132) |
+
+Code Mode reads. A write is one typed call through dispatch, so each write has a tool-call row with its run and step.
+
+Gaps today: chat sees standing instructions only by chance; a workflow that the owner wrote gets only its `allowedTools`; claims can be read but not searched, and no run can write one through a tool; only the briefing can read the activity record and past briefings.
 
 ### 3.2 Reach (integrations)
 
@@ -90,10 +133,19 @@ A workflow remembers its earlier runs in two parts:
 
 The store is visible in the run's view, and the owner can clear it. It records what the run delivered or saw. It is not a judgment about the owner, so principle 5 ("the system must not learn from itself") does not apply to it. A preference that a run infers goes to the claims store as an agent claim, which the owner confirms (ADR-0123).
 
+**Memory and instructions** (owner review, 2026-12-02). They are two things, as in [memory.md](./memory.md) §3 and ADR-0113:
+
+- **Memory (claims)** is implicit and comes from evidence. A background run writes a claim directly, with the author "agent" and the raw evidence that it cites. A new value is a new version; Alfred never erases the old one (memory.md §3). An unconfirmed agent claim is weak evidence with its author label visible (memory.md Q6). When the owner asks in chat why Alfred holds a claim, Alfred shows its provenance. The owner's correction in chat is a new user-asserted version that wins at once.
+- **A standing instruction** is a command. Only the owner's words make one. A background run does not add, edit, or retire an instruction. A workflow with permission to do so is part of permission composition (section 12).
+- **Observability.** The run record lists every memory write: what changed, the version, and the evidence it cites. The run's view shows the writes. The Langfuse trace carries the same ids.
+
 ### 3.6 The run record and the budget
 
 - **Every occurrence has a record:** why the run fired, was skipped, or stayed quiet; the gate's verdict; the gather pack; the refusals; the proposals. A quiet run is an outcome with a reason, not a missing row.
-- **Budget for each run:** a cap on tokens and tool calls. A workflow that fails again and again pauses itself and tells the owner. The cap values are core-agent.md section 9 (budgets), and they are still open.
+- **Budget for each run** (owner review, 2026-12-02): a cost cap in dollars, from the metering that every model call already has, and the step cap that exists (`turn-budgets.ts`). Cost is the cap that matters, and it also counts an escalated step. Steps already bound the tool calls, so there is no separate tool-call cap.
+- **At a cap, the run takes one wrap-up step** with no tools. It writes what it has, what it did not finish, and why. The record says "stopped at the budget". A run that stops with no output is worst error 1.
+- **A workflow pauses itself after three failed or capped runs in a row**, and tells the owner in the run's view (and in the briefing until delivery is designed).
+- **The first values:** $0.25 for each background run on Haiku, and $0.75 when the run escalates. The step caps stay. Review the values after two weeks of run records. This settles the shape of core-agent.md section 9; the values stay a trial.
 - **Dry run:** the owner can run a workflow on real data with all effects held. Lindy has this.
 
 ### 3.7 Escalation
@@ -106,7 +158,12 @@ The harness escalates, never the small model. The whole step moves to a bigger m
 - a check failed, or the harness found a loop;
 - the owner asked for it.
 
-Open: the target model and the monthly spend (section 9).
+**The target** (owner review, 2026-12-02): **GPT-6.2 Sol (`gpt-6.2-sol`) at `high`**, on a new `escalation` route. The [escalation research](../research/2026-12-02-escalation-model.md) recommended Opus 5.5 for prose and factual care. The owner chose Sol: it costs half as much (about $11 against $23–40 for each 100 steps), and it leads at `high` on the aggregate index (55 against 52) and on tool workflows (69.9% against 63.2%).
+
+- **Writing.** A prompt change covers the writing gap. A writing sub-agent (Haiku is a candidate) is a measurement of section 7, not a commitment.
+- **Omission.** Sol omits key facts more often than Sol 6.1. The citation check of Gather does not catch an omission, so the completeness eval case (section 1) holds this risk.
+- **The cap:** $25 each month. When the month's escalation spend reaches it, the step runs on Haiku 5.5 at `high`, and the run record says that the step did not escalate because of the cap.
+- **Before the first escalation:** update `@ai-sdk/openai` to 4.0.120 or later (4.0.111 does not know `gpt-6.2-sol`), and probe the Cloudflare gateway again (it returned 401 for this model on 2026-11-18).
 
 ## 4. Gather: one block, not four copies
 
@@ -119,7 +176,17 @@ Four designs already find what is relevant before they act:
 
 Principle 3 says these use one mechanism. **Gather** is a read-only step that the harness always runs before the loop, and that the loop can call again. Its input is the run's job (the brief, the trigger event, the day block). Its output is a pack in which each item cites its source. Code checks that each quoted span is present in its source, as the journal does. The model judges what is relevant (principle 4). Code guarantees that the step runs and that its citations are real.
 
-Each of the four pages keeps its own job and its own worst error. They share the mechanism. How resolution.md and consolidation.md (both drafts) map onto Gather is part of their review.
+Each of the four pages keeps its own job and its own worst error. They share the mechanism.
+
+**Two passes** (owner review, 2026-12-02):
+
+1. **Recall (code, always).** It runs before the loop in every run. It matches names (resolution.md section 6 step 1: normalized text and `pg_trgm`), makes the list of what exists, matches standing instructions and claims, and reads the run's memory. Each item carries its source and its **author tier**: the owner, a source, a third party, or Alfred. The pass has a fixed size.
+2. **Selection (model, background runs only).** The model chooses what is relevant from the recall and quotes it. Code checks each quote against its source. A background run does not need to be fast, so it pays for this call. In chat, the model of the turn selects in its first step, so a chat turn does not wait for one more model call.
+
+**How the drafts map onto Gather:**
+
+- **resolution.md.** Its step 1 is the recall pass, not a second mechanism. Resolution keeps its outcomes, its question rule, and its log.
+- **consolidation.md.** Its reconcile workflow is an ordinary workflow on this harness. For each candidate, it calls Gather again from inside the loop. Its rule that Alfred's own output is never independent evidence (consolidation.md section 3.2) is a code rule on the author tier: an item that Alfred wrote cannot be the only citation for a new judgment.
 
 ## 5. Triggers
 
@@ -130,6 +197,7 @@ Each of the four pages keeps its own job and its own worst error. They share the
 | Schedule | A time rule: presets and plain language that the authoring tool turns into cron (DST-safe, the owner's time zone). Later: relative to a calendar event ("30 minutes before a meeting with X") | Raw 5-field cron box |
 | Event | A typed event from an integration, with conditions that code checks | Gmail typed; GitHub raw only; `filter` is never checked |
 | State change | `object_state.transitioned`: `{provider, kind, objectKey, from, to}`, published when the object-state store updates a row | Not built. The store updates rows in place and publishes nothing |
+| Watch a read | A change in the result of a read-only tool, built-in or MCP (section 5.4) | Not built |
 | Manual | Run now | Built |
 
 No product in the research has a typed "changed from A to B" trigger. They use a broad "updated" event with a filter, or a poll that keeps the last value. The state-change event is new ground, and it matches ADR-0118 (deferred state-change rows) and ADR-0122 decision 2.
@@ -138,7 +206,21 @@ A source with no push (Railway, Calendar, the MCP servers) uses a scheduled poll
 
 ### 5.2 Conditions
 
-Each integration declares, in its registry entry, the typed conditions that its events and object kinds support: for example `repo`, `branch`, and `conclusion` for GitHub CI, or `project` and `environment` for a deployment. Code checks them before a run starts. The authoring tool and the trigger form both read the same declaration. Each trigger reads as a sentence, for example "When CI fails on a pull request in owner/repo".
+Each integration declares, in its registry entry, the typed conditions that its events and object kinds support. Code checks them before a run starts. The authoring tool and the trigger form both read the same declaration. Each trigger reads as a sentence, for example "When CI fails on a pull request in owner/repo".
+
+**The vocabulary** (owner review, 2026-12-02) is the fields that the fold already stores, and `from` and `to` on the state. A condition adds no new data:
+
+| Kind | Fields | States |
+| --- | --- | --- |
+| `ci_target` (`owner/repo#branch`) | `repo`, `head_branch`, `head_sha` | `success`, `failure` |
+| `pull_request` | `repo`, `number`, `head_ref`, `head_sha` | `open`, `merged`, `closed` |
+| `deployment_target` (Railway, Vercel) | `project_id`, `service_id`, `environment_id` | its `status` |
+| Gmail `message_received` | the sender, the labels, and the triage label from `email-triage.classified` | n/a |
+
+- A condition is an equality or a one-of check. Example: "`ci_target` in `owner/alfred`, any branch, `success` → `failure`".
+- **One join:** "on a pull request". `ci_target` has no PR number, so the join finds an open `pull_request` with the same `repo` and a `head_ref` equal to `head_branch`. The CI formatter case (section 8) needs it. Another join waits for a case that needs it.
+- A condition that this vocabulary cannot state goes to the "only if" gate.
+- **Polls.** Each integration declares its poll interval in its registry entry. Railway keeps its pull minter. Calendar polls every 15 minutes, which is enough for "30 minutes before a meeting". An MCP server is polled only for a watch (section 5.4).
 
 A condition that only prose can express ("only mail from clients") goes to the **"only if" gate**: Haiku 5.5 at high effort reads the brief and the event and returns yes or no with a reason. The reason goes in the run record. Dimension had the same gate.
 
@@ -149,6 +231,16 @@ A condition that only prose can express ("only mail from clients") goes to the *
 - **One active run for each object.**
 - **A check at the start:** the run reads the object state again before it acts. If a newer push already made CI green, the run ends as quiet, with that reason.
 
+### 5.4 Watch a read
+
+Owner decision, 2026-12-02: a trigger must work across every integration, also an MCP server whose lifecycle and purpose Alfred does not know. Such a server has no fold, no states, and no declared fields. The generic trigger is **watch a read**:
+
+1. **Only a read-only tool can be watched**, built-in or MCP. An MCP tool is read-only when it publishes `readOnlyHint` and no review says otherwise (ADR-0096, `packages/assistant/src/tool-runtime/mcp/invocations.ts`). So a poll never has an effect. The trigger names the tool, its arguments, and an interval that the owner sets (15 minutes or more).
+2. **Code keeps the last result** in the workflow's run memory as a cursor (section 3.5). The first poll records a baseline and does not fire. A later poll fires only when the result is different.
+3. **The "only if" gate decides whether the change matters.** Haiku 5.5 at `high` reads the brief, the old result, and the new result, and returns yes or no with a reason. A trivial change (a timestamp) is a quiet run with that reason. Code does not diff the structure, because it does not know the shape. The gate runs only on a change, so its cost is small.
+4. **A result too large to compare** ends the poll as `too_large_to_watch`. The trigger pauses and the owner is told. Code does not cut the result and compare a part.
+5. **A watch is the way in.** When one watched kind is used frequently, it gets a fold and typed conditions (section 5.2).
+
 ## 6. Effect as the implementation
 
 The mechanism is the builder's choice under principle 6. The owner chose Effect (ADR-0129). The mapping:
@@ -156,7 +248,7 @@ The mechanism is the builder's choice under principle 6. The owner chose Effect 
 | Effect (4.1.4) | Role in the harness |
 | --- | --- |
 | `Context.Service` | One service for each capability: `DayContext`, `Gather`, `Claims`, `Instructions`, `Activity`, `RunMemory`, `Proposals`, and the reach services |
-| `Layer` | A run's capabilities are the layers given to it. Code that needs `Proposals` does not compile in a run that was not given it. This is where the later permission composition goes |
+| `Layer` | A run's capabilities are the layers given to it. Code that needs `Proposals` does not compile in a run that was not given it. A background run is not given the instruction writes of `Instructions` (section 3.5). This is where the later permission composition goes |
 | `Data.TaggedError` | The refusal catalog in section 3.4, handled exhaustively |
 | `Scope` | One scope for each run. Stop and cancel interrupt the whole run and its children (the missing abort signal in `ToolExecuteContext`, #163) |
 
@@ -176,6 +268,7 @@ The model's tool calls happen at run time. Layers decide which tools exist in a 
 - **Measure before relying on two current choices:**
   - In the one study with per-model data, Haiku 4.5 lost accuracy on short dependent call chains run through Code Mode (88.5 → 73.1), while bigger models gained. Measure Haiku 5.5 on dependent read chains through Code Mode and through typed single calls.
   - No study found sub-agents that help a small model. Sub-agents run on GPT-6 Luna and are not measured. Measure them against no delegation before a workflow fans out.
+  - A writing sub-agent (Haiku is a candidate) against a prompt change alone, for the prose of an escalated step (section 3.7). The completeness case of section 1 scores both.
 
 ## 8. Test cases
 
@@ -185,7 +278,7 @@ Each new primitive is checked against these workflows:
 | --- | --- | --- | --- |
 | **Railway cost watcher**: look at Railway compute for Alfred and suggest a fix when something is out of the ordinary or a config change can save money | Schedule | Context, Reach (Railway), run memory (last value), quiet runs | First |
 | **Weekend job search**: find companies that fit the owner's preferences, check the fit against the owner's profile, check past mail for earlier applications and cover letters, draft in the owner's tone | Schedule (Sunday 07:00) | Gather (claims, preferences, earlier application episodes), run memory (seen-set of companies), web research, escalation for the synthesis, drafts as proposals; later the voice document | Second |
-| **CI formatter fix**: when CI fails on a PR because of a formatter, push the formatting fix | State change (`ci_target` → `failed`) with conditions | A CI log read, a runner that can check out and run the formatter (GitHub Actions `workflow_dispatch`, [product-direction.md](./product-direction.md)), a bot-identity push to a bot branch, a proposal or authority given in advance | After the dev write path |
+| **CI formatter fix**: when CI fails on a PR because of a formatter, push the formatting fix | State change (`ci_target` `success` → `failure`, on a pull request) with conditions | A CI log read, a runner that can check out and run the formatter (GitHub Actions `workflow_dispatch`, [product-direction.md](./product-direction.md)), a bot-identity push to a bot branch, a proposal or authority given in advance | After the dev write path |
 | **Briefing titles too short** | n/a | Not a primitive. A copy fault of the composer: make it an eval case (principle 1) | Any time |
 
 ## 9. What the model owns, and what code owns
@@ -195,11 +288,16 @@ Each new primitive is checked against these workflows:
 | What is relevant for this run (inside the gather) | Model |
 | Whether a prose condition holds (the "only if" gate) | Model |
 | Whether to speak, and the words | Model |
+| Whether a change in a watched read matters | Model (the "only if" gate) |
+| What a background run writes to memory, and which evidence it cites | Model |
 | That the gather runs before the loop, and that its citations are real | Code |
+| That an item that Alfred wrote is never the only citation for a new judgment | Code (the author tier) |
 | That a typed condition holds | Code |
-| When to escalate | Code |
+| That a watch polls only a read-only tool, and that the first poll does not fire | Code |
+| When to escalate, and the monthly cap | Code |
 | That every occurrence has a record and a reason | Code |
-| That a run uses only the layers it was given, within its budget | Code |
+| That a run uses only the layers it was given, within its budget, and ends with a wrap-up step at the cap | Code |
+| That a background run does not change a standing instruction | Code (layers) |
 | That an outward effect is a proposal unless the revision has authority for it | Code (ADR-0136) |
 | That a burst is one run, and the state is read again at the start | Code |
 
@@ -207,23 +305,25 @@ Each new primitive is checked against these workflows:
 
 | Part | Theory | Code | The gap today |
 | --- | --- | --- | --- |
-| Context layer on by default, the day block, the gather | Owner decisions 2026-12-02; page draft | Not built | Three loops, each with its own context path |
-| Gather as one block | Draft | Partly (reply drafting only) | Four designs, one built |
-| Refusals | Draft | Partly | `missing_scope` never produced (typed-failures PR 2) |
-| Run memory | Draft | Not built | No run reads its earlier runs |
-| Run record, budget, dry run | Draft; budgets open (core-agent.md §9) | Partly | No record for a quiet or skipped run; step caps only |
-| Escalation by the harness | Owner decision 2026-12-02 | Not built | One model for each route |
-| Triggers: schedule presets, typed conditions, state change, the gate | Owner decisions 2026-12-02; page draft | Partly | Raw cron box; `filter` never checked; no transition event; no gate |
+| Context layer on by default, the core, the day block | Settled (owner review 2026-12-02); briefings in the day block open | Not built | Three loops, each with its own context path; an authored workflow gets only its `allowedTools` |
+| Gather: recall and selection | Settled (owner review 2026-12-02) | Partly (reply drafting only) | Four designs, one built |
+| Refusals | Settled | Partly | `missing_scope` never produced (typed-failures PR 2) |
+| Run memory | Settled | Not built | No run reads its earlier runs |
+| Memory writes from a background run, no instruction writes | Settled (owner review 2026-12-02) | Partly | Claims have versions and author labels; no run record lists the writes |
+| Run record, budget, dry run | Settled shape (owner review 2026-12-02); the values are a trial | Partly | No record for a quiet or skipped run; step caps only; no cost cap |
+| Escalation by the harness to GPT-6.2 Sol | Settled (owner review 2026-12-02) | Not built | One model for each route; `@ai-sdk/openai` too old for `gpt-6.2-sol` |
+| Triggers: schedule presets, typed conditions, state change, watch a read, the gate | Settled (owner review 2026-12-02) | Partly | Raw cron box; `filter` never checked; no transition event; no watch; no gate |
+| The eval gate | Settled (owner review 2026-12-02) | Not built | The five cases are not written |
 | Effects in stop points | Settled (ADR-0132, ADR-0136) | Not built | #1853 |
 | Effect as the implementation | Owner decision 2026-12-02 (ADR-0129) | Not built | Effect only in the MCP manager and `infra/` |
 
 ## 11. Order of work
 
-1. **The owner reviews this page.** The eval cases of section 1 are written.
+1. **The eval cases of section 1 are written.** The owner reviewed this page on 2026-12-02. The change-gate case needs a week of real poll results, so it is finished when the first watch runs (step 5).
 2. **Typed-failures PR 2**: `missing_scope` reaches the model. No Effect needed.
 3. **The harness module (Effect)**: the Context layer (the day block, Gather, search over claims and the activity record) for every run kind. Built-in runs get revision ids, and the briefing and memory-extraction ticks move onto the generic dispatch (workflows.md section 4).
 4. **Run memory and the run record**, with a budget and a dry run.
-5. **The trigger family**: the transition event from the object-state store, typed conditions, the evaluated `filter`, schedule presets, and the "only if" gate. Then the per-run chat-like view.
+5. **The trigger family**: the transition event from the object-state store, typed conditions, the evaluated `filter`, schedule presets, watch a read, and the "only if" gate. Then the per-run chat-like view.
 6. **Proposals** (ADR-0132, #1853) and the ADR-0136 capability lists.
 7. **The test cases**, in the order of section 8. Then the onboarding drafts (decision 9).
 8. **Later:** the voice document from sent mail, the dev write path (bot identity, runner, branch-only push), case objects, and permission composition with layers.
@@ -232,11 +332,11 @@ The measurements of section 7 run alongside steps 3 to 5.
 
 ## 12. Not settled
 
-- **The escalation target and the spend.** Which model (Sonnet or Opus), and what monthly spend is acceptable.
+The owner review of 2026-12-02 settled the escalation target and its cap, the condition vocabulary and the poll cadence, the shape of budgets, and how Gather maps onto resolution.md and consolidation.md. These items stay open:
+
+- **Earlier briefings in every run.** Measure the token size of the last three and the last seven briefings against the day block, then decide.
+- **The budget values.** $0.25 and $0.75 are a trial. Review them after two weeks of run records.
 - **Delivery.** Each run has a chat-like view (decision 7). What reaches the briefing, a push, or email, and the quiet policy, are planned later. This is linked to the push kinds in core-agent.md section 4.
-- **The condition vocabulary** for each integration, and the poll cadence for sources with no push.
-- **Budgets.** The values, and cost caps versus tool-call caps (core-agent.md §9).
-- **How Gather maps onto resolution.md and consolidation.md.** Both are drafts.
 - **The voice document**: how it is made from sent mail, where it lives, and who can change it.
 - **Case objects**: a multi-day item with a status, a next check, and a hand-off. Deferred until a test case needs it.
-- **Permission composition with layers**: deferred while Alfred has one user (decision 2).
+- **Permission composition with layers**: deferred while Alfred has one user (decision 2). It includes a workflow that has permission to change standing instructions (decision 14).
