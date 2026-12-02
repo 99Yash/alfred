@@ -201,10 +201,14 @@ auditConfig:
     # node-tar, fixed only in tar 8 (published as high on 2026-12-01 and 12-02). The only copy
     # rides re2 > node-gyp, and node-gyp 13.1.0 (latest) requires tar ^7.5.7. No Alfred code
     # imports tar. node-gyp runs tar only in `node-gyp install`, which re2's install step reaches
-    # only when its prebuilt binary download fails. It then unpacks the Node headers tarball
-    # from nodejs.org, checked against SHASUMS256. So no archive that a user or a provider
-    # controls reaches tar. The overrides pin hold the 7.x floor (see `tar` there). Remove
-    # these entries when node-gyp moves to tar 8.
+    # only when its prebuilt binary download fails. It then unpacks only the Node headers
+    # tarball from nodejs.org over HTTPS, so no archive that a user or a provider controls
+    # reaches tar. node-gyp checks SHASUMS256 only after the extract, so the checksum does not
+    # guard tar; an attacker must control nodejs.org or the HTTPS download. An override to
+    # tar 8.0.4 throws "extract needs input or file" in that streamed extract (probe,
+    # 2026-12-02). The overrides pin holds the 7.x floor (see `tar` there). Each id names only
+    # tar, so a later tar copy on another path is hidden too: run `pnpm why tar -r` when the
+    # lockfile adds one. Remove these entries when node-gyp moves to tar 8.
     - GHSA-25mm-r35j-6hgm # tar: UnpackSync never completes after a failing entry
     - GHSA-mhqm-9wj8-w7r4 # tar: symlink containment bypass, nested symlink and '..'
     - GHSA-jmj2-9c5q-vw73 # tar: symlink linkpath bypass via entry path
