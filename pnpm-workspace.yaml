@@ -18,6 +18,11 @@ overrides:
   # holds the floor until the parents bump themselves. Drop it when every parent
   # resolves the patched version on its own.
   cross-spawn: ^7.1.0
+  # >=7.5.24 fixes GHSA-ph3c-p786-j4rp. The only copy rides re2 > node-gyp. Hold major 7:
+  # tar 8 drops Node streams, and node-gyp pipes the Node header download into
+  # `tar.extract()` as a stream (node-gyp 13.1.0 lib/install.js). See auditConfig for the
+  # advisories that only tar 8 fixes. Drop this when node-gyp moves to tar 8.
+  tar: ">=7.5.24 <8"
   "@types/pg": ^8.23.1
   exact-mirror: 1.0.0
 
@@ -190,7 +195,29 @@ patchedDependencies:
 # critical advisory that no Alfred code path reaches, with the reason. Remove an entry when
 # its package is upgraded, or when a code change makes the path reachable. An id here hides
 # the advisory for EVERY package that carries it, so the reason names the reachable copies
-# that were upgraded instead. The list is empty: the 2026-12-01 lockfile refresh and the
-# nanoid bump moved every copy that the old entries named to a patched release.
+# that were upgraded instead.
 auditConfig:
-  ignoreGhsas: []
+  ignoreGhsas:
+    # node-tar, fixed only in tar 8 (published as high on 2026-12-01 and 12-02). The only copy
+    # rides re2 > node-gyp, and node-gyp 13.1.0 (latest) requires tar ^7.5.7. No Alfred code
+    # imports tar. node-gyp runs tar only in `node-gyp install`, which re2's install step reaches
+    # only when its prebuilt binary download fails. It then unpacks the Node headers tarball
+    # from nodejs.org, checked against SHASUMS256. So no archive that a user or a provider
+    # controls reaches tar. The overrides pin hold the 7.x floor (see `tar` there). Remove
+    # these entries when node-gyp moves to tar 8.
+    - GHSA-25mm-r35j-6hgm # tar: UnpackSync never completes after a failing entry
+    - GHSA-mhqm-9wj8-w7r4 # tar: symlink containment bypass, nested symlink and '..'
+    - GHSA-jmj2-9c5q-vw73 # tar: symlink linkpath bypass via entry path
+    - GHSA-hqgx-p3r3-2cfg # tar: SymbolicLink extraction escapes the extraction dir
+    - GHSA-gvrf-jx37-rjv5 # tar: lexical symlink linkpath escape check
+    - GHSA-6wwr-g865-f46r # tar: nested symlink target escapes the extraction root
+    - GHSA-4pf9-5fpx-xmr6 # tar: symlink target escapes the extraction dir
+    - GHSA-3wwj-8j6r-q339 # tar: chained symlinks bypass containment
+    - GHSA-98v3-7xjr-fg83 # tar: async extraction deadlock on a linkpath
+    - GHSA-wpwg-r92p-fjjh # tar: incomplete NUL-byte truncation in names
+    - GHSA-rgjp-p5j7-w36x # tar: PAX headers split by newline
+    - GHSA-qv2w-fc3h-pm27 # tar: archive framing differential from PAX size
+    - GHSA-mpg7-vg3p-wc3m # tar: newline injection in PAX records
+    - GHSA-ffhw-4r4q-5cwv # tar: global PAX header injects a linkpath
+    - GHSA-7c32-79xj-j3jp # tar: path reservation exhausts memory or CPU
+    - GHSA-72fp-85cc-g945 # tar: uncaught exception on a 4-byte zstd input
