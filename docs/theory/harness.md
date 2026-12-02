@@ -163,7 +163,7 @@ The harness escalates, never the small model. The whole step moves to a bigger m
 - **Writing.** A prompt change covers the writing gap. A writing sub-agent (Haiku is a candidate) is a measurement of section 7, not a commitment.
 - **Omission.** Sol omits key facts more often than Sol 6.1. The citation check of Gather does not catch an omission, so the completeness eval case (section 1) holds this risk.
 - **The cap:** $25 each month. When the month's escalation spend reaches it, the step runs on Haiku 5.5 at `high`, and the run record says that the step did not escalate because of the cap.
-- **Before the first escalation:** update `@ai-sdk/openai` to 4.0.120 or later (4.0.111 does not know `gpt-6.2-sol`), and probe the Cloudflare gateway again (it returned 401 for this model on 2026-11-18).
+- **Before the first escalation:** probe the Cloudflare gateway again (it returned 401 for this model on 2026-11-18). The AI SDK is already new enough: `@ai-sdk/openai` 4.0.126 knows `gpt-6.2-sol` (bumped 2026-12-02, with the rest of the AI SDK set).
 
 ## 4. Gather: one block, not four copies
 
@@ -311,7 +311,7 @@ Each new primitive is checked against these workflows:
 | Run memory | Settled | Not built | No run reads its earlier runs |
 | Memory writes from a background run, no instruction writes | Settled (owner review 2026-12-02) | Partly | Claims have versions and author labels; no run record lists the writes |
 | Run record, budget, dry run | Settled shape (owner review 2026-12-02); the values are a trial | Partly | No record for a quiet or skipped run; step caps only; no cost cap |
-| Escalation by the harness to GPT-6.2 Sol | Settled (owner review 2026-12-02) | Not built | One model for each route; `@ai-sdk/openai` too old for `gpt-6.2-sol` |
+| Escalation by the harness to GPT-6.2 Sol | Settled (owner review 2026-12-02) | Not built | One model for each route; no `escalation` route; the gateway is not probed for `gpt-6.2-sol` |
 | Triggers: schedule presets, typed conditions, state change, watch a read, the gate | Settled (owner review 2026-12-02) | Partly | Raw cron box; `filter` never checked; no transition event; no watch; no gate |
 | The eval gate | Settled (owner review 2026-12-02) | Not built | The five cases are not written |
 | Effects in stop points | Settled (ADR-0132, ADR-0136) | Not built | #1853 |
