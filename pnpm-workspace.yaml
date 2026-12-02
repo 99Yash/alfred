@@ -7,10 +7,10 @@ packages:
 # package.json location, so Corepack/global pnpm must see the same overrides.
 overrides:
   # Keep the V4 contract on one copy so Alfred can pass model handles between ai,
-  # ai-retry, and provider adapters. ai 7.0.165, gateway, anthropic, openai and google
-  # all sit on @ai-sdk/provider-utils@5.0.76, which pins @ai-sdk/provider 4.0.37.
+  # ai-retry, and provider adapters. ai 7.0.186, gateway, anthropic, openai and google
+  # all sit on @ai-sdk/provider-utils@5.0.86, which pins @ai-sdk/provider 4.0.39.
   # Bump them together: a second provider-utils copy splits the `ToolSet` type.
-  "@ai-sdk/provider": 4.0.37
+  "@ai-sdk/provider": 4.0.39
   # >=7.1.0 fixes GHSA-ghv9-86vm-4v8m (critical, published 2026-12-01): command injection
   # on Windows when spawning batch files. The transitive copies ride
   # @modelcontextprotocol/client, files-sdk, and react-email, and no Alfred production
@@ -47,10 +47,10 @@ catalog:
   # is the probe-proven set (deploy round-trip, 2026-11-18). Bump the three
   # deliberately, together, and re-run `alchemy plan` against the real project.
   "@alchemy.run/railway": 2.0.0-beta.87
-  "@ai-sdk/anthropic": ^4.0.99
-  "@ai-sdk/google": ^4.0.114
-  "@ai-sdk/openai": ^4.0.111
-  "@ai-sdk/provider": ^4.0.37
+  "@ai-sdk/anthropic": ^4.0.112
+  "@ai-sdk/google": ^4.0.129
+  "@ai-sdk/openai": ^4.0.126
+  "@ai-sdk/provider": ^4.0.39
   # Elysia + its sibling packages are pinned to exact versions, and
   # exact-mirror is pinned via the workspace `overrides` block above.
   # The workspace ships a `normalize: 'typebox'` workaround on every Elysia
@@ -90,7 +90,7 @@ catalog:
   # entry constrains this one. (Until then, code-mode's exact `ai` peer moved in
   # lockstep and chose this line for us.) Bump to the newest version that clears
   # pnpm's 24-hour release-age floor, never past it.
-  ai: 7.0.165
+  ai: 7.0.186
   # Pinned exact — ADR-0087/ADR-0124. The Code Mode sandbox substrate:
   # QuickJS-in-WebAssembly in a worker thread, zero runtime and peer runtime
   # deps. The `typescript` peer it declares from 2.1.x is OPTIONAL and only
@@ -155,13 +155,13 @@ catalog:
 # below is a version this workspace chose on purpose. Add the new version and
 # drop the version it replaced; never widen an entry to a range.
 minimumReleaseAgeExclude:
-  - "@ai-sdk/anthropic@4.0.99"
-  - "@ai-sdk/gateway@4.0.138"
-  - "@ai-sdk/google@4.0.114"
-  - "@ai-sdk/openai@4.0.111"
-  - "@ai-sdk/provider-utils@5.0.76"
-  - "@ai-sdk/provider@4.0.37"
-  - ai@7.0.165
+  - "@ai-sdk/anthropic@4.0.112"
+  - "@ai-sdk/gateway@4.0.159"
+  - "@ai-sdk/google@4.0.129"
+  - "@ai-sdk/openai@4.0.126"
+  - "@ai-sdk/provider-utils@5.0.86"
+  - "@ai-sdk/provider@4.0.39"
+  - ai@7.0.186
 
 patchedDependencies:
   # Both patches are temporary and tied to their pinned provider version, and each
