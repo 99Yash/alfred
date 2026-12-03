@@ -240,7 +240,13 @@ A statement that the user said is the authority for its own time, not forever. "
   - It marks the statements that it concluded, checks the citations in the Notes that it changed, adds corroboration, and retires idle statements.
   - It writes remark records and the candidates for the P.S. (section 7).
 - **How.** A Code Mode program (ADR-0124) with read host functions. Its writes go through one path that code checks (section 4).
-- **The model.** GPT-6.2 Sol (`gpt-6.2-sol`) at `high` (owner choice, 2026-12-03). It is also the escalation target of the harness ([harness.md §3.7](./harness.md#37-escalation)). The research compared it with GLM 5.4 and Claude Opus 5.5 ([the model note](../research/2026-12-03-nightly-pass-model.md)). The owner chose not to pay for a three-model eval. Sol omits key facts more often than other models, so code boundaries hold that risk: the citation checks of section 4, the change cap, and the eval cases of section 10. A research note on these boundaries is pending.
+- **The model.** GPT-6.2 Sol (`gpt-6.2-sol`) at `high` (owner choice, 2026-12-03). It is also the escalation target of the harness ([harness.md §3.7](./harness.md#37-escalation)). The research compared it with GLM 5.4 and Claude Opus 5.5 ([the model note](../research/2026-12-03-nightly-pass-model.md)). The owner chose not to pay for a three-model eval. Sol omits key facts more often than other models, so code boundaries hold that risk ([the boundaries note](../research/2026-12-03-nightly-pass-sol-boundaries.md)). The first boundaries, in build order:
+  1. **Closed-set citations.** Each call gets local ids for its input items, and a strict schema accepts only those ids. Code maps each id to a row. A Note and an Alfred output have no id, so they cannot be cited.
+  2. **One run is all or nothing,** and it is safe to run again. Each Note version carries its producer. A bad night writes nothing, and one bad producer can be reverted.
+  3. **A disposition for each input item and a status for each asked matter,** with one repair call for the gaps. Code sees a silent skip. A wrong dismissal stays a model judgment.
+  4. **Links are records.** The rules for a security notice and the cap on the P.S. are code rules on those records.
+  5. **A support check for each statement** by Haiku 5.5, which fails closed. This boundary is weak: models of different families often make the same error.
+  - The route sends `high` and `store: false` explicitly. The API default is `medium`. A probe on 2026-12-03 reached Sol through the gateway, so the 401 of 2026-11-18 is gone.
 - **Routine evidence work needs no permission prompt** (owner, 2026-11-29). The gates of ADR-0130 for secret, unclassified, and high-risk reads stay. The pass records a blocked read and skips it.
 
 **The cost of this design.** A fact from a mail this morning is not in a Note until the nightly pass. During the day, the model still finds it with a Code Mode read of the record.
@@ -437,7 +443,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 | Instructions in their own table | Settled | Not built | Standing instructions are `user_facts` rows with `key="standing_instruction"`. `read_user_context` returns them mixed with claims, and the "forget" path of the memory page does not call `forgetStandingInstruction`. |
 | The evidence rule for a chat thread | Settled | Not built | The ADR-0130 amendment check finds an Instruction's words in a user turn. No check reads a thread for a statement. |
 | The thread worker | Settled | Not built | The old chat extractor runs when its flag is on, and it discards its output (`chat/chat-memory-capture.ts`). The flag is off in prod. |
-| The nightly pass | Settled (GPT-6.2 Sol at `high`) | Not built | Code Mode (ADR-0124) is built. The pass is not built (#535). The Cloudflare gateway returned 401 for Sol on 2026-11-18, so a probe comes first. |
+| The nightly pass | Settled (GPT-6.2 Sol at `high`) | Not built | Code Mode (ADR-0124) is built. The pass is not built (#535). A probe reached Sol through the gateway on 2026-12-03. |
 | The default context: the user Note and the ranked list | Settled | Not built | `read_user_context` returns `feature.*` flags as preferences (`knowledge/user-context.ts`). |
 | The name lookup | Settled | Not built | Object state reads exact ids only. `selfIdentityGrounding` gives Alfred's hosts and repository (#1926). |
 | Past chats and their recall | Settled | Built | Recall has no similarity floor (`chat/turn-context.ts`). Evals set it. |
@@ -447,7 +453,8 @@ Until a UI exists, a script prints the weekly report and the review sample.
 
 ## 12. Not settled
 
-- **The code boundaries that hold Sol's omission risk** in the nightly pass. A research note is pending.
+- **What stays open after the Sol boundaries:** a wrong statement that the checker also accepts, an item that Sol dismisses in error, a link that a split by subject cuts, the words of a security remark, and a security notice that triage did not label.
+- **A quote anchor for a chat citation.** The probe of 2026-12-03 marked a date that Sol calculated as `user_said`. The user said only "Friday". Open: does each chat citation also carry a short quote that code finds in the cited message, as an aid to the full-thread check of section 4.1?
 - **When the nightly pass runs** in relation to the morning briefing, and whether the evening briefing gets a read-only match of the lookouts.
 - **What the user sees of Notes,** and where. The P.S. and chat are the confirm surfaces now. A review section on the memory page is open.
 - **The meaning of forgetting:** removal of derived records, exclusion from future reads, or both, and over which records (consolidation.md, open on 2026-11-30).
@@ -467,6 +474,6 @@ Until a UI exists, a script prints the weekly report and the review sample.
 3. The `notes` table, after the demo table and the `/notes` page go. Seed the first Notes from the rows that the user said or confirmed.
 4. The readers: the user Note in the cached prompt, the ranked list, the name lookup, and Code Mode search over Notes.
 5. The thread worker on Haiku 5.5, with the cited-write eval as its gate.
-6. The nightly pass on GPT-6.2 Sol, after a gateway probe, with the back-test, the omission cases, and the A56 fixture as gates.
+6. The nightly pass on GPT-6.2 Sol, with the boundaries of section 5.2, the back-test, the omission cases, and the A56 fixture as gates.
 7. Remarks, lookouts, and the P.S. in the briefing and the next chat.
 8. The deletes: the extraction cron, the old chat capture, `user_facts`, `memory_chunks`, `rejected_inferences`, and the ADR-0127 tables.

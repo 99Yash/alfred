@@ -46,5 +46,5 @@ Supersedes: [ADR-0123](./ADR-0123-a-claim-row-is-the-authority-and-cites-its-evi
 ## Verification owed
 
 - The cited-write eval grades the thread worker before it ships.
-- The nightly pass on Sol runs the same eval, with cases for omission, and the back-test on the owner's history, before it ships. A gateway probe for Sol comes first (it returned 401 on 2026-11-18).
+- The nightly pass on Sol runs the same eval, with cases for omission, and the back-test on the owner's history, before it ships. The boundaries are in memory.md section 5.2 and the [boundaries note](../research/2026-12-03-nightly-pass-sol-boundaries.md). The smallest useful eval costs about $3 to $6. A probe reached Sol through the gateway on 2026-12-03.
 - The A56 trail is a security fixture: no remark makes a sign-in look safe.
