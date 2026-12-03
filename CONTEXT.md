@@ -48,7 +48,7 @@ These three bias every subsystem below. Read them first.
 
 **Turn context.** The runtime values of one user message: its time note text, or none, and the reference `(artifactId, rowVersion)` of the selected artifact. Admission saves them once in `chat_turn_contexts`. `artifact_versions` holds one body for each artifact version. The projection renders the values after the user's text, after the final replay window is set. Thus a fixed window gives the same bytes, and the prompt cache holds. Not the same thing as `guardTurnContext`, which bounds the size of the request. ADR-0130 decision 7, amendment (g).
 
-**Time note.** The `<time_note>` with the local date and time after a user message. Only three messages get it: the first message of a thread, a message after `TIME_NOTE_PAUSE_MS` or more since the previous user message, and a message on a new local date. Other user messages carry no time. A run gets a `[system]` time note in three cases: the worker starts after the pause or on a new local date; a step comes after the pause; a resumed wait was long or crossed midnight. The model calls `system.current_time` (a kernel tool) or `time.now()` in a script when the answer depends on now. The **send stamp** of amendment (e) is removed. ADR-0130 decision 7, amendment (f).
+**Time note.** The `<time_note>` with the local date and time after a user message. The term keeps the word "note" because the prompt tag and `TIME_NOTE_PAUSE_MS` use it; it is not a memory _Note_. Only three messages get it: the first message of a thread, a message after `TIME_NOTE_PAUSE_MS` or more since the previous user message, and a message on a new local date. Other user messages carry no time. A run gets a `[system]` time note in three cases: the worker starts after the pause or on a new local date; a step comes after the pause; a resumed wait was long or crossed midnight. The model calls `system.current_time` (a kernel tool) or `time.now()` in a script when the answer depends on now. The **send stamp** of amendment (e) is removed. ADR-0130 decision 7, amendment (f).
 
 **Auto mode (chat).** The composer's `autoMode` toggle ("auto mode" / "manual review", `dimension-chat-thread.tsx`). "Auto mode" = a per-thread blanket `autonomy` override captured onto each run and applied at the top of policy resolution; "manual review" = honor the durable `user action policy`. **Server-authoritative** once a run exists (the gate runs server-side and background runs have no browser). The eventual thread/conversation row stores the per-thread default; `localStorage`/global store holds only the new-chat default toggle position (default **manual**) until first send persists it. No riskTier carve-outs — auto mode is full autonomy for the thread (ADR-0034 alt-(f)). Wiring rides the m13 chat→runtime bridge. ADR-0034 amendment 2026-05-27.
 
@@ -302,6 +302,8 @@ _Avoid_: deepen, second pass, escalation call
 
 ## Long-term memory
 
+This section records the memory model of ADR-0056 to ADR-0060. The _Memory_ section below (ADR-0137, 2026-12-03) supersedes it where they disagree.
+
 **Semantic user-memory.** LLM-proposed, confidence-gated, vector-recalled knowledge _about the user_ (`user_facts`, `entities`, `memory_chunks`). The fuzzy half of memory — the structured, reducer-computed half is _object-state memory_ below. (ADR-0056/0057)
 
 **Memory store posture.** The substrate is **Postgres, not a graph DB** (ADR-0058). Two separable layers: the **store** (where memory lives — stays PG: `user_facts`, `entities`/`entity_relations`, `memory_chunks` pgvector) and the **intelligence** (extraction, contradiction, lifecycle — _built_ as logic over the store, not bought). Graph is kept as a **model** (`entity_relations`), never a graph **engine** — the engine's advantage is a node-scale single-user Alfred never hits, and a service (Zep/Mem0/Letta) drags the source of truth off Postgres, breaking the Replicache memory-changelog surface + the ADR-0038 privacy posture. Borrowed: Mem0's `ADD/UPDATE/DELETE/NOOP` taxonomy as the _shape_ of write-time contradiction over `proposeFact`. Revisit only on multi-tenant-at-scale.
@@ -326,7 +328,7 @@ _Avoid_: deepen, second pass, escalation call
 
 **Chat→memory capture.** The explicit-statement write path (vs _passive capture_'s inference). Two paths: **(i) in-band proactive** — the boss recognizes durable intent mid-conversation (not just literal "remember") and calls `system.remember`; **(ii) end-of-thread extraction** (ADR-0019's existing trigger) mines the closed thread for durable facts/prefs stated in passing. Bar to write is low (reversible); behavior-changing standing instructions are critical-tier → notify. **Durable vs run-scoped split:** "for the rest of this conversation" → run-scoped directive (ADR-0035 `user_directives`, dies with the run); "from now on" → durable standing instruction (persisted). The boss classifies on phrasing; only durable hits long-term memory. ADR-0057.
 
-**Standing instruction.** A durable, user-stated **bias on an existing pipeline** (triage / briefing / meeting-prep) — "tag my partner's mail urgent", "stop nagging me about Ben", "keep recruiters out of my brief". A `user_facts` row, `key="standing_instruction"`, consumed by the pipelines as an orthogonal modifier. **Boundary:** a standing instruction _modifies a run that already happens_ — it is **not** a request to _author new scheduled behavior_. "Brief me before the eng standup" is workflow authoring (ADR-0017 + an ADR-0027 trigger), not a standing instruction. The two may share the chat capture entry point, with the boss deciding which artifact to mint, but they are different artifacts with different lifecycles. This boundary is what keeps the feature from drifting into a generic rules engine. The _Suppression standing instruction_ is the first concrete shape. ADR-0060.
+**Standing instruction.** A durable, user-stated **bias on an existing pipeline** (triage / briefing / meeting-prep) — "tag my partner's mail urgent", "stop nagging me about Ben", "keep recruiters out of my brief". A `user_facts` row, `key="standing_instruction"`, consumed by the pipelines as an orthogonal modifier. **Boundary:** a standing instruction _modifies a run that already happens_ — it is **not** a request to _author new scheduled behavior_. "Brief me before the eng standup" is workflow authoring (ADR-0017 + an ADR-0027 trigger), not a standing instruction. The two may share the chat capture entry point, with the boss deciding which artifact to mint, but they are different artifacts with different lifecycles. This boundary is what keeps the feature from drifting into a generic rules engine. The _Suppression standing instruction_ is the first concrete shape. ADR-0060. ADR-0137 (2026-12-03, not built) names this kind an _Instruction_ and moves it out of `user_facts` into its own table.
 
 **Standing instruction schema.** The `user_facts.value` shape on a `key="standing_instruction"` row. **Shipped is v1** — `STANDING_INSTRUCTION_SCHEMA_VERSION` in `@alfred/contracts` is the authority, and the concrete shape is under _Suppression standing instruction_ below. **v2 is designed, not built** (ADR-0060, match model in ADR-0113): **`phrasing`** (the user's words, verbatim), **`directive`** (resolved prose, **always present**, the universal carrier prose consumers apply by judgment), **`scope?`** (plain text that says which items the instruction is about; the cheap triage call matches it at read time), **`targets?`** (optional exact sender addresses or domains that match in code, sender-wide, written only when the user's words name that sender), **`senderFilter?`** (exact senders that narrow a scope and never match alone), **`revision`** (increases at each change, so a stored match can be checked as current), and **`effects`** (only the typed effects the user's words ask for, from a **registered, not closed** set; ADR-0060 called this field `enforcement`). An instruction matches when a target hits or the triage call returns its id for a scope match. Readers branch on the stored `effects`, which reverses the ADR-0106 rule that every row carries every effect. v2 **drops `action` and `surface`**. The reader handles v1; the migration of the active v1 rows is in ADR-0113.
 
@@ -366,11 +368,11 @@ The structured model of the user's work, kept separately for each workspace. It 
 
 **Workspace.** The memory scope for one employer, or for the personal life of the user. Each workspace is one connected email account. All workspaces belong to the sign-up account. Entities are shared across workspaces; claims are not. A disconnected account leaves an **archived workspace**, which is read-only. _Avoid_: account persona (a `work | personal` label that cannot tell two employers apart), org, tenant.
 
-**Claim.** One statement in memory, about the user or about a thing, for example "the user's GitHub login is 99Yash" or "Acme uses Vanta for compliance". A claim row is the authority (ADR-0123, designed, not built). It links to its evidence in the raw record, and no claim exists without evidence. It records its author (the user said it, or the agent concluded it) and its producer (the pipeline, the deployed commit, and the model). Its validity uses the time of the evidence, not the write time. A new value supersedes the old row and keeps the history. A user correction wins. A user-asserted claim is the authority for its own time; only evidence dated after it can supersede it. Today the table `user_facts` holds claims about the user. See [docs/theory/memory.md](./docs/theory/memory.md). _Avoid_: fact (that is a statement from the source that owns a thing, ADR-0122), user fact, belief, memory item.
+**Claim (superseded).** ADR-0137 (2026-12-03) replaces the claim row of ADR-0123 with a statement in a _Note_. Today the table `user_facts` still holds claim rows with their author, evidence, and producer, until the deletes of ADR-0137.
 
-**Name link.** The name that the user or a source uses for a thing, linked to that thing, with the same evidence, author, and check as a claim (designed, not built). A name is not unique: "Alfred" names the assistant and the repository `99Yash/alfred`. At the start of a chat turn, code matches the user's words against the name links, and the model selects among the candidates or asks the user. _Avoid_: alias, nickname (a claim about a person, not a link).
+**Name link (superseded).** ADR-0137 replaces it with the names in a _Note_ header, together with the identity values that sources state.
 
-**Check job.** The daily offline pass that reads the evidence of each changed claim and name link again, and keeps, corrects, merges, retires, or flags it (designed, not built). A model judges inside a read-only Code Mode program; code applies the verdicts and owns the guarantees. It never creates a claim. _Avoid_: dreaming (the word in the source article), reconciliation sweep (that writes claims), curiosity step.
+**Check job (superseded).** ADR-0137 folds it into the _Nightly pass_.
 
 **Memory currency.** Whether the evidence for a statement is current enough for the decision Alfred must make. It depends on the kind of statement, its source, and the time of the decision; a recent import or memory read does not make old evidence current.
 
@@ -439,19 +441,41 @@ _Avoid_: loop item, `BriefingLoop`
 **Check log.** The record of each change of a loop proof, one family for each loop key.
 _Avoid_: run log
 
-## Journal (docs/theory/journal.md, settled 2026-11-12, amended 2026-11-14, not built)
+## Memory (docs/theory/memory.md, ADR-0137, settled 2026-12-03, designed, not built)
 
-**Journal entry.** Prose that the model writes about a matter in the user's life, with links to the sources that it comes from: the user's chat turns, or an important observed item from a connected integration. It points to where to look; it is never evidence. It is internal: the user does not see it, and the owner reviews it in the database.
-_Avoid_: episode, chat memory, open matter, condition
+Five words name the layers of memory. They replace claim, name link, journal entry, and the check job. The sections _Long-term memory_ and _Workspace memory_ above describe the old model; where they disagree with this section, this section wins.
 
-**Lookout.** The part of a journal entry that says, in the model's words, what would move the matter forward. The pre-briefing pass matches new mail and activity against the open lookouts. A lookout lives 90 days from the last mention or hit. An item-opened lookout that the user never mentioned lives 30 days from the opening or the last hit. An asked lookout (the user asked Alfred to watch) goes first under the cap, and Alfred asks before it ends.
+**Record.** What came in, as it came, in one copy: mail and other bodies in `documents.raw`, chat threads and messages, webhook deliveries, and stored page snapshots. A deleted chat thread stays in the record. A statement in a Note cites the record or the state.
+_Avoid_: raw record (the older word), corpus, inbox
+
+**State.** What code derives from the record and can rebuild: the activity record (`observations`), the state of things (`integration_objects`), the people store (ADR-0127), and the search index. Only the source that owns a thing sets its state.
+_Avoid_: derived layer, projection (that is one kind of state), user model
+
+**Note.** A versioned prose page about one subject: the user, a thing, or a matter. Each statement cites items in the record or the state, and carries one mark: the user said it, concluded and not confirmed, or concluded and confirmed. A chat citation points to a user message, and the check reads the whole thread. A Note never copies a fact that a source owns, and it exists only when Alfred has something to say that no source owns. A Note is never evidence. Its header keeps the names that no source states, for the name lookup at the start of a turn. Only the thread worker and the nightly pass write Notes. The demo table `notes` that exists today holds nothing and goes (ADR-0137). Not the `<time_note>` tag (see _Time note_).
+_Avoid_: claim, fact (a statement from the source that owns a thing, ADR-0122), memory item, page, memory file, dossier
+
+**Matter.** A kind of Note: something that goes on in the user's life, short term or long term, for example a dispute or a new phone. It is open or closed, asked (the user asked Alfred to watch it) or noticed, and it can carry a lookout. Its header keeps the user's own words for it. A matter from chat with no thing is a matter, not a loop (ADR-0122 decision 3d).
+_Avoid_: journal entry, episode, open matter, condition
+
+**Instruction.** A rule from the user to Alfred, in the user's words. The user is the authority: Alfred never infers one, never rewrites one, and never asks to confirm one. ADR-0137 moves instructions to their own table; today they are the _Standing instruction_ rows of `user_facts`.
+_Avoid_: preference (a setting, or a statement in the user Note), rule engine
+
+**Thread worker.** The writer that runs after a chat thread is quiet for a short time. It reads the full thread on the cheap chat model and edits Notes. Most runs return "no change". No classifier runs before it, and the chat call has no write tool for memory.
+_Avoid_: chat capture, extractor, classifier
+
+**Nightly pass.** The writer that runs one time each day over the day's record from every integration. It edits Notes, opens and closes matters, matches lookouts, checks citations, and writes remark records and P.S. candidates. It runs on the escalation model of the harness, by owner choice. It replaces the extraction cron, the pre-briefing pass, the check job, and the reconciliation sweep.
+_Avoid_: extraction, dreaming, check job, pre-briefing pass, reconciliation sweep
+
+**Lookout.** The part of a matter that says, in the model's words, what would move the matter forward. The nightly pass matches new mail and activity against the open lookouts. A lookout lives 90 days from the last mention or hit. An item-opened lookout that the user never mentioned lives 30 days. An asked lookout goes first under the cap, and Alfred asks before it ends.
 _Avoid_: cue (ADR-0113 uses it for a hard fact that code reads), watch, trigger, standing query
-
-**Pre-briefing pass.** The Code Mode program that runs before the gather of each briefing. It reads all new items from every integration, matches them against the open lookouts and the notes of all entries, opens a matter for an important observed item, and writes remarks for the briefing. It writes only journal entries and remark records.
-_Avoid_: reflection pass, fast net, daily job
 
 **Remark.** A short sentence or question in which Alfred connects a new item to a past talk. It quotes both, and it never acts. It is a stored record that the next chat reads. At most 3 each day.
 _Avoid_: nudge, insight, notification
+
+**P.S.** The end of a briefing that asks the user to confirm at most one or two statements that Alfred concluded, each with its source. Silence is not confirmation.
+_Avoid_: review queue, confirmation card
+
+**Journal entry, pre-briefing pass (superseded).** ADR-0137 replaces them with the _Matter_ and the _Nightly pass_ (2026-12-03).
 
 ## m12 scope (locked 2026-05-11)
 

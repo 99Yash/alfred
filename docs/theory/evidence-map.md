@@ -2,7 +2,7 @@
 
 Status: accepted (owner, 2026-11-20). The decisions dated 2026-11-14 are owner direction from the grill on the core-agent handoff. The page came to main as a draft in #1754.
 
-Read first: [README principles](./README.md#2-the-principles), [memory.md §2](./memory.md#2-the-frame) (the frame), [ADR-0124](../decisions/ADR-0124-code-mode-is-the-chat-read-path.md) (Code Mode as the read path), and the [probe table §6](../research/user-questions-probe-table-2026-11-14.md) (the source of this theory).
+Read first: [README principles](./README.md#2-the-principles), [memory.md §2](./memory.md#2-the-words) (the frame), [ADR-0124](../decisions/ADR-0124-code-mode-is-the-chat-read-path.md) (Code Mode as the read path), and the [probe table §6](../research/user-questions-probe-table-2026-11-14.md) (the source of this theory).
 
 ---
 
@@ -41,13 +41,13 @@ The model does not hold the map in its weights, and it does not pay a search to 
 
 One compact map serves every reader (the triage gather, the journal pass, the memory check job, the chat read path). A feature that gathers does not write its own idea of the stores. The map must stay compact: a prompt map that grows per feature is boilerplate by another name (principle 7).
 
-**The map is the user-scoped surface.** Owner direction, 2026-11-16: the reads a Code Mode program can make reach the stores of the user's life — mail, activity, receipts, object state, chat turns, claims, briefings, todos, workflow history — and **not the observability of the machine**: `api_call_log`, `model_prices`, queue internals, and the credential vault. Enforcement is the surface itself, not a permission system: a program can call only what the typed declarations name (ADR-0124), so a table the surface does not declare is unreachable by construction. The reasons, in the owner's words and the theory's:
+**The map is the user-scoped surface.** Owner direction, 2026-11-16: the reads a Code Mode program can make reach the stores of the user's life — mail, activity, receipts, object state, chat turns, Notes, briefings, todos, workflow history — and **not the observability of the machine**: `api_call_log`, `model_prices`, queue internals, and the credential vault. Enforcement is the surface itself, not a permission system: a program can call only what the typed declarations name (ADR-0124), so a table the surface does not declare is unreachable by construction. The reasons, in the owner's words and the theory's:
 
 - The user's questions are about the user's life, not about the machine's spend. A cost table inside a gather produces mechanism narration, which the voice bans ([core-agent.md §5](./core-agent.md#5-the-voice)), and it bloats context on every run (principle 7).
 - Untrusted content (mail bodies, webhook payloads) flows through these reads. A narrower surface is a smaller blast radius for a prompt-injected payload.
 - One user changes nothing about the design. The owner holds the Railway connection and can query prod directly; the boundary governs the **model's** reads — what a judgment may cite and what a script may pull — not the owner's access.
 
-**The exception is named, not silent.** The self-awareness reads of §5 below — run records for memory quality ([memory.md §7](./memory.md#7-observability-how-memory-quality-is-measured-over-time)), the ADRs, `decisions.md`, git history — belong to **system gathers with their own declared slice**, not to the user-facing surface. A store that a system job needs names that job; the default surface stays user-scoped. A new store is user-visible only when the map names it, and the gate that keeps the prompt map matching the sources is where visibility is checked.
+**The exception is named, not silent.** The self-awareness reads of §5 below — run records for memory quality ([memory.md §10](./memory.md#10-how-we-know-that-it-works)), the ADRs, `decisions.md`, git history — belong to **system gathers with their own declared slice**, not to the user-facing surface. A store that a system job needs names that job; the default surface stays user-scoped. A new store is user-visible only when the map names it, and the gate that keeps the prompt map matching the sources is where visibility is checked.
 
 ## 3. The reach facts known today
 
@@ -58,9 +58,9 @@ Verified against the code on 2026-11-14. This table is the seed of the map; the 
 | Mail (`documents`) | Years back: Gmail holds mail from before sign-in | — | Q-A (sent mail), Q-E, source facts |
 | Activity record (`observations`, ADR-0118) | From the integration connect | No actor mark; acts and state changes, not each delivery (forty CI webhooks on one branch are one change) | Q-A, Q-B |
 | `event_receipts` | Every delivery, raw kinds kept (ADR-0097) | Holds no body: a webhook body is in its document (`documents.raw`); Gmail receipts never had one; no actor mark | Q-A |
-| Object state | From connect | Exact ids only today ([memory.md §8](./memory.md#8-theory-state-and-code-state)) | Q-A, Q-D |
-| Chat turns | From the first turn | A sweep starts every 2 minutes and embeds at most 50 new exchanges into `chat_exchanges` ([journal.md §10](./journal.md#10-theory-state-and-code-state)), so a backfill, a queue delay, or a provider failure delays an exchange; a message with only attachments is not searchable; an Alfred reply is not evidence | Q-E, Q-C |
-| Claims and name links | From first capture | Not built ([memory.md §8](./memory.md#8-theory-state-and-code-state)) | Q-D, Q-E, Q-B |
+| Object state | From connect | Exact ids only today ([memory.md §11](./memory.md#11-theory-state-and-code-state)) | Q-A, Q-D |
+| Chat turns | From the first turn | A sweep starts every 2 minutes and embeds at most 50 new exchanges into `chat_exchanges` ([memory.md §6.3](./memory.md#63-past-chats)), so a backfill, a queue delay, or a provider failure delays an exchange; a message with only attachments is not searchable; an Alfred reply is not evidence | Q-E, Q-C |
+| Claims and name links | From first capture | Not built ([memory.md §11](./memory.md#11-theory-state-and-code-state)) | Q-D, Q-E, Q-B |
 | Page snapshots | From cold start | Stored per run, not per claim | Q-B, Q-D |
 | Alfred's own stores: ADRs, `decisions.md`, git history, run records | The life of the repository | Too large to load as text — read through the map, not dumped | Self-awareness |
 | Canonical external sources (provider status pages, public registries) | Live, fetched on demand | Not Alfred's own data; a fetch can fail, and the map must say which source answers which provider | Confirming a claim from the outside (Q-A) |
@@ -72,14 +72,14 @@ The GitHub-and-Google row is the honest edge case the map must carry: a store ca
 
 **The migrations known today** (each decided in its ADR; the map carries them as lineage):
 
-- `user_facts` → **claims** (ADR-0123). The old table keeps its name until a code change renames it ([memory.md §3](./memory.md#3-the-parts)); a migration runs under [memory.md §10](./memory.md#10-order-of-work), not a new decision.
+- `user_facts` → **Notes and `instructions`** (ADR-0137, which supersedes ADR-0123). The rule for the old rows is in [memory.md §9](./memory.md#9-stores-what-goes-and-what-stays); the migration runs under [memory.md §13](./memory.md#13-order-of-work), not a new decision.
 - `sender_priors` → **retired, no successor store** (principle 5: it counts the model's own labels; a pattern is a judgment over the raw record, probe §6).
-- The confidence gate (`proposeFact` at 0.85) and the confirmed-only read rule → **superseded by claims with evidence and author** (ADR-0123, [memory.md §8](./memory.md#8-theory-state-and-code-state)).
-- A matter from chat → **a journal entry, not a loop** (ADR-0122 decision 3d). Not a table migration; a redirect that keeps a future migration honest.
+- The confidence gate (`proposeFact` at 0.85) and the confirmed-only read rule → **superseded by cited statements with a mark** (ADR-0137, [memory.md §11](./memory.md#11-theory-state-and-code-state)).
+- A matter from chat → **a matter Note, not a loop** (ADR-0122 decision 3d). Not a table migration; a redirect that keeps a future migration honest.
 
 ## 4. What the map is not
 
-**Not evidence.** The map says where evidence lives. The evidence is the raw record, and a judgment cites the record, never the map (principle 5, as [journal.md §3](./journal.md#3-the-parts) says for entries).
+**Not evidence.** The map says where evidence lives. The evidence is the raw record, and a judgment cites the record, never the map (principle 5, as [memory.md §3.3](./memory.md#33-the-rules) says for Notes).
 
 **Not a pattern store.** Owner direction, 2026-11-14 (probe §6): a habit is how often something happens against when it is expected, and the case decides what is relevant. The model comprehends this from the raw record at judgment time, through the gather that the map makes possible. No fixed series of steps finds a habit. At most, a stable pattern is cached — open (section 9).
 
@@ -87,7 +87,7 @@ The GitHub-and-Google row is the honest edge case the map must carry: a store ca
 
 ## 5. Alfred on the map
 
-The parked self-awareness item of [memory.md §9](./memory.md#9-not-settled) resolves here. Alfred knows its own code, its changes, and the direction of its improvement the same way it knows the user's life: its stores are rows on the map (the ADRs, `decisions.md`, the git history, the run records of [memory.md §7](./memory.md#7-observability-how-memory-quality-is-measured-over-time)). Owner direction, 2026-11-14: the migration story of every store is part of this — each decision lives in an ADR, the repository history is public, and Alfred can read both, so it can work out not only what a store holds but when it got that shape and which decision put it there. The lineage annotations of section 3 are therefore verifiable from Alfred's own stores, not owner assertions to trust. The tension that the parked item named is settled by the split of section 2: the harness can work out what to query on its own, but the default is to read the map, and [the runtime-capability decision map](../plans/runtime-capability-awareness-decision-map.md) keeps its rule — inspection is never the default answer path.
+The parked self-awareness item of [memory.md §12](./memory.md#12-not-settled) resolves here. Alfred knows its own code, its changes, and the direction of its improvement the same way it knows the user's life: its stores are rows on the map (the ADRs, `decisions.md`, the git history, the run records of [memory.md §10](./memory.md#10-how-we-know-that-it-works)). Owner direction, 2026-11-14: the migration story of every store is part of this — each decision lives in an ADR, the repository history is public, and Alfred can read both, so it can work out not only what a store holds but when it got that shape and which decision put it there. The lineage annotations of section 3 are therefore verifiable from Alfred's own stores, not owner assertions to trust. The tension that the parked item named is settled by the split of section 2: the harness can work out what to query on its own, but the default is to read the map, and [the runtime-capability decision map](../plans/runtime-capability-awareness-decision-map.md) keeps its rule — inspection is never the default answer path.
 
 ## 6. What the model owns, and what code owns
 
@@ -116,7 +116,7 @@ The parked self-awareness item of [memory.md §9](./memory.md#9-not-settled) res
 
 1. **Code Mode (#535).** The map has no home without it (ADR-0124).
 2. **The compact prompt map and the declarations,** from the table in section 3. The first reader is the triage gather, built end to end on the A56 case (probe P1, probe §7).
-3. **Alfred's own stores on the map,** and the self-awareness item closed in [memory.md §9](./memory.md#9-not-settled).
+3. **Alfred's own stores on the map,** and the self-awareness item closed in [memory.md §12](./memory.md#12-not-settled).
 4. **The pattern-cache decision,** after the first gather has run (section 9). Decide from evidence, not before.
 
 ## 9. Not settled

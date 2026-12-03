@@ -1,5 +1,7 @@
 # The stores: what came in, what Alfred derives, and what Alfred concludes
 
+**Closed on 2026-12-03. Superseded by [memory.md §2 and §6.4](./memory.md#2-the-words) and [ADR-0137](../decisions/ADR-0137-memory-is-notes-with-checked-citations-and-instructions-are-separate.md).** The three layers are now the words Record, State, Note, and Instruction. memory.md holds each owner decision of this page that still applies, with its date. The text below is history. Do not build from it.
+
 Status: draft for owner review, 2026-11-15. The decisions dated 2026-11-15 are owner direction from the foundations session. The rest is the agent's proposal, marked as open where the owner has not decided.
 
 Read first: [README principles](./README.md#2-the-principles), [context-graph.md](./context-graph.md) (thing, identity, event, state), [memory.md §2](./memory.md#2-the-frame) (the raw record and the notes), and [evidence-map.md](./evidence-map.md) (how the model knows what it can read). [ADR-0118](../decisions/ADR-0118-alfred-keeps-one-activity-record-across-every-source.md) is the activity record that this page keeps.

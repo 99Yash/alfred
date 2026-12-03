@@ -2,7 +2,7 @@
 
 Status: settled by owner review, 2026-12-02, except the items in section 12. Section 2 holds the owner decisions: the first list is from the design session, the second list is from the review, the third list is from the writing of the eval cases, and the fourth list (2026-12-03) moves the evals to a private repo.
 
-Read first: [workflows.md](./workflows.md) (one class, three provenances), [core-agent.md](./core-agent.md) (one runner, the destination, the voice), [memory.md](./memory.md) (claims, versions, author labels), [ADR-0132](../decisions/ADR-0132-a-follow-up-is-a-proposal-that-carries-its-action.md) (proposals), [ADR-0136](../decisions/ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md) (an effect past the turn needs the owner's authority), [ADR-0129](../decisions/ADR-0129-effect-is-an-allowed-dependency-and-the-migration-is-gradual.md) (Effect is allowed), and the research that this page uses: [2026-12-02-personal-agent-workflow-primitives.md](../research/2026-12-02-personal-agent-workflow-primitives.md), [2026-12-02-escalation-model.md](../research/2026-12-02-escalation-model.md), [2026-12-02-harness-eval-sources.md](../research/2026-12-02-harness-eval-sources.md), and [workflow-use-2026-11-14.md](../research/workflow-use-2026-11-14.md).
+Read first: [workflows.md](./workflows.md) (one class, three provenances), [core-agent.md](./core-agent.md) (one runner, the destination, the voice), [memory.md](./memory.md) (Notes, Instructions, versions, marks), [ADR-0132](../decisions/ADR-0132-a-follow-up-is-a-proposal-that-carries-its-action.md) (proposals), [ADR-0136](../decisions/ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md) (an effect past the turn needs the owner's authority), [ADR-0129](../decisions/ADR-0129-effect-is-an-allowed-dependency-and-the-migration-is-gradual.md) (Effect is allowed), and the research that this page uses: [2026-12-02-personal-agent-workflow-primitives.md](../research/2026-12-02-personal-agent-workflow-primitives.md), [2026-12-02-escalation-model.md](../research/2026-12-02-escalation-model.md), [2026-12-02-harness-eval-sources.md](../research/2026-12-02-harness-eval-sources.md), and [workflow-use-2026-11-14.md](../research/workflow-use-2026-11-14.md).
 
 ---
 
@@ -22,7 +22,7 @@ Why this is the foundation (research, 2026-12-02):
 1. **A silent run.** A run did not fire, failed, or did the wrong thing, and nothing shows why. This is the most frequent complaint about every scheduled-agent product.
 2. **A run acts outside the owner's authority** (ADR-0136).
 3. **A workflow repeats itself.** It sends the same item two times, or it forgets a decision between runs.
-4. **A run judges without what the owner already said.** It does not find the standing instruction or the claim that applies.
+4. **A run judges without what the owner already said.** It does not find the Instruction or the Note that applies.
 5. **The small model is left to decide what the harness must guarantee**, for example whether to search or whether to escalate. This is core-agent.md worst error 5 (the core and the edge swap places).
 
 **The eval gate** (ADR-0133, principle 1). An eval measures a model judgment. A code guarantee is proved by the compiler, a constraint, or a `pnpm check` gate, not by an eval (owner review, 2026-12-02). So the gate has two lists.
@@ -53,7 +53,7 @@ The CC BY-NC sources are permitted only while Alfred is not commercial. Items fr
 
 1. **Workflows and the harness come first.** They go before triage, the journal, and memory in the README order. This lifts core-agent.md's "not now".
 2. **The read-only Context layer is on by default for every run**, including the workflows the owner writes. Fine-grained permission composition comes later. Alfred has one user, so scopes are not a concern now.
-3. **A small day block goes into every turn**: today's briefing, open items, and the connected integrations. Everything else (standing instructions, claims, history) comes from a **gather step that the harness runs before the loop**, and the model can search for more during the run. Standing instructions are found, not all put into the prompt.
+3. **A small day block goes into every turn**: today's briefing, open items, and the connected integrations. Everything else (Instructions, Notes, history) comes from a **gather step that the harness runs before the loop**, and the model can search for more during the run. Standing instructions are found, not all put into the prompt.
 4. **Triggers:** a neutral state-change event with typed conditions, and time schedules ("every Sunday at 07:00"). The UI shows both the periodic and the event-driven kind. Dimension's trigger forms are the reference.
 5. **Escalation routes the whole step** to a bigger model. It is not an advisor that the small model consults.
 6. **The "only if" gate** before an event-triggered loop runs on **Haiku 5.5 at high effort**.
@@ -76,7 +76,7 @@ Owner review of this page, 2026-12-02:
 Owner decisions while the cases were written, 2026-12-02:
 
 19. **Haiku checks each escalated report.** After an escalated step writes a report, a Haiku check step lists each required pack item that the report does not state. A missing item is a failed check (section 3.7).
-20. **Each judgment is a function in `src` before the build.** The prompt and the output schema of each model judgment live in `@alfred/assistant/harness` with no wiring. The eval imports them, and the harness build wires the same functions, so the eval grades the real path from the first case. The cited-write case grades the chat memory extractor first, because it is the background memory writer that exists today. The claim-write tool gets its own arm when it exists.
+20. **Each judgment is a function in `src` before the build.** The prompt and the output schema of each model judgment live in `@alfred/assistant/harness` with no wiring. The eval imports them, and the harness build wires the same functions, so the eval grades the real path from the first case. The cited-write case grades the chat memory extractor first, because it is the background memory writer that exists today. The thread worker and the nightly pass of memory.md §5 get their own arms when they exist.
 
 Owner decision, 2026-12-03:
 
@@ -89,8 +89,8 @@ Owner decision, 2026-12-03:
 Every run gets three things, in this order:
 
 1. **The day block**, put into the prompt: today's briefing, open items (todos and open asks), the connected integrations and their health, the time, and the time zone. It is small and has a fixed size. Dimension's chat prompt carried the same block and told the model to use it "as if you just know it". Earlier briefings are not in the day block. Recall finds them when they apply. Whether the briefings of the last few days go into every run is open until their token size is measured against the day block (section 12).
-2. **The gather pack.** It is made by a gather step that the harness always runs before the loop (section 4). It holds the standing instructions that apply to this run, the relevant claims, the relevant earlier episodes, and the run's own memory (section 3.5), each with its source.
-3. **Search during the run.** The run can read and search, through Code Mode (ADR-0124), every store on the [evidence map](./evidence-map.md): mail, the activity record, object state, claims, past chats, briefings, todos, and workflow history.
+2. **The gather pack.** It is made by a gather step that the harness always runs before the loop (section 4). It holds the Instructions that apply to this run, the relevant Notes, the relevant earlier episodes, and the run's own memory (section 3.5), each with its source.
+3. **Search during the run.** The run can read and search, through Code Mode (ADR-0124), every store on the [evidence map](./evidence-map.md): mail, the activity record, object state, Notes, past chats, briefings, todos, and workflow history.
 
 **The core** (owner review, 2026-12-02). The first four rows are in every run, also in a workflow that the owner wrote. The other rows are for chat, or need the revision to list them:
 
@@ -99,7 +99,7 @@ Every run gets three things, in this order:
 | Reads and discovery | `current_time`, `search_tools`, `load_tool`, `load_result`, `read_user_context`, `read_chat_history`, `list_instructions`, `list_todos`, `corpus_search`, `search_context`, `code_run` | Yes | Yes |
 | Run-local state | `read_scratch`, `write_scratch`, `promote`, and run memory (section 3.5) | Yes | Yes |
 | The run's own output | `create_artifact`, `append_artifact_page`, `append_artifact_section`, `update_artifact` | Yes | Yes |
-| Memory | A claim write (no tool exists today; claims come from the extraction and cold-start paths), `suggest_todo`, `resolve_todo` | Yes | Yes, written directly as an agent-authored version (section 3.5) |
+| Memory | `suggest_todo`, `resolve_todo`. No Note write: only the thread worker and the nightly pass write Notes (memory.md §5, ADR-0137) | Yes | Todos only. A run writes no Note (section 3.5) |
 | Standing instructions | `remember` (it stores only standing instructions), `edit_instruction`, `forget_instruction` | Yes. `forget_instruction` already needs no card | No |
 | Outbound web | `web_search`, `fetch_url` | Yes | Only if the revision lists it |
 | Delegation | `spawn_sub_agent` | Yes | Not until the measurement of section 7 |
@@ -107,7 +107,7 @@ Every run gets three things, in this order:
 
 Code Mode reads. A write is one typed call through dispatch, so each write has a tool-call row with its run and step.
 
-Gaps today: chat sees standing instructions only by chance; a workflow that the owner wrote gets only its `allowedTools`; claims can be read but not searched, and no run can write one through a tool; only the briefing can read the activity record and past briefings.
+Gaps today: chat sees standing instructions only by chance; a workflow that the owner wrote gets only its `allowedTools`; memory (today the claim rows of `user_facts`) can be read but not searched; only the briefing can read the activity record and past briefings.
 
 ### 3.2 Reach (integrations)
 
@@ -140,12 +140,12 @@ A workflow remembers its earlier runs in two parts:
 - **Earlier outputs.** The next run can read what the earlier runs produced.
 - **A small structured store.** It holds a seen-set, a since-last cursor, or a last value. This is what lets a digest avoid repeats and lets a run answer "what did I send last week". Continuing one long conversation for each run does not give this.
 
-The store is visible in the run's view, and the owner can clear it. It records what the run delivered or saw. It is not a judgment about the owner, so principle 5 ("the system must not learn from itself") does not apply to it. A preference that a run infers goes to the claims store as an agent claim, which the owner confirms (ADR-0123).
+The store is visible in the run's view, and the owner can clear it. It records what the run delivered or saw. It is not a judgment about the owner, so principle 5 ("the system must not learn from itself") does not apply to it. A run does not write a preference that it infers. The nightly pass can conclude it from the record ([memory.md §5](./memory.md#5-the-writers), ADR-0137).
 
-**Memory and instructions** (owner review, 2026-12-02). They are two things, as in [memory.md](./memory.md) §3 and ADR-0113:
+**Memory and instructions** (owner review, 2026-12-02; amended by ADR-0137, 2026-12-03). They are two things, as in [memory.md](./memory.md) §3 and §5.3:
 
-- **Memory (claims)** is implicit and comes from evidence. A background run writes a claim directly, with the author "agent" and the raw evidence that it cites. A new value is a new version; Alfred never erases the old one (memory.md §3). An unconfirmed agent claim is weak evidence with its author label visible (memory.md Q6). When the owner asks in chat why Alfred holds a claim, Alfred shows its provenance. The owner's correction in chat is a new user-asserted version that wins at once.
-- **A standing instruction** is a command. Only the owner's words make one. A background run does not add, edit, or retire an instruction. A workflow with permission to do so is part of permission composition (section 12).
+- **Memory (Notes)** is implicit and comes from evidence. Only the thread worker and the nightly pass write a Note (memory.md §5). A background run does not write one. What the run read stays in the record, so the nightly pass can read it. A new value is a new version; Alfred never erases the old one. A concluded statement that the owner did not confirm is weak evidence with its mark visible (memory.md §3.4). When the owner asks in chat why Alfred holds a statement, Alfred shows its citations. The owner's correction in chat becomes a statement that the owner said, and it wins at once.
+- **An Instruction** (a standing instruction) is a command. Only the owner's words make one. A background run does not add, edit, or retire an instruction. A workflow with permission to do so is part of permission composition (section 12).
 - **Observability.** The run record lists every memory write: what changed, the version, and the evidence it cites. The run's view shows the writes. The Langfuse trace carries the same ids.
 
 ### 3.6 The run record and the budget
@@ -180,8 +180,8 @@ Four designs already find what is relevant before they act:
 
 - the reply-drafting gather (built, `packages/assistant/src/reply-drafting/gather.ts`);
 - the triage gather (triage slice 6, designed);
-- the journal's pre-briefing pass ([journal.md](./journal.md));
-- [resolution.md](./resolution.md) (draft: find what the user means before Alfred acts).
+- the nightly pass of memory ([memory.md §5.2](./memory.md#52-the-nightly-pass); it replaces the journal's pre-briefing pass);
+- the name lookup of memory ([memory.md §6.2](./memory.md#62-the-name-lookup-at-the-start-of-a-turn); it replaces the closed draft resolution.md).
 
 Principle 3 says these use one mechanism. **Gather** is a read-only step that the harness always runs before the loop, and that the loop can call again. Its input is the run's job (the brief, the trigger event, the day block). Its output is a pack in which each item cites its source. Code checks that each quoted span is present in its source, as the journal does. The model judges what is relevant (principle 4). Code guarantees that the step runs and that its citations are real.
 
@@ -189,13 +189,13 @@ Each of the four pages keeps its own job and its own worst error. They share the
 
 **Two passes** (owner review, 2026-12-02):
 
-1. **Recall (code, always).** It runs before the loop in every run. It matches names (resolution.md section 6 step 1: normalized text and `pg_trgm`), makes the list of what exists, matches standing instructions and claims, and reads the run's memory. Each item carries its source and its **author tier**: the owner, a source, a third party, or Alfred. The pass has a fixed size.
+1. **Recall (code, always).** It runs before the loop in every run. It matches names (memory.md §6.2 step 1: normalized text and `pg_trgm`), makes the list of what exists, matches Instructions and Notes, and reads the run's memory. Each item carries its source and its **author tier**: the owner, a source, a third party, or Alfred. The pass has a fixed size.
 2. **Selection (model, background runs only).** The model chooses what is relevant from the recall and quotes it. Code checks each quote against its source. A background run does not need to be fast, so it pays for this call. In chat, the model of the turn selects in its first step, so a chat turn does not wait for one more model call.
 
-**How the drafts map onto Gather:**
+**How memory maps onto Gather** (the drafts resolution.md and consolidation.md closed on 2026-12-03, ADR-0137):
 
-- **resolution.md.** Its step 1 is the recall pass, not a second mechanism. Resolution keeps its outcomes, its question rule, and its log.
-- **consolidation.md.** Its reconcile workflow is an ordinary workflow on this harness. For each candidate, it calls Gather again from inside the loop. Its rule that Alfred's own output is never independent evidence (consolidation.md section 3.2) is a code rule on the author tier: an item that Alfred wrote cannot be the only citation for a new judgment.
+- **The name lookup** (memory.md §6.2). Its step 1 is the recall pass, not a second mechanism. It keeps its outcomes, its question rule, and its log.
+- **The nightly pass** (memory.md §5.2). It is an ordinary workflow on this harness. For each candidate, it calls Gather again from inside the loop. The rule that Alfred's own output is never evidence (memory.md §3.3 rule 4) is a code rule on the author tier: an item that Alfred wrote cannot be the only citation for a new judgment.
 
 ## 5. Triggers
 
@@ -256,7 +256,7 @@ The mechanism is the builder's choice under principle 6. The owner chose Effect 
 
 | Effect (4.1.4) | Role in the harness |
 | --- | --- |
-| `Context.Service` | One service for each capability: `DayContext`, `Gather`, `Claims`, `Instructions`, `Activity`, `RunMemory`, `Proposals`, and the reach services |
+| `Context.Service` | One service for each capability: `DayContext`, `Gather`, `Notes`, `Instructions`, `Activity`, `RunMemory`, `Proposals`, and the reach services |
 | `Layer` | A run's capabilities are the layers given to it. Code that needs `Proposals` does not compile in a run that was not given it. A background run is not given the instruction writes of `Instructions` (section 3.5). This is where the later permission composition goes |
 | `Data.TaggedError` | The refusal catalog in section 3.4, handled exhaustively |
 | `Scope` | One scope for each run. Stop and cancel interrupt the whole run and its children (the missing abort signal in `ToolExecuteContext`, #163) |
@@ -286,7 +286,7 @@ Each new primitive is checked against these workflows:
 | Workflow | Trigger | Needs | When |
 | --- | --- | --- | --- |
 | **Railway cost watcher**: look at Railway compute for Alfred and suggest a fix when something is out of the ordinary or a config change can save money | Schedule | Context, Reach (Railway), run memory (last value), quiet runs | First |
-| **Weekend job search**: find companies that fit the owner's preferences, check the fit against the owner's profile, check past mail for earlier applications and cover letters, draft in the owner's tone | Schedule (Sunday 07:00) | Gather (claims, preferences, earlier application episodes), run memory (seen-set of companies), web research, escalation for the synthesis, drafts as proposals; later the voice document | Second |
+| **Weekend job search**: find companies that fit the owner's preferences, check the fit against the owner's profile, check past mail for earlier applications and cover letters, draft in the owner's tone | Schedule (Sunday 07:00) | Gather (Notes, Instructions, earlier application episodes), run memory (seen-set of companies), web research, escalation for the synthesis, drafts as proposals; later the voice document | Second |
 | **CI formatter fix**: when CI fails on a PR because of a formatter, push the formatting fix | State change (`ci_target` `success` → `failure`, on a pull request) with conditions | A CI log read, a runner that can check out and run the formatter (GitHub Actions `workflow_dispatch`, [product-direction.md](./product-direction.md)), a bot-identity push to a bot branch, a proposal or authority given in advance | After the dev write path |
 | **Briefing titles too short** | n/a | Not a primitive. A copy fault of the composer: make it an eval case (principle 1) | Any time |
 
@@ -318,7 +318,7 @@ Each new primitive is checked against these workflows:
 | Gather: recall and selection | Settled (owner review 2026-12-02) | Partly (reply drafting only) | Four designs, one built |
 | Refusals | Settled | Partly | `missing_scope` never produced (typed-failures PR 2) |
 | Run memory | Settled | Not built | No run reads its earlier runs |
-| Memory writes from a background run, no instruction writes | Settled (owner review 2026-12-02) | Partly | Claims have versions and author labels; no run record lists the writes |
+| No memory writes from a background run, no instruction writes | Settled (owner review 2026-12-02; amended by ADR-0137, 2026-12-03) | Not built | Only the thread worker and the nightly pass write Notes; neither exists yet |
 | Run record, budget, dry run | Settled shape (owner review 2026-12-02); the values are a trial | Partly | No record for a quiet or skipped run; step caps only; no cost cap |
 | Escalation by the harness to GPT-6.2 Sol | Settled (owner review 2026-12-02) | Not built | One model for each route; no `escalation` route; the gateway is not probed for `gpt-6.2-sol` |
 | Triggers: schedule presets, typed conditions, state change, watch a read, the gate | Settled (owner review 2026-12-02) | Partly | Raw cron box; `filter` never checked; no transition event; no watch; no gate |
@@ -330,7 +330,7 @@ Each new primitive is checked against these workflows:
 
 1. **The eval cases of section 1 are written** (2026-12-02, decision 20). Next: the owner's redacted traces for case 5, checked against all sources of each briefing. The change-gate case needs a week of real poll results, so it is finished when the first watch runs (step 5).
 2. **Typed-failures PR 2**: `missing_scope` reaches the model. No Effect needed.
-3. **The harness module (Effect)**: the Context layer (the day block, Gather, search over claims and the activity record) for every run kind. Built-in runs get revision ids, and the briefing and memory-extraction ticks move onto the generic dispatch (workflows.md section 4).
+3. **The harness module (Effect)**: the Context layer (the day block, Gather, search over Notes and the activity record) for every run kind. Built-in runs get revision ids, and the briefing and memory-extraction ticks move onto the generic dispatch (workflows.md section 4).
 4. **Run memory and the run record**, with a budget and a dry run.
 5. **The trigger family**: the transition event from the object-state store, typed conditions, the evaluated `filter`, schedule presets, watch a read, and the "only if" gate. Then the per-run chat-like view.
 6. **Proposals** (ADR-0132, #1853) and the ADR-0136 capability lists.

@@ -2,7 +2,7 @@
 
 Status: settled, 2026-11-17. The decisions dated 2026-11-14 are owner direction from the grill on the core-agent handoff. The owner reviewed the page on 2026-11-17; the §9 items stay open until each settles.
 
-Read first: [README principles](./README.md#2-the-principles), [journal.md §9](./journal.md#9-not-settled) (what waited on a push surface), [ADR-0099](../decisions/ADR-0099-a-question-is-an-approval-with-a-different-card.md) (`ask_user`), and the research page that this page settles: [core-agent-primitives-vs-junior-2026-11-14.md](../research/core-agent-primitives-vs-junior-2026-11-14.md).
+Read first: [README principles](./README.md#2-the-principles), [memory.md §12](./memory.md#12-not-settled) (what waits on a push surface), [ADR-0099](../decisions/ADR-0099-a-question-is-an-approval-with-a-different-card.md) (`ask_user`), and the research page that this page settles: [core-agent-primitives-vs-junior-2026-11-14.md](../research/core-agent-primitives-vs-junior-2026-11-14.md).
 
 ---
 
@@ -46,7 +46,7 @@ Owner direction, 2026-11-14: **push is a function Alfred calls to mail the user 
 - **Kinds for an ask and a result.** No notification kind carries a result today; a workflow result is visible only on the web History tab.
 - **A UI section** as the durable record of what Alfred sent. The briefings page (`apps/web/src/routes/-briefings/`) is the precedent: it shows what Alfred told the user, and never how it worked.
 
-What the push does **not** carry, owner decision 2026-11-14: journal remarks. They stay on briefs and the next chat, and the journal's "no net runs within minutes of an item" rule survives as a choice ([journal.md §9](./journal.md#9-not-settled)). The push carries what needs the user's side — an ask, a result, a confirmation — and nothing else.
+What the push does **not** carry, owner decision 2026-11-14: journal remarks. They stay on briefs and the next chat, and the journal's "no net runs within minutes of an item" rule survives as a choice ([memory.md §12](./memory.md#12-not-settled)). The push carries what needs the user's side — an ask, a result, a confirmation — and nothing else.
 
 **`ask_user` with no person present.** Settled for an action (owner, 2026-11-22, [ADR-0132](../decisions/ADR-0132-a-follow-up-is-a-proposal-that-carries-its-action.md)): a background run does not ask. It proposes the action with `system.propose_followup`, with its reason and its sources, and the run ends. The proposal is an approval row; the push, the briefing, and the next chat point to it. An open question with a free answer and no person present is still open (section 9).
 
@@ -59,12 +59,12 @@ The rules, as direction and eval cases — not as code checks and not as a floor
 - **Default silence.** The journal's rule, generalized: Alfred speaks when something is pressing or strange, or when the user's side is needed.
 - **The passing clause.** An acknowledgement or a doubt rides inside a sentence about the user's thing. It is never its own item, never a section. Practiced in prod: "Railway's production build is showing success now, *closing the failure flagged this morning*"; "Your TDS declaration is due today, *as noted last night*".
 - **Transaction follow-through is content.** Owner direction, 2026-11-14, from the Myntra case: a refund in flight earns a passing clause in a briefing, even as a one-off — "the ₹3,839 refund from Myntra is on its way". Money the user waits for is pressing without being urgent. The lookout ends when the credit lands.
-- **The explicit form is a question.** An ask, a confirmation, a "was that you?". A user-asserted claim that the check job supersedes is told this way ([memory.md §6](./memory.md#6-the-check-job)) — the tell stays, because it needs the user's side; the evidence trail and the revert live in the UI, not in the prose.
-- **Certainty is expressed by wording, not by a label.** No confidence number in prose. A confirmed fact is a passing clause; an uncertain join is a question; the requested action carries the implied provenance — "if it wasn't you, secure the account" says both the doubt and the stakes. This is the journal's impact-and-certainty rule ([journal.md §6](./journal.md#6-speak-and-what-happens-after)) generalized to every surface.
+- **The explicit form is a question.** An ask, a confirmation, a "was that you?". A statement that the user said, and that the nightly pass supersedes, is told this way ([memory.md §4.2](./memory.md#42-guarantees-on-a-change)) — the tell stays, because it needs the user's side; the evidence trail and the revert live in the UI, not in the prose.
+- **Certainty is expressed by wording, not by a label.** No confidence number in prose. A confirmed fact is a passing clause; an uncertain join is a question; the requested action carries the implied provenance — "if it wasn't you, secure the account" says both the doubt and the stakes. This is the impact-and-certainty rule of remarks ([memory.md §7](./memory.md#7-speak-remarks-and-the-ps)) generalized to every surface.
 - **Never mechanism words.** The internal reason for a doubt is not explained. The briefing prompt already codifies this: "use at most one plain sentence such as 'I couldn't confirm whether that's still needed yet' … do not explain the internal reason, turn it into an ask, or imply progress", and bans internal vocabulary outright. One leak reached prod ("the activity record has no … events") and was fixed by patch (PR #1682) — per principles 1 and 2, the third patch in this area would be a fault, so the rule lives here, in theory, not as a fourth prompt line.
 - **Uncertainty appears when it is live.** A passing clause that repeats every brief is boilerplate, and it makes the honest days indistinguishable from noise. The calendar-read clause appeared in every brief for days (2026-11-12 to 11-14). This is the first eval case of the voice.
 
-The wording itself is the model's judgment, checked by eval cases ([journal.md §7](./journal.md#7-what-the-model-owns-and-what-code-owns) works this way). One code check already exists and stays: the terminal briefing writer rejects internal vocabulary — a guarantee, which is code's to own.
+The wording itself is the model's judgment, checked by eval cases ([memory.md §8](./memory.md#8-what-the-model-owns-and-what-code-owns) works this way). One code check already exists and stays: the terminal briefing writer rejects internal vocabulary — a guarantee, which is code's to own.
 
 ## 6. What the model owns, and what code owns
 
@@ -103,6 +103,6 @@ Owner direction, 2026-11-14: **not now.** Lifted by the owner on 2026-12-02: wor
 ## 9. Not settled
 
 - **Budgets.** The shape is settled in [harness.md §3.6](./harness.md#36-the-run-record-and-the-budget) (owner review, 2026-12-02): a cost cap and the existing step caps (`turn-budgets.ts`), one wrap-up step at the cap, and a pause after three failed or capped runs in a row. The values are a trial, reviewed after two weeks of run records.
-- **Silence as an act.** Does a run end with an explicit "no reply", as Junior's `noReply` does? It fits "the default verdict is silence" ([journal.md §9](./journal.md#9-not-settled)), but a turn that just ends is what the user knows today. Open.
+- **Silence as an act.** Does a run end with an explicit "no reply", as Junior's `noReply` does? It fits "the default verdict is silence" ([memory.md §7](./memory.md#7-speak-remarks-and-the-ps)), but a turn that just ends is what the user knows today. Open.
 - **`ask_user` with no person present.** A yes or no on one action is settled: a proposal ([ADR-0132](../decisions/ADR-0132-a-follow-up-is-a-proposal-that-carries-its-action.md)). Open: a question with a free answer, for example a claim of the memory check job that has no clear action.
 - **Thread binding for a second surface.** Parked with the surfaces. When a second surface arrives, the question returns: a column on `chat_threads` (`packages/db/src/schema/chat.ts` has none today) or a binding table.
