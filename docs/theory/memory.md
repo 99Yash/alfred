@@ -173,7 +173,7 @@ Code checks what it can check. The model judges the rest:
 | --- | --- |
 | The cited item exists and belongs to the user. | Code |
 | For "the user said it", the cited item is a user message. | Code |
-| The quote of a chat citation occurs in the cited message. A `user_said` statement holds no value that is absent from its quotes. | Code |
+| The quote of a chat citation occurs in the cited message. Each number and date in a `user_said` statement occurs in its quotes. | Code |
 | The cited item is older than the Note version that cites it. | Code |
 | The thread, read whole, supports the statement. | Model |
 
