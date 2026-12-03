@@ -1,6 +1,7 @@
 /** HTML entity escape and decode. Browser-safe; the tag strip stays with each caller. */
 
 import { keyGuard } from "./guards";
+import { collapseWhitespace } from "./text";
 
 /** Escape text for HTML element content or a quoted attribute. `&` goes first. */
 export function escapeHtml(text: string): string {
@@ -18,6 +19,14 @@ export function escapeHtml(text: string): string {
  */
 export function escapeMarkupText(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/**
+ * Escape a value for a quoted tag attribute in a prompt block: one line, with every markup
+ * character encoded, so the value cannot close the attribute or the tag.
+ */
+export function escapeMarkupAttribute(value: string): string {
+  return escapeHtml(collapseWhitespace(value));
 }
 
 const NAMED_ENTITIES = {

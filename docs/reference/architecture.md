@@ -292,6 +292,33 @@ is absent, so CI keeps `pnpm verify:fast` and the per-package test jobs.
 All three commands do not change repository files. `pnpm format` is the
 explicit formatting command that writes files.
 
+## Evals
+
+The evals are not in this repo. This repo is public, and the eval cases come
+from the owner's production data. All evals live in the private repo
+`99Yash/alfred-evals` ([ADR-0133](../decisions/ADR-0133-evals-carry-the-product-direction-langfuse.md),
+amendment 2026-12-03).
+
+To run an eval, clone the private repo at `packages/assistant/evals/` first.
+The `.gitignore` of this repo ignores that path. Then run the suite with the
+`@alfred/assistant` eval script:
+
+```sh
+git clone git@github.com:99Yash/alfred-evals.git packages/assistant/evals
+pnpm --filter @alfred/assistant eval <suite>
+```
+
+`packages/assistant/evalite.config.ts` and `tsconfig.eval.json` stay in this
+repo. The functions that an eval grades stay public in `src`. `apps/server` has
+no evals.
+
+Public CI does not type-check an eval, because the directory is absent there.
+On a machine that has the clone, `check-types` in `packages/assistant`
+(`tsc -p tsconfig.eval.json`) checks the evals. When you change a function that
+an eval imports, run that check with the clone present. Nothing public catches
+the break, and the private repo has no CI yet. No machine lints or formats an
+eval: oxlint, oxfmt, and knip skip a path that `.gitignore` names.
+
 ## Web organization
 
 - Keep TanStack route entry files thin: route declaration, parameter/search validation, loaders, and feature composition.

@@ -287,12 +287,6 @@ importers:
       ai:
         specifier: 'catalog:'
         version: 7.0.186(zod@4.6.7)
-      dotenv:
-        specifier: 'catalog:'
-        version: 17.4.2
-      evalite:
-        specifier: 1.0.0-beta.16
-        version: 1.0.0-beta.16(ai@7.0.186(zod@4.6.7))
       tsdown:
         specifier: 'catalog:'
         version: 0.15.12(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(oxc-resolver@11.24.2)(supports-color@8.1.1)(typescript@7.0.2)

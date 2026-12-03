@@ -176,7 +176,7 @@ const COMPACTION_MIN_PRIOR_CHARS = 20_000;
 
 const TRIGGER_EVENT_EXCERPT_CHARS = 4_000;
 
-// `buildBossSystemPrompt` appends the date and connected catalog last, so tool grounding stays at
+// `buildBriefBossSystemPrompt` appends the date and connected catalog last, so tool grounding stays at
 // the end.
 const BOSS_SYSTEM_PROMPT_BASE = [
   "You are Alfred, the user's personal assistant agent. Be concise and practical — briefly state the next action before calling tools.",
@@ -203,7 +203,8 @@ const BOSS_SYSTEM_PROMPT_BASE = [
   "End the run with one user-facing summary message and no tool calls.",
 ].join("\n\n");
 
-function buildBossSystemPrompt(
+/** The system prompt of a background workflow run (the boss of a user-authored brief). The harness evals grade it. */
+export function buildBriefBossSystemPrompt(
   grounding: string,
   connectedSummary: string,
   selfIdentity: string,
@@ -338,7 +339,7 @@ const bossTurnStep: Step<BriefRunState> = {
             state.selfIdentity,
             subAgent.subId,
           )
-        : buildBossSystemPrompt(grounding, state.connectedSummary, state.selfIdentity),
+        : buildBriefBossSystemPrompt(grounding, state.connectedSummary, state.selfIdentity),
       // The synthesis turn past the cap has no tools, so it must answer.
       tools: () => (landing ? {} : tools.forModel(state.activeTools)),
       model: subAgent ? route("subAgent").model() : route("boss").model(),
