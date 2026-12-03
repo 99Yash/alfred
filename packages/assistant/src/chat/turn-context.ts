@@ -1,10 +1,5 @@
 import type { StoredUserMessage, TranscriptMessage } from "@alfred/ai";
-import {
-  collapseWhitespace,
-  escapeHtml,
-  escapeMarkupText,
-  type IanaTimezone,
-} from "@alfred/contracts";
+import { escapeMarkupAttribute, escapeMarkupText, type IanaTimezone } from "@alfred/contracts";
 import { db } from "@alfred/db";
 import type { ArtifactVersion, ChatMessage } from "@alfred/db/schemas";
 import { artifactVersions, chatMessages, chatTurnContexts } from "@alfred/db/schemas";
@@ -433,11 +428,6 @@ async function loadRecalledTurns(
   }
 }
 
-/** A value for a tag attribute: one line, with the markup characters encoded. */
-function attributeText(value: string): string {
-  return escapeHtml(collapseWhitespace(value));
-}
-
 /**
  * The `<recalled_chats>` block, or none when no recalled exchange is still stored. A user turn is
  * the user's own words. A reply is Alfred's own output and names its model: it is not evidence. A
@@ -459,12 +449,12 @@ export function renderRecalledChats(
     const user = escapeMarkupText(chatTurnExcerpt(turn.user.content, RECALLED_USER_TURN_MAX_CHARS));
 
     const deleted = entry.deleted
-      ? ` deleted="${attributeText(entry.deleted.on)}"${entry.deleted.title === null ? "" : ` title="${attributeText(entry.deleted.title)}"`}`
+      ? ` deleted="${escapeMarkupAttribute(entry.deleted.on)}"${entry.deleted.title === null ? "" : ` title="${escapeMarkupAttribute(entry.deleted.title)}"`}`
       : "";
 
     const lines = [
-      `<past_chat thread="${attributeText(turn.threadId)}" sent="${attributeText(entry.sentOn)}"${deleted}>`,
-      `<user message="${attributeText(turn.user.id)}">${user}</user>`,
+      `<past_chat thread="${escapeMarkupAttribute(turn.threadId)}" sent="${escapeMarkupAttribute(entry.sentOn)}"${deleted}>`,
+      `<user message="${escapeMarkupAttribute(turn.user.id)}">${user}</user>`,
     ];
 
     const reply = escapeMarkupText(chatTurnExcerpt(turn.reply.content, RECALLED_REPLY_MAX_CHARS));
@@ -473,10 +463,12 @@ export function renderRecalledChats(
       const model = turn.reply.models.length > 0 ? turn.reply.models.join(", ") : "not recorded";
 
       const status =
-        turn.reply.status === "complete" ? "" : ` status="${attributeText(turn.reply.status)}"`;
+        turn.reply.status === "complete"
+          ? ""
+          : ` status="${escapeMarkupAttribute(turn.reply.status)}"`;
 
       lines.push(
-        `<alfred message="${attributeText(turn.reply.id)}" model="${attributeText(model)}"${status}>${reply}</alfred>`,
+        `<alfred message="${escapeMarkupAttribute(turn.reply.id)}" model="${escapeMarkupAttribute(model)}"${status}>${reply}</alfred>`,
       );
     }
 

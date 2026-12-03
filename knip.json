@@ -55,7 +55,7 @@
       ]
     },
     "apps/server": {
-      "entry": ["src/scripts/**/*.ts!", "evals/**/*.ts!", "evalite.config.ts!"],
+      "entry": ["src/scripts/**/*.ts!"],
       "ignoreDependencies": [
         // Bundle externals (see `external` in apps/server/tsdown.config.ts): a workspace
         // package in the server's graph imports these, tsdown leaves them out of the
@@ -90,12 +90,16 @@
       "entry": [
         "src/scripts/**/*.ts!",
         "codegen/**/*.ts!",
-        "evals/**/*.ts!",
         "evalite.config.ts!",
         "test/**/*.test.ts"
       ],
-      // Evalite loads Vitest at runtime but does not declare it as a dependency.
-      "ignoreDependencies": ["vitest"]
+      "ignoreDependencies": [
+        // Evalite loads Vitest at runtime but does not declare it as a dependency.
+        "vitest",
+        // Only the evals import it. They are the gitignored clone of the private evals repo at
+        // `evals/` (ADR-0133, amendment 2026-12-03), so knip never reads them.
+        "dotenv"
+      ]
     },
     "packages/sync": {
       "entry": ["test/**/*.{test,type-test}.ts"]

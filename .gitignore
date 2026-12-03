@@ -124,3 +124,6 @@ teaching/
 !.claude/skills/recall/
 apps/web/.claude/skills/*
 !apps/web/.claude/skills/react-doctor/scripts/spikes/code-mode-sandbox/node_modules/
+
+# Evals live in the private repo 99Yash/alfred-evals, cloned here (ADR-0133, amendment 2026-12-03)
+packages/assistant/evals/

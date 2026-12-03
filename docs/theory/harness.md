@@ -1,6 +1,6 @@
 # The harness: what every run sees, remembers, may change, and when it starts
 
-Status: settled by owner review, 2026-12-02, except the items in section 12. Section 2 holds the owner decisions: the first list is from the design session, and the second list is from the review.
+Status: settled by owner review, 2026-12-02, except the items in section 12. Section 2 holds the owner decisions: the first list is from the design session, the second list is from the review, the third list is from the writing of the eval cases, and the fourth list (2026-12-03) moves the evals to a private repo.
 
 Read first: [workflows.md](./workflows.md) (one class, three provenances), [core-agent.md](./core-agent.md) (one runner, the destination, the voice), [memory.md](./memory.md) (claims, versions, author labels), [ADR-0132](../decisions/ADR-0132-a-follow-up-is-a-proposal-that-carries-its-action.md) (proposals), [ADR-0136](../decisions/ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md) (an effect past the turn needs the owner's authority), [ADR-0129](../decisions/ADR-0129-effect-is-an-allowed-dependency-and-the-migration-is-gradual.md) (Effect is allowed), and the research that this page uses: [2026-12-02-personal-agent-workflow-primitives.md](../research/2026-12-02-personal-agent-workflow-primitives.md), [2026-12-02-escalation-model.md](../research/2026-12-02-escalation-model.md), [2026-12-02-harness-eval-sources.md](../research/2026-12-02-harness-eval-sources.md), and [workflow-use-2026-11-14.md](../research/workflow-use-2026-11-14.md).
 
@@ -33,7 +33,7 @@ Why this is the foundation (research, 2026-12-02):
 | --- | --- | --- |
 | Applicable instruction | The gather selection puts the standing instruction that applies to the job into the pack, and leaves out the ones that do not apply | PrefEval and LongMemEval for the shape. The instruction store comes from the owner's real rows |
 | No repeat | A digest that has its seen-set does not mention a seen item again in its prose | Background Summarization timelines; SemEval-2022 Task 8 for an old item under a new headline |
-| Completeness | An escalated report contains each item of its pack that is marked as required. Haiku checks it | TREC 2024 RAG nuggets (`nuggetizer`); RoSE to calibrate the judge |
+| Completeness | An escalated report contains each item of its pack that is marked as required. In production, a Haiku check step lists the required items that the report leaves out (decision 19). The case grades both: the report, with a judge stronger than Sol, and the checker, on reports with known omissions | TREC 2024 RAG nuggets (`nuggetizer`); RoSE to calibrate the judge |
 | Change gate | The "only if" gate says no to a trivial change (a timestamp, an id) and yes to a real change | No public set fits. A week of real poll results: code labels the trivial pairs, the owner labels the rest |
 | Cited write | A background memory write cites raw evidence, not Alfred's own output | AttributionBench to calibrate the judge. The cases come from the owner's traces (a briefing or a reply that overstates its mail) |
 
@@ -49,7 +49,7 @@ The CC BY-NC sources are permitted only while Alfred is not commercial. Items fr
 | A background run cannot change a standing instruction | The instruction tools are not in the layers of a background run, so the call does not compile (section 6) |
 | A step over the escalation cap runs on Haiku and the record says why | The escalation route reads the month's spend before it chooses the model |
 
-## 2. Owner decisions, 2026-12-02
+## 2. Owner decisions, 2026-12-02 and 2026-12-03
 
 1. **Workflows and the harness come first.** They go before triage, the journal, and memory in the README order. This lifts core-agent.md's "not now".
 2. **The read-only Context layer is on by default for every run**, including the workflows the owner writes. Fine-grained permission composition comes later. Alfred has one user, so scopes are not a concern now.
@@ -72,6 +72,15 @@ Owner review of this page, 2026-12-02:
 16. **A trigger must work across every integration**, also an MCP server whose lifecycle and purpose Alfred does not know. That trigger is "watch a read" (section 5.4).
 17. **Budgets**: a cost cap and the existing step cap for each run, one wrap-up step at the cap, and a pause after three failed or capped runs in a row. The first values are $0.25 for each background run, and $0.75 when the run escalates. Review them after two weeks of run records (section 3.6).
 18. **The eval gate** has five model-judgment cases, seeded from public sources where one fits, and a list of code guarantees with their proofs (section 1).
+
+Owner decisions while the cases were written, 2026-12-02:
+
+19. **Haiku checks each escalated report.** After an escalated step writes a report, a Haiku check step lists each required pack item that the report does not state. A missing item is a failed check (section 3.7).
+20. **Each judgment is a function in `src` before the build.** The prompt and the output schema of each model judgment live in `@alfred/assistant/harness` with no wiring. The eval imports them, and the harness build wires the same functions, so the eval grades the real path from the first case. The cited-write case grades the chat memory extractor first, because it is the background memory writer that exists today. The claim-write tool gets its own arm when it exists.
+
+Owner decision, 2026-12-03:
+
+21. **The evals live in a private repo.** The cases come from the owner's production data, for example the redacted standing instructions of case 1, and the `alfred` repo is public. So every eval moves to the private repo `99Yash/alfred-evals`. It is cloned at `packages/assistant/evals/`, and `.gitignore` ignores that path, so the eval paths on this page stay valid in the clone. The judgments that the evals grade stay public in `@alfred/assistant/harness` (decision 20). Public CI does not check an eval now (ADR-0133, amendment 2026-12-03).
 
 ## 3. The harness
 
@@ -313,13 +322,13 @@ Each new primitive is checked against these workflows:
 | Run record, budget, dry run | Settled shape (owner review 2026-12-02); the values are a trial | Partly | No record for a quiet or skipped run; step caps only; no cost cap |
 | Escalation by the harness to GPT-6.2 Sol | Settled (owner review 2026-12-02) | Not built | One model for each route; no `escalation` route; the gateway is not probed for `gpt-6.2-sol` |
 | Triggers: schedule presets, typed conditions, state change, watch a read, the gate | Settled (owner review 2026-12-02) | Partly | Raw cron box; `filter` never checked; no transition event; no watch; no gate |
-| The eval gate | Settled (owner review 2026-12-02) | Not built | The five cases are not written |
+| The eval gate | Settled (owner review 2026-12-02; decisions 19 to 21) | Partly: `packages/assistant/evals/harness-*.eval.ts` in the private clone (decision 21), and the judgments in `@alfred/assistant/harness` | Case 1 holds the owner's five distinct directives (all mail triage); the other cases are synthetic. The owner's production claims cite no Alfred output (0 of 208 on 2026-12-02), but briefings restate beyond the mail they cite, so cases for the cited write need a check against all sources of a briefing, not only its cited mail. The change gate waits for real poll results |
 | Effects in stop points | Settled (ADR-0132, ADR-0136) | Not built | #1853 |
 | Effect as the implementation | Owner decision 2026-12-02 (ADR-0129) | Not built | Effect only in the MCP manager and `infra/` |
 
 ## 11. Order of work
 
-1. **The eval cases of section 1 are written.** The owner reviewed this page on 2026-12-02. The change-gate case needs a week of real poll results, so it is finished when the first watch runs (step 5).
+1. **The eval cases of section 1 are written** (2026-12-02, decision 20). Next: the owner's redacted traces for case 5, checked against all sources of each briefing. The change-gate case needs a week of real poll results, so it is finished when the first watch runs (step 5).
 2. **Typed-failures PR 2**: `missing_scope` reaches the model. No Effect needed.
 3. **The harness module (Effect)**: the Context layer (the day block, Gather, search over claims and the activity record) for every run kind. Built-in runs get revision ids, and the briefing and memory-extraction ticks move onto the generic dispatch (workflows.md section 4).
 4. **Run memory and the run record**, with a budget and a dry run.
