@@ -1,5 +1,7 @@
 # Consolidation: evidence-bounded continuity for matters, places, and durable claims
 
+**Closed on 2026-12-03. Superseded by [memory.md](./memory.md) and [ADR-0137](../decisions/ADR-0137-memory-is-notes-with-checked-citations-and-instructions-are-separate.md).** The nightly pass of memory.md §5.2 is the one reconcile workflow. memory.md holds each owner direction of this page that still applies, with its date, and its §12 lists the open items. The text below is history. Do not build from it.
+
 **Status: Draft, awaiting owner review (2026-11-30).** This page extends [journal.md](./journal.md) and [memory.md](./memory.md). It does not replace their settled rules. Nothing on this page is build authorization until the owner approves it. Section 2 lists the owner decisions that this draft already records.
 
 Read first: [journal.md](./journal.md) §3–§6, [memory.md](./memory.md) §3–§6 and §9, [evidence-map.md](./evidence-map.md), and the principles in [README.md](./README.md#2-the-principles). The research and source citations are in [consolidation and proactive assistance](../research/2026-11-29-proactive-personal-assistant-consolidation.md).

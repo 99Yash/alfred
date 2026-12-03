@@ -1,176 +1,469 @@
-# Memory: resolve the name, keep claims with evidence, check them each day
+# Memory: Notes with checked citations, and Instructions
 
-This page is the settled theory of long-term memory. It says what memory must do, what counts as an error, and the shape of each part. It gives the theory state and the code state of each part. The owner settled it in a grill on 2026-11-11. [ADR-0123](../decisions/ADR-0123-a-claim-row-is-the-authority-and-cites-its-evidence.md) records the one decision that reverses an earlier ADR.
+This page is the settled theory of long-term memory. It says what memory must do, what counts as an error, and the shape of each part. It gives the theory state and the code state of each part.
 
-Last verified: 2026-11-11 at `a35bdaf1d`.
+**Status.** Settled by the owner in a grill on 2026-12-03. [ADR-0137](../decisions/ADR-0137-memory-is-notes-with-checked-citations-and-instructions-are-separate.md) records the decision. It replaces the claim-row theory of 2026-11-11 ([ADR-0123](../decisions/ADR-0123-a-claim-row-is-the-authority-and-cites-its-evidence.md)). This page also takes in:
 
-Read first: [context-graph.md](./context-graph.md) (thing, identity, event, fact) and the principles in [README.md](./README.md#2-the-principles). Memory depends on the context graph. It does not depend on the loop theory.
+- the settled theory of the journal ([journal.md](./journal.md), closed),
+- each owner decision that still holds from the drafts [resolution.md](./resolution.md), [consolidation.md](./consolidation.md), and [stores.md](./stores.md) (all closed).
+
+Each decision from an older page keeps its date. A line with no date is a decision of 2026-12-03.
+
+Last verified: 2026-12-03 at `07a5cbcc2`.
+
+Read first: [context-graph.md](./context-graph.md) (thing, identity, link, state), the principles in [README.md](./README.md#2-the-principles), [evidence-map.md](./evidence-map.md) (what each store answers), and [harness.md](./harness.md) (what every run sees).
 
 ---
 
 ## 1. The job
 
-**When the user names a thing, Alfred resolves the name against what it has seen and discussed with the user, before it acts.** The thing can be a repository, a person, a project, a company, or a decision. The rule is the same for each kind. No shortcut applies to one kind only, because the thing can belong to someone else or live in a different place.
+**When the user names a thing, Alfred finds what the user means before it acts.** The thing can be a repository, a person, a project, a company, a decision, or a past talk. The rule is the same for each kind. No shortcut applies to one kind only, because the thing can belong to someone else or live in a different place.
 
-**The fault that started this theory.** On 2026-11-08 the user asked chat for "alfred's issues" (prod run `run_s7yi1ymxakcj`). The first step was a document search to learn which repository "alfred" is. Alfred already held the GitHub login of the user and 94 PR rows for `99Yash/alfred`. Nothing could resolve the name, because `context-search/object-state-source.ts` reads exact ids only.
+**Alfred remembers what the user talked about and what happened around the user, and it sees when a later event is related.** Then it says so, in a short remark or a question.
+
+**The examples.**
+
+- **"alfred's issues" (2026-11-08, prod run `run_s7yi1ymxakcj`).** The first step was a document search to learn which repository "alfred" is. Alfred already held the GitHub login of the user and 94 PR rows for `99Yash/alfred`. Nothing could resolve the name.
+- **The MacBook (Muse, 2026-11-02, another product).** The user asks the agent to compare a MacBook Air and a Mac mini. Days later, Apple says that iCloud signed in on a MacBook Air, and Wise says that a card was added to Apple Pay on it. The agent asks: "Was that you? If it was, it looks like you chose the Air."
+- **The fashion college.** The user asks for the top fashion technology colleges and gives no reason. Months later, a mail says that a family member got a place at NIFT. Alfred asks: "Was the college search in November for this?"
+- **The Galaxy A56 (2026-11-12 and 13, the owner's mailbox).** An order confirmation arrived on the 8th. On the 13th, setup prompts and a delivery notice sat quiet while five sign-in echoes went urgent. One remark would have carried it: "Your A56 was delivered this morning; the sign-ins look like setup. Was that you?"
+
+**A link exists only when both pieces are in front of one mind.** At the time of the chat, nothing says "this is for a family member". The later mail shares no name with the chat. So no structure that code extracts at write time can make the link. The model makes it when it reads both pieces.
 
 **The worst errors**, in order:
 
 1. Alfred acts on the wrong thing and does not say so.
-2. Alfred keeps a wrong claim, and every later run uses it.
-3. Alfred overturns what the user said, with no notice.
-4. Alfred searches for a thing that it already knows.
+2. Alfred states a wrong link as a fact. The worst form makes a security notice look safe.
+3. Alfred keeps a wrong statement, and every later run uses it.
+4. Alfred invents a past talk that did not occur.
+5. Alfred overturns what the user said, with no notice.
+6. Alfred misses a matter that the user asked it to watch. This is a broken promise.
+7. Alfred speaks too often, and its remarks become noise.
+8. Alfred searches for a thing that it already knows.
+9. Alfred misses a link that it would have found alone. This is the cheapest error.
 
-## 2. The frame
+**Why the theory changed on 2026-12-03.** The claim-row model gave many small items that nobody reviewed. Prod on 2026-12-03:
 
-The frame is [The components of agent memory](https://www.anthropic.com/research/components-of-agent-memory) (Anthropic, 2026-11-06). It has five layers. This table maps them to Alfred.
+- `user_facts` had 208 rows. 162 were unreviewed proposals from the extraction run. 159 were `relationship:*` rows, and 74 were about the owner's own address.
+- No user confirmed a claim after 2026-11-15.
+- The theory pages of memory named about 61 nouns. Code built about 8 of them.
 
-| Layer in the article | Alfred                                                                                   |
-| -------------------- | ---------------------------------------------------------------------------------------- |
-| Raw record           | Chat turns, mail (`documents`), the activity record (`observations`, ADR-0118), object state, stored page snapshots |
-| Notes                | Claims and name links (section 3)                                                        |
-| Representations      | Not used now. The context graph holds the structure.                                     |
-| Injected context     | The names found in the user's message, resolved at the start of a turn (section 4)       |
-| Dreaming             | The check job (section 6)                                                                |
+## 2. The words
+
+Memory uses five words. Each word names one layer. A reader finds each kind of data in one layer, with one meaning.
+
+| Word | What it holds | Who writes it | Examples |
+| --- | --- | --- | --- |
+| **Record** | What came in, as it came. One copy. | Ingest, chat | Mail (`documents.raw`), chat threads and messages, webhook deliveries, stored page snapshots |
+| **State** | What code derives from the record. Code can delete and rebuild it. | Folds | The activity record (`observations`), the state of things (`integration_objects`), the people store (ADR-0127), the search index (`chunks`, `chat_exchanges`) |
+| **Note** | What Alfred knows that no source owns. | The thread worker and the nightly pass (section 5) | "Yash is disputing a ₹4,200 charge with Acme [cite]" |
+| **Instruction** | A rule from the user to Alfred, in the user's words. | The user, through chat or a page | "Stop telling me about Ben Book" |
+| **Matter** | A kind of Note: something that goes on in the user's life, short or long. | As for a Note | "The new phone: the A56 arrived on the 13th [cite]" |
+
+**Outside the layers.**
+
+- **Settings.** `user_preferences` holds the timezone and the feature flags. The user sets them in the UI. They are not memory.
+- **Alfred's own outputs.** Triage labels, briefings, remarks, run records, and approval rows are records of what Alfred did. They are never evidence of what the user wants (principle 5). The user's act on an output is evidence: a label correction, a dismissed todo.
+
+**The record and the state** (owner decisions, 2026-11-15, from stores.md):
+
+- Every integration writes to the same layers. Mail is one source among many.
+- The body of each item is stored one time, in `documents.raw`. One reader for each source turns the body into the facts that every consumer reads. No consumer parses a body by itself.
+- `event_receipts` keeps the record of each verified delivery, with no body.
+- Each table in the state layer is a fold over the record. A fold has a version, so a rule change can replay.
+- Things and their keys live in `entity_nodes`, `entity_identities`, and `integration_objects` ([context-graph.md](./context-graph.md)). A writer makes a node only when something must point at it (ADR-0127).
+- A chat thread that the user deleted stays in the record. The delete hides the thread in the UI only (owner, 2026-11-24, section 6).
+
+**The frame.** [The components of agent memory](https://www.anthropic.com/research/components-of-agent-memory) (Anthropic, 2026-11-06) has five layers:
+
+| Layer in the article | Alfred |
+| --- | --- |
+| Raw record | Record |
+| Notes | Notes (section 3) |
+| Representations | Not used. The context graph holds the structure. |
+| Injected context | The default context and the name lookup (section 6) |
+| Dreaming | The nightly pass (section 5) |
 
 Alfred has three limits that the article does not have:
 
 - **Principle 5.** The system must not learn from itself. Only what the user did or said is evidence of what the user wants. A model output is never evidence.
-- **No grader.** Alfred has one user and no benchmark. User corrections and an owner review are the only ground truth (section 7).
-- **One user.** The data is small. A daily job over all changed rows is cheap.
+- **No grader.** Alfred has no benchmark. User corrections and an owner review are the only ground truth (section 10).
+- **A small data set for each user.** One pass each day over all changed items is cheap.
 
-## 3. The parts
+**The design is for any user.** Another user can own a different repository called `alfred`, or a son called Alfred. No rule names the owner's data.
 
-**Claim.** One statement in memory, about the user or about a thing. Examples: "the user's GitHub login is 99Yash", "Acme uses Vanta". "Claim" is the one term for a memory statement. It replaces "fact" in this sense, because "fact" means a statement from the source that owns a thing (context graph, ADR-0122). The table `user_facts` keeps its old name until a code change renames it.
+## 3. Notes
 
-A claim row holds:
+A **Note** is a prose page about one subject. Each statement in it cites items in the record or the state. Each edit makes a new version.
 
-- **A value, and its validity:** the time when it became true and the time when it stopped. An unknown start stays unknown. Alfred does not use the write time in its place.
-- **Evidence links.** Each link points to one item in the raw record: a chat message, a mail, an activity event, an object-state fact, or a page snapshot. No claim exists without evidence.
-- **The author.** One of two values: the user said it (user-asserted), or the agent concluded it (agent-concluded).
-- **The producer.** The pipeline that wrote it, the deployed commit, and the model. On Railway the deployed commit comes from `RAILWAY_GIT_COMMIT_SHA` on a git-triggered deploy, and from `ALFRED_DEPLOYED_COMMIT_SHA` — written by the infra program at `alchemy deploy` time — on an Alchemy context-upload deploy (ADR-0128).
+### 3.1 The subjects
 
-A new value supersedes the old row. Alfred never deletes the history.
+| Subject | How many | Example |
+| --- | --- | --- |
+| **The user** | One | "Yash works at Oliv [cite]." |
+| **A thing** | One for each thing that matters to the user. The kind is an open vocabulary: a person, a company, a repository, a project, a group ("my team"), or Alfred itself. | "Issues for this repository live in Linear, not GitHub [cite]." |
+| **A matter** | One for each matter, short term or long term | "The A56: the order came on the 8th [cite]; delivery on the 13th [cite]." |
 
-**Name link.** The name that the user or a source uses for a thing, linked to that thing. A name is not unique: "Alfred" is the assistant and also the repository `99Yash/alfred`. A name link has the same shape as a claim: evidence, author, producer, validity, and the check. Chat, mail, activity, object state, and the runtime config write name links.
+- **One subject for each Note.** "Acme uses Vanta" goes in the Acme Note. That Note can link to the Vanta Note.
+- **A matter can become a thing.** "The phone search" can become "the A56". The old matter closes and links to the new Note.
+- **Alfred itself is a thing** (2026-11-11). The runtime config gives its keys: the hosts, and the repository from `ALFRED_DEPLOYED_REPO_OWNER` and `ALFRED_DEPLOYED_REPO_NAME` (ADR-0128). Then "alfred's issues" resolves through Alfred to its repository. This is evidence from config, not a rule for one kind.
+- **Knowledge about how to work** goes in the Note of the thing that it is about. Example: "issues for my repositories live in Linear" goes in the Note of the repository or of the user.
+- **Notes about other people have no extra limits** (2026-11-11). The people in the user's life are part of what the user talks about.
 
-**Alfred itself is a thing.** It has names ("Alfred", its hosts) and links from the runtime config. The prod server has `ALFRED_DEPLOYED_REPO_OWNER` and `ALFRED_DEPLOYED_REPO_NAME`, written by the infra program at deploy time (ADR-0128; Railway's own `RAILWAY_GIT_REPO_OWNER`/`RAILWAY_GIT_REPO_NAME` are empty on a context-upload deploy), so "the code of Alfred is `99Yash/alfred`" is evidence from config, not a rule for one kind. Then "alfred's issues" resolves through the self to its repository.
+### 3.2 The parts of a Note
 
-**The observation log stays the activity record.** It records what the user and each source did (ADR-0118). It is evidence for claims. It is not the authority for a claim. ADR-0123 records this change.
+**The header** holds:
 
-## 4. Resolve a name at the start of a turn
+- the subject, and for a thing, its keys in the context graph: an `entity_nodes` row, an `integration_objects` row, or a key from a source (resolution.md option C, owner 2026-11-24);
+- the names that no source states: the user's own words ("Rosie", "the laptop thing", an old name of a renamed repository) and the user's answer to a question;
+- for a matter: open or closed; asked (the user asked Alfred to watch it) or noticed (Alfred saw it); the lookout, if any (section 7); and the user's own words for the matter, in quotes, next to the summary (owner direction, 2026-11-24). The user later asks in the user's words ("the job hunt"), not in the model's words.
 
-The draft [resolution.md](./resolution.md) (2026-11-24) widens this section to every kind of reference and changes the writers of name links in section 3. Until the owner settles it, this section stays as written.
+**The body** is prose. Each statement:
 
-1. **Code looks up names.** Before the first model step, code matches the words of the user's message against the name links. The match is normalized text (lower case, trimmed, `owner/repo` also gives `repo`), with the Postgres extension `pg_trgm` for small typos. The lookup queries the rows, so it is always current. No index needs a refresh.
-2. **The model selects.** The lookup returns candidates with their evidence. The model selects one from the context (principle 4).
-3. **The user decides when the context does not.** The model asks with `system.ask_user` (ADR-0099). It must not select in silence.
-4. **A miss is a signal.** A loose description ("the laptop thing") is a search, and `system.search_context` does it. A miss is logged as `none`. A frequent miss shows where a name link is missing.
+- cites at least one item in the record or the state (section 4);
+- carries one mark: **the user said it**, **concluded, not confirmed**, or **concluded, confirmed by the user**;
+- can carry when it became true and when it stopped. An unknown start stays unknown. The write time never takes its place.
 
-## 5. Capture: how claims and names are written
+A statement is in words, with no fixed field for its shape. A shift-work week is one statement, not a schema (owner, 2026-11-15).
 
-- **Every path writes the same rows.** A clarification in chat, mail and activity at ingest, a daily pass, and other workflows all write claims and name links. The ADR-0111 reconciliation sweep is a capture path of this kind.
-- **Chat capture runs after a chat response, with a debounce.** Only the user's turns are evidence. The assistant's turns are not.
-- **The author label has a code check.** The model can label a claim "user-asserted" only when it quotes the user's words that state it. Code checks that the quote is in that user message. All other claims are agent-concluded.
-- **Web research is evidence, and the model judges its credibility.** For one normal person, most pages are pages that the user controls (LinkedIn, a personal site, a GitHub profile). The weak link is the model's synthesis, not the page. So each claim cites the page for that claim, with facts about its credibility: the URL, the domain, whether the user controls it (if known), and the fetch date. Capture stores a text snapshot of the page, so the check can read it again offline.
-- **A user correction wins at once.** It writes a user-asserted claim that supersedes the old claim.
-- **A user edit to an Alfred output is evidence.** Today these are the `todo_events` rows with the cause `edited` or `dismissed`. The model judges what the edit says. Code does not count repeats. One edit can be enough, for example a corrected due date. For a preference, the claim cites the edits that show it. The difference between an Alfred draft and the mail that the user sent waits until the user uses Alfred drafts.
+**The version.** Each edit makes a new version with its producer: the writer, the deployed commit, and the model. A new value supersedes the old one. Alfred never erases the history (owner, 2026-11-29). On Railway, the deployed commit comes from `RAILWAY_GIT_COMMIT_SHA`, or from `ALFRED_DEPLOYED_COMMIT_SHA` on an Alchemy deploy (ADR-0128).
 
-## 6. The check job
+### 3.3 The rules
 
-The check job is Alfred's "dreaming". It finds claims that were wrong from the start, and claims that became stale.
+1. **A Note never copies a fact that a source owns.** The GitHub integration owns the user's login. The Note links to the thing by its key, and a reader reads the current value from the source. A rename needs no repair.
+2. **A name lives where its owner writes it** (owner, 2026-11-24). A repository's full name, a Linear project's name, and the display name on a mail stay in the source's row. The Note header keeps only the names that no source states.
+3. **A Note exists only when Alfred has something to say that no source owns.** A person with only a mail address gets no Note: the people store already holds that person. This keeps the count of Notes small.
+4. **A Note is never evidence** (principle 5). A statement cites the record or the state, never another Note and never an Alfred output. A remark cites the sources of a Note, not the Note.
+5. **Valid time decides a conflict, and received time orders the work** (owner, 2026-11-30). Evidence dated before a statement that the user said is history, not a contradiction.
+6. **Hold the leading reading and the material alternatives** (owner, 2026-11-29). A matter can prefer the most probable reading and not wait for a question. General knowledge can shape an expected course. It is never proof of a condition, a return, or a closure.
+7. **Recurrence is not preference** (owner, 2026-11-29). Repeated flights or stays can show a pattern. A pattern is not a preference, an intention, or a move.
+8. **A missing source is a coverage fact** (owner, 2026-11-29). Alfred uses the connected evidence first. It never invents a missing observation.
 
-**Scope.** It checks only rows that exist: claims and name links. It keeps, corrects, merges, retires, or flags them. It never creates a new claim. A correction is a new version of an existing claim. Standing instructions are not in scope, because an instruction is a command, not a statement that can be true or false (ADR-0113).
+### 3.4 The use rule for a concluded statement
 
-**When.** One run each day. Code builds the work set:
+A statement that Alfred concluded, and that the user did not confirm, is usable as weak evidence. Its mark is visible to the model: "concluded, not confirmed by you" (owner, 2026-11-14).
 
-- rows whose thing has new evidence since the last check,
-- rows that were never checked, and
-- rows with an old check.
+- It never closes a loop (ADR-0109).
+- It never lowers a security label.
+- It can guide safe research (owner, 2026-11-29).
+- A reply draft can read it. But it alone never supports a factual statement in a draft. A confirmed statement or a raw source must support it (`REPLY_GATHERED_OBJECT_SUPPORT`, owner, 2026-11-23).
 
-A limit on rows for each run keeps each model call below 100k prompt tokens. When the work set is larger, the rows with the oldest check go first. The run records the count of rows that it did not check.
+**Unconfirmed is a lasting state, not a backlog** (owner, 2026-11-30). Alfred does not ask about each statement. The effort follows use:
 
-**How.** The model is Claude Haiku 5.5 (`claude-haiku-5-5`; see [the Haiku research](../research/claude-haiku-default-model.md)). It writes a Code Mode program (ADR-0087, ADR-0124) that has read host functions only. It has no write host function and no network. The program reads:
+1. **Corroborate with no extra call.** When the nightly pass reads new independent evidence that supports a statement, it adds the citation. Repeats from one account or one sender are not independent. This never confirms a statement.
+2. **Go deep only when needed.** A deeper search runs for a statement only when a consumer depends on it.
+3. **Ask last.** When a consumer needs the statement and the evidence cannot settle it, Alfred asks through the P.S. or the next chat (section 7).
 
-- the evidence linked to the row,
-- newer evidence about the same thing since the last check, through the context graph (for a claim with no thing, such as a tone preference, the user's own chat turns and corrections), and
-- on demand, the source of the producer at its commit. The repository is public, so the program can see how a suspect producer worked.
+**Idle retirement** (owner, 2026-11-30). A concluded statement that stays unconfirmed, gets no new evidence, and has no recorded use for 90 days retires with the reason `idle`. The history stays. A statement that the user said or confirmed never retires for idleness. Code applies this rule from timestamps.
 
-**Verdicts.** The program returns one verdict for each row: `keep`, `correct` (with a new value), `merge`, `retire`, or `conflict`. Each verdict cites the evidence ids that it read.
+## 4. Evidence and the check
 
-**What code does with a verdict.** The model judges, and code enforces the guarantees (principle 4):
+### 4.1 What a statement cites
 
-| Guarantee                                                                                         | Owner |
-| ------------------------------------------------------------------------------------------------- | ----- |
-| Each cited evidence id exists, and the host call ledger shows that the program read it.          | Code  |
-| An agent-concluded claim whose evidence is all gone is retired (reason `evidence_gone`).         | Code  |
-| Retire sets the end of validity and the status. Nothing is deleted.                              | Code  |
-| A run applies at most `max(3, 15%)` of its work set as `correct`, `merge`, or `retire`. The other changing verdicts wait for the next run, and the run record logs their count. A bad-producer run that the owner starts has no cap. | Code  |
-| A user-asserted claim is never called wrong for its own time.                                    | Code  |
-| A user-asserted claim is superseded only by evidence dated after the user said it.               | Code  |
-| Supersede a user-asserted claim, or ask the user: this depends on the content.                   | Model |
-| When the check supersedes a user-asserted claim, Alfred tells the user in the next briefing or chat, with the evidence and a one-step revert. | Code  |
+A citation points to one item in the record or the state: a chat message, a mail, an activity row, an object-state fact, or a page snapshot.
 
-A user-asserted claim is the authority for its own time, not forever. Example: "I am a junior engineer" was true when the user said it. A later mail about a promotion can supersede it. The check job runs offline, so "ask" becomes a pending question that the next chat or the review surface shows.
+**A citation to chat points to one user message in its thread.** The check reads the full thread around that message, not one quoted line. A user seldom states a fact in one complete sentence. A later message in the same thread can change the meaning, for example "no, I meant the other one". This replaces the rule of 2026-11-11, where code found the quoted words in one user message.
 
-**Capture misses.** A `correct` verdict that cites evidence newer than the row gets the tag `capture_miss`. The check repairs the row, and the tag keeps the capture fault visible. Each `capture_miss` becomes an eval case for capture (principle 1).
+Code checks what it can check. The model judges the rest:
 
-**A bad producer.** When a producer version is found bad, code adds all rows from that version to the next work set.
+| Check | Owner |
+| --- | --- |
+| The cited item exists and belongs to the user. | Code |
+| For "the user said it", the cited item is a user message. | Code |
+| The cited item is older than the Note version that cites it. | Code |
+| The thread, read whole, supports the statement. | Model |
 
-**Why the cap.** A model that finds half of memory wrong is more likely to be wrong itself (the same cap is in [the Polylane memory post](../research/polylane-blog-2026-11-11.md#1-memory)). Retire keeps the history, but every chat run reads the result until the weekly review finds the fault. The owner's start is the authority for a larger change.
+**A deleted chat stays citable.** A delete is a soft delete. Alfred never purges a deleted chat for now (owner, 2026-11-24). So a citation never points to nothing.
 
-## 7. Observability: how memory quality is measured over time
+**Who wrote the evidence** (owner direction, 2026-11-24). One statement can have evidence from several writers. The user's setup tells who each writer is:
 
-Every signal is a Postgres row that Alfred owns. Langfuse input and output capture is off in prod, and it costs too much to turn on.
+- a chat turn: the user;
+- the runtime config: the operator of the deployment, who is the user when the user controls the system;
+- a source fact: the provider;
+- a mail or a page: its sender or its site, a third party unless it is the user's own;
+- an Alfred output: Alfred. It is never evidence.
 
-- **The record of each check run:** the commit, the model, the program source, the host call ledger (each function, its arguments, the evidence ids, and a content hash of each item read), the verdicts, the count of unchecked rows, and the token cost. The record does not copy content. The ids point to the raw record, and the hash shows if an item changed after the run.
-- **The verdict log:** one row for each verdict, with the tags `capture_miss` and `evidence_gone`.
-- **The producer on each claim**, so a bad producer version is one query.
-- **The resolution log:** one row for each name that a turn resolves, with the candidates, the outcome (hit, none, or ambiguous and then asked), and the selected thing. "A name link that Alfred never uses" is a query over these rows.
-- **User corrections**, each linked to the claim or the name that it corrects. These are the ground truth.
+**Mail authorship.** Only the Gmail `SENT` label shows that the user sent a mail (#1889). A `From:` header proves nothing. A statement from a sent mail is still concluded, not said by the user.
 
-**What checks the check.** Each week the owner reviews a sample of about 10 verdicts that changed something (`correct`, `merge`, `retire`), with their evidence. Each answer becomes a labelled eval case. A `keep` verdict is not in the sample. The approach can change when model prices fall.
+**A user edit to an Alfred output is evidence.** Today these are the `todo_events` rows with the cause `edited` or `dismissed`. The model judges what the edit says. One edit can be enough, for example a corrected due date.
 
-**Every labelled sample, `capture_miss`, and user correction becomes an eval case** in the eval lane. The check is a Code Mode program, so an eval runs it offline with fake host functions (ADR-0087, the #898 scorers).
+**Web research is evidence, and the model judges its credibility** (2026-11-11). For a normal person, most pages are pages that the user controls. The weak link is the model's synthesis, not the page. So each statement cites the page for that statement, with the URL, the domain, whether the user controls it, and the fetch date. A text snapshot of the page goes into the record, so the check can read it again.
 
-Until the UI exists, a script prints the weekly report and the review sample.
+### 4.2 Guarantees on a change
 
-## 8. Theory state and code state
+These rules come from the check job of 2026-11-11. The nightly pass now does that check (section 5.2).
 
-| Part                                   | Theory  | Code      | The gap today                                                                                                           |
-| -------------------------------------- | ------- | --------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Claim row with evidence, author, producer | Settled | Built     | `user_facts` has `author`, `evidence`, and `producer` (migration 0184). CHECKs: no evidence only on a `retired` row; a `confirmed` row is the user's claim or carries the user's confirm. `valid_from` is null when the start is unknown. |
-| Name links                             | Settled | Not built | No name kind exists. Object state reads exact ids only.                                                                 |
-| Alfred itself as a thing               | Settled | Partly    | `selfIdentityGrounding` gives the hosts, the GitHub App, and the source repository (evidence-map.md §5). No name link resolves "Alfred" to the repository yet. |
-| Turn-start name lookup                 | Settled | Not built | No lookup runs. Chat pulls memory by tool.                                                                              |
-| Chat capture                           | Settled | Partly    | The extractor runs when its flag is on, and it discards its output (`TODO(#399)` in `chat/chat-memory-capture.ts`). The flag is off in prod. |
-| Author label with a quote check        | Settled | Partly    | The author is on each row, and a user claim must cite a chat turn, a memory-page edit, or the user's approval of the exact tool call (`claimProvenanceSchema`, and the CHECKs of migration 0186). An instruction from chat saves with no card only when code finds its words in a user turn of the thread; else the user approves a card (ADR-0130 amendment of 2026-11-23). No check reads a chat turn for the quote of another claim yet (step 4). |
-| Web evidence with a page for each claim | Settled | Partly   | Cold start cites, for each claim, the pages that the model names. Code keeps only the URLs that the run read (`supportingPages` in `cold-start/extract.ts`), and a claim with no such page writes no row. No text snapshot exists yet (step 5). The cold-start summary stays, and triage and chat read it with the label "agent-concluded, not confirmed by you". The 8 old cold-start rows are retired: their 81 links return 404. |
-| Check job                              | Settled | Not built | Its dependency, Code Mode (ADR-0124), is built; the job itself is not built (#535).                                                                          |
-| Observability rows                     | Settled | Not built | None of the rows exist.                                                                                                 |
-| Weekly review                          | Settled | Not built | No script exists.                                                                                                       |
+| Guarantee | Owner |
+| --- | --- |
+| Each cited id exists, and the host call ledger shows that the run read it. | Code |
+| A concluded statement whose evidence is all gone retires (reason `evidence_gone`). | Code |
+| A change never erases history. | Code |
+| One run changes at most `max(3, 15%)` of the existing statements that it checks. The other changes wait for the next run. A run for a bad producer that the owner starts has no cap. | Code |
+| A statement that the user said is never called wrong for its own time. | Code |
+| A statement that the user said is superseded only by evidence dated after the user said it. | Code |
+| Supersede a statement that the user said, or ask the user: this depends on the content. | Model |
+| When the nightly pass supersedes a statement that the user said, Alfred tells the user. The notice comes in the next briefing or chat, with the evidence and a one-step revert. | Code |
 
-Prod on 2026-11-11: `user_facts` has 50 rows. Of the 33 confirmed rows, 21 are standing instructions, 8 come from cold start, and 4 come from mail. No row has the default `agent` source.
+A statement that the user said is the authority for its own time, not forever. "I am a junior engineer" was true when the user said it. A later mail about a promotion can supersede it.
 
-**Old code that step 1 replaced (2026-11-23):**
+**A user correction wins at once.** It becomes a statement that the user said, and it supersedes the old statement.
 
-- **The confidence gate.** `proposeFact` confirmed a claim at a model confidence of 0.85 or more. Now an agent claim is `proposed` until the user confirms it (Q6). The migration moved the agent claims that the gate confirmed back to `proposed`.
-- **The read rule.** `read_user_context` read `confirmed` rows only. Now its `facts` section also gives unconfirmed claims, after the confirmed ones, each with the label "agent-concluded, not confirmed by you" (`knowledge/user-context.ts`). The profile reads confirmed claims only.
-- **Learn-skill proposals.** The skill distill no longer proposes claims: the skill prompt has no stored link that a claim can cite.
-- **Mail authorship.** Only the Gmail `SENT` label shows that the user sent a mail (#1889). `SENT` shows mailbox state: Gmail sets it on mail that the account sent, also through the API, and on some inserted messages. A `From:` header proves nothing. A claim from a sent mail is still agent-concluded and `proposed`.
+**A rejection is a statement.** When the user says "that is not true", the Note keeps "you said X is not true [cite]". Alfred proposes X again only on material new evidence or a new user request (owner, 2026-11-30). A model-judged need does not count.
 
-## 9. Not settled
+**A bad producer.** When a producer version is found bad, the next nightly pass checks all statements from that version.
 
-- **Q6 is settled on the use rule (owner decision, 2026-11-14): an unconfirmed claim is usable as weak evidence, with its author label visible ("agent-concluded, not confirmed by you").** Weak evidence never closes a loop (ADR-0109) and never lowers a security label. A reply draft can read an unconfirmed claim, but an unconfirmed claim alone never supports a factual statement in the draft: a confirmed claim or a raw source must support it (`REPLY_GATHERED_OBJECT_SUPPORT`, owner decision 2026-11-23). The user confirms on the memory page, which shows the cited pages; the confirm binds to the row version that the user saw. Confirmation happens in chat — the user's answer to a remark, or any statement that confirms the claim — and in the review section when it exists. Some claims expire and need no confirmation. Still open: the review section's UI.
-- **Parked: self-awareness.** Alfred knows its own code, its changes, and the direction of its improvement. The ADRs and the git history are precise sources, but they are too large to load as text. The rows in section 7 are part of the data for it. It extends `docs/plans/runtime-capability-awareness-decision-map.md`, which says that runtime code inspection must not be the default answer path. Settle that tension first.
-- **Moved: chat that knows the open matters of the user's life**, such as decisions and conflicts. This is the journal ([journal.md](./journal.md)), not claim memory. Chat capture writes claims, name links, and journal entries in one pass.
-- **Parked: trace storage for all agent runs in prod.** The check job needs none, because of its run record.
+**Why the cap.** A model that finds half of memory wrong is more likely to be wrong itself. The owner's start is the authority for a larger change.
 
-## 10. Order of work
+## 5. The writers
 
-1. Claim rows with evidence, author, and producer. Remove the default author and the write time as the default start of validity.
-2. Name links, and Alfred itself as a thing.
-3. The turn-start lookup and the resolution log. Add the 2026-11-08 trace as an eval case.
-4. Chat capture with the quote check (#399 rewritten from this page).
-5. Cold start again, with a page and a snapshot for each claim.
-6. The check job, the verdict log, and the weekly review script (their Code Mode dependency is built).
+**Two writers only, and neither one blocks a reply.** The extraction cron, mail capture at ingest, and the old chat capture all go (section 9). No other run writes a Note. A background run under the harness keeps what it read in the record, and the nightly pass can read it there.
+
+### 5.1 The thread worker
+
+- **When.** After a chat thread is quiet for a short time, for example 2 minutes. The exact value is a default that can change. It also runs for each changed thread before the nightly pass.
+- **What it reads.** The messages since its last run, with the full thread as context. This is the evidence rule of section 4.1.
+- **What it does.** It edits Notes, opens matters, and records corrections and rejections. Most runs return "no change". That answer is the classification, so no separate classifier runs. A classifier would see only part of the thread, and the full thread is necessary.
+- **The model.** Claude Haiku 5.5. The cited-write eval gave it 0.87 (ADR-0077 amendment of 2026-12-03).
+- **The chat call gets nothing new.** No write tool and no memory-write rules go into the chat prompt.
+- **The same thread sees a correction at once,** because the correction is in its transcript. Other threads see it after the worker runs.
+- **An asked matter.** When the user says "keep an eye on this", the chat reply says what Alfred will watch for, so that the user knows the promise (2026-11-12). The worker then writes the asked matter and its lookout.
+
+### 5.2 The nightly pass
+
+- **When.** One time each day, offline (owner, 2026-11-29: gap work runs on the offline cadence only).
+- **What it reads.** The day's record from every integration: chats, mail, activity, changes of state, and the user's edits to todos. For one user this is about 100 to 300 activity rows and 50 to 150 mails each day (2026-11-12).
+- **One generic workflow for every source** (owner, 2026-11-30). Any new evidence can change what Alfred knows: a mail, a chat turn, a provider event, or a new integration connect. Producers add candidates as events happen, and the pass judges them in a batch.
+- **What it does.**
+  - It edits Notes, and opens and closes matters. It opens a matter for an observed item only when the item is important to the user's life (owner, 2026-11-13 and 2026-11-14). Life includes what happened *to* the user. An item about a thing with a key also goes to the loop of that thing.
+  - It matches new items against the open lookouts, and searches the Notes for links that no lookout foresaw (the fashion college).
+  - It marks the statements that it concluded, checks the citations in the Notes that it changed, adds corroboration, and retires idle statements.
+  - It writes remark records and the candidates for the P.S. (section 7).
+- **How.** A Code Mode program (ADR-0124) with read host functions. Its writes go through one path that code checks (section 4).
+- **The model.** GPT-6.2 Sol (`gpt-6.2-sol`) at `high` (owner choice, 2026-12-03). It is also the escalation target of the harness ([harness.md §3.7](./harness.md#37-escalation)). The research compared it with GLM 5.4 and Claude Opus 5.5 (`docs/research/2026-12-03-nightly-pass-model.md`, in a later PR). The owner chose not to pay for a three-model eval. Sol omits key facts more often than other models, so code boundaries hold that risk: the citation checks of section 4, the change cap, and the eval cases of section 10. A research note on these boundaries is pending.
+- **Routine evidence work needs no permission prompt** (owner, 2026-11-29). The gates of ADR-0130 for secret, unclassified, and high-risk reads stay. The pass records a blocked read and skips it.
+
+**The cost of this design.** A fact from a mail this morning is not in a Note until the nightly pass. During the day, the model still finds it with a Code Mode read of the record.
+
+### 5.3 Instructions
+
+An **Instruction** is a rule from the user to Alfred, about what to do or not do.
+
+- The user is the authority. Alfred never infers an Instruction, never rewrites it, and never asks for a confirmation of it.
+- It lives in its own table, `instructions` (not built). The revision counter of ADR-0113 moves with it.
+- It can have effects that code enforces, as the standing instructions have now (ADR-0106, ADR-0121).
+- "Keep my replies short" is an Instruction. "Yash seems to prefer short replies", which Alfred concludes from edits, is a statement in the user Note.
+- The write path stays as now. Chat saves an Instruction with no card only when code finds its words in a user turn of the thread. Otherwise the user approves a card (ADR-0130 amendment, 2026-11-23).
+
+## 6. What a run sees
+
+### 6.1 The default context
+
+- **The user Note** goes in the cached part of the prompt. It changes about one time each day, so the cache breaks about one time each day.
+- **A ranked list of Notes** goes in one time, at the first message of a thread, like the time note. A thread keeps the list that it started with. Each line holds the title, the names, and the status of one Note. A token cap sets the length of the list.
+- **No full index of Notes.** It grows with the Notes, so it does not scale. Code Mode search covers the rest.
+- **State is not in the default.** Todos, loops, and activity are Code Mode reads that the model makes when it needs them.
+
+**The first ranking formula.** The list changes as use changes. The formula reads only columns on the Note:
+
+1. a matter that the user asked Alfred to watch;
+2. an open matter;
+3. the last time that a turn used the Note;
+4. the count of uses in the last 30 days;
+5. the last update.
+
+**The count is honest.** A Note that is in the default list does not count as "used" from that alone. If it did, the top Notes would stay on top forever. A name match or an explicit read counts. The use log is the data for a better formula later.
+
+### 6.2 The name lookup at the start of a turn
+
+1. **Code finds candidates before the first model step.** It matches the words of the user's message against the names in the Note headers and the current identity values in the context graph: logins, addresses, `owner/repo`. The match is normalized text, and `owner/repo` also gives `repo`. The Postgres extension `pg_trgm` covers small typos. The lookup queries the rows, so it is always current.
+2. **The model gets the list of what exists** (owner, 2026-11-24). The kinds are data, not a list in code. The list has one line for each source and kind that Alfred can read, with a count and the last sync time.
+3. **The matched Notes go next to the user message that matched them,** not in the system prompt. Context must show the state at its position in the transcript.
+4. **The model reads the request before it reads a source** (owner direction, 2026-11-24). It decides which candidates the request fits. "Is it green?" fits a repository. "How is he doing at school?" fits a person.
+   - One candidate fits: read only that one.
+   - More than one fits: ask before any read, with `system.ask_user` (ADR-0099).
+   - The user wants more than one ("both"): read each, and keep each answer separate.
+5. **The model builds the read and runs it in Code Mode** (ADR-0124), with the fewest tools and the fewest tokens (owner direction, 2026-11-24).
+6. **A miss is a signal.** A loose description is a search. A miss is logged as `none`. A frequent miss shows where a name is missing.
+
+**The code is shaped by the outcome, not by the kind of reference** (owner, 2026-11-24). The kinds of reference are tags on eval cases. Each resolution ends in one outcome:
+
+| Outcome | What Alfred says |
+| --- | --- |
+| One thing | It names the thing that it chose, so a wrong choice is visible. |
+| A set | It states the coverage: the sources that it read, and the ones that are not connected or stale. |
+| An episode | It states how far back each store that it read goes. |
+| An item that Alfred showed | It names the item. That item is never evidence of what the user wants. |
+| None | It says that it has no record. |
+| A question | It asks with the candidates, as outcomes. |
+
+**Links between things** (owner, 2026-11-24, resolution.md option C). A link joins two keys, and a reader resolves each key to its row. The key is the `ThingRef` of ADR-0122 decision 3c. A key with no row is an open thing. It needs no minted node, and a row that arrives later matches with no backfill.
+
+**A thing with no key from a source** (owner direction, 2026-11-24). "My son Alfred" has no address and no row. The user's words give the first key, scoped to the user. Cold-start research is the first source for the people around the user until a better one exists. Later evidence, for example a mail address, is linked to that key with both evidences. Cold start needs a revamp (owner, 2026-11-24).
+
+### 6.3 Past chats
+
+Owner decisions, 2026-11-24 ([#1854](https://github.com/99Yash/alfred/issues/1854)):
+
+- Each chat exchange (the user's message and Alfred's reply) is embedded in `chat_exchanges`. Each message id cascades from `chat_messages`.
+- Chat-time recall excludes the current thread.
+- The number of recalled exchanges is a default for now, with no similarity floor. Evals set the values.
+- A recalled user turn is the user's own words. A recalled reply is Alfred's output. It is never evidence, and it names the model that wrote it.
+- An exchange that an earlier message of the thread recalled is not recalled again.
+
+**A deleted chat** (owner, 2026-11-24):
+
+- A delete hides the thread in the UI only. The messages, their attachments, and the Notes that cite them stay.
+- Recall and search still read a deleted chat. A recalled turn from it carries a "deleted" mark, with the time of the delete and the chat title. When Alfred uses it, Alfred names the chat and says when the user deleted it.
+- The mark is saved at recall time, so an older prompt keeps its bytes. `system.read_chat_history` reads the live mark.
+- A delete stops the share links of the thread, cancels its running turn, and refuses a new message to it.
+- No restore UI exists.
+
+### 6.4 Time
+
+Each row in the record and the state carries two times, each with one meaning (stores.md, 2026-11-15):
+
+| Time | Meaning | Example |
+| --- | --- | --- |
+| Happened | When it happened, by the source's clock | The sent time of a mail, `pull_request.merged_at` |
+| Received | When Alfred got it | The ingest time |
+
+- An order uses the happened time. The received time answers one question: what is new since the last pass.
+- **A briefing is a pass** (owner, 2026-11-15). It picks the mail that Alfred received since the last briefing, and orders it by the sent time.
+- **A webhook document's time is its arrival** (owner, 2026-11-15). For GitHub, `documents.authored_at` is when the delivery arrived. The act's own time is on its activity row.
+- The model gets the time now and the user's zone. Each time that a reader gives the model is in the user's zone, with the weekday. A row with no source clock says so.
+- **A time in the future is a fact in the source's words** (owner, 2026-11-15). Code does not parse an expiry into a column. Reminders from such a time are on hold.
+- Every range and every selector uses the happened time. An unknown edge of a range stays unknown.
+
+## 7. Speak: remarks and the P.S.
+
+**A remark** is a short sentence or a question, never an action. It quotes the stored pieces that it joins. Code checks that each quote occurs in the stored text.
+
+- **Silence is the default.** At most 3 remarks each day (owner, 2026-11-11). An asked lookout goes before a noticed one. The others wait, and the next pass judges them again.
+- **Status and tone follow the impact and the certainty** (owner, 2026-11-13). A matter that observed items opened, and each uncertain join of the user's own actions, is a question: "was that you?". An impactful item that happened to the user is a plain statement of the fact and what it costs to ignore. A small one is a passing clause.
+- **A remark on a security notice asks, and it never makes the notice look safe.** Triage owns the security label (ADR-0121). A remark never changes it.
+- **Where.** In the briefing and in the next chat. Each remark is a stored record, so a reply in chat binds to it. A remark counts as content, so a quiet morning with a remark still gets its briefing.
+- **Conversational follow-up is wanted** (owner, 2026-11-29). A relevant question inside chat can be content. The push stays limited to asks, results, and confirmations ([core-agent.md §4](./core-agent.md#4-the-push)).
+
+**The P.S. to confirm memory.** The briefing can end with a P.S. that asks the user to confirm what Alfred learned.
+
+- At most 1 or 2 items.
+- The candidates are statements marked "concluded, not confirmed". The filter is strict: only a statement that a consumer depends on, or that has a large effect.
+- Each item cites its source.
+- **Silence is not confirmation.** A statement that the user does not answer stays unconfirmed.
+- Verification asks use the existing ask surfaces: the briefing and the next chat, inside one attention budget, as an ADR-0132 proposal (owner, 2026-11-30).
+
+**The lookout** of a matter says, in the model's words, what would move the matter forward. Example: "a refund, a reply from Acme support, a chargeback notice". A closed matter has no lookout.
+
+- It lives 90 days from the last time that the user mentioned the matter, or from the last hit (owner, 2026-11-11).
+- An item-opened lookout lives 30 days from the opening or the last hit. When the user mentions the matter, it gets the normal 90 days (owner, 2026-11-14).
+- After that, the lookout is not matched. The matter stays for recall.
+- **An asked watch never ends in silence** (2026-11-11). Before its end, Alfred asks the user if it must keep watching. The question goes before every noticed item.
+
+**The user's reply.** The thread worker handles it.
+
+- **Yes.** The statement gets the mark "concluded, confirmed by the user", and it cites the new item, the remark, and the reply. The worker ends or rewrites the lookout.
+- **No.** The Note records that the link is wrong. Alfred does not make that link again.
+- **No, to a remark on a security notice.** This is an alarm, not only a wrong link. In the same turn, chat says plainly that another person may have access, and it helps the user secure the account (owner, 2026-11-14). Neither answer changes the triage label.
+- **"Forget that".** Alfred removes the statement or the matter from what runs read. The exact meaning of forgetting is open (section 11).
+
+**A hand-off to the loops.** A recall can find the key of a thing, for example the URL of a ticket in a mail. Then a loop verifies it from its own source (ADR-0122 decision 3c). A Note joins by meaning when no key exists. A loop joins by key, with a stronger proof.
+
+## 8. What the model owns, and what code owns
+
+| Question | Owner |
+| --- | --- |
+| What is worth a statement or a matter, and what would move a matter forward | Model |
+| Whether the full thread supports a statement | Model |
+| Whether a new item is related to a Note | Model |
+| The words of a remark and of the P.S., and which links are the strongest | Model |
+| Which candidate a request fits, and when to ask | Model |
+| Each citation exists, belongs to the user, and is older than the version | Code |
+| No statement cites a Note or an Alfred output | Code |
+| A Note never copies a fact that a source owns | Model; the weekly review checks it |
+| The change cap, the rules for statements that the user said, and the revert notice | Code |
+| At most 3 remarks each day, asked lookouts first; the lookout lives | Code |
+| A remark never acts and never changes a triage label | Code |
+| A concluded statement never closes a loop and never lowers a security label | Code |
+| Idle retirement from timestamps | Code |
+| An Instruction is only the user's words | Code |
+
+## 9. Stores: what goes and what stays
+
+| Goes | What replaces it |
+| --- | --- |
+| The extraction cron and `memory_extraction_status` | The nightly pass |
+| The old chat memory capture | The thread worker |
+| `user_facts` | `notes` (new) and `instructions` |
+| `memory_chunks` | Search over Notes |
+| `rejected_inferences` | A rejection is a statement in the Note |
+| The demo `notes` table and the `/notes` page (they hold nothing) | The new `notes` table |
+| `entity_profiles`, `entity_edges`, `entity_co_occurrence`, the projection run tables, `entities`, `entity_relations`, the significance score | Already decided (ADR-0127, owner, 2026-11-16) |
+
+| Stays | Why |
+| --- | --- |
+| `documents`, `chunks`, `chat_threads`, `chat_messages`, `chat_exchanges`, `observations`, `integration_objects`, `entity_nodes`, `entity_identities` | These are the record, the state, and the context graph. Notes cite them and link to them. |
+| `user_preferences` | Settings, outside memory |
+
+**The rule for the old data in `user_facts`.**
+
+- Standing instructions move to `instructions` with no change.
+- Rows that the user said or confirmed become statements in the first Notes. Their evidence becomes the citations.
+- The unreviewed proposals go, with no migration. The nightly pass can find again from the record anything in them that is true.
+- **The deletes come last.** The new tables and readers ship first. The old tables go when nothing reads them.
+
+## 10. How we know that it works
+
+Every signal is a Postgres row that Alfred owns. Langfuse input and output capture is off in prod.
+
+- **The record of each nightly pass.** It holds the commit, the model, the program source, and the host call ledger with a hash of each item read. It also holds the changes, the count of items not checked, and the token cost.
+- **The producer on each Note version,** so a bad producer is one query.
+- **The resolution log:** one row for each name that a turn resolves, with the candidates and the outcome.
+- **The use log:** each name match and each explicit read of a Note. It feeds the ranking (section 6.1).
+- **User corrections and rejections,** each linked to the statement that they correct. These are the ground truth.
+- **A capture miss.** A change that cites evidence older than the last pass shows that a writer missed it. Each one becomes an eval case.
+- **A recall miss.** When the user names a link that Alfred did not make ("by the way, the Acme refund came"), it becomes an eval case. A miss on an asked lookout is the most important case.
+- **The weekly review.** The owner reviews a sample of about 10 changes, with their evidence. Each answer becomes a labelled eval case.
+- **A back-test on the owner's history.** Replay months of chats, mail, and activity through the writers. Count the links that they catch, and read each matter that they open. The A56 trail is a named security fixture (owner, 2026-11-30).
+- **The cited-write eval** grades the thread worker and the nightly pass. For the nightly pass on Sol, it needs cases for omission: a fact in the day's record that a Note must keep.
+
+Until a UI exists, a script prints the weekly report and the review sample.
+
+## 11. Theory state and code state
+
+| Part | Theory | Code | The gap today |
+| --- | --- | --- | --- |
+| Notes: subjects, header, cited statements, versions | Settled | Not built | `user_facts` holds claim rows with `author`, `evidence`, and `producer` (migration 0184). No Note store exists. A demo `notes` table exists and holds nothing. |
+| Instructions in their own table | Settled | Not built | Standing instructions are `user_facts` rows with `key="standing_instruction"`. `read_user_context` returns them mixed with claims, and the "forget" path of the memory page does not call `forgetStandingInstruction`. |
+| The evidence rule for a chat thread | Settled | Not built | The ADR-0130 amendment check finds an Instruction's words in a user turn. No check reads a thread for a statement. |
+| The thread worker | Settled | Not built | The old chat extractor runs when its flag is on, and it discards its output (`chat/chat-memory-capture.ts`). The flag is off in prod. |
+| The nightly pass | Settled (GPT-6.2 Sol at `high`) | Not built | Code Mode (ADR-0124) is built. The pass is not built (#535). The Cloudflare gateway returned 401 for Sol on 2026-11-18, so a probe comes first. |
+| The default context: the user Note and the ranked list | Settled | Not built | `read_user_context` returns `feature.*` flags as preferences (`knowledge/user-context.ts`). |
+| The name lookup | Settled | Not built | Object state reads exact ids only. `selfIdentityGrounding` gives Alfred's hosts and repository (#1926). |
+| Past chats and their recall | Settled | Built | Recall has no similarity floor (`chat/turn-context.ts`). Evals set it. |
+| Remarks, lookouts, and the P.S. | Settled | Not built | Chat cannot read briefings today. |
+| The deletes | Settled | Not built | ADR-0127 is not built. `entity_profiles` had about 296,000 rows on 2026-12-03. |
+| The use log, the review script, the back-test | Settled | Not built | |
+
+## 12. Not settled
+
+- **The code boundaries that hold Sol's omission risk** in the nightly pass. A research note is pending.
+- **When the nightly pass runs** in relation to the morning briefing, and whether the evening briefing gets a read-only match of the lookouts.
+- **What the user sees of Notes,** and where. The P.S. and chat are the confirm surfaces now. A review section on the memory page is open.
+- **The meaning of forgetting:** removal of derived records, exclusion from future reads, or both, and over which records (consolidation.md, open on 2026-11-30).
+- **One attention budget** for remarks, the P.S., asks, and approvals. How it meets the cap of 3 remarks and the cap of 5 asks (ADR-0121) is open.
+- **Sensitive matters,** for example health. The draft of consolidation.md §4.2 keeps a noticed sensitive remark out of the briefing. The owner did not decide it.
+- **A live read that Alfred keeps.** Is the result of a verified pull a received item in `documents`? (stores.md)
+- **Body retention.** How long `documents.raw` keeps a body. The owner decided to add no expiry for now, and no second store (2026-11-15).
+- **A message outside a turn.** It needs a push surface. Until it exists, remarks go to the briefing and to the next chat.
+- **Parked: self-awareness.** Alfred knows its own code, its changes, and the direction of its improvement. Settle the tension with `docs/plans/runtime-capability-awareness-decision-map.md` first.
+
+## 13. Order of work
+
+1. This page and ADR-0137.
+2. The `instructions` table. Move the standing instructions, and give every reader one door to them.
+3. The `notes` table, after the demo table and the `/notes` page go. Seed the first Notes from the rows that the user said or confirmed.
+4. The readers: the user Note in the cached prompt, the ranked list, the name lookup, and Code Mode search over Notes.
+5. The thread worker on Haiku 5.5, with the cited-write eval as its gate.
+6. The nightly pass on GPT-6.2 Sol, after a gateway probe, with the back-test, the omission cases, and the A56 fixture as gates.
+7. Remarks, lookouts, and the P.S. in the briefing and the next chat.
+8. The deletes: the extraction cron, the old chat capture, `user_facts`, `memory_chunks`, `rejected_inferences`, and the ADR-0127 tables.

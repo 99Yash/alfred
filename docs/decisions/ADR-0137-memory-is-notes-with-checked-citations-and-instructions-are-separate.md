@@ -1,0 +1,50 @@
+# ADR-0137 — Memory is Notes with checked citations, and Instructions are separate
+
+**Status.** Accepted; not built. Owner decision, 2026-12-03 (grill). The full theory is [docs/theory/memory.md](../theory/memory.md).
+
+Supersedes: [ADR-0123](./ADR-0123-a-claim-row-is-the-authority-and-cites-its-evidence.md) (a claim row is the authority). Closes the theory pages `journal.md` (settled 2026-11-12), and the drafts `resolution.md`, `consolidation.md`, and `stores.md`. memory.md keeps each of their owner decisions that still holds. Uses: [ADR-0127](./ADR-0127-the-people-store-is-mail-history-read-from-the-activity-record.md) (the people store and the deletes of the old graphs), [ADR-0124](./ADR-0124-code-mode-is-the-chat-read-path.md) (Code Mode reads), [ADR-0132](./ADR-0132-a-follow-up-is-a-proposal-that-carries-its-action.md) (proposals), and [ADR-0130](./ADR-0130-chat-reads-ask-only-for-secrets-with-one-size-rule-and-discovery-in-the-sandbox.md) amendment of 2026-11-23 (the save path of an instruction).
+
+## Why
+
+- **The claim rows gave many small items that nobody reviewed.** On 2026-12-03, `user_facts` had 208 rows. 162 were unreviewed proposals from the extraction run, and 159 of them were `relationship:*` rows. No user confirmed a claim after 2026-11-15.
+- **The theory had too many words.** Seven theory pages named about 61 nouns for memory: claims, name links, journal entries, lookouts, hypotheses, gaps, and more. Code built about 8 of them.
+- **Two kinds with opposite authority shared one table.** Standing instructions live in `user_facts`. So `read_user_context` returns them mixed with claims, and the "forget" path of the memory page skips `forgetStandingInstruction`.
+- **The design must work for any user.** Another user can own a different repository called `alfred`. No rule can name the owner's data.
+
+## Decisions
+
+1. **The unit of memory is a Note.** A Note is a prose page about one subject: the user, a thing, or a matter. A matter can be short term or long term. Each statement cites items in the record or the state. Each edit makes a new version, and Alfred never erases the history.
+2. **A citation to chat points to one user message in its thread.** The check reads the full thread around it, not one quoted line. Code checks that the item exists, belongs to the user, is a user message for "the user said it", and is older than the version. A model judges whether the thread supports the statement. A deleted thread stays citable, because a delete is a soft delete.
+3. **A Note never copies a fact that a source owns.** The GitHub login comes from the integration. The Note links to the thing by its key. A Note exists only when Alfred has something to say that no source owns.
+4. **Instructions are a separate kind, in their own table.** An Instruction is the user's rule, in the user's words. Alfred never infers it, never rewrites it, and never asks for a confirmation of it. `user_preferences` stays as settings, outside memory.
+5. **The default context is small and ranked.** The user Note goes in the cached prompt. A ranked list of Notes, capped by tokens, goes in one time at the first message of a thread. The first formula reads asked and open matters, the last use, the count of uses in 30 days, and the last update. A Note in the default list does not count as used from that alone. Code Mode search covers all Notes. State (todos, loops, activity) stays a Code Mode read.
+6. **Two writers only, and neither one blocks a reply.**
+   - **The thread worker** runs after a thread is quiet for a short time. It reads the full thread, on Claude Haiku 5.5, with no separate classifier. The chat call gets no write tool and no memory-write rules.
+   - **The nightly pass** runs one time each day over the day's record from every integration, on GPT-6.2 Sol at `high`. The owner chose Sol after a research comparison with GLM 5.4 and Claude Opus 5.5, and chose not to pay for a three-model eval. Code boundaries hold Sol's omission risk.
+7. **The briefing can carry a P.S. to confirm memory.** It holds at most 1 or 2 statements that Alfred concluded, each with its source. Silence is not confirmation.
+8. **The deletes.** The extraction cron and `memory_extraction_status`, the old chat memory capture, `user_facts`, `memory_chunks`, `rejected_inferences`, and the demo `notes` table and `/notes` page go. The ADR-0127 deletes stay as decided.
+9. **The old data.** Standing instructions move to `instructions` with no change. Rows that the user said or confirmed become the first Notes. The unreviewed proposals go. The old tables go last, when nothing reads them.
+10. **The words.** Record, State, Note, Instruction, and Matter. "Claim", "name link", and "journal entry" go.
+
+## Alternatives
+
+- **(a) Keep claim rows and name links, and drop only the journal and hypothesis kinds.** Rejected. The prod data shows that one row for each statement gives noise that nobody reviews. A model reads a page whole, and a user can read it in one view.
+- **(b) A full index of all Notes in every call.** Rejected by the owner. It grows with the Notes and does not scale.
+- **(c) A gather step with a model call before each turn.** Rejected. It adds latency to every turn.
+- **(d) A write tool in the chat call, or a fast classifier on each turn.** Rejected. A tool adds fixed tokens to every call. A classifier sees only part of the thread, and a Note needs the full thread.
+- **(e) Capture at each source, as the extraction cron and mail capture do.** Rejected. A link needs both pieces in front of one model. One pass over the full day sees a chat and a mail together.
+- **(f) The word "page" or "memory file".** Rejected. "Page" conflicts with web page snapshots, the memory page, and artifacts. "File" conflicts with chat uploads.
+
+## Consequences
+
+- **A fact from a mail this morning is not in a Note until the nightly pass.** During the day, the model finds it with a Code Mode read of the record.
+- **Code must parse a Note to find its statements and citations.** A free-form page with no structure is not allowed, because code could not check it.
+- **A confirmation binds to one statement in one version,** not to a row.
+- **`harness.md` changes its references.** A background run does not write a Note. Its gather reads Notes, not claims.
+- **The prose rule "a Note never copies a source fact" has no code check.** The writer judges it, and the weekly review samples it.
+
+## Verification owed
+
+- The cited-write eval grades the thread worker before it ships.
+- The nightly pass on Sol runs the same eval, with cases for omission, and the back-test on the owner's history, before it ships. A gateway probe for Sol comes first (it returned 401 on 2026-11-18).
+- The A56 trail is a security fixture: no remark makes a sign-in look safe.

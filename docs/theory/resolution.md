@@ -1,5 +1,7 @@
 # Resolution: find what the user means before Alfred acts
 
+**Closed on 2026-12-03. Superseded by [memory.md §6.2](./memory.md#62-the-name-lookup-at-the-start-of-a-turn) and [ADR-0137](../decisions/ADR-0137-memory-is-notes-with-checked-citations-and-instructions-are-separate.md).** memory.md holds each owner decision of this page that still applies, with its date. A name link is now a name in a Note header. The text below is history. Do not build from it.
+
 Status: draft for owner review, 2026-11-24. The decisions dated 2026-11-24 are owner decisions. The rest is the agent's proposal from the discussion of 2026-11-23 and 2026-11-24, marked as open where the owner has not decided.
 
 Read first: [README principles](./README.md#2-the-principles), [context-graph.md](./context-graph.md) (thing, identity, name, link), [memory.md](./memory.md) (claims and name links), [journal.md](./journal.md) (entries, past chats that can be found), [evidence-map.md](./evidence-map.md) (how far back each store reaches), and [stores.md §3](./stores.md#3-time) (the two times of each row). The evidence for this page is the research note [how people refer to things](../research/how-people-refer-to-things-2026-11-24.md).

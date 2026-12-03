@@ -1,5 +1,7 @@
 # Journal: remember what we talked about, and connect it to what happens later
 
+**Closed on 2026-12-03. Superseded by [memory.md](./memory.md) and [ADR-0137](../decisions/ADR-0137-memory-is-notes-with-checked-citations-and-instructions-are-separate.md).** A journal entry is now a matter, which is a kind of Note. memory.md holds each rule of this page that still applies, with its date. The text below is history. Do not build from it.
+
 This page is the theory of the journal. It says what the journal must do, what counts as an error, and the shape of each part. The owner settled its shape on 2026-11-11 and 2026-11-12. Section 9 names what is still open.
 
 Last verified: 2026-11-24 (a chat delete is a soft delete, and recall marks a deleted chat; previously 2026-11-14).
