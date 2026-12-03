@@ -61,9 +61,14 @@ const MODEL_ROUTES = {
     reasoning: "medium",
     providerOptions: GOOGLE_THOUGHT_SUMMARIES,
   },
+  // Triage, fact and chat-memory extraction, titles, and other short structured calls. Moved to
+  // Haiku 5.5 on 2026-12-03 (owner decision, ADR-0077 amendment): Google refused some triage calls
+  // for the server's region, and a 400 does not switch legs. Luna is not a Google leg either.
+  // Strict mode is off because the triage schema has optional fields, which strict mode refuses.
   cheap: {
-    legs: [() => googleLeg("gemini-2.5-flash-lite"), () => googleLeg("gemini-3.8-flash")],
+    legs: [() => anthropicLeg("claude-haiku-5-5"), () => openAiLeg("gpt-6-luna")],
     reasoning: "none",
+    providerOptions: { openai: { strictJsonSchema: false } },
   },
   webSearch: {
     legs: [() => googleLeg("gemini-3.8-flash")],
