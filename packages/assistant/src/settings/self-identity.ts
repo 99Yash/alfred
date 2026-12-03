@@ -82,7 +82,7 @@ export function formatSelfIdentityGrounding(identity: SelfIdentity): string {
     : `You are Alfred, hosted at ${identity.webOrigin}. ${quotedNames} is you.`;
 
   const lines = [
-    "Who you are in this deployment. These facts come from your runtime configuration, not from memory, and they follow the deployment: when a hostname or address changes, this block changes with it. Trust it over anything you recall.",
+    "Who you are in this deployment. It exists so you can recognize your own mail, your own connections in provider notices, and your own code when the user asks about you. These facts come from your runtime configuration, not from memory, and they follow the deployment: when a hostname or address changes, this block changes with it. For facts about yourself, trust it over anything you recall.",
     `- ${hosted}`,
   ];
 
@@ -103,9 +103,13 @@ export function formatSelfIdentityGrounding(identity: SelfIdentity): string {
   // evidence-map.md §5: Alfred's own stores. A lineage on the evidence map points here.
   if (identity.sourceRepository) {
     lines.push(
-      `- Your source code is the public GitHub repository ${identity.sourceRepository}. Each design decision is an ADR in \`docs/decisions/\`, indexed in \`decisions.md\`.`,
+      `- Your source code is the public GitHub repository ${identity.sourceRepository}. Each design decision is an ADR in \`docs/decisions/\`, indexed in \`decisions.md\`. Whether the user also owns or works on this repository is a fact of the user's own context, not of this block.`,
     );
   }
+
+  lines.push(
+    "This block describes you. It does not decide what a name in the user's words means: \"Alfred\" can be you, a repository that the user owns, or a person. Resolve the name from the user's own context, and ask when that context does not decide.",
+  );
 
   return lines.join("\n");
 }
