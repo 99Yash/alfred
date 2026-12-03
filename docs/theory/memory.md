@@ -239,7 +239,7 @@ A statement that the user said is the authority for its own time, not forever. "
   - It marks the statements that it concluded, checks the citations in the Notes that it changed, adds corroboration, and retires idle statements.
   - It writes remark records and the candidates for the P.S. (section 7).
 - **How.** A Code Mode program (ADR-0124) with read host functions. Its writes go through one path that code checks (section 4).
-- **The model.** GPT-6.2 Sol (`gpt-6.2-sol`) at `high` (owner choice, 2026-12-03). It is also the escalation target of the harness ([harness.md §3.7](./harness.md#37-escalation)). The research compared it with GLM 5.4 and Claude Opus 5.5 (`docs/research/2026-12-03-nightly-pass-model.md`, in a later PR). The owner chose not to pay for a three-model eval. Sol omits key facts more often than other models, so code boundaries hold that risk: the citation checks of section 4, the change cap, and the eval cases of section 10. A research note on these boundaries is pending.
+- **The model.** GPT-6.2 Sol (`gpt-6.2-sol`) at `high` (owner choice, 2026-12-03). It is also the escalation target of the harness ([harness.md §3.7](./harness.md#37-escalation)). The research compared it with GLM 5.4 and Claude Opus 5.5 ([the model note](../research/2026-12-03-nightly-pass-model.md)). The owner chose not to pay for a three-model eval. Sol omits key facts more often than other models, so code boundaries hold that risk: the citation checks of section 4, the change cap, and the eval cases of section 10. A research note on these boundaries is pending.
 - **Routine evidence work needs no permission prompt** (owner, 2026-11-29). The gates of ADR-0130 for secret, unclassified, and high-risk reads stay. The pass records a blocked read and skips it.
 
 **The cost of this design.** A fact from a mail this morning is not in a Note until the nightly pass. During the day, the model still finds it with a Code Mode read of the record.
@@ -364,7 +364,7 @@ Each row in the record and the state carries two times, each with one meaning (s
 - **Yes.** The statement gets the mark "concluded, confirmed by the user", and it cites the new item, the remark, and the reply. The worker ends or rewrites the lookout.
 - **No.** The Note records that the link is wrong. Alfred does not make that link again.
 - **No, to a remark on a security notice.** This is an alarm, not only a wrong link. In the same turn, chat says plainly that another person may have access, and it helps the user secure the account (owner, 2026-11-14). Neither answer changes the triage label.
-- **"Forget that".** Alfred removes the statement or the matter from what runs read. The exact meaning of forgetting is open (section 11).
+- **"Forget that".** Alfred removes the statement or the matter from what runs read. The exact meaning of forgetting is open (section 12).
 
 **A hand-off to the loops.** A recall can find the key of a thing, for example the URL of a ticket in a mail. Then a loop verifies it from its own source (ADR-0122 decision 3c). A Note joins by meaning when no key exists. A loop joins by key, with a stronger proof.
 

@@ -41,7 +41,7 @@ The model does not hold the map in its weights, and it does not pay a search to 
 
 One compact map serves every reader (the triage gather, the journal pass, the memory check job, the chat read path). A feature that gathers does not write its own idea of the stores. The map must stay compact: a prompt map that grows per feature is boilerplate by another name (principle 7).
 
-**The map is the user-scoped surface.** Owner direction, 2026-11-16: the reads a Code Mode program can make reach the stores of the user's life — mail, activity, receipts, object state, chat turns, claims, briefings, todos, workflow history — and **not the observability of the machine**: `api_call_log`, `model_prices`, queue internals, and the credential vault. Enforcement is the surface itself, not a permission system: a program can call only what the typed declarations name (ADR-0124), so a table the surface does not declare is unreachable by construction. The reasons, in the owner's words and the theory's:
+**The map is the user-scoped surface.** Owner direction, 2026-11-16: the reads a Code Mode program can make reach the stores of the user's life — mail, activity, receipts, object state, chat turns, Notes, briefings, todos, workflow history — and **not the observability of the machine**: `api_call_log`, `model_prices`, queue internals, and the credential vault. Enforcement is the surface itself, not a permission system: a program can call only what the typed declarations name (ADR-0124), so a table the surface does not declare is unreachable by construction. The reasons, in the owner's words and the theory's:
 
 - The user's questions are about the user's life, not about the machine's spend. A cost table inside a gather produces mechanism narration, which the voice bans ([core-agent.md §5](./core-agent.md#5-the-voice)), and it bloats context on every run (principle 7).
 - Untrusted content (mail bodies, webhook payloads) flows through these reads. A narrower surface is a smaller blast radius for a prompt-injected payload.
@@ -72,10 +72,10 @@ The GitHub-and-Google row is the honest edge case the map must carry: a store ca
 
 **The migrations known today** (each decided in its ADR; the map carries them as lineage):
 
-- `user_facts` → **claims** (ADR-0123). The old table keeps its name until a code change renames it ([memory.md §9](./memory.md#9-stores-what-goes-and-what-stays)); a migration runs under [memory.md §13](./memory.md#13-order-of-work), not a new decision.
+- `user_facts` → **Notes and `instructions`** (ADR-0137, which supersedes ADR-0123). The rule for the old rows is in [memory.md §9](./memory.md#9-stores-what-goes-and-what-stays); the migration runs under [memory.md §13](./memory.md#13-order-of-work), not a new decision.
 - `sender_priors` → **retired, no successor store** (principle 5: it counts the model's own labels; a pattern is a judgment over the raw record, probe §6).
-- The confidence gate (`proposeFact` at 0.85) and the confirmed-only read rule → **superseded by claims with evidence and author** (ADR-0123, [memory.md §11](./memory.md#11-theory-state-and-code-state)).
-- A matter from chat → **a journal entry, not a loop** (ADR-0122 decision 3d). Not a table migration; a redirect that keeps a future migration honest.
+- The confidence gate (`proposeFact` at 0.85) and the confirmed-only read rule → **superseded by cited statements with a mark** (ADR-0137, [memory.md §11](./memory.md#11-theory-state-and-code-state)).
+- A matter from chat → **a matter Note, not a loop** (ADR-0122 decision 3d). Not a table migration; a redirect that keeps a future migration honest.
 
 ## 4. What the map is not
 
