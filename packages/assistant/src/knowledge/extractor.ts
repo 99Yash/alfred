@@ -1,10 +1,12 @@
 import { route, meteredGenerateObject } from "@alfred/ai";
 import {
-  chatMemoryExtractionResultSchema,
-  type ChatMemoryExtractionResult,
+  chatPropositionSchema,
+  MAX_CHAT_PROPOSITION_RATIONALE_LEN,
+  MAX_CHAT_PROPOSITIONS,
   type ChatProposition,
 } from "@alfred/contracts";
 import type { ChatMessageRole } from "@alfred/db/schemas";
+import { z } from "zod";
 
 /**
  * Chat end-of-thread extractor (`docs/plans/chat-memory-capture-v1.md`, D6/D9).
@@ -39,10 +41,39 @@ export interface ExtractThreadArgs {
   generate?: GenerateObject;
 }
 
+/**
+ * The schema the model fills. It is derived from {@link chatPropositionSchema}, but it has no
+ * bounds. Gemini compiles a response schema into a decoding grammar, and `maxItems` repeats the
+ * item grammar once for each allowed position: with `.max(20)` on the array, Flash-Lite and
+ * 3.8 Flash refused the schema with "too many states for serving" (probe of 2026-12-03). Every
+ * field is required and `value` is a scalar, because OpenAI strict mode refuses an optional field
+ * and a record. {@link toChatPropositions} applies the contract bounds after the call.
+ */
+export const chatMemoryModelOutputSchema = z.object({
+  propositions: z.array(
+    z.object({
+      ...chatPropositionSchema.shape,
+      subjectRef: z
+        .string()
+        .nullable()
+        .describe(
+          'How the entity was named: an email if given, else the display name. null when subject is "user".',
+        ),
+      key: z.string(),
+      value: z.union([z.string(), z.number(), z.boolean()]),
+      rationale: z.string(),
+    }),
+  ),
+});
+
+type ChatMemoryModelOutput = z.infer<typeof chatMemoryModelOutputSchema>;
+
 export type GenerateObject = (args: {
   system: string;
   prompt: string;
-}) => Promise<ChatMemoryExtractionResult>;
+  /** Send this schema, so a test or eval calls the model the way production does. */
+  schema: typeof chatMemoryModelOutputSchema;
+}) => Promise<ChatMemoryModelOutput>;
 
 const ROLE_LABELS = {
   user: "User",
@@ -114,7 +145,7 @@ NEVER extract diffuse, countable, or aggregate signal. Things like "how many peo
 For every proposition you DO keep, tag it:
 - subject: "user" if it is about the user themselves; "entity" if it is about another person or organization. For "entity", also set subjectRef to how they were named (an email if given, else the display name).
 - key: a short snake_case key naming the attribute (e.g. "employer", "job_title", "home_city", "user_nickname", "pref:tone", or "relationship:<email>" for the user's relationship to someone). Use your best guess — it is normalized later.
-- value: the simplest correct value — a plain string for atomic facts, or a shallow object for structured ones (e.g. { "role": "co-founder" }).
+- value: the simplest correct value — a plain string, number, or boolean (e.g. "co-founder" for a relationship key).
 - verificationClass: how the claim could be confirmed — "self_evident" (needs no source, e.g. the user's own nickname/preference), "integration_checkable" (confirmable against the user's own connected accounts), "external_checkable" (needs a public/web source), or "user_only" (subjective or private; only the user can attest).
 - volatility: "stable" if it rarely changes (a name, "co-founder of"), "volatile" if it is expected to drift (a current title, a company someone currently works at).
 - attribution: who established it in THIS conversation — "user_assertion" (the user stated it), "user_correction" (the user corrected an earlier claim), "user_confirmation" (the user affirmed a claim), "user_rejection" (the user rejected a claim), or "alfred_enrichment" (Alfred inferred it, e.g. from a web lookup — not something the user attested).
@@ -129,13 +160,13 @@ function userPrompt(transcript: string): string {
 
 /** The metered cheap-model call, attributed like `extractFactsFromDocument`. */
 function defaultGenerate(args: ExtractThreadArgs): GenerateObject {
-  return async ({ system, prompt }) => {
-    const result = await meteredGenerateObject<ChatMemoryExtractionResult>(
+  return async ({ system, prompt, schema }) => {
+    const result = await meteredGenerateObject<ChatMemoryModelOutput>(
       {
         model: route("cheap").model(),
         instructions: system,
         prompt,
-        schema: chatMemoryExtractionResultSchema,
+        schema,
         temperature: 0,
         maxOutputTokens: 2_000,
         abortSignal: AbortSignal.timeout(EXTRACT_TIMEOUT_MS),
@@ -158,6 +189,32 @@ function defaultGenerate(args: ExtractThreadArgs): GenerateObject {
   };
 }
 
+/**
+ * The contract bounds, item by item. A user proposition loses its `subjectRef`, a long rationale
+ * is cut, and an item that still fails the contract (an entity with no name, an empty or long key)
+ * is dropped alone. The first {@link MAX_CHAT_PROPOSITIONS} items are kept.
+ */
+function toChatPropositions(output: ChatMemoryModelOutput): ChatProposition[] {
+  const kept: ChatProposition[] = [];
+
+  for (const { subjectRef, ...item } of output.propositions) {
+    const ref = subjectRef?.trim();
+
+    const parsed = chatPropositionSchema.safeParse({
+      ...item,
+      ...(item.subject === "entity" && ref ? { subjectRef: ref } : {}),
+      key: item.key.trim(),
+      rationale: item.rationale.trim().slice(0, MAX_CHAT_PROPOSITION_RATIONALE_LEN),
+    });
+
+    if (parsed.success) kept.push(parsed.data);
+
+    if (kept.length === MAX_CHAT_PROPOSITIONS) break;
+  }
+
+  return kept;
+}
+
 /** Propositions from a finished thread. Empty transcript returns `[]` with no model call. */
 export async function extractPropositionsFromThread(
   args: ExtractThreadArgs,
@@ -167,8 +224,13 @@ export async function extractPropositionsFromThread(
   if (transcript.trim().length === 0) return [];
 
   const generate = args.generate ?? defaultGenerate(args);
-  const result = await generate({ system: SYSTEM_PROMPT, prompt: userPrompt(transcript) });
 
-  // Re-validate: an injected generator can return anything.
-  return chatMemoryExtractionResultSchema.parse(result).propositions;
+  const result = await generate({
+    system: SYSTEM_PROMPT,
+    prompt: userPrompt(transcript),
+    schema: chatMemoryModelOutputSchema,
+  });
+
+  // Re-validate the envelope: an injected generator can return anything.
+  return toChatPropositions(chatMemoryModelOutputSchema.parse(result));
 }

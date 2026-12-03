@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { ChatMemoryExtractionResult, ChatProposition } from "@alfred/contracts";
+import type { ChatProposition } from "@alfred/contracts";
 import {
   buildThreadTranscript,
   extractPropositionsFromThread,
@@ -68,13 +68,13 @@ describe("extractPropositionsFromThread", () => {
     { role: "user", content: "No, Oliv is not ~6 people." },
   ];
 
-  const dvdResult: ChatMemoryExtractionResult = {
+  const dvdResult: Awaited<ReturnType<GenerateObject>> = {
     propositions: [
       {
         subject: "entity",
         subjectRef: "dvd",
         key: "relationship:dvd",
-        value: { role: "co-founder" },
+        value: "co-founder",
         verificationClass: "external_checkable",
         volatility: "stable",
         attribution: "user_assertion",
