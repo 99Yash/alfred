@@ -5,7 +5,7 @@ import { route, routeEffort } from "../src/provider";
 
 /** The cheap route must never buy a reasoning budget: generic `none`. */
 describe("cheap model route", () => {
-  test("selects disabled reasoning for the whole same-provider chain", () => {
+  test("selects disabled reasoning for every leg", () => {
     assert.equal(routeEffort("cheap"), "none");
   });
 
@@ -14,7 +14,7 @@ describe("cheap model route", () => {
     const second = route("cheap").model();
 
     assert.equal(first, second);
-    assert.match(first.provider, /^google(?:\.|$)/);
-    assert.equal(first.modelId, "gemini-2.5-flash-lite");
+    assert.match(first.provider, /^anthropic(?:\.|$)/);
+    assert.equal(first.modelId, "claude-haiku-5-5");
   });
 });
