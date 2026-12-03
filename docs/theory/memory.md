@@ -138,6 +138,7 @@ A statement is in words, with no fixed field for its shape. A shift-work week is
 6. **Hold the leading reading and the material alternatives** (owner, 2026-11-29). A matter can prefer the most probable reading and not wait for a question. General knowledge can shape an expected course. It is never proof of a condition, a return, or a closure.
 7. **Recurrence is not preference** (owner, 2026-11-29). Repeated flights or stays can show a pattern. A pattern is not a preference, an intention, or a move.
 8. **A missing source is a coverage fact** (owner, 2026-11-29). Alfred uses the connected evidence first. It never invents a missing observation.
+9. **Classes are an open list with a wildcard** (owner, 2026-11-30). The classes are places, people, work, possessions, weekly shape, and future dates, plus `other`. An `other` statement carries a kind name that the model writes, for example `other: subscriptions`. A class labels a statement or a matter for counting, routing, and eval. It never blocks one. Code counts the `other` kinds, and the owner promotes frequent kinds into named classes after some months of use.
 
 ### 3.4 The use rule for a concluded statement
 
@@ -458,6 +459,8 @@ Until a UI exists, a script prints the weekly report and the review sample.
 - **Parked: self-awareness.** Alfred knows its own code, its changes, and the direction of its improvement. Settle the tension with `docs/plans/runtime-capability-awareness-decision-map.md` first.
 
 ## 13. Order of work
+
+**An asked transaction proves the loop first** (owner, 2026-11-30). The first slice of the writers is one matter that the user asked Alfred to watch: a refund or an order. Later evidence joins it. A passed date or silence does not close it. Positive credit or delivery evidence closes it. A retry and a concurrent capture make one matter. A user stop fences a late run. The A56 trail is its security fixture. Item-opened matters, wide link search, and remarks come after this slice works.
 
 1. This page and ADR-0137.
 2. The `instructions` table. Move the standing instructions, and give every reader one door to them.
