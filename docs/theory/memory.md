@@ -165,12 +165,15 @@ A citation points to one item in the record or the state: a chat message, a mail
 
 **A citation to chat points to one user message in its thread.** The check reads the full thread around that message, not one quoted line. A user seldom states a fact in one complete sentence. A later message in the same thread can change the meaning, for example "no, I meant the other one". This replaces the rule of 2026-11-11, where code found the quoted words in one user message.
 
+**A chat citation also carries a short quote** (owner, 2026-12-03). The quote is an anchor, not the proof. Code finds the quote in the cited user message. The full thread still decides whether the statement is supported. The anchor catches a value that the model computed and marked as the user's words. Example: the user wrote "Friday", and the model wrote "Friday, December 4, 2026" as `user_said`.
+
 Code checks what it can check. The model judges the rest:
 
 | Check | Owner |
 | --- | --- |
 | The cited item exists and belongs to the user. | Code |
 | For "the user said it", the cited item is a user message. | Code |
+| The quote of a chat citation occurs in the cited message. A `user_said` statement holds no value that is absent from its quotes. | Code |
 | The cited item is older than the Note version that cites it. | Code |
 | The thread, read whole, supports the statement. | Model |
 
@@ -454,7 +457,6 @@ Until a UI exists, a script prints the weekly report and the review sample.
 ## 12. Not settled
 
 - **What stays open after the Sol boundaries:** a wrong statement that the checker also accepts, an item that Sol dismisses in error, a link that a split by subject cuts, the words of a security remark, and a security notice that triage did not label.
-- **A quote anchor for a chat citation.** The probe of 2026-12-03 marked a date that Sol calculated as `user_said`. The user said only "Friday". Open: does each chat citation also carry a short quote that code finds in the cited message, as an aid to the full-thread check of section 4.1?
 - **When the nightly pass runs** in relation to the morning briefing, and whether the evening briefing gets a read-only match of the lookouts.
 - **What the user sees of Notes,** and where. The P.S. and chat are the confirm surfaces now. A review section on the memory page is open.
 - **The meaning of forgetting:** removal of derived records, exclusion from future reads, or both, and over which records (consolidation.md, open on 2026-11-30).
