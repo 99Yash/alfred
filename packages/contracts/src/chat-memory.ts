@@ -52,7 +52,14 @@ export const propositionAttributionSchema = z.enum(PROPOSITION_ATTRIBUTIONS);
 
 export type PropositionAttribution = (typeof PROPOSITION_ATTRIBUTIONS)[number];
 
-/** One proposition from a finished thread (D6). Flat, not a union: `oneOf` breaks structured output. */
+/** The longest stored rationale. The extractor cuts a longer one to it. */
+export const MAX_CHAT_PROPOSITION_RATIONALE_LEN = 500;
+
+/**
+ * One proposition from a finished thread (D6). Flat, not a union: `oneOf` breaks structured output.
+ * Do not give it to a model: the extractor sends a schema without bounds and parses each item
+ * with this one after the call.
+ */
 export const chatPropositionSchema = z
   .object({
     subject: z.enum(["user", "entity"]),
@@ -66,7 +73,7 @@ export const chatPropositionSchema = z
     attribution: propositionAttributionSchema,
     confidence: confidenceSchema,
     /** Justification from the transcript, for audit. */
-    rationale: z.string().min(1).max(500),
+    rationale: z.string().min(1).max(MAX_CHAT_PROPOSITION_RATIONALE_LEN),
   })
   .superRefine((value, ctx) => {
     if (value.subject === "entity" && !value.subjectRef) {
@@ -88,11 +95,5 @@ export const chatPropositionSchema = z
 
 export type ChatProposition = z.infer<typeof chatPropositionSchema>;
 
-/** Max propositions per thread pass, a guard against a runaway model. */
+/** Max propositions per thread pass, a guard against a runaway model. The extractor keeps the first ones. */
 export const MAX_CHAT_PROPOSITIONS = 20;
-
-export const chatMemoryExtractionResultSchema = z.object({
-  propositions: z.array(chatPropositionSchema).max(MAX_CHAT_PROPOSITIONS),
-});
-
-export type ChatMemoryExtractionResult = z.infer<typeof chatMemoryExtractionResultSchema>;

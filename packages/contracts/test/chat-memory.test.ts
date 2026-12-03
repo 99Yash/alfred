@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
-  chatMemoryExtractionResultSchema,
   chatPropositionSchema,
-  MAX_CHAT_PROPOSITIONS,
   PROPOSITION_ATTRIBUTIONS,
   VERIFICATION_CLASSES,
   VOLATILITY_CLASSES,
 } from "@alfred/contracts";
-import { z } from "zod";
 
 /** The proposition shape the end-of-thread extractor emits. */
 
@@ -119,40 +116,5 @@ describe("chatPropositionSchema", () => {
         "alfred_enrichment",
       ],
     );
-  });
-});
-
-describe("chatMemoryExtractionResultSchema", () => {
-  test("accepts an empty proposition list (the common outcome)", () => {
-    assert.deepEqual(chatMemoryExtractionResultSchema.parse({ propositions: [] }), {
-      propositions: [],
-    });
-  });
-
-  test("accepts a mixed batch", () => {
-    const parsed = chatMemoryExtractionResultSchema.parse({
-      propositions: [validUserProposition, validEntityProposition],
-    });
-
-    assert.equal(parsed.propositions.length, 2);
-  });
-
-  test("rejects a batch over the cap", () => {
-    assert.throws(
-      () =>
-        chatMemoryExtractionResultSchema.parse({
-          propositions: Array.from(
-            { length: MAX_CHAT_PROPOSITIONS + 1 },
-            () => validUserProposition,
-          ),
-        }),
-      /too_big|at most|expected/i,
-    );
-  });
-
-  test("emits provider-safe JSON Schema without oneOf/not", () => {
-    const jsonSchema = JSON.stringify(z.toJSONSchema(chatMemoryExtractionResultSchema));
-    assert.equal(jsonSchema.includes('"oneOf"'), false);
-    assert.equal(jsonSchema.includes('"not"'), false);
   });
 });

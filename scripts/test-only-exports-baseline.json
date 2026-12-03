@@ -295,7 +295,6 @@
     "isBriefingContextSignalKind"
   ],
   "packages/contracts/src/chat-memory.ts": [
-    "MAX_CHAT_PROPOSITIONS",
     "PROPOSITION_ATTRIBUTIONS",
     "VERIFICATION_CLASSES",
     "VOLATILITY_CLASSES"
