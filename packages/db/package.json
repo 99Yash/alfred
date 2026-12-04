@@ -11,7 +11,6 @@
     "check-types": "tsc -b --emitDeclarationOnly && tsc -p tsconfig.test.json",
     "test": "NODE_ENV=test tsx --test --test-force-exit \"test/**/*.test.ts\"",
     "test:db": "NODE_ENV=test tsx --env-file-if-exists=../../apps/server/.env --test --test-force-exit \"test/**/*.test.ts\"",
-    "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "dev": "drizzle-kit studio",
     "db:generate": "drizzle-kit generate",

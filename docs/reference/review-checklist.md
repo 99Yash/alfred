@@ -55,7 +55,7 @@ Each rule has the rule and the reason. Its smell file has a Bad and a Good examp
   Why: a token held across a long batch expires during the batch. Example: `gmailMailbox`, #1343.
 - **Map every provider status in a closed table. Make an unknown status a fault, not a default.** [Smell](./smells/closed-provider-status-map.md).
   Why: an unknown state that reads as `absent` counts toward a demotion. Example: `VERDICT_BY_VERCEL_STATE`, #1364.
-- **Give a new endpoint the auth and rate limit of its group.** Run `db:generate` then `db:migrate`, never `db:push`. [Smell](./smells/endpoint-auth-and-migrations.md).
+- **Give a new endpoint the auth and rate limit of its group.** Run `db:generate` then `db:migrate`, never `drizzle-kit push`. [Smell](./smells/endpoint-auth-and-migrations.md).
   Why: an uncovered route is open.
 - **Give every external call that is not a model call a deadline and the signal of its caller.** Cancel the siblings of a `Promise.all` when one fails. A model call through the AI SDK is gated by `alfred/ai-call-needs-abort-signal` ([external-call-timeout-and-abort](./smells/external-call-timeout-and-abort.md)). [Smell](./smells/external-call-deadline-and-sibling-cancel.md).
   Why: a call with no deadline holds a worker until the peer closes the socket, and a loser of a `Promise.all` keeps a billable call open. Example: #1086.

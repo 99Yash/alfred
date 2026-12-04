@@ -1,7 +1,10 @@
+import { existsSync } from "node:fs";
+
 import { defineConfig } from "tsdown";
 
-export default defineConfig({
-  // Script entries run on prod via `railway ssh -s server`. The image has no tsx, so bundle them.
+// Script entries run on prod via `railway ssh -s server`. The image has no tsx, so bundle them.
+// knip reads the `entry` property of an object literal, so keep the list in one.
+const bundle = {
   entry: [
     "./src/index.ts",
     // The PDF extractor runs the native parser in this child process, so it can kill it.
@@ -9,33 +12,24 @@ export default defineConfig({
     // Separate, so `start` can preload it with `--import`. Sentry.init() must run before other libs load.
     "./src/instrument.ts",
     "./src/scripts/ops/trigger-cold-start-committed.ts",
-    "./src/scripts/backfills/backfill-team-graph-committed.ts",
-    "./src/scripts/backfills/backfill-retire-self-mail-committed.ts",
-    "./src/scripts/backfills/backfill-retire-self-mail-aliases-committed.ts",
-    "./src/scripts/backfills/backfill-label-self-mail-committed.ts",
-    "./src/scripts/backfills/backfill-gmail-sent-committed.ts",
-    "./src/scripts/backfills/backfill-gmail-observations-committed.ts",
-    "./src/scripts/backfills/project-user-model-gmail-shadow-committed.ts",
-    "./src/scripts/backfills/backfill-object-state-github-committed.ts",
-    "./src/scripts/backfills/backfill-triage-committed.ts",
     "./src/scripts/dry-runs/dry-run-triage-recategorize-committed.ts",
     "./src/scripts/dry-runs/dry-run-reply-reeval-reconcile.ts",
-    "./src/scripts/repairs/repair-sent-mislabeled-triage-committed.ts",
-    // Needs prod Redis. Its read-only sibling `dry-runs/triage-classification-watch.ts` has no
-    // entry on purpose: it runs locally over the Railway tunnel.
-    "./src/scripts/repairs/repair-triage-sender-miss-committed.ts",
-    "./src/scripts/backfills/backfill-purge-document-facts-committed.ts",
-    "./src/scripts/backfills/backfill-purge-relationship-junk-committed.ts",
-    "./src/scripts/backfills/backfill-purge-graph-junk-committed.ts",
-    "./src/scripts/backfills/backfill-org-affiliation-committed.ts",
-    "./src/scripts/backfills/backfill-chat-compaction-committed.ts",
-    "./src/scripts/backfills/backfill-widen-standing-instructions-committed.ts",
-    "./src/scripts/backfills/migrate-standing-instructions-v2-committed.ts",
     "./src/scripts/probes/probe-chat-ttft.ts",
     // Code Mode substrate smoke (ADR-0087/ADR-0124 open verification): no DB, no
     // network; safe to run through `railway ssh` on the deployed image.
     "./src/scripts/probes/probe-code-mode-sandbox.ts",
   ],
+};
+
+// tsdown treats each entry as a glob, so an entry with no file builds nothing and exits 0.
+const missing = bundle.entry.filter((path) => !existsSync(new URL(path, import.meta.url)));
+
+if (missing.length > 0) {
+  throw new Error(`tsdown entries name no file: ${missing.join(", ")}`);
+}
+
+export default defineConfig({
+  ...bundle,
   format: "esm",
   outDir: "./dist",
   clean: true,
