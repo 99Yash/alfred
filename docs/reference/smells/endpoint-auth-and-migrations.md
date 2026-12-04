@@ -7,7 +7,7 @@ rung: none
 
 # Give a new endpoint the auth and rate limit of its group.
 
-Run `db:generate` then `db:migrate`, never `db:push`.
+Run `db:generate` then `db:migrate`, never `drizzle-kit push`.
 
 Why: an uncovered route is open.
 
@@ -19,7 +19,7 @@ export const notesRoutes = new Elysia({ prefix: "/api" }).get(
   async ({ query }) => await listNotes({ userId: query.userId }),
 );
 
-// Then: pnpm --filter @alfred/db db:push
+// Then: pnpm --filter @alfred/db exec drizzle-kit push
 ```
 
 ## Good
@@ -37,6 +37,6 @@ const ownerNotesRoutes = new Elysia({ prefix: "/api", normalize: "typebox" })
 
 ## Mechanism
 
-Each needs knowledge of intent that the code does not state. `db:push` is a command that someone runs, not a fact in the source.
+Each needs knowledge of intent that the code does not state. `drizzle-kit push` is a command that someone runs, not a fact in the source.
 
 ## Hits

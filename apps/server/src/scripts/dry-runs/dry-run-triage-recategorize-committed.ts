@@ -223,8 +223,7 @@ async function reportUncoveredThreads(previewed: Set<string>): Promise<void> {
           : !row.documentId
             ? `the row names no document_id`
             : `it was selected, then dropped inside the classify loop — either ` +
-              `loadTriageContext found no live document behind document_id (a purge, which ` +
-              `../repairs/repair-triage-sender-miss-committed.ts names loudly), or classifyEmail ` +
+              `loadTriageContext found no live document behind document_id (a purge), or classifyEmail ` +
               `threw. Neither drop prints a thread id; only the aggregate 'scored N, skipped M' ` +
               `line for ${row.email} above counts it`;
 

@@ -41,10 +41,6 @@ const ALLOWED = new Map([
     "README.md:`apps/web/.env`",
     "env file created at boot, gitignored by design; the committed template is root `.env.example`",
   ],
-  // The prod bundle path was a build artifact (tsc emitted it), not a tracked
-  // source path. The backfill scripts left the tracked tree on 2026-11-17
-  // (superseded-code ledger), and the doc line that named this artifact went
-  // with them.
 ]);
 
 // A check that cannot see a rotted locator passes a clean tree exactly like a
