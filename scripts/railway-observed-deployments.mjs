@@ -171,8 +171,14 @@ const graphql = async (token, query, variables) => {
     return { failure: `the Railway GraphQL read failed: ${errorText(error)}` };
   }
 
+  // Railway answers a query that does not validate with HTTP 400 and the
+  // reason in the body, so the bounded body rides along with the status.
   if (!response.ok) {
-    return { failure: `Railway GraphQL answered HTTP ${response.status}` };
+    const body = await response
+      .text()
+      .catch((error) => `the body did not read: ${errorText(error)}`);
+
+    return { failure: `Railway GraphQL answered HTTP ${response.status}: ${bound(body)}` };
   }
 
   /** @type {unknown} */
@@ -238,13 +244,20 @@ const SERVICE_PAGE_QUERY = /* GraphQL */ `
   }
 `;
 
+// `deployments` is a connection (`QueryDeploymentsConnection`): the fields sit on
+// `edges.node`. The match filters by `serviceId`, so the node selects it.
 const DEPLOY_MESSAGES_QUERY = /* GraphQL */ `
   query DeployMessages($input: DeploymentListInput!) {
     deployments(input: $input, first: ${MAX_MATCH_DEPLOYMENTS}) {
-      id
-      status
-      createdAt
-      meta
+      edges {
+        node {
+          id
+          serviceId
+          status
+          createdAt
+          meta
+        }
+      }
     }
   }
 `;
@@ -390,16 +403,24 @@ const listDeployments = async (token) => {
 
   if ("failure" in result) return result;
 
-  if (!isObjectRecord(result.success.data) || !Array.isArray(result.success.data.deployments)) {
+  const connection = isObjectRecord(result.success.data)
+    ? result.success.data.deployments
+    : undefined;
+
+  const edges = isObjectRecord(connection) ? connection.edges : undefined;
+
+  if (!Array.isArray(edges)) {
     return {
       failure:
         result.success.messages.length > 0
           ? `Railway GraphQL returned errors: ${result.success.messages.join("; ")}`
-          : "the deployments list is missing from the response",
+          : "the deployments connection is missing from the response",
     };
   }
 
-  const deployments = result.success.data.deployments.filter(isObjectRecord);
+  const deployments = edges
+    .map((edge) => (isObjectRecord(edge) ? edge.node : undefined))
+    .filter(isObjectRecord);
 
   return { success: deployments };
 };

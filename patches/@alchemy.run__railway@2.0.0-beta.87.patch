@@ -1,11 +1,42 @@
 diff --git a/lib/ServiceProvider.js b/lib/ServiceProvider.js
-index ef7fafd01ac770f5c7369b32888f620df9417cd7..ffd9e887554b63cb215a5010721c96fccb4d85fa 100644
+index ef7fafd01ac770f5c7369b32888f620df9417cd7..2ecfe62922fd44a5c97150649a502d8a3ee7923a 100644
 --- a/lib/ServiceProvider.js
 +++ b/lib/ServiceProvider.js
-@@ -113,6 +113,20 @@ const sameImage = (observed, desired) => {
+@@ -36,7 +36,11 @@ const instanceFields = (instance) => ({
+     region: instance.region,
+     sleepApplication: instance.sleepApplication,
+     latestDeployment: instance.latestDeployment.pipe(Query.map((deployment) => ({ id: deployment.id, status: deployment.status }))),
+-    activeDeployments: instance.activeDeployments.pipe(Query.map((deployment) => ({ id: deployment.id, status: deployment.status }))),
++    activeDeployments: instance.activeDeployments.pipe(Query.map((deployment) => ({
++        id: deployment.id,
++        status: deployment.status,
++        meta: deployment.meta,
++    }))),
+     buildCommand: instance.buildCommand,
+     builder: instance.builder,
+     cronSchedule: instance.cronSchedule,
+@@ -113,6 +117,38 @@ const sameImage = (observed, desired) => {
  };
  const deployReady = (status) => status === "SUCCESS" || status === "SLEEPING";
  const deployFailed = (status) => status === "FAILED" || status === "CRASHED" || status === "REMOVED";
++// Railway marks an upload SKIPPED when no watched file changed ("No changes to
++// watched files"). With `watchPatterns: ["**"]` that is an upload whose files
++// equal the previous upload's, such as a commit that changed only a path the
++// context filter drops. The skipped deployment never runs and is not pending:
++// the release is in place only when an active, ready deployment was built from
++// the same code hash, which its deploy message (`alchemy <id> <codeHash>
++// <attempt>`, kept as `meta.cliMessage`) carries. Without that proof the skip
++// fails the deploy at once.
++const deploySkipped = (status) => status === "SKIPPED";
++const deployMessageHash = (meta) => {
++    if (meta === null || typeof meta !== "object")
++        return undefined;
++    const message = meta.cliMessage;
++    if (typeof message !== "string")
++        return undefined;
++    const [tool, , hash] = message.split(" ");
++    return tool === "alchemy" ? hash : undefined;
++};
 +// The unique id of one deploy submission, appended to the /up deploy message.
 +// Railway keeps the message as the deployment's `meta.cliMessage`, so the
 +// deploy workflow's report can match a submission to the deployment that
@@ -23,7 +54,7 @@ index ef7fafd01ac770f5c7369b32888f620df9417cd7..ffd9e887554b63cb215a5010721c96fc
  const undef = (value) => value == null ? undefined : value;
  const sameWatchPatterns = (observed, desired) => desired === undefined || deepEqual([...(observed ?? [])], [...desired]);
  const samePreDeployCommand = (observed, desired) => desired === undefined ||
-@@ -306,10 +320,10 @@ const waitForDeployment = (environmentId, serviceId) => Effect.gen(function* ()
+@@ -306,10 +342,10 @@ const waitForDeployment = (environmentId, serviceId) => Effect.gen(function* ()
      return yield* new ServiceDeployPending({ serviceId, status: status ?? "pending" });
  }).pipe(Effect.retry({
      while: (e) => e._tag === "Railway.ServiceDeployPending",
@@ -36,7 +67,40 @@ index ef7fafd01ac770f5c7369b32888f620df9417cd7..ffd9e887554b63cb215a5010721c96fc
      orElse: () => Effect.fail(new ServiceDeployPending({ serviceId, status: "pending" })),
  }));
  const asDeployRef = (row) => row === undefined ? undefined : { id: row.id, status: row.status ?? undefined };
-@@ -355,13 +369,13 @@ const waitForDeploymentById = (input) => Effect.gen(function* () {
+@@ -323,6 +359,22 @@ const listUploadedDeployment = (input) => Query.items(Railway.deployments({
+     first: 10,
+     input: { serviceId: input.serviceId, environmentId: input.environmentId },
+ }).pipe(Query.map((deployment) => ({ id: deployment.id, status: deployment.status })))).pipe(Stream.filter((row) => row.id === input.deploymentId), Stream.take(1), Stream.runCollect, Effect.map((chunk) => Array.from(chunk)[0]), Effect.timeoutOrElse({ duration: "8 seconds", orElse: () => Effect.undefined }), Effect.catchTag("RailwayNotFound", () => Effect.undefined));
++// The outcome of a SKIPPED upload: the instance when an active, ready
++// deployment serves the uploaded code hash, else a failed deploy.
++const skippedOutcome = (input, instance, deploymentId) => {
++    const serving = (instance?.activeDeployments ?? []).find((deployment) => deployReady(deployment.status ?? undefined) &&
++        input.codeHash.length > 0 &&
++        deployMessageHash(deployment.meta) === input.codeHash);
++    return instance !== undefined && serving !== undefined
++        ? Effect.succeed(instance)
++        : Effect.fail(new ServiceDeployFailed({
++            serviceId: input.serviceId,
++            status: "SKIPPED",
++            deploymentId,
++            logs: `Railway skipped the upload (no changes to watched files), and no active ` +
++                `deployment carries code hash ${input.codeHash}, so the uploaded code does not serve`,
++        }));
++};
+ const waitForDeploymentById = (input) => Effect.gen(function* () {
+     // Poll the instance, not `deployment(id)`. Distilled's deployment
+     // query is a huge nested selection that 404s/times out for /up ids;
+@@ -346,6 +398,9 @@ const waitForDeploymentById = (input) => Effect.gen(function* () {
+             logs,
+         });
+     }
++    if (deploySkipped(status)) {
++        return yield* skippedOutcome(input, instance, match.id);
++    }
+     if (instance !== undefined && deployReady(status)) {
+         return instance;
+     }
+@@ -355,13 +410,13 @@ const waitForDeploymentById = (input) => Effect.gen(function* () {
      });
  }).pipe(Effect.retry({
      while: (e) => e._tag === "Railway.ServiceDeployPending",
@@ -52,7 +116,17 @@ index ef7fafd01ac770f5c7369b32888f620df9417cd7..ffd9e887554b63cb215a5010721c96fc
      orElse: () => Effect.fail(new ServiceDeployPending({ serviceId: input.serviceId, status: "pending" })),
  }), Effect.catchTag("Railway.ServiceDeployPending", (pending) => Effect.gen(function* () {
      const instance = yield* getInstance(input.environmentId, input.serviceId);
-@@ -918,13 +932,14 @@ export const ServiceProvider = () => Provider.effect(Service, Effect.gen(functio
+@@ -377,6 +432,9 @@ Effect.timeoutOrElse({
+             logs,
+         });
+     }
++    if (match !== undefined && deploySkipped(status)) {
++        return yield* skippedOutcome(input, instance, match.id);
++    }
+     if (instance !== undefined && deployReady(status)) {
+         return instance;
+     }
+@@ -918,13 +976,14 @@ export const ServiceProvider = () => Provider.effect(Service, Effect.gen(functio
                          : yield* new ServiceSourceInvalid({
                              message: "Railway.Service upload source was not prepared",
                          });
@@ -69,6 +143,14 @@ index ef7fafd01ac770f5c7369b32888f620df9417cd7..ffd9e887554b63cb215a5010721c96fc
                  });
                  yield* note(`Queued Railway build ${uploaded.deploymentId}`);
                  instance =
+@@ -932,6 +991,7 @@ export const ServiceProvider = () => Provider.effect(Service, Effect.gen(functio
+                         deploymentId: uploaded.deploymentId,
+                         serviceId: current.id,
+                         environmentId,
++                        codeHash,
+                     })) ?? instance;
+             }
+             else if (!uploadSource && (needsDeploy || instance?.latestDeployment == null)) {
 diff --git a/lib/Up.js b/lib/Up.js
 index f924409eb52774bd3ac5bc789f6080eb0435a0d9..0709be9e7d2acbc809d7fa40e972d28743a2c66e 100644
 --- a/lib/Up.js
@@ -362,13 +444,46 @@ index 24403a5bd306abf1f277c5cbd59942e227101db3..04babeaefade5eefc0423fde74cda3c2
      let copiedEntries = 0;
      for (const entry of entries) {
 diff --git a/src/ServiceProvider.ts b/src/ServiceProvider.ts
-index 5cea38a43d4352cb8085f8ee51fa04f309a35c92..4ec34a0c648bba7759496d5ef2ecb4591bc25fd0 100644
+index 5cea38a43d4352cb8085f8ee51fa04f309a35c92..bee24ec07669354e7e4dafc02bb540d010055049 100644
 --- a/src/ServiceProvider.ts
 +++ b/src/ServiceProvider.ts
-@@ -213,6 +213,23 @@ const deployReady = (status: string | undefined) => status === "SUCCESS" || stat
+@@ -73,7 +73,11 @@ const instanceFields = <E>(instance: Query<RailwayServiceInstance, E>) => ({
+     Query.map((deployment) => ({ id: deployment.id, status: deployment.status })),
+   ),
+   activeDeployments: instance.activeDeployments.pipe(
+-    Query.map((deployment) => ({ id: deployment.id, status: deployment.status })),
++    Query.map((deployment) => ({
++      id: deployment.id,
++      status: deployment.status,
++      meta: deployment.meta,
++    })),
+   ),
+   buildCommand: instance.buildCommand,
+   builder: instance.builder,
+@@ -212,6 +216,42 @@ const deployReady = (status: string | undefined) => status === "SUCCESS" || stat
+ 
  const deployFailed = (status: string | undefined) =>
    status === "FAILED" || status === "CRASHED" || status === "REMOVED";
- 
++/**
++ * Railway marks an upload SKIPPED when no watched file changed ("No changes to
++ * watched files"). With `watchPatterns: ["**"]` that is an upload whose files
++ * equal the previous upload's, such as a commit that changed only a path the
++ * context filter drops. The skipped deployment never runs and is not pending:
++ * the release is in place only when an active, ready deployment was built from
++ * the same code hash, which its deploy message (`alchemy <id> <codeHash>
++ * <attempt>`, kept as `meta.cliMessage`) carries. Without that proof the skip
++ * fails the deploy at once.
++ */
++const deploySkipped = (status: string | undefined) => status === "SKIPPED";
++
++const deployMessageHash = (meta: unknown): string | undefined => {
++  if (meta === null || typeof meta !== "object") return undefined;
++  const message = (meta as { cliMessage?: unknown }).cliMessage;
++  if (typeof message !== "string") return undefined;
++  const [tool, , hash] = message.split(" ");
++  return tool === "alchemy" ? hash : undefined;
++};
++
 +/**
 + * The unique id of one deploy submission, appended to the /up deploy message.
 + * Railway keeps the message as the deployment's `meta.cliMessage`, so the
@@ -385,11 +500,10 @@ index 5cea38a43d4352cb8085f8ee51fa04f309a35c92..4ec34a0c648bba7759496d5ef2ecb459
 +    ? `run-${run}-${attempt}`
 +    : `local-${Date.now().toString(36)}`;
 +};
-+
+ 
  const undef = <T>(value: T | null | undefined): T | undefined =>
    value == null ? undefined : value;
- 
-@@ -553,11 +570,11 @@ const waitForDeployment = (environmentId: string, serviceId: string) =>
+@@ -553,11 +593,11 @@ const waitForDeployment = (environmentId: string, serviceId: string) =>
    }).pipe(
      Effect.retry({
        while: (e) => e._tag === "Railway.ServiceDeployPending",
@@ -403,7 +517,58 @@ index 5cea38a43d4352cb8085f8ee51fa04f309a35c92..4ec34a0c648bba7759496d5ef2ecb459
        orElse: () => Effect.fail(new ServiceDeployPending({ serviceId, status: "pending" })),
      }),
    );
-@@ -638,13 +655,13 @@ const waitForDeploymentById = (input: {
+@@ -599,10 +639,40 @@ const listUploadedDeployment = (input: {
+     Effect.catchTag("RailwayNotFound", () => Effect.undefined),
+   );
+ 
++/**
++ * The outcome of a SKIPPED upload: the instance when an active, ready
++ * deployment serves the uploaded code hash, else a failed deploy.
++ */
++const skippedOutcome = (
++  input: { serviceId: string; codeHash: string },
++  instance: ServiceInstanceResponse | undefined,
++  deploymentId: string,
++) => {
++  const serving = (instance?.activeDeployments ?? []).find(
++    (deployment) =>
++      deployReady(deployment.status ?? undefined) &&
++      input.codeHash.length > 0 &&
++      deployMessageHash(deployment.meta) === input.codeHash,
++  );
++  return instance !== undefined && serving !== undefined
++    ? Effect.succeed(instance)
++    : Effect.fail(
++        new ServiceDeployFailed({
++          serviceId: input.serviceId,
++          status: "SKIPPED",
++          deploymentId,
++          logs:
++            `Railway skipped the upload (no changes to watched files), and no active ` +
++            `deployment carries code hash ${input.codeHash}, so the uploaded code does not serve`,
++        }),
++      );
++};
++
+ const waitForDeploymentById = (input: {
+   deploymentId: string;
+   serviceId: string;
+   environmentId: string;
++  codeHash: string;
+ }) =>
+   Effect.gen(function* () {
+     // Poll the instance, not `deployment(id)`. Distilled's deployment
+@@ -628,6 +698,9 @@ const waitForDeploymentById = (input: {
+         logs,
+       });
+     }
++    if (deploySkipped(status)) {
++      return yield* skippedOutcome(input, instance, match.id);
++    }
+     if (instance !== undefined && deployReady(status)) {
+       return instance;
+     }
+@@ -638,13 +711,13 @@ const waitForDeploymentById = (input: {
    }).pipe(
      Effect.retry({
        while: (e) => e._tag === "Railway.ServiceDeployPending",
@@ -419,7 +584,17 @@ index 5cea38a43d4352cb8085f8ee51fa04f309a35c92..4ec34a0c648bba7759496d5ef2ecb459
        orElse: () =>
          Effect.fail(new ServiceDeployPending({ serviceId: input.serviceId, status: "pending" })),
      }),
-@@ -1341,13 +1358,14 @@ export const ServiceProvider = () =>
+@@ -664,6 +737,9 @@ const waitForDeploymentById = (input: {
+             logs,
+           });
+         }
++        if (match !== undefined && deploySkipped(status)) {
++          return yield* skippedOutcome(input, instance, match.id);
++        }
+         if (instance !== undefined && deployReady(status)) {
+           return instance;
+         }
+@@ -1341,13 +1417,14 @@ export const ServiceProvider = () =>
                    : yield* new ServiceSourceInvalid({
                        message: "Railway.Service upload source was not prepared",
                      });
@@ -436,6 +611,14 @@ index 5cea38a43d4352cb8085f8ee51fa04f309a35c92..4ec34a0c648bba7759496d5ef2ecb459
              });
              yield* note(`Queued Railway build ${uploaded.deploymentId}`);
              instance =
+@@ -1355,6 +1432,7 @@ export const ServiceProvider = () =>
+                 deploymentId: uploaded.deploymentId,
+                 serviceId: current.id,
+                 environmentId,
++                codeHash,
+               })) ?? instance;
+           } else if (!uploadSource && (needsDeploy || instance?.latestDeployment == null)) {
+             yield* serviceInstanceDeploy(environmentId, current.id).pipe(
 diff --git a/src/Up.ts b/src/Up.ts
 index 00a73a6ea1bb00b44580bfdf5f0c7838fb006be1..42c3c814d57ea2027cb3a83a7cc742aedba7b484 100644
 --- a/src/Up.ts

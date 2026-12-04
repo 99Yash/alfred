@@ -1,4 +1,9 @@
-import { isNonBlankString, mapConcurrent, type PlaceArea } from "@alfred/contracts";
+import {
+  isNonBlankString,
+  mapConcurrent,
+  normalizeMimeType,
+  type PlaceArea,
+} from "@alfred/contracts";
 import { logger } from "@alfred/logging";
 import { XMLParser } from "fast-xml-parser";
 import { z } from "zod";
@@ -24,6 +29,13 @@ const SACHET_RSS = "https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.
 
 /** The CAP files come only from this path. A link elsewhere is not read. */
 const SACHET_CAP_PREFIX = "https://sachet.ndma.gov.in/cap_public_website/FetchXMLFile?";
+
+/**
+ * One CAP link on the HTML page that the RSS URL serves since 2026-12-03. The pattern is
+ * `SACHET_CAP_PREFIX` and one numeric identifier, so the read takes no other part of the page.
+ */
+const SACHET_CAP_LINK =
+  /https:\/\/sachet\.ndma\.gov\.in\/cap_public_website\/FetchXMLFile\?identifier=\d+/g;
 
 /** Parallel CAP reads, so 100 reads take seconds and do not load the government server. */
 const CAP_CONCURRENCY = 6;
@@ -236,7 +248,7 @@ export async function readSachet(args: {
   signal: AbortSignal;
 }): Promise<FeedRead> {
   const res = await fetchFeed(new URL(SACHET_RSS), "ndma_sachet", args.signal);
-  const items = rssSchema.parse(xml.parse(await res.text())).rss.channel.item;
+  const items = feedItems(res.headers.get("content-type"), await res.text());
   const alerts: { readonly item: RssItem; readonly alert: CapAlert }[] = [];
   let unread = 0;
   let stopped = 0;
@@ -334,6 +346,33 @@ export async function readSachet(args: {
   }
 
   return { found, unread, total: items.length };
+}
+
+/**
+ * The items of the feed body. Since 2026-12-03 the RSS URL (and each state's RSS URL) serves an
+ * HTML page with `text/html`, and the page lists the same CAP links. The CAP file stays the parsed
+ * contract, so from an HTML page the read takes only the CAP links (owner decision, 2026-12-04).
+ * An item from the page has no `author`, so the issuer comes from the CAP file. Any other body is
+ * RSS, and a body that is not RSS throws. A page with no CAP link throws too: it shows no alert,
+ * and an empty read would say that no alert is in force.
+ */
+function feedItems(contentType: string | null, body: string): RssItem[] {
+  if (normalizeMimeType(contentType) !== "text/html") {
+    return rssSchema.parse(xml.parse(body)).rss.channel.item;
+  }
+
+  const links = [...new Set(body.match(SACHET_CAP_LINK))];
+
+  if (links.length === 0) {
+    throw new Error("Sachet feed URL served an HTML page with no CAP link");
+  }
+
+  logger.warn(
+    { links: links.length },
+    "[briefing.official-warnings] Sachet feed URL served HTML, not RSS; read the CAP links on the page",
+  );
+
+  return links.map((link) => ({ link, guid: link }));
 }
 
 /** One CAP file. A request that fails (a status that is not 2xx, a timeout, an abort) throws. */
