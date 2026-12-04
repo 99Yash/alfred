@@ -77,7 +77,7 @@ export const REGISTRY_UNION = String.raw`(?:(?:\w*Integration|LiveProvider|Plann
  * Production web code that the design-token gates scan. The landing page, the
  * public legal pages that share its background, the styleguide and the
  * components only it renders, and `ui/legacy` keep the older dimension grammar
- * on purpose (components/ui/legacy/README.md).
+ * on purpose. The `ui-legacy-import` row keeps production code out of `ui/legacy`.
  */
 const WEB_APP_TOKEN_PATHS =
   /^apps\/web\/src\/(?!components\/landing\/|components\/ui\/legacy\/|components\/legal\/|routes\/-styleguide\/|routes\/-preview-landing\/|routes\/-legal\/|components\/(?:dimension-chat-thread|dimension-composer-shell|quick-access-rail|ui\/frost-panel|ui\/tabs|ui\/command-palette|ui\/icon-button|ui\/status-dot)\.tsx$)/;
@@ -1073,6 +1073,47 @@ export const RULES = [
     severity: "gate",
     owners: ["packages/contracts/src/index.ts", "packages/db/src/schemas.ts"],
     fix: 'Name each re-export: `export { a, type B } from "./x"`, with only the names that importers read through this barrel. Only the two package root barrels (packages/contracts/src/index.ts, packages/db/src/schemas.ts) may use `export *`.',
+  },
+  {
+    id: "ai-sdk-call-outside-ai-package",
+    // A value import of a model-call function from `ai`. `@alfred/ai` owns the
+    // call: its metered wrappers add the route, the cost row, and the fallback
+    // leg. A direct call has none of the three. A type import stays legal.
+    // The formatter splits a long import over lines, so this is a chain row.
+    re: /import\s*\{(?:(?!\}|\btype\s+(?:generateText|streamText|generateObject|streamObject|embed|embedMany)\b)[^}])*?(?<![\w$]|type\s)\b(?:generateText|streamText|generateObject|streamObject|embed|embedMany)\b[^}]*\}\s*from\s*["']ai["']/,
+    scope: "chain",
+    paths: /^(?:apps|packages)\/(?!ai\/)[^/]+\/src\/(?!scripts\/)/,
+    severity: "gate",
+    fix: "Call the metered wrapper from @alfred/ai (meteredGenerateText, meteredStreamText, meteredGenerateObject, or the embedding helper). Only packages/ai/src calls the `ai` package's model functions.",
+  },
+  {
+    id: "raw-get-session",
+    // `auth().api.getSession(...)` outside the request cache. Each direct call
+    // is one more session query for the same request.
+    re: /\.api\.getSession\(/,
+    severity: "gate",
+    owners: ["packages/http/src/middleware/session-cache.ts"],
+    fix: "Call getSessionCached(request) from packages/http/src/middleware/session-cache.ts. It reads the session one time for each request.",
+  },
+  {
+    id: "raw-local-storage",
+    // `localStorage` read or written outside the typed store. A raw key has no
+    // schema, no default, and no guard for a browser that blocks storage.
+    re: /\blocalStorage\s*(?:\??\.\s*(?:getItem|setItem|removeItem|clear|key|length)\b|\[)/,
+    paths: /^apps\/web\/src\//,
+    severity: "gate",
+    owners: ["apps/web/src/lib/storage/storage.ts"],
+    fix: "Add the key and its schema to apps/web/src/lib/storage/storage-schemas.ts, and read or write it through ~/lib/storage/storage.",
+  },
+  {
+    id: "ui-legacy-import",
+    // An import of a `ui/legacy` primitive from production web code. The legacy
+    // primitives stay only for the error boundary and the styleguide's "before" column.
+    re: /\bfrom\s+["'][^"']*\/ui\/legacy\//,
+    paths: /^apps\/web\/src\/(?!components\/ui\/legacy\/|routes\/-styleguide\/)/,
+    severity: "gate",
+    owners: ["apps/web/src/components/error-boundary.tsx"],
+    fix: "Import the primitive from ~/components/ui (v2). components/ui/legacy is for the error boundary and the styleguide only.",
   },
 ];
 

@@ -27,7 +27,6 @@
 
 - Treat URL params, storage, SSE messages, preview JSON, and provider metadata as untrusted. Parse with the owning browser-safe schema or contracts guard before reading fields.
 - Do not add local record or JSON parsing helpers when `@alfred/contracts` owns the boundary behavior.
-- Do not call `window.localStorage` outside `apps/web/src/lib/storage/storage.ts`.
 - Static localStorage keys must be registered in `apps/web/src/lib/storage/storage-schemas.ts` and read/written via `getLocalStorageItem`, `setLocalStorageItem`, or `subscribeToStorage`.
 - Dynamic or per-entity localStorage keys may use `safeGet`, `safeSet`, and `safeRemove` directly; keep their parsing at the owning feature boundary.
 - Prefer existing Replicache and storage abstractions over direct IndexedDB access. Wrap repeated use of other browser storage APIs rather than scattering calls.

@@ -1137,6 +1137,32 @@ switch (resultCategory) {
     caught: false,
     code: `  const d = withDefaults(DEFAULT_DEPS, deps);`,
   },
+  {
+    name: "ai-sdk-call-outside-ai-package — a package calls generateText from the SDK",
+    caught: true,
+    rule: "ai-sdk-call-outside-ai-package",
+    code: `import { generateText } from "ai";`,
+    file: "packages/assistant/src/chat/chat-turn.ts",
+  },
+  {
+    name: "ai-sdk-call-outside-ai-package — a formatted multi-line import with a type beside the call",
+    caught: true,
+    rule: "ai-sdk-call-outside-ai-package",
+    code: `import {\n  type ModelMessage,\n  streamText,\n} from "ai";`,
+    file: "apps/server/src/routes/chat.ts",
+  },
+  {
+    name: "ai-sdk-call-outside-ai-package — a type import is not a call",
+    caught: false,
+    code: `import { type ModelMessage, type ToolSet } from "ai";`,
+    file: "packages/assistant/src/chat/chat-turn.ts",
+  },
+  {
+    name: "ai-sdk-call-outside-ai-package — the owning package may call the SDK",
+    caught: false,
+    code: `import { generateText } from "ai";`,
+    file: "packages/ai/src/metering/wrappers.ts",
+  },
 ];
 
 // Line-scope fixtures. `boot-error-plain-extends` is a per-line rule, so it is
@@ -2083,6 +2109,43 @@ export { collectColdStartSignals, resolveIdentity } from "./cold-start";`,
     caught: false,
     file: "packages/integrations/src/index.ts",
     code: `export * as google from "./google/index";`,
+  },
+  {
+    name: "raw-get-session — a route reads the session with no cache",
+    caught: true,
+    rule: "raw-get-session",
+    code: `  const session = await auth().api.getSession({ headers: request.headers });`,
+  },
+  {
+    name: "raw-get-session — the cached reader is the way in",
+    caught: false,
+    code: `  const session = await getSessionCached(request);`,
+  },
+  {
+    name: "raw-local-storage — a hook reads a raw key",
+    caught: true,
+    rule: "raw-local-storage",
+    code: `  const tier = window.localStorage.getItem("alfred.chat.tier");`,
+    file: WEB_APP_FILE,
+  },
+  {
+    name: "raw-local-storage — the typed store is the way in",
+    caught: false,
+    code: `  const tier = storage.get("alfred.chat.tier");`,
+    file: WEB_APP_FILE,
+  },
+  {
+    name: "ui-legacy-import — a production component imports a legacy primitive",
+    caught: true,
+    rule: "ui-legacy-import",
+    code: `import { LegacyButton } from "~/components/ui/legacy/button";`,
+    file: WEB_APP_FILE,
+  },
+  {
+    name: "ui-legacy-import — the styleguide shows the legacy primitives",
+    caught: false,
+    code: `import { LegacyButton } from "~/components/ui/legacy/button";`,
+    file: "apps/web/src/routes/-styleguide/styleguide-page.tsx",
   },
 ];
 
