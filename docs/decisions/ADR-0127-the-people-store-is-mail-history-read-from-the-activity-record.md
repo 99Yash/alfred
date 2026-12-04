@@ -1,3 +1,7 @@
+---
+status: accepted
+supersedes: ADR-0059
+---
 # ADR-0127 — The people store is mail history, read from the activity record; the versioned projection and the old graph go
 
 **Status.** Accepted; not built. Decided with the owner on 2026-11-16 (grilling session). Supersedes the projection part of ADR-0067 (`entity_profiles`, `entity_edges`, `entity_co_occurrence`, the run machinery, and significance components), ADR-0057 (the significance score), ADR-0059 (the sender relationship line), and ADR-0051 section 4 (the known-contact flag). Keeps ADR-0067's observation log and its stable `entity_nodes` and `entity_identities`. Agrees with [context-graph.md](../theory/context-graph.md) (a thing is one `entity_nodes` row) and [stores.md](../theory/stores.md) (one copy, derived data that a rule change can rebuild).

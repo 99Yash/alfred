@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0114 — Effect runs the MCP connection lifecycle, and nothing else (ACCEPTED — 2026-10-25)
 
 **Problem.** `McpConnectionManager` (`packages/assistant/src/connections/mcp/manager.ts`) keeps one live MCP client for each connection. It starts the client, publishes its catalog, refreshes the catalog when the server says the tool list changed, and closes the client on a disconnect, a removal, a credential change, a failure, or a shutdown. Before this ADR, it did this with `async`/`await` and a hand-built state machine: a `phase` field, a `#catalogRefreshes` map, an `initializing` flag, and 26 checks that the generation is still open after an `await`. Each missing check let a closed generation publish a catalog or write a row.

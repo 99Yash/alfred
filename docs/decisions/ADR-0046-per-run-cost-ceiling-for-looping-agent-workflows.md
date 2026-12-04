@@ -1,3 +1,6 @@
+---
+status: deferred
+---
 # ADR-0046 — Per-run cost ceiling for looping agent workflows (stub, deferred)
 
 **Status.** Stub. Surfaced during m13 Phase 7 grilling as a sibling concern to ADR-0035; deferred from m13 so compaction can ship without entangling budget enforcement. Decide and implement post-m13.

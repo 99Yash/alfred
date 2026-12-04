@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0097 — Inbound ingress registry: one descriptor per source behind one route
 
 **Status.** Accepted (issue #562, Seam 1 of #554).

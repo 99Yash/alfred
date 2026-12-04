@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0131 — Each device syncs a default window plus what it opened (partial sync in Replicache)
 
 **Status.** Accepted; not built. Owner decision, 2026-11-21. The owner approved partial sync, a default of 20 chat threads, a short load for an item outside the default, and one sync extent for all the tabs of a device. The owner then approved the agent's defaults in decisions 2 and 4: one extent for each device, pinned threads in the default window, and opened lists of 20 threads and 10 briefing dates.

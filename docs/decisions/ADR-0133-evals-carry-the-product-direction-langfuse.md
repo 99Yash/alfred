@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0133 — Evals carry the product direction: the deck stays the gate, and Langfuse holds the datasets and the scores
 
 **Status.** Accepted; step 1 built in #1851 (decisions 5 and 6: the two suites, `triage-eval.yml`, and the `grounding-evals.yml` nightly are gone; the briefing regex scorers wait). Next: the Langfuse score bridge and the deck dataset. Owner decision, 2026-11-22, after an audit of the eval lane ([docs/research/2026-11-22-eval-lane-audit.md](../research/2026-11-22-eval-lane-audit.md)). Amends ADR-0055 (the lane's tooling decisions, not its scorer law) and ADR-0023 (prompt-version linking). ADR-0055 stays the law for scorers: score the real path, deterministic first, the judge on a stronger and different model. Amended 2026-12-03: all evals live in the private repo `99Yash/alfred-evals`, cloned at `packages/assistant/evals/` (see the amendment).

@@ -1,3 +1,6 @@
+---
+status: deferred
+---
 # ADR-0063 — Integration extraction front-door (DEFERRED — framed, not yet designed)
 
 **Status: deferred to its own grill.** Recorded now so ADR-0062 has a named seam and the next session starts ahead instead of cold. Nothing here is decided beyond the invariant.

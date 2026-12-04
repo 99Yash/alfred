@@ -1,3 +1,6 @@
+---
+status: deferred
+---
 # ADR-0074 — General invocation tier for breadth, composition, and BYO-MCP: a raw read-passthrough now-ish, Code-Mode-style sandboxed code later (FRAMED — DEFERRED, not designed; both rungs since built — rung (a) with Vercel only per ADR-0125/0126, rung (b) as the ADR-0087/ADR-0124 read path)
 
 **Decision (framed, not designed).** Breadth — "the boss should be able to do anything the API can, including future user-supplied MCP servers" — is served by a **general tier** sitting beside the curated typed tier (ADR-0071), **not** by hand-modeling every endpoint. Two rungs, deferred at framing and both built since: **(a)** a **raw read-only passthrough** per integration (`<integration>.request(path, params)`), the lighter near-term escape hatch for the long tail; **(b)** a **Code-Mode-style sandboxed code tier** (the boss writes code against a typed binding of an MCP/OpenAPI surface, executed in an isolate — per Cloudflare's Code Mode) as the timeless substrate for many-tools, multi-step composition, and bring-your-own-MCP. Both rungs **inherit the result-honesty primitive** (ADR-0071 #6) as their correctness layer, since neither can pre-validate the long tail.

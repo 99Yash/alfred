@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0125 — The model reads GitHub through the GitHub MCP only; the GitHub App stays for the MCP login and the webhooks
 
 **Status.** Accepted; built. Decided with the owner on 2026-11-12. Amends ADR-0052: the App installation token no longer serves a model tool. Amends ADR-0071 and ADR-0068: the structured GitHub search fields go with the tool that had them. Amends ADR-0074: GitHub leaves the passthrough tier. Builds on the ADR-0093 amendment of 2026-11-12 (the GitHub MCP uses the App client) and on ADR-0094 (the read-only resource).

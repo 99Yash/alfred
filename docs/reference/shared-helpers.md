@@ -464,7 +464,7 @@ carries two severities to make that a ratchet rather than a one-time cleanup:
   drift. Fails `pnpm check` the same way a type error does.
 
 The ratchet: when a `hint` rule's legacy call sites reach zero, promote it to
-`gate` **and delete its row from the root `CLAUDE.md` table**. A fact a check
+`gate` **and delete its row from the smell map above**. A fact a check
 enforces should not also be prose that every session pays for and nothing keeps
 current. That trade is what makes the trim a real simplification rather than a
 move — the enforcement went up as the prose went down.
@@ -472,7 +472,7 @@ move — the enforcement went up as the prose went down.
 Worked example: `err instanceof Error ? err.message : String(err)` sat out of the
 gate for a long time on the belief that it had ~95 un-migrated call sites. It had
 five. Migrating them cost one commit, `error-to-message` became a `gate` rule,
-and the `toMessage` row left the root table. Re-derive a count before trusting it
+and the `toMessage` row left the helper table. Re-derive a count before trusting it
 as a reason not to enforce something.
 
 Keep the layers in step: a new `gate` rule should retire a prose row, and a new

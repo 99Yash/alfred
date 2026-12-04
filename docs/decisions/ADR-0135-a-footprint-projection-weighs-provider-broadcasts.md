@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0135 — A footprint projection weighs provider broadcasts (ACCEPTED — 2026-11-26; slice 1 built — the fold, its reader, and the eval deck; slice 2 built — the briefing wiring: the broadcast class, the demotion rule, the signal kind, and the morning-gate treatment; amended 2026-12-01 — broadcast proof, identity, and coverage; chat consumption and the claims seat are open)
 
 **Status.** Accepted; slice 1 built (the fold, its reader, and the eval deck); slice 2 built (the briefing wiring), amended 2026-12-01 after its code review. Chat consumption and the claims seat are not built. Owner decision, 2026-11-26, after four briefings led by advisories for providers the owner does not use. Extends the context-graph theory (`docs/theory/context-graph.md` — the verdict is a projection in that glossary's sense) and [ADR-0083](./ADR-0083-briefing-context-signals-are-a-typed-middle.md) (the verdict reaches the composer as a typed signal derived from the projection). Relates to [ADR-0080](./ADR-0080-identity-facts-are-a-deterministic-projection.md) and the resolution theory (`docs/theory/resolution.md`), whose seam this ADR closes for the parts it touches (D5).

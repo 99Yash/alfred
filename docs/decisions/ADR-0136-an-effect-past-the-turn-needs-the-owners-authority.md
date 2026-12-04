@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0136 — An effect that outlives the turn or carries data out needs the owner's authority
 
 **Status.** Accepted; not built. Owner decision, 2026-12-01. The owner accepted the agent's recommendation on each of the five `Decide:` issues of the 2026-11-22 security audit: #1888, #1893, #1892, #1885, and #1886. The owner asked for a robust build, not a fast one.

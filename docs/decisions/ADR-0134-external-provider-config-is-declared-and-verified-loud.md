@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0134 — External provider config is declared in the repo and verified loud (ACCEPTED — 2026-11-26; first entry and the gate not built)
 
 **Status.** Accepted, not built. Owner decision, 2026-11-26, after the GitHub App CI-lane fault (below). Extends [ADR-0128](./ADR-0128-railway-deployment-config-is-an-alchemy-program.md) (the repo declares the deployment topology; this extends the same law to provider-side configuration). Relates to [ADR-0093](./ADR-0093-integration-registry-one-entry-per-integration.md) (the registry owns provider identity), [ADR-0097](./ADR-0097-a-tiered-ingress-verifies-every-inbound-webhook-before-it-fires-a-trigger.md) (the raw receipt tier), and [ADR-0125](./ADR-0125-github-reads-go-through-the-github-mcp.md).

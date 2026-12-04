@@ -1,3 +1,6 @@
+---
+status: proposed
+---
 # ADR-0103 — Work-object reconciliation projects receipts and resolves evidence
 
 **Status.** Proposed; partly delivered. PR #1083 supplies the GitHub foundation, and #1088 delivered the resolve half — see ADR-0062's `Amended 2026-09-15 (#1088)`.

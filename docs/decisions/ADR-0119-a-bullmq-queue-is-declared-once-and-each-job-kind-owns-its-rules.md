@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0119 — A BullMQ queue is declared once, and each job kind owns its schema and its dedup rule
 
 **Status.** Accepted; slice 1 built: the `ingestion-runs` queue and the `briefing-cron` queue. Slice 2 built: the `agent-runs` queue, the `sub-agent-join-wake` queue, the `staging-expire` queue, and the `staging-notify` queue. Slice 3 built: the `memory-cron`, `workflows-tick`, `triage-rematch`, `chat-memory`, and `conversation-compaction` queues. Every BullMQ queue now uses `defineQueue`. §10 (keyed job ids and `revive`) built after slice 3. Amends ADR-0032: the dedup rule belongs to the job kind, not to the call site.

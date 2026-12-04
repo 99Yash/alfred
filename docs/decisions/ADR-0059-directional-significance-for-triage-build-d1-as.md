@@ -1,3 +1,7 @@
+---
+status: superseded
+superseded-by: ADR-0127
+---
 # ADR-0059 — Directional significance for triage: build D1 as a triage-local Sender relationship resolver (no self-entity); pull P3/P4a ahead of the suppression slice
 
 > **Superseded 2026-11-16 by ADR-0127 (owner).** The Sender relationship line and its significance band are deleted. The triage prompt shows one history line for each address, from `readCorrespondents`.
