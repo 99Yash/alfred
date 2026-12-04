@@ -57,7 +57,7 @@ When a rule must see across files and a lint rule cannot, close the domain. Make
 
 ### 2. Then type-aware lint
 
-Use a `typescript/*` rule for a fact that needs types but cannot be a signature. Examples: a promise that nobody awaits, or a switch that misses a union member. [typescript.md](./typescript.md#type-aware-lint) adds notes on how to satisfy some rules.
+Use a `typescript/*` rule for a fact that needs types but cannot be a signature. Examples: a promise that nobody awaits, or a switch that misses a union member.
 
 Drive the tree to zero, then add the rule at `error`. Add one rule per change. A rule at `warn` enforces nothing, because `pnpm lint` does not fail on a warning.
 

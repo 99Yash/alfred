@@ -184,7 +184,7 @@
     "no-empty": "error",
     // no-useless-spread: oxlint's default set has it at `warn`, which `pnpm lint` does not
     // fail on. Its common hit here is `{ ...(x ? { k: x } : {}) }` with nothing else in the
-    // literal; pass the conditional itself (docs/reference/typescript.md).
+    // literal; pass the conditional itself.
     "unicorn/no-useless-spread": "error",
     // no-array-sort: `sort` reorders its input, so a sort of a Replicache subscription result,
     // a query cache entry, or a prop reorders it for every other reader (#1572, #1577). Use
@@ -809,7 +809,7 @@
       }
     },
     {
-      // A tool declaration does not import a database or provider package (docs/reference/tool-runtime-map.md).
+      // A tool declaration does not import a database or provider package.
       // A tool reads through the binds on its run context (`ctx.corpus`, `ctx.integrations`), so the
       // eager tool graph does not load `@alfred/db`, `@alfred/corpus` or `@alfred/integrations`.
       // `allowTypeImports` keeps a type import legal: it erases at compile time. Two files break the
@@ -866,7 +866,7 @@
                   "@alfred/integrations/*/**"
                 ],
                 "allowTypeImports": true,
-                "message": "A tool module does not import a database or provider package as a value. Read through the binds on the run context (ctx.corpus, ctx.integrations), which packages/assistant/src/tool-runtime/context.ts builds. A type import is allowed. See docs/reference/tool-runtime-map.md."
+                "message": "A tool module does not import a database or provider package as a value. Read through the binds on the run context (ctx.corpus, ctx.integrations), which packages/assistant/src/tool-runtime/context.ts builds. A type import is allowed."
               }
             ]
           }
@@ -1012,7 +1012,7 @@
       // no-unknown-returns stays off ON PURPOSE in the honest-boundary
       // file below. It is the canonical unknown-walker (contracts guards
       // getPath) whose contract IS an untyped value; narrowing belongs at
-      // callers via a schema, per packages/contracts/AGENTS.md. Every other honest `unknown` return in
+      // callers via a schema. Every other honest `unknown` return in
       // product source carries its own `oxlint-disable-next-line` with the
       // reason. A new open-`unknown` return anywhere else in product source
       // is an error.

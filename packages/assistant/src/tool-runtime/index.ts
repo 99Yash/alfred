@@ -237,7 +237,7 @@ export type ToolCallRoundOutcome<Call extends ProposedToolCall = ProposedToolCal
  * Why the seam: keeps the database import graph out of this eager barrel.
  * Wiring: tool-runtime/surface-adapter.ts installs; the forwarders
  *   (resolveToolSurface, restoreToolSurface, selectToolPreload) read.
- * See: ADR-0089, and docs/reference/tool-runtime-map.md.
+ * See: ADR-0089.
  */
 export interface ToolRuntimeAdapter {
   restore(source: ToolSurfaceSource): ToolName[];
@@ -266,7 +266,7 @@ const toolRuntimeAdapterPort = bootPort<ToolRuntimeAdapter>("tool runtime adapte
  *   The interface lives in ./internal/adapter.
  * Why the seam: inverts tool-runtime -> dispatch.
  * Wiring: internal/dispatch/pipeline.ts installs; executeToolCallRound reads.
- * See: ADR-0089, and docs/reference/tool-runtime-map.md.
+ * See: ADR-0089.
  */
 const toolCallRoundAdapterPort = bootPort<ToolCallRoundAdapter>("tool call-round adapter");
 
@@ -329,7 +329,7 @@ export interface SpawnSubAgentResult {
  * Owns/hides: sub-agent spawn, and run scratch. Hides the agent runtime.
  * Why the seam: inverts tool-runtime -> execution.
  * Wiring: execution/system-tool-adapter.ts installs; internal/tools/system.ts reads.
- * See: ADR-0089, and docs/reference/tool-runtime-map.md.
+ * See: ADR-0089.
  */
 export interface SystemToolAgentAdapter {
   spawnSubAgent(args: SpawnSubAgentRequest): Promise<SpawnSubAgentResult>;
@@ -355,7 +355,7 @@ export type DispatchStepLease = Pick<ToolCallRunBase, "runId" | "attempt" | "fen
  * Why the seam: inverts tool-runtime -> execution, so a dispatch claim uses the step commit's own
  *   predicate, not a copy of it.
  * Wiring: execution/dispatch-lease-adapter.ts installs; internal/dispatch/staging-store.ts reads.
- * See: ADR-0089, ADR-0034 amendment 2026-10-31, and docs/reference/tool-runtime-map.md.
+ * See: ADR-0089 and ADR-0034 amendment 2026-10-31.
  */
 export interface DispatchLeaseAdapter {
   /**
@@ -460,7 +460,7 @@ export type ChatHistoryToolResult =
  * Owns/hides: the `system.read_chat_history` read. Hides chat retrieval.
  * Why the seam: inverts tool-runtime -> chat.
  * Wiring: chat/system-tool-adapter.ts installs; internal/tools/system.ts reads.
- * See: ADR-0089, and docs/reference/tool-runtime-map.md.
+ * See: ADR-0089.
  */
 export interface SystemToolChatHistoryAdapter {
   readChatHistory(args: {
@@ -951,7 +951,7 @@ export interface ContextSearchToolResult {
  *   graphs, which must stay out of this eager barrel.
  * Wiring: runtime/adapters/system-tool-context-search.ts installs;
  *   internal/tools/context-search.ts reads.
- * See: ADR-0101, ADR-0089, and docs/reference/tool-runtime-map.md.
+ * See: ADR-0101 and ADR-0089.
  */
 export interface SystemToolContextSearchAdapter {
   /** Not `searchContext`: that name is the read verb itself (ADR-0101). */
@@ -1103,7 +1103,7 @@ export type ActivateWorkflowResult =
  *   readiness policy.
  * Why the seam: inverts tool-runtime -> workflows.
  * Wiring: automation/system-tool-adapter.ts installs; internal/tools/system.ts reads.
- * See: ADR-0089, and docs/reference/tool-runtime-map.md.
+ * See: ADR-0089.
  */
 export interface SystemToolWorkflowAdapter {
   authorWorkflow(args: {

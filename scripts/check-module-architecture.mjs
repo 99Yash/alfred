@@ -221,8 +221,8 @@ const EXECUTION_FORBIDDEN_PRODUCT_MODULES = new Set(["triage", "chat", "automati
 // endpoint is not a live module directory is a violation, for the reason
 // `executionGateLivenessViolations` gives.
 //
-// `chat` and `automation` are the two user surfaces of the tool runtime
-// (docs/reference/tool-runtime-map.md). Chat executes tools and automation reads the
+// `chat` and `automation` are the two user surfaces of the tool runtime.
+// Chat executes tools and automation reads the
 // catalog. Each one crosses to the tool runtime through one boot seam, so neither one
 // imports the other.
 const FORBIDDEN_MODULE_EDGES = [
@@ -2816,8 +2816,7 @@ const text = 'import "ignored-string"';
 
   // (xiv) `loadBaseline`'s two read failures. Both were undriven: deleting the
   // `existsSync` branch left an absent file reporting itself as "not valid JSON: ENOENT"
-  // with every gate green, which contradicts the enumeration in
-  // `docs/reference/architecture.md`. Neither drive writes anything — the missing case
+  // with every gate green. Neither drive writes anything — the missing case
   // names a path that must not exist, and the unparseable case names this script, a real
   // file that is not JSON.
   const missingBaselineLoad = loadBaseline(

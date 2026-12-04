@@ -1,4 +1,4 @@
-/** Email triage (ADR-0025 #1). Terms: `docs/reference/glossary.md`. */
+/** Email triage (ADR-0025 #1). */
 
 export { classifyEmail, triageClassificationSchema, DEFAULT_TRIAGE_CATEGORY } from "./classify";
 

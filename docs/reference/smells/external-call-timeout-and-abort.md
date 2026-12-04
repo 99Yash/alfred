@@ -10,7 +10,7 @@ rule: alfred/ai-call-needs-abort-signal
 
 Pass the run, request or job signal of the caller. When the caller also has a deadline, combine the two with `AbortSignal.any([parent, AbortSignal.timeout(MS)])`. When no parent signal exists, pass `AbortSignal.timeout(MS)` with a named constant that is longer than a normal call.
 
-Why: the metered wrappers set a 600 s `timeout` when the caller sets none. That backstop is not a cancel path. A caller that stops waiting keeps a billable call open. See [ai-sdk.md](../ai-sdk.md). An external call that is not a model call, and the siblings of a `Promise.all`, stay with review in [external-call-deadline-and-sibling-cancel](./external-call-deadline-and-sibling-cancel.md).
+Why: the metered wrappers set a 600 s `timeout` when the caller sets none. That backstop is not a cancel path. A caller that stops waiting keeps a billable call open. An external call that is not a model call, and the siblings of a `Promise.all`, stay with review in [external-call-deadline-and-sibling-cancel](./external-call-deadline-and-sibling-cancel.md).
 
 ## Bad
 

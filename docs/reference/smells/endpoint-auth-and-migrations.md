@@ -9,7 +9,7 @@ rung: none
 
 Run `db:generate` then `db:migrate`, never `db:push`.
 
-Why: an uncovered route is open. See [elysia.md](../elysia.md) and [database.md](../database.md).
+Why: an uncovered route is open.
 
 ## Bad
 

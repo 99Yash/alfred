@@ -1,6 +1,5 @@
 // Fails the build when browser runtime code takes a value binding on a Node-only
-// workspace package, and when the prose that restates the forbidden list has
-// drifted from the list itself.
+// workspace package.
 //
 // The rules live in ./web-boundaries.mjs so they can be exercised by fixtures;
 // this file is the enforcing consumer.
@@ -10,7 +9,7 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { browserSurface, docListFailures, findViolations } from "./web-boundaries.mjs";
+import { browserSurface, findViolations } from "./web-boundaries.mjs";
 import { webBoundarySelfTestFailures } from "./web-boundaries.selftest.mjs";
 import { workspaceSelfTestFailures } from "./workspaces.selftest.mjs";
 
@@ -45,8 +44,6 @@ for (const file of files) {
   }
 }
 
-const docFailures = docListFailures(ROOT);
-
 if (surfaceFailures.length > 0) {
   console.error("The browser boundary scan surface did not resolve:");
 
@@ -68,13 +65,4 @@ if (violations.length > 0) {
   );
 }
 
-if (docFailures.length > 0) {
-  console.error("\nThe forbidden package list has drifted from the prose that restates it:");
-
-  for (const failure of docFailures) console.error(`- ${failure}`);
-  console.error(
-    "Edit the marked regions so the forbidden one names the same packages as FORBIDDEN_RUNTIME_PACKAGES in scripts/web-boundaries.mjs, the browser-safe one names none of them, and every package the list names sits inside one of them.",
-  );
-}
-
-if (surfaceFailures.length > 0 || violations.length > 0 || docFailures.length > 0) process.exit(1);
+if (surfaceFailures.length > 0 || violations.length > 0) process.exit(1);

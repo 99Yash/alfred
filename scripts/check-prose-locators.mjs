@@ -41,22 +41,6 @@ const ALLOWED = new Map([
     "README.md:`apps/web/.env`",
     "env file created at boot, gitignored by design; the committed template is root `.env.example`",
   ],
-  [
-    "docs/reference/architecture.md:`apps/server/.env`",
-    "env file created at boot, gitignored by design; the committed template is root `.env.example`",
-  ],
-  [
-    "docs/reference/architecture.md:`apps/web/.env`",
-    "env file created at boot, gitignored by design; the committed template is root `.env.example`",
-  ],
-  [
-    "docs/reference/architecture.md:`packages/assistant/evals/`",
-    "clone path of the private evals repo, gitignored by design (ADR-0133, amendment 2026-12-03)",
-  ],
-  [
-    "docs/reference/auth.md:`apps/server/.env`",
-    "env file created at boot, gitignored by design; the committed template is root `.env.example`",
-  ],
   // The prod bundle path was a build artifact (tsc emitted it), not a tracked
   // source path. The backfill scripts left the tracked tree on 2026-11-17
   // (superseded-code ledger), and the doc line that named this artifact went

@@ -9,7 +9,7 @@ rung: none
 
 Use `@alfred/contracts` only for a value that the server and the web app must agree on, in the file of the schema that enforces it. Keep implementation mechanics (timeouts, TTLs, batch sizes) in the owning package, next to the code that reads them.
 
-Why: a value in the wrong package becomes a second door. See "Colocate the schema with its type, caps, and minting logic" in `docs/reference/schemas.md`.
+Why: a value in the wrong package becomes a second door.
 
 ## Bad
 

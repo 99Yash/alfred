@@ -7,7 +7,7 @@ rung: none
 
 # Check the `.d.ts` file or the library source before you say a library cannot do something.
 
-Why: most limits are an option that nobody found. See `docs/reference/typescript.md`.
+Why: most limits are an option that nobody found.
 
 ## Bad
 

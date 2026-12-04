@@ -4,7 +4,7 @@ import type { ESTree } from "@oxlint/plugins";
 
 /**
  * `no-module-scope-db-call`: a call of `db()` from `@alfred/db` runs inside a function, never
- * while the module loads (docs/reference/architecture.md, "API → DB").
+ * while the module loads.
  *
  * `db()` opens the shared pg pool. A call at module scope opens the pool on import, so a test, a
  * script or a type read that imports the module needs a live database. The consolidation row

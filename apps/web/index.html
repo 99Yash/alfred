@@ -24,7 +24,7 @@
 
       CSP: this inline script is SHA-256 hash-pinned in the `script-src` of
       `docker/web.Caddyfile` (#295). Edit the script body below and you MUST
-      regenerate that hash (command is in docs/reference/security-headers.md)
+      regenerate that hash (a failure of packages/http/test/security-headers.test.ts prints it)
       or CSP silently blocks it.
     -->
     <script>
@@ -76,7 +76,7 @@
 
       CSP: like the theme stamp above, this inline script is SHA-256 hash-pinned
       in the `script-src` of `docker/web.Caddyfile` (#295). If you edit it,
-      regenerate the hash (command is in docs/reference/security-headers.md) or
+      regenerate the hash (a failure of packages/http/test/security-headers.test.ts prints it) or
       CSP silently blocks it.
     -->
     <script>
