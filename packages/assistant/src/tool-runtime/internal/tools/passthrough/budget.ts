@@ -5,7 +5,9 @@
  */
 
 import { PASSTHROUGH_TOOL_NAMES } from "@alfred/contracts";
+// oxlint-disable-next-line no-restricted-imports -- the per-run call count reads action_stagings; no run-context bind carries it yet.
 import { db } from "@alfred/db";
+// oxlint-disable-next-line no-restricted-imports -- the per-run call count reads action_stagings; no run-context bind carries it yet.
 import { actionStagings } from "@alfred/db/schemas";
 import { and, eq, inArray, sql } from "drizzle-orm";
 

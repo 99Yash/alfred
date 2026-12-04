@@ -612,9 +612,23 @@ export const RULES = [
   },
   {
     id: "stale-google-access-token",
-    re: /\brefreshAccessToken\b|\bcredential(?:s)?\.accessToken\b/,
+    // A read of the persisted token. `hint`, because an MCP credential has an
+    // `accessToken` field too. The manual refresh is the `google-manual-token-refresh` gate.
+    re: /\bcredential(?:s)?\.accessToken\b/,
     severity: "hint",
-    fix: "Resolve Google tokens with getFreshAccessToken from @alfred/integrations/google. The persisted accessToken and a manual refresh are both the stale path — and the token is a secret, so never log or persist it on an error.",
+    fix: "Resolve Google tokens with getFreshAccessToken from @alfred/integrations/google. The persisted accessToken is the stale path — and the token is a secret, so never log or persist it on an error.",
+  },
+  {
+    id: "google-manual-token-refresh",
+    // A Google token refresh outside the resolver. A caller that refreshes by
+    // hand skips the expiry check and the write-back of the new token.
+    re: /\brefreshAccessToken\b/,
+    severity: "gate",
+    owners: [
+      "packages/integrations/src/google/oauth.ts",
+      "packages/integrations/src/google/credentials.ts",
+    ],
+    fix: "Call getFreshAccessToken(credentialId) from @alfred/integrations/google. It refreshes the token when it expires and stores the new token. Only google/credentials.ts calls refreshAccessToken.",
   },
   {
     id: "raw-gmail-token-call",
@@ -640,9 +654,11 @@ export const RULES = [
   },
   {
     id: "raw-provider-client",
-    re: /new\s+Anthropic\(|createAnthropic\(|createGoogleGenerativeAI\(/,
-    severity: "hint",
-    fix: "Use route(name) from @alfred/ai instead of constructing a provider client — it carries the retry wrapper, metering, and per-model capability map.",
+    // A provider client built outside the gateway. Scripts are out of scope.
+    re: /new\s+Anthropic\(|\bcreate(?:Anthropic|GoogleGenerativeAI|OpenAI)\(/,
+    severity: "gate",
+    owners: ["packages/ai/src/gateway.ts", "packages/ai/src/provider-adapter.ts"],
+    fix: "Use route(name) from @alfred/ai instead of constructing a provider client — it carries the retry wrapper, metering, and per-model capability map. Only packages/ai/src/gateway.ts builds a provider client.",
   },
   {
     id: "raw-email-normalize",
@@ -1114,6 +1130,74 @@ export const RULES = [
     severity: "gate",
     owners: ["apps/web/src/components/error-boundary.tsx"],
     fix: "Import the primitive from ~/components/ui (v2). components/ui/legacy is for the error boundary and the styleguide only.",
+  },
+  {
+    id: "raw-session-storage",
+    // `sessionStorage` read or written outside its one owner. The only session
+    // key is the authorization-tab marker.
+    re: /\bsessionStorage\s*(?:\??\.\s*(?:getItem|setItem|removeItem|clear|key|length)\b|\[)/,
+    paths: /^apps\/web\/src\//,
+    severity: "gate",
+    owners: ["apps/web/src/lib/integrations/authorization-tab.ts"],
+    fix: "Call the authorization-tab functions from ~/lib/integrations/authorization-tab (reserveAuthorizationTab, isAuthorizationReturnTab, continueAfterAuthorization). That file owns the one sessionStorage key. Persisted UI state goes through ~/lib/storage/storage.",
+  },
+  {
+    id: "hmac-outside-owner",
+    // A hand-made HMAC or constant-time compare. A webhook verifier that hashes a
+    // parsed body, or compares with `===`, accepts a forged signature.
+    re: /\b(?:createHmac|timingSafeEqual)\b/,
+    severity: "gate",
+    owners: [
+      "packages/integrations/src/shared/webhook.ts",
+      "packages/assistant/src/connections/oauth-state.ts",
+      "packages/db/src/helpers.ts",
+    ],
+    fix: "Verify a webhook with hmacSha256Hex(secret, rawBody) and signatureMatches(expected, presented) from @alfred/integrations/shared (shared/webhook.ts), over the raw body. The OAuth state signs in connections/oauth-state.ts; a stable entity id comes from computeStableEntityId in @alfred/db/helpers.",
+  },
+  {
+    id: "module-scope-db-call",
+    // `db()` or a Redis connection at module scope. Import then opens a pool or
+    // a socket, so a test, a script or a type read needs a live database.
+    // A statement at column 0 is module scope, because the formatter indents
+    // each function body. A call nested in another call is an AST rule.
+    re: /^(?:export\s+)?(?:const|let|var)\s[^=]*=\s*(?:await\s+)?(?:db\(\)|createRedisConnection\()|^(?:await\s+)?(?:db\(\)|createRedisConnection\()/,
+    severity: "gate",
+    fix: "Call db() from @alfred/db inside the handler, the worker or the function that runs the query. Open a Redis connection at startup, in the code that also closes it.",
+  },
+  {
+    id: "raw-web-search-route",
+    // The web-search model route called directly. The call has no
+    // `attribution.kind = "web_search"`, so its cost row is wrong.
+    re: /\broute\(\s*["'`]webSearch["'`]\s*\)/,
+    severity: "gate",
+    owners: ["packages/assistant/src/knowledge/web-search.ts"],
+    fix: "Call runWebSearch(args) from packages/assistant/src/knowledge/web-search.ts. It sets the web_search attribution on the metered call.",
+  },
+  {
+    id: "raw-entity-identity-insert",
+    // An insert into `entity_identities` outside `recordEntityIdentity`. The raw
+    // insert compiles with a kind that its source does not mint.
+    re: /\.insert\(\s*entityIdentities\b/,
+    severity: "gate",
+    owners: ["packages/assistant/src/knowledge/entities.ts"],
+    fix: "Call recordEntityIdentity(args, tx) from packages/assistant/src/knowledge/entities.ts. It parses the identity and the (source, kind) pair before the insert.",
+  },
+  {
+    id: "briefing-write-outside-store",
+    // A write to `briefings` outside its store. The store is the one writer of
+    // `briefings.status` (docs/reference/state-machines.md).
+    re: /\.(?:insert|update|delete)\(\s*briefings\b/,
+    severity: "gate",
+    owners: ["packages/assistant/src/briefings/store.ts"],
+    fix: "Call beginBriefing, a markBriefing* function or failBriefingForRun from packages/assistant/src/briefings/store.ts. Add a function there for a new transition.",
+  },
+  {
+    id: "better-auth-custom-rules",
+    // A Better Auth `customRules` entry. One entry replaces the stricter
+    // built-in rule for its path (sign-in: 3 requests in 10 s).
+    re: /\bcustomRules\b/,
+    severity: "gate",
+    fix: "Do not declare rateLimit.customRules. Change the shared limit in packages/auth/src/rate-limit.ts, which keeps the built-in per-path rules.",
   },
 ];
 
