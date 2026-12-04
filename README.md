@@ -111,7 +111,7 @@ docs, active plans, code owners, and ops scripts.
 
 ## Implementation milestones
 
-Current status is tracked in [`docs/reference/milestones.md`](./docs/reference/milestones.md). The original 15-milestone scaffold lives in [`docs/plans/scaffolding-plan.md`](./docs/plans/scaffolding-plan.md).
+The original 15-milestone scaffold lives in [`docs/plans/scaffolding-plan.md`](./docs/plans/scaffolding-plan.md).
 
 ## Architecture decisions
 

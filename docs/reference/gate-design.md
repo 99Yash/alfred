@@ -24,7 +24,7 @@ Only tiers 1 to 3 close a structural gap. A test detects drift after it occurs. 
 
 Examples in this tree:
 
-- Tier 1: the `const _exhaustive: never` switch guard, and `check:web-boundaries`, which rejects a forbidden import.
+- Tier 1: the `assertNever(value, what)` switch default, and `check:web-boundaries`, which rejects a forbidden import.
 - Tier 2: a zod parse at a boundary, such as the `safeParse` in `setLocalStorageItem`.
 - Tier 3: `parseEmailAddress` as the one email matcher.
 - Tier 5: "do not call `window.localStorage` outside `storage.ts`". Only that sentence enforces it.
@@ -55,7 +55,7 @@ The techniques in the tree:
 - **Closed literal union.** A `const` tuple is the source. The type, the `z.enum` and the membership check derive from it.
 - **`satisfies Record<Union, T>`.** A map keyed by the union does not compile when a member has no entry. `VERDICT_BY_VERCEL_STATE` in `packages/assistant/src/connections/verified-pull/vercel.ts` is the model. A state outside the tuple fails `z.enum(...).safeParse` and becomes an explicit fault.
 - **Closed-domain parameter.** A generic parameter resolves to an uninhabited marker interface when the argument is outside the domain. No value has that type, so the call does not compile. The key of the marker interface is the error message. `humanizeSlug` in `packages/contracts/src/tools.ts` uses it to reject an `IntegrationSlug` and any open string type. `OpenStringMember` detects an open string.
-- **Exhaustive switch.** A `default` assigns the value to `const _exhaustive: never`.
+- **Exhaustive switch.** A `default` calls `assertNever(value, what)`.
 
 ```ts
 // The closed-domain shape, reduced. The marker interface is the error message.

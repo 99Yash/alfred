@@ -71,7 +71,7 @@ A running record of design decisions made while scoping alfred (a personal-assis
 
 ## Decision index
 
-128 ADRs (ADR-0084 was skipped), one file each under [`docs/decisions/`](./docs/decisions/). Each
+136 ADRs (ADR-0084 was skipped), one file each under [`docs/decisions/`](./docs/decisions/). Each
 records the choice, the alternatives weighed, and why they lost — the part of the
 design that the code cannot state. Read the two or three that touch your change;
 this file exists so you never have to load all of them.

@@ -14,7 +14,6 @@ edit next.
 | Non-obvious decisions            | [`../decisions.md`](../decisions.md)                       |
 | Domain vocabulary                | [`../CONTEXT.md`](../CONTEXT.md)                           |
 | Invented code terms              | [`reference/glossary.md`](./reference/glossary.md)         |
-| Current milestone state          | [`reference/milestones.md`](./reference/milestones.md)     |
 | Ops scripts / smokes / backfills | [`reference/operations.md`](./reference/operations.md)     |
 
 ## Docs lifecycle

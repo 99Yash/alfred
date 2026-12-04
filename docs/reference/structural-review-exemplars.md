@@ -14,7 +14,7 @@ The registry improves three axes (1, 5 and 6). The guard split improves two (2 a
 
 ## Enforcement tiers, in this tree
 
-- **Tier 1.** `satisfies Record<string, z.ZodDefault>`: a key without a default does not build. `LocalStorageValue<K>` derives from the schema, so the type cannot drift. The `const _exhaustive: never` switch guard. `check:web-boundaries` rejects a forbidden import.
+- **Tier 1.** `satisfies Record<string, z.ZodDefault>`: a key without a default does not build. `LocalStorageValue<K>` derives from the schema, so the type cannot drift. The `assertNever(value, what)` switch default. `check:web-boundaries` rejects a forbidden import.
 - **Tier 2.** `setLocalStorageItem` refuses an invalid value with `safeParse`.
 - **Tier 3.** The registry is the one catalog. `safeGet`, `safeSet` and `safeRemove` are the intended door to `window.localStorage`.
 - **Tier 4.** `guards.test.ts` catches an `isRecord` regression, but it does not stop someone who widens it again.

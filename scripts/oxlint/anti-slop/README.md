@@ -33,7 +33,7 @@ copy we own, not a dependency we track.
 
 ## What is enforced
 
-**Twelve rules at `error`** — ratchets with zero violations in the tree:
+**Eleven rules at `error`** — ratchets with zero violations in the tree:
 
 | Rule                         | What it rejects                                                         |
 | ---------------------------- | ----------------------------------------------------------------------- |
