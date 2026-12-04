@@ -4,7 +4,7 @@ import { documents, emailTriage } from "@alfred/db/schemas";
 import { gmailMailbox } from "@alfred/integrations/google";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { gmailSentSql } from "./sent-mail";
-import { triageThreadLockKey } from "./store";
+import { repointTriageDocument, triageThreadLockKey } from "./store";
 import { logger } from "@alfred/logging";
 
 export interface ReconcileGmailThreadsArgs {
@@ -201,17 +201,7 @@ export async function reconcileGmailThreads(
         }
 
         if (plan.repointDocumentId) {
-          await tx
-            .update(emailTriage)
-            .set({
-              documentId: plan.repointDocumentId,
-              appliedLabelId: null,
-              rowVersion: sql`${emailTriage.rowVersion} + 1`,
-              updatedAt: new Date(),
-            })
-            .where(
-              and(eq(emailTriage.userId, args.userId), eq(emailTriage.sourceThreadId, threadId)),
-            );
+          await repointTriageDocument(tx, args.userId, threadId, plan.repointDocumentId);
         }
 
         if (plan.deadDocumentIdsToDelete.length > 0) {

@@ -325,6 +325,27 @@ export async function setAppliedLabelId(
     .where(and(eq(emailTriage.userId, userId), eq(emailTriage.sourceThreadId, sourceThreadId)));
 }
 
+/**
+ * Repoint the row at a live message after the Gmail reconcile deletes the one it named.
+ * Clears the label, so the next relabel confirms it. Runs in the caller's thread-lock tx.
+ */
+export async function repointTriageDocument(
+  tx: DbTransaction,
+  userId: string,
+  sourceThreadId: string,
+  documentId: string,
+): Promise<void> {
+  await tx
+    .update(emailTriage)
+    .set({
+      documentId,
+      appliedLabelId: null,
+      rowVersion: sql`${emailTriage.rowVersion} + 1`,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(emailTriage.userId, userId), eq(emailTriage.sourceThreadId, sourceThreadId)));
+}
+
 /** Repoint the row at the message actually labelled, after a stale-id 404 (#277). */
 export async function setTriageReconciledTarget(
   userId: string,

@@ -2006,6 +2006,44 @@ const LINE_CASES = [
     code: `  return new IORedis(url, {`,
   },
   {
+    // `email-triage-write-outside-owner` — the repoint that gmail-reconcile.ts
+    // wrote inline before it moved into triage/store.ts.
+    name: "email-triage-write-outside-owner — an update outside the two writers",
+    caught: true,
+    rule: "email-triage-write-outside-owner",
+    file: "packages/assistant/src/triage/gmail-reconcile.ts",
+    code: `            .update(emailTriage)`,
+  },
+  {
+    name: "email-triage-write-outside-owner — an insert outside the two writers",
+    caught: true,
+    rule: "email-triage-write-outside-owner",
+    code: `  await db().insert(emailTriage).values(row);`,
+  },
+  {
+    name: "email-triage-write-outside-owner — a raw SQL update",
+    caught: true,
+    rule: "email-triage-write-outside-owner",
+    code: "  await tx.execute(sql`UPDATE email_triage SET document_id = ${id}`);",
+  },
+  {
+    name: "email-triage-write-outside-owner — a read is not a write",
+    caught: false,
+    code: `    .from(emailTriage)`,
+  },
+  {
+    name: "email-triage-write-outside-owner — the classifier store owns its writes",
+    caught: false,
+    file: "packages/assistant/src/triage/store.ts",
+    code: `    .update(emailTriage)`,
+  },
+  {
+    name: "email-triage-write-outside-owner — the user override owns its write",
+    caught: false,
+    file: "packages/http/src/sync/write/triage-tags.ts",
+    code: `    .update(emailTriage)`,
+  },
+  {
     name: "suppression-without-reason — a bare next-line directive",
     caught: true,
     rule: "suppression-without-reason",
