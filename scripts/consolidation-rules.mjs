@@ -862,6 +862,21 @@ export const RULES = [
     fix: "Do not write agent_runs.status with raw SQL. Route lifecycle transitions through the owning agent service/executor door.",
   },
   {
+    id: "email-triage-write-outside-owner",
+    // `email_triage` has two writer roles: the classifier and its label and
+    // repoint follow-ups (triage/store.ts), and the user override that a
+    // Replicache push applies in its own tx (triage-tags.ts). A third writer
+    // can skip the thread lock or the `source='user'` pin. A Drizzle builder
+    // puts `.update(emailTriage)` on its own line, so line scope sees it.
+    re: /\.(?:insert|update|delete)\(\s*emailTriage\s*\)|\b(?:UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+"?email_triage\b/i,
+    severity: "gate",
+    owners: [
+      "packages/assistant/src/triage/store.ts",
+      "packages/http/src/sync/write/triage-tags.ts",
+    ],
+    fix: "Write email_triage through a function in packages/assistant/src/triage/store.ts (take a DbTransaction when the caller holds the thread lock). The user override in packages/http/src/sync/write/triage-tags.ts is the one other writer.",
+  },
+  {
     id: "raw-ioredis-construction",
     // A hand-built ioredis client. The default import is spelled `IORedis`
     // here and `Redis` in ioredis' own docs, so both spellings are banned.
