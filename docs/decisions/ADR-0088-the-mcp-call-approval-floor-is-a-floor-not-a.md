@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0088 — The `mcp.call` approval floor is a floor, not a constant: a reviewed per-descriptor downgrade lowers it at the dispatch gate, delegated entirely to a single fail-closed resolver (BUILT — #541 Part 3; amends ADR-0069)
 
 **Decision.** `mcp.call` keeps its static `high` `riskTier` as a **floor**, not a fixed tier. A `resolveRiskTier` hook on the tool definition (`packages/assistant/src/tool-runtime/internal/registry.ts`) computes the EFFECTIVE tier from the validated input at the dispatch gate; for `mcp.call` it delegates to `resolveMcpCallRiskTier` (`packages/api/src/modules/mcp/risk.ts`), which honors a reviewed lower tier from `mcp_tool_policy` **only when** the caller owns the connection, the echoed `catalogRevision` is the connection's current one, and a reviewed policy binds to the exact `(connection, remoteName, descriptorHash)` of the tool being called. Every point of uncertainty — unowned/absent connection, missing or stale revision, descriptor drift, no policy, or an out-of-enum persisted tier — returns the `high` floor. This lets a user-reviewed safe tool (e.g. a read downgraded to `low`) stop staging for approval on every routine call, while an unreviewed or drifted tool always re-gates.

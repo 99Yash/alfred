@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0051 — Email triage v3: cheap-model-always, made smart by deterministic context (sender priors + account persona + observation/inconsistency layer); supersedes ADR-0042's classifier shape
 
 > **Amended 2026-11-16 by ADR-0127 (owner): section 4, the known-contact flag, is superseded.** Each address in the triage prompt gets one history line from `readCorrespondents` (mails from them, mails the user sent them, with the window). The decision text below is the record of 2026-06.

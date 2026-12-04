@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0065 — Chat file uploads: degrade every non-universal modality to text+images at ingest; the boss never sees a file type a model can't read
 
 **Decision.** Chat gains file upload (today the composer's paperclip is a dead button — no input, no endpoint, no attachment column, no file parts). The load-bearing choice is **not** "route unsupported uploads to a capable model" — it is to **degrade every non-universally-supported modality into text (+ optional keyframe images) at ingest**, so that the only things ever handed to the boss model are **text and images**, the two modalities every boss model reads. Storage is **`files-sdk` over an S3 driver pointed at Railway buckets**; ingest runs as a **BullMQ `media.degrade` job** reusing the existing `transcribeAudio()` (OpenAI `gpt-4o-mini-transcribe`) for audio and **ffmpeg** for video (split audio track → transcribe; extract keyframes → image parts). The boss's model selection stays a **deterministic, pre-flight** concern; it is never an LLM/prompt decision, and after this work there is nothing left to route because nothing unreadable reaches the model.

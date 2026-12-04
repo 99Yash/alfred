@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0041 — Daily briefing v2: cross-source LLM compose, split surface, `briefings` entity
 
 **Decision.** The daily briefing is rebuilt around six coordinated micro-decisions, superseding the m10 deterministic-render path and widening the inbox-only fidelity bound from ADR-0033:

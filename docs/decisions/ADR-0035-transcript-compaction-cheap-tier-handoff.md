@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0035 — Transcript compaction: cheap-tier handoff summary at 60% threshold
 
 **Decision.** When a boss run's transcript token-count exceeds 60% of the resolved model's context window, the executor inserts a dedicated `compact-transcript` step between `dispatch-tools` and the next `boss-turn`. The step calls a cheap-tier compactor (`getCheapModel()`) to produce a structured XML **run handoff** that replaces older transcript messages while preserving the in-flight tail (most recent assistant message + its tool calls + their results). The stable boss system prompt and tool definitions remain outside `agent_runs.transcript` as `AlfredAgent.turn()` inputs. The handoff captures `goal`, `user_directives`, `decisions`, `actions_completed`, `actions_rejected`, `actions_failed`, `sub_agent_findings`, `pending_followups`, `key_entities`. Sub-agents do not compact — they fail back to the boss for re-decomposition (ADR-0026).

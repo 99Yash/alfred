@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0077 — Interactive-chat tier table and boss charter: Auto on Sonnet 4.6, Deep on Opus 4.8 (BUILT — #312; amended 2026-07-02)
 
 **Original decision (2026-06-28; superseded by the 2026-07-02 amendment below).** `getChatModel("standard")` — the **Auto** chat tier, the everyday conversational driver and ~87% of LLM spend — moved from Claude Sonnet 4.6 to **Claude Haiku 4.5** (`claude-haiku-4-5-20251001`). The **Deep** tier stayed on **Opus 4.8**: the heavy, expensive model was _reserved_ for the hard, multi-step turns (and the fan-out boss-worker harness) where the cost buys real reasoning. Both tiers kept their Gemini 2.5 Pro `withFallback` degrade. Because Haiku 4.5 hard-400s on adaptive thinking _and_ the `effort` param (both Sonnet-4.6+/Opus-only), `getChatProviderOptions("standard")` sent an **empty** anthropic provider block — sending either would, via `withFallback`'s switch-on-4xx, silently drop every Auto turn onto Gemini (the #224 class of bug). Deep kept `thinking:{adaptive}` + `effort:"high"`.

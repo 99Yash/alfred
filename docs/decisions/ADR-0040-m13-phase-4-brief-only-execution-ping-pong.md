@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0040 — m13 Phase 4 brief-only execution: ping-pong steps, sentinel workflow, dedicated transcript column, system-tool autonomy override
 
 **Decision.** Phase 4 of m13 replaces the current registry-miss behavior for user-authored workflows with a real `AlfredAgent`-driven loop. Eight coordinated micro-decisions compose this:

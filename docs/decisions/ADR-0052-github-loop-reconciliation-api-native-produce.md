@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0052 — GitHub loop reconciliation: API-native produce + reconcile of persisted todos, polling v1, GitHub App webhooks deferred
 
 **Decision.** Un-park the GitHub slice of ADR-0048-D's "continuous open-loops state machine." A GitHub poller **produces** and **reconciles** persisted `todos` (ADR-0050) directly from the authenticated GitHub API — no email-derived identity. v1 polls; real-time webhooks via a GitHub App are the deferred upgrade. Scope is **persisted todos only**; the ephemeral briefing-loop reconciliation of ADR-0048 is untouched and inherits these signals for free.

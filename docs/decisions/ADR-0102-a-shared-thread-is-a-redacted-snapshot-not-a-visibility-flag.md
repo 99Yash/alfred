@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0102 — A shared thread is a redacted snapshot behind a capability URL, not a visibility flag on the live thread
 
 **Decision.** Sharing a chat thread writes a new `shared_threads` row that holds a frozen, redacted copy of the transcript and its finished artifacts. It does not set a flag on `chat_threads`. The row's `url_slug` is the whole read capability: `GET /api/shared/:urlSlug` needs no session, and `/c/$slug` renders the row and nothing else. Revoking deletes the row.

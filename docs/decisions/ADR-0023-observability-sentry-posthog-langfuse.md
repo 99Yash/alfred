@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0023 — Observability: Sentry + PostHog + Langfuse
 
 **Decision.** Three tools, three lanes, all on free tiers:

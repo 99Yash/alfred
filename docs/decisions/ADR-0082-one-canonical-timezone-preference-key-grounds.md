@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0082 — One canonical `timezone` preference key grounds both chat and briefing; captured at onboarding (BUILT — #229)
 
 **Decision.** Timezone lived under **two** preference keys: `timezone` (read by `resolveUserTimezone` for chat/boss date grounding + calendar windows) and `briefing.timezone` (read by `resolveBriefingPreferences` + written by the settings picker). The settings picker wrote only `briefing.timezone`, so `timezone` stayed unset and chat silently grounded in **UTC**; symmetrically a `timezone`-only user got UTC **briefing delivery** (morning brief at 13:25 IST, 2026-06-21). Make **`timezone` the one canonical key**: the settings picker now writes it (reading `briefing.timezone` as a display fallback), and **both** resolvers read canonical-first (`timezone` → `briefing.timezone` → UTC) — identical precedence, so delivery time and date reasoning can never diverge. `briefing.delivery_hour`/`evening_hour` stay briefing-scoped. The browser's `Intl.DateTimeFormat().resolvedOptions().timeZone` is captured at onboarding-complete and persisted to `timezone` **only if unset**, so a user who never opens settings no longer defaults to UTC.

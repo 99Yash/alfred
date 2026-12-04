@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0050 — Todos: persisted open loops, hybrid-authored, one-table status model, passive v1
 
 **Decision.** Add a **`todos`** entity: a user-managed list of commitments, surfaced in the right-hand quick rail, where items are either captured by the user or **proposed by Alfred** from across connected integrations. The framing claim that makes the rest cohere: a todo is the **first _persisted_ materialization of the open-loop model** ADR-0048 deliberately kept ephemeral. ADR-0048 computes "open loops" on the fly at briefing compose-time, reconciles them read-only, and throws them away — explicitly _not_ building a persistent cross-source store (its Parked "continuous open-loops state machine"). A todo is the user's opt-in to _persist_ one such loop and track it to completion. This entity is therefore the natural future home of that parked machine, which is why its deferrals (below) are deliberate, not gaps. **v1 is passive**: Alfred authors and assists, but never executes.

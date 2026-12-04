@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0090 — `event_receipts`: audit trail + gap detection source of truth
 
 **Decision.** The `event_receipts` table is the durable audit trail for provider webhook deliveries and the source of truth for the `coverageGap` signal that workflow trigger readiness reads. Each row is one provider delivery — one Pub/Sub push, one GitHub webhook, etc. — deduplicated by `(provider, provider_delivery_id)` via a full unique index with `onConflictDoNothing`.

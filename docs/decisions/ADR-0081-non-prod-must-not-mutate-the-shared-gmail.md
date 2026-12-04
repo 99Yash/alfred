@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0081 — Non-prod must not mutate the shared Gmail mailbox: one explicit `GMAIL_MAILBOX_WRITES_ENABLED` gate at the write boundaries (BUILT — #278)
 
 **Decision.** Dev and prod connect to the **same real Gmail account**, and both ran the triage relabel writer and the watch lifecycle against it — each environment's classify strips the other's Alfred labels and applies its own, so the live mailbox lands on the wrong label or none (Tania thread, 2026-06-25). Gate every outbound Gmail **mutation** behind a single resolver, `gmailMailboxWritesEnabled()` (`@alfred/env/server`): an explicit `GMAIL_MAILBOX_WRITES_ENABLED` (`"true"`/`"false"`) wins, otherwise it **defaults to production-only** (`NODE_ENV === "production"`). Checked at the two real chokepoints — `reconcileThreadLabel` (the ONE label-writer per rfc-triage-tags Invariant 6; it now short-circuits to `applied:false reason:"writes-disabled"` before touching Gmail, so the canonical `email_triage` row still commits — DB-only classify) and the watch lifecycle (`installGmailWatch`/`uninstallGmailWatch`/`stopGmailWatchWithAccessToken`, plus an early skip in the `gmail.watch_install`/`watch_renew` jobs). Prod behavior is unchanged.

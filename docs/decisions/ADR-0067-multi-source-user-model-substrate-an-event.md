@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0067 — Multi-source user-model substrate: an event-sourced observation log as the system of record, with entities/identities/relations/significance/facts as replayable projections (extends ADR-0012/0056/0057/0062; amends ADR-0057's direct-upsert capture; re-scopes ADR-0066; Tier of #218)
 
 > **Amended 2026-11-16 by ADR-0127 (owner): the versioned projection is deleted.** `entity_profiles`, `entity_edges`, `entity_co_occurrence`, `projection_runs`, `projection_cursors`, `active_projection_versions`, and significance components go. The observation log, `entity_nodes`, and `entity_identities` stay. A writer makes a node only when something must point at it. The people store is a query over the activity rows, not a projection.

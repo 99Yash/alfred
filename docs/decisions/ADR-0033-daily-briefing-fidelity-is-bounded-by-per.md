@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0033 — Daily briefing fidelity is bounded by per-source OAuth: Google now, GitHub queued
 
 **Decision.** The LLM-composed daily briefing (built atop m10, scaffolded 2026-05-21) is explicitly scoped to whatever per-source data alfred has ingested. v1 ships against Gmail only (the existing `briefing` feature in `GOOGLE_FEATURE_SCOPES`); Google Calendar (`calendar.readonly`) is the next scope to land and is treated as a hard prerequisite for "what's on today" / "what's on tomorrow" content; GitHub OAuth is queued as the next integration boundary after that and is the prerequisite for accurate PR-state awareness. The briefing agent's tool surface (`list_calendar_events`, `list_action_items`, `list_meeting_preps` in the scaffold) is shaped now to consume those signals when they exist and returns `[]` until they do — no prompt rewrites needed when each lands.

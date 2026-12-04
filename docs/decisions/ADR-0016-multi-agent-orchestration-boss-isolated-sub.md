@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0016 — Multi-agent orchestration: boss + isolated sub-agents + boss-only-writes run-context
 
 **Decision.** Boss/sub-agent topology with a **namespaced scratchpad**: sub-agents auto-write to their own `scratch.{sub_id}.*` zone (no extra LLM cost; runtime persists the return value), boss reads scratch and promotes selected entries to `shared.*` (canonical/validated). Concretely:
