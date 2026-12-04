@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0038 — Content-at-rest posture: vendor crypto only, no app-layer encryption
 
 > **Amended 2026-07-30 (#453) — credentials are carved out of this deferral.**

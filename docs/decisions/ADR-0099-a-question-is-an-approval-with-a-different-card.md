@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0099 — A question is an approval with a different card (amends ADR-0034)
 
 **Decision.** The chat boss asks the user a question with the tool `system.ask_user`. The dispatcher parks the chat turn on the same `wakeCondition.kind='hil'` wake and the same `action_stagings` row that a gated write parks on. The new approval kind `question` is the only difference the run machinery sees. The decision route, the row-version check, the expiry worker, the notification worker, and the Replicache approval queue serve a question unchanged. The kind selects the card and the copy.

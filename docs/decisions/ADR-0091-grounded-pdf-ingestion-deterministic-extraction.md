@@ -1,4 +1,5 @@
 ---
+status: accepted
 supersedes: ADR-0039
 ---
 # ADR-0091 — Grounded PDF ingestion: deterministic extraction at one seam, page-level citations

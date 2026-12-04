@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0053 — Deterministic connected tool declaration + dispatch-enforced gates; supersedes the prompt-only load instruction of ADR-0026/0040
 
 **Decision.** The agent no longer relies on the model _inferring_ when, and which, integration to load. The prompt-only instruction ([ADR-0040](#adr-0040) #6, mirrored in the chat preamble) is the bug: the boss is blind when an integration is inactive, so it can emit a bare action such as `list_events`, receive "Tool 'list_events' is not declared", and then ask the user to load Calendar. Observed in chat `454bad3d`.

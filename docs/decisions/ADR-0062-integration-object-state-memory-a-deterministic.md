@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0062 — Integration object-state memory: a deterministic, registry-driven external-object projection on the Postgres substrate (extends ADR-0058/0057/0053/0052; resolves #212)
 
 **Decision.** Introduce a first-class, cross-integration **object-state memory**: a deterministic projection of the lifecycle state of external _work objects_ — GitHub PRs / issues / check-suites today; ClickUp tasks and remote Claude Code runs later — built on the Postgres substrate (ADR-0058), fed in **real time by a webhook-triggered reducer**, and read by briefing loop-reconciliation (now) and by the boss as a dispatch-gated tool (now/next). It is the **deterministic sibling of the semantic user-memory** (ADR-0057): the same _temporal + graph_ machinery, with the _fuzzy/vector/LLM_ half deliberately omitted from its closure path. This is the "awareness layer" #212's prod recon proved the data forces, and the shared state layer ADR-0052 implicitly assumed but never built.

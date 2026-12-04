@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0094 — Alfred's GitHub MCP surface stays read-only by PINNING the read-only resource, not by filtering tools; a built-in carries a scope baseline in code
 
 **Decision.** Alfred's built-in GitHub MCP connection targets `https://api.githubcopilot.com/mcp/readonly`, GitHub's read-only protected resource, and never the read-write `/mcp` root. Read-only is a property of the RESOURCE Alfred connects to. It is not a per-tool allow-list, not a risk tier, and not a prompt instruction.

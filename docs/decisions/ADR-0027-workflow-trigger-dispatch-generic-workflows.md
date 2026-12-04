@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0027 — Workflow trigger dispatch: generic `workflows.tick` + denormalized `next_run_at` + unified `trigger` on `agent_runs`
 
 ## Amendment, 2026-08-01 — durable occurrence identity (#558)

@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0112 — Chat follow-up prompts: one cheap call after each completed reply (BUILT — 2026-10-23)
 
 **Problem.** After a reply, the chat offers next prompts. One prompt shows as ghost text in the empty composer. Two or more prompts show as chips with `⌥1`…`⌥9` shortcuts. Before this ADR, a rule table in the web made the prompts. It read the reply's tool results and gave fixed text for 4 tool kinds. One example is "Go deeper on this." A reply with no such tool got no prompt. The fixed text never matched the conversation.

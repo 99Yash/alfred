@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0101 — Context Search is a read-boundary module: registered source adapters, one bounded envelope, no source names in consumers
 
 **Decision.** Cross-integration retrieval gets a new `@alfred/assistant` module, `context-search`, with ONE read-only verb. `searchContext` takes a bounded query/task envelope (`ContextSearchRequest`) and returns a bounded, source-attributed result (`ContextSearchResult`). Sources are `ContextSource` adapters registered by stable id with `registerContextSource`, each carrying a required capability manifest (#466); the boundary enumerates them internally, selects them by what they declare, and never branches on a source name. Slice 1 wired no model-facing tool to it; #426 later added the `system.search_context` tool over the `SystemToolContextSearchAdapter` boot seam.

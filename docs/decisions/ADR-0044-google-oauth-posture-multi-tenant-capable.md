@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0044 — Google OAuth posture: multi-tenant-capable architecture, Production-unverified single-tenant operation, least-privilege scope tiers
 
 **Decision.** Alfred is **architected multi-tenant** (per-user `integration_credentials`, per-user `user_action_policies`, `user_id` partitioning throughout) but **operated as a single tenant** today. The Google OAuth consent screen moves from **Testing → Production publishing status, deliberately unverified**. Scopes are requested **least-privilege, tracking the registered tool set**; we extend freely into **sensitive** scopes (app verification, no security assessment) and take exactly **one restricted** scope as a knowing concession (`gmail.modify` — reading and labeling mail is the product). The granted set is the union of scopes required by _currently registered_ tools; adding a scope is an incremental re-consent, after which the refresh token is no longer subject to Testing mode's 7-day expiry (it is still revocable and subject to Google's normal token limits).

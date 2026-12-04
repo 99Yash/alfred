@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0048 — Briefing v3: open-loop unit, discretionary morning + always-on evening, compose-time read-only reconciliation
 
 **Decision.** The briefing is reframed at the product level. It is no longer "a cross-source digest composed and emailed every morning" (ADR-0041's empty-state-never-skips, single-surface model — itself the source of the "redundant, ugly, long" complaint that triggered this rethink). It becomes a set of **renders of an open-loop model**, split into two surfaces with **deliberately different firing models**. This **amends ADR-0041**: the gather/compose/reference/`briefings`-entity machinery is retained; the firing model, surface semantics, and framing are replaced. The current `morning-briefing` workflow (m10 deterministic inbox digest) is **replaced, not patched**.

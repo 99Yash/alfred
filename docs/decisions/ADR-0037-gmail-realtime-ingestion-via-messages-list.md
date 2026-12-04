@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0037 — Gmail realtime ingestion via `messages.list`; `history.list` demoted to catch-up
 
 **Decision.** The webhook path (pub/sub push → ingest) is rebuilt on `users.messages.list?q=newer_than:5m` + per-id `messages.get`, deduped against the existing unique index on `documents.(user_id, source, source_id)`. `users.history.list` stops being the realtime primitive and is demoted to the 5-min poll-fallback sweep + the initial-sync seed, where it earns its keep. A new BullMQ job kind `gmail.poll_recent` carries the realtime path; the webhook handler enqueues it, and `gmail.poll_history` retains the cursor-based delta logic for catch-up only.

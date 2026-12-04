@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0069 — High-`riskTier` tools always confirm: a hard approval floor the autonomy toggle cannot override (reverses ADR-0034 alt-(f); supersedes ADR-0050's "no structural risk gate")
 
 **Decision.** A `riskTier: 'high'` tool **always** stages for human approval, regardless of the user's resolved policy mode. The dispatcher gate becomes `requiresApproval = policyMode === 'gated' || riskTier === 'high'` (`toolRequiresApproval` in `dispatch/index.ts`, the single definition shared by the live gate and the `forecastToolApproval` scheduling hint). `riskTier` — previously a display-only UX hint (ADR-0034) — becomes **load-bearing** for the `high` tier. Everything below `high` (`no_risk`/`low`/`medium`) stays purely policy-driven; the autonomy toggle still silences those. The set of high-tier tools today: `gmail.send_draft`, `railway.redeploy`, `vercel.redeploy`.
