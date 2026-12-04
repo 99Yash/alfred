@@ -24,10 +24,10 @@ Only tiers 1 to 3 close a structural gap. A test detects drift after it occurs. 
 
 Examples in this tree:
 
-- Tier 1: the `const _exhaustive: never` switch guard, and `check:web-boundaries`, which rejects a forbidden import.
+- Tier 1: the `assertNever(value, what)` switch default, and `check:web-boundaries`, which rejects a forbidden import.
 - Tier 2: a zod parse at a boundary, such as the `safeParse` in `setLocalStorageItem`.
 - Tier 3: `parseEmailAddress` as the one email matcher.
-- Tier 5: "do not call `window.localStorage` outside `storage.ts`". Only that sentence enforces it.
+- Tier 5: "read the installed `.d.ts` before you make a claim about a library". Only a document and review enforce it.
 
 ## The ladder inside tier 1
 
@@ -42,10 +42,6 @@ Take the first rung that can state the rule. Each lower rung reads less of the p
 
 A fact that is not about source code goes to a check script. Examples: a document (`check:pr-body`, `check:plan-status`), a config (`check:oxlint-config`), a manifest or the bundle graph (`check:web-boundaries`, `check:web-bundle-graph`), or reachability (`check:knip`).
 
-CI fails only for a fault in the code. A check that reads something outside the tree, such as a PR body on GitHub, does not run in CI. `check:pr-body` runs as advice inside `scripts/wait-pr-checks.mjs`.
-
-After you add, remove or change a gate rule, run `pnpm rules:catalog` and commit `docs/reference/enforced-rules.md`. `pnpm check` fails while the catalog is stale.
-
 ### 1. Prefer the compiler
 
 Put a rule about accepted values or required cases in the types. The compiler reads every call site through every alias and rename, so a later PR has no hole to close.
@@ -54,35 +50,20 @@ The techniques in the tree:
 
 - **Closed literal union.** A `const` tuple is the source. The type, the `z.enum` and the membership check derive from it.
 - **`satisfies Record<Union, T>`.** A map keyed by the union does not compile when a member has no entry. `VERDICT_BY_VERCEL_STATE` in `packages/assistant/src/connections/verified-pull/vercel.ts` is the model. A state outside the tuple fails `z.enum(...).safeParse` and becomes an explicit fault.
-- **Closed-domain parameter.** A generic parameter resolves to an uninhabited marker interface when the argument is outside the domain. No value has that type, so the call does not compile. The key of the marker interface is the error message. `humanizeSlug` in `packages/contracts/src/tools.ts` uses it to reject an `IntegrationSlug` and any open string type. `OpenStringMember` detects an open string.
-- **Exhaustive switch.** A `default` assigns the value to `const _exhaustive: never`.
-
-```ts
-// The closed-domain shape, reduced. The marker interface is the error message.
-interface UseTheRegistryNotThisFunction {
-  readonly "Use INTEGRATION_DISPLAY_NAMES[slug]": never;
-}
-export function format<S extends string>(
-  value: S &
-    ([Extract<S, IntegrationSlug>] extends [never] ? unknown : UseTheRegistryNotThisFunction),
-): string {
-  /* … */
-}
-```
+- **Closed-domain parameter.** A generic parameter resolves to an uninhabited marker interface when the argument is outside the domain. No value has that type, so the call does not compile. The key of the marker interface is the error message. `humanizeSlug` in `packages/contracts/src/tools.ts` is the model. `OpenStringMember` detects an open string.
+- **Exhaustive switch.** A `default` calls `assertNever(value, what)`.
 
 When a rule must see across files and a lint rule cannot, close the domain. Make one module the owner, and make every other module unable to reach the primitive. Example: `@alfred/db/hash` is the one hash owner, and `alfred/no-exported-hasher` rejects any other exported function whose parameter flows into a digest.
 
 ### 2. Then type-aware lint
 
-Use a `typescript/*` rule for a fact that needs types but cannot be a signature. Examples: a promise that nobody awaits, or a switch that misses a union member. [typescript.md](./typescript.md#type-aware-lint) tells how to satisfy each rule at `error`.
+Use a `typescript/*` rule for a fact that needs types but cannot be a signature. Examples: a promise that nobody awaits, or a switch that misses a union member.
 
 Drive the tree to zero, then add the rule at `error`. Add one rule per change. A rule at `warn` enforces nothing, because `pnpm lint` does not fail on a warning.
 
 ### 3. Then an AST rule
 
-Use a rule in `scripts/oxlint/alfred/` for scope, nesting, binding or data flow. Examples: which binding a name resolves to, whether a reference reads or writes, and what flows into a call. The plugin's `README.md` gives the layout, the fixture file and the three steps to register a rule. A rule that replaces a consolidation row keeps the file scope of that row through `inGateScope`.
-
-An AST rule also speaks at edit time: `.claude/hooks/lint-on-edit.mjs` lints each file that an agent writes. The hook first applies `oxfmt` and the safe `oxlint --fix` fixes (`scripts/autofix.mjs`). The git pre-commit hook (`pnpm hooks:install`) applies the same fixes to each fully staged file. A rule with no fixer, such as each `anti-slop/*` rule, is only reported.
+Use a rule in `scripts/oxlint/alfred/` for scope, nesting, binding or data flow. Examples: which binding a name resolves to, whether a reference reads or writes, and what flows into a call. The [plugin README](../../scripts/oxlint/alfred/README.md) gives the layout. An AST rule also speaks at edit time, through `.claude/hooks/lint-on-edit.mjs`.
 
 ### 4. Regex only for single-token facts
 
@@ -98,31 +79,18 @@ The first round is normal: the row meets the tree. A second round shows that the
 
 ## A green gate proves nothing about itself
 
-A gate passes on a clean tree when it is armed and when it is dead. Each new rule ships with a planted-violation probe. The probe asserts the diagnostic text, not the exit code. See `.lessons/a-green-lint-run-cannot-tell-an-armed-fence-from-a-dead-one.md`, `.lessons/plant-a-violation-probe-assert-the-diagnostic-not-the-exit-code.md` and `.lessons/equality-probe-fails-open-prove-it-could-have-failed.md`.
+A gate passes on a clean tree when it is armed and when it is dead. So each new rule ships with a planted-violation probe that asserts the diagnostic text, not the exit code. `check:consolidation` and `check:oxlint-plugin` require the probe for a regex row and an AST rule. Nothing requires it on the other two rungs:
 
-The probe on each rung:
-
-- **Regex row.** The self-test fails `pnpm check` when a `gate` row has no must-catch fixture that names it.
-- **AST rule.** `pnpm check:oxlint-plugin` runs the RuleTester fixtures. Then it lints each `invalid` case through the root `.oxlintrc.json` and fails unless the rule reports it at `error`.
-- **Type-aware rule.** No check drives a planted violation through the `typescript/*` rules. The PR that adds one shows the probe output in its body.
-- **Compiler guard.** A type that rejects nothing is still green. Prove the guard once with a call that must fail to compile. Run it in the PR and report it in the PR body. `CLAUDE.md` forbids a committed `@ts-expect-error` fixture.
+- **Type-aware rule.** The PR that adds a `typescript/*` rule shows the probe output in its body.
+- **Compiler guard.** A type that rejects nothing is still green. Prove the guard once with a call that must fail to compile, and report it in the PR body.
 
 A gate built on a declared list proves only the rows in the list, not the next instance (`.lessons/a-declared-list-gate-cannot-see-the-instance-nobody-declared.md`). Prefer a rule that finds the instance because someone wrote it.
-
-## Suppressions and disarms
-
-A suppression says "this line is the one exception". The gates check its form. Review checks that its reason is still true.
-
-- Name each rule in the spelling that the config uses, and give the reason after `--`. The `suppression-without-reason` row enforces this.
-- `pnpm lint` runs with `--report-unused-disable-directives-severity=error`, so a directive that suppresses nothing fails the build. Delete it. Do not keep a directive "in case the rule comes back".
-- An `overrides` entry that turns a rule `"off"` for authored source needs an `// oxlint-disarm: <rule> — <why>` comment beside the key. `pnpm check:oxlint-config` enforces this, except in test and eval scopes, where a blanket `"off"` is correct.
-- An override REPLACES the options of a rule. A scoped `no-restricted-imports` entry therefore restates each root group, or names an omitted group with an `oxlint-omission:` marker.
 
 ## Queue: review-only rules and the mechanism that would enforce them
 
 Each row is a smell that review owns, from [smells/](./smells/README.md), with the rung that would enforce it and a status. **Candidate**: a gate is planned, and the issue names the work. **High**: the rule exists or is small, and the tree is near zero. **Medium**: the tree needs a paydown, or the rule is a narrow first-party rule. **Low**: a check cannot separate the good case from the bad case without many false positives. **Stays review**: decided, with the reason. **PRs** counts the PRs where a review found the smell.
 
-`node scripts/smells.mjs` writes this table from the smell files. Do not edit it here. When a smell gets a gate, set `status: gated` and `rule:` in its file. The smell then leaves this table and the checklist, and keeps its examples. When reviews find a `review` smell in two PRs and a check can state it, `pnpm check:smells` fails until the smell gets a decision.
+`node scripts/smells.mjs` writes this table from the smell files. When a smell gets a gate, set `status: gated` and `rule:` in its file. The smell then leaves this table and the checklist, and keeps its examples.
 
 <!-- smells:queue:start -->
 <!-- Generated by scripts/smells.mjs from docs/reference/smells/. Run `node scripts/smells.mjs` after you change a smell. -->

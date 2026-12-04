@@ -1,5 +1,7 @@
 # ADR-0019 — Memory correction loop UX
 
+> **Superseded by [ADR-0056](./ADR-0056-memory-governance-autonomous-write-tiered.md).** Memory writes are autonomous, and confidence no longer gates a write. The text below is history.
+
 **Decision.**
 
 **Input channels (v1):** in-app cards + in-chat extraction. Email-reply parsing deferred (brittle; structured emails with deep links to in-app are cleaner). Slack/iMessage corrections fold into chat-extraction once those transports connect.

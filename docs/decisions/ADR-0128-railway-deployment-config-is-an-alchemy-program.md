@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0128 — The Railway deployment config is an Alchemy program (ACCEPTED — 2026-11-18; the program owns the production topology — 2026-11-18)
 
 **Status.** Accepted, adopted. Amends [ADR-0007](./ADR-0007-hosting-railway.md) (hosting stays Railway), relates to [ADR-0114](./ADR-0114-effect-runs-the-mcp-connection-lifecycle-and-nothing-else.md) and [ADR-0129](./ADR-0129-effect-is-an-allowed-dependency-and-the-migration-is-gradual.md) (Effect adoption), and leaves [ADR-0108](./ADR-0108-infrastructure-cost-is-a-memory-shape-problem-not-a-platform-problem.md) untouched.

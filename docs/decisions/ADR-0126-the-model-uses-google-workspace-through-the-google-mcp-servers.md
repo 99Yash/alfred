@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0126 — The model uses Google Workspace through the Google Workspace MCP servers; the Google credential stays for ingestion and lends its token
 
 > **Amended 2026-11-15 (owner): Alfred makes Gmail drafts only and never sends mail.

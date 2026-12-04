@@ -10,8 +10,7 @@
   // `scripts/` is not a workspace, so no package's `check-types` reaches it. The
   // root `check-types` script runs this project directly, and
   // `check-type-fixture-programs.mjs` holds every tracked script to membership in
-  // it. See `docs/reference/typescript.md` for the two strictness flags that are
-  // deliberately off and what each one costs.
+  // it.
   //
   // The include covers `**/*.ts` as well, for one reason: `scripts/oxlint/anti-slop/`
   // (vendored) and `scripts/oxlint/alfred/` (first-party) are TypeScript rule source

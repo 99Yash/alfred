@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0105 — A source declares the media it can return, and the boundary holds every card to that declaration
 
 **Status.** Accepted. Issue #429, epic #422. `mediaKinds` is required on `retrievalSourceManifestSchema`, and `cardManifestViolation` runs in both phases of `searchContext`.

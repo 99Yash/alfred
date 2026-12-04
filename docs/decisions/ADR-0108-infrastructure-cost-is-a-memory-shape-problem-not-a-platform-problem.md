@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0108 — Infrastructure cost is a memory-shape problem, not a platform problem
 
 **Status.** Accepted. Amends [ADR-0007](./ADR-0007-hosting-railway.md) (Hosting: Railway) and [ADR-0008](./ADR-0008-database-railway-managed-postgres-with-pgvector.md) (Database).

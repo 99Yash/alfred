@@ -1,3 +1,6 @@
+---
+status: proposed
+---
 # ADR-0120 — A loop is a tracked thing, and `verifyLoops` reads the store first
 
 **Status.** Proposed. Decisions 1, 3, 4, 6, 8, and 9 are superseded by ADR-0122 (2026-11-07); decisions 2, 5, 7, and 10 stay. Slices 1 and 2 are built: the `gmail/email_interpretation` link at triage with its backfill, and `verifyLoops` with the `list_loops` composer tool. Slices 3 to 7 are not built. Amended 2026-11-07 after the review of PR #1690: decisions 1, 4, 5, 6, 7, and 8 each have a dated amendment. Defines the `verifyLoops` seam of ADR-0118 decision 9. Amends ADR-0092 (a thing that only mail tracks can have a state, and the `about` observation is the input of `verifyLoops`), ADR-0062 (a mail from the service itself is a provider fact), and ADR-0048 (the store holds the state of a loop, not the briefing). The design comes from a grilling session with the owner on 2026-11-04.

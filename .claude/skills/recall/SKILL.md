@@ -10,16 +10,8 @@ args:
 
 Find and surface relevant durable lessons from `.lessons/`.
 
-You are the retriever — the index is small enough to read in full, so use judgment, not just substring grep.
-
-## Steps
-
-1. **Read `.lessons/INDEX.md`.** If it has no lessons, say so and stop.
-
-2. **Select semantically.** Match the topic (from args, or the current error/task in context) against the index lines by meaning, not just exact words — "expo bundler error" should match a lesson about metro cache. Pick the lessons that plausibly apply.
-
-3. **Open the matched files** in `.lessons/` and read the full `Fix`/`Why`.
-
-4. **Report** each relevant lesson concisely: its title, the fix, and the file path (`.lessons/<slug>.md`) so the user can open it. If two lessons compete, surface both. If nothing genuinely matches, say so plainly — don't force a stretch.
-
-5. If the current work reveals one of the lessons is now **stale or wrong**, point it out and offer to update it via `/learn`.
+1. Read `.lessons/INDEX.md`. If it has no lessons, say so and stop.
+2. Match the topic (from args, or the current error or task) against the index lines by meaning, not by exact words. For example, "expo bundler error" matches a lesson about the metro cache.
+3. Open the lessons that plausibly apply and read Fix and Why.
+4. Report the title, the fix, and the path (`.lessons/<slug>.md`) of each relevant lesson. If two lessons compete, report both. Say plainly when nothing matches.
+5. If the current work shows that a lesson is stale or wrong, say so and offer to update it with `/learn`.

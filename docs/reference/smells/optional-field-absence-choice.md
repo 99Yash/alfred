@@ -9,7 +9,7 @@ rung: none
 
 Keep `k?: T` when absence has a meaning, and omit the key with a conditional spread.
 
-Why: a present `undefined` binds `NULL` where an absent key takes the column `DEFAULT`. See "`exactOptionalPropertyTypes`" in `docs/reference/typescript.md`.
+Why: a present `undefined` binds `NULL` where an absent key takes the column `DEFAULT`.
 
 ## Bad
 

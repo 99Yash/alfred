@@ -34,7 +34,7 @@ const SESSION_SLIDE_SECONDS = 60 * 60 * 24;
 
 /**
  * How long after sign-in a session is "fresh". Measured from `created_at`, so only
- * a new sign-in is fresh. See `docs/reference/auth.md`.
+ * a new sign-in is fresh.
  */
 const SESSION_FRESH_AGE_SECONDS = 60 * 60 * 24;
 
@@ -128,7 +128,7 @@ export function authSessionPolicy({
   };
 }
 
-/** Read-only view of the numbers, for tests and for `docs/reference/auth.md`. */
+/** Read-only view of the numbers, for tests. */
 export const SESSION_LIFETIME_SECONDS = {
   idle: SESSION_IDLE_SECONDS,
   slide: SESSION_SLIDE_SECONDS,

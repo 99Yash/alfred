@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0132 — A follow-up is a proposal that carries its action, its reason, and its sources
 
 **Status.** Accepted; not built. Owner decision, 2026-11-22. The owner decided three points: a follow-up from a background run carries its action; one proposal tool serves every workflow; a proposal lapses after 4 days by default, and earlier when its context says so. The other decisions below are the agent's proposal, built on the existing approval path. The owner reviews them with this page.

@@ -127,6 +127,10 @@
     // dedup and job-id rule, and the failed-job log, and nothing else fails. Declare the queue
     // with `defineQueue` and build its worker with `handle.consume(...)`. A type import is allowed.
     "alfred/no-raw-bullmq-queue": "error",
+    // no-module-scope-db-call: a call of `db()` from `@alfred/db` that no function holds. It runs
+    // while the module loads and opens the pg pool on import. The consolidation row
+    // `module-scope-db-call` sees a statement at column 0; this rule also sees a nested call.
+    "alfred/no-module-scope-db-call": "error",
     // The web motion and copy rules read one element's classes or JSX:
     // transition-names-individual-transform: a `transition-[…transform…]` list that misses the
     // `scale`/`translate`/`rotate` property a Tailwind v4 utility on the element writes.
@@ -180,7 +184,7 @@
     "no-empty": "error",
     // no-useless-spread: oxlint's default set has it at `warn`, which `pnpm lint` does not
     // fail on. Its common hit here is `{ ...(x ? { k: x } : {}) }` with nothing else in the
-    // literal; pass the conditional itself (docs/reference/typescript.md).
+    // literal; pass the conditional itself.
     "unicorn/no-useless-spread": "error",
     // no-array-sort: `sort` reorders its input, so a sort of a Replicache subscription result,
     // a query cache entry, or a prop reorders it for every other reader (#1572, #1577). Use
@@ -805,6 +809,71 @@
       }
     },
     {
+      // A tool declaration does not import a database or provider package.
+      // A tool reads through the binds on its run context (`ctx.corpus`, `ctx.integrations`), so the
+      // eager tool graph does not load `@alfred/db`, `@alfred/corpus` or `@alfred/integrations`.
+      // `allowTypeImports` keeps a type import legal: it erases at compile time. Two files break the
+      // rule today, and each import line carries an `oxlint-disable-next-line` with its reason:
+      // `internal/tools/passthrough/budget.ts` (the per-run call count reads `action_stagings`) and
+      // `internal/tools/passthrough/rest-adapter.ts` (`PassthroughUrlError` is a value). This fence
+      // sees one hop only. A relative import of another assistant module can still pull a db graph.
+      // Every root group is restated byte-identically above the new group.
+      "files": [
+        "packages/assistant/src/tool-runtime/internal/tools/**",
+        "packages/assistant/src/tool-runtime/builtin-tools.ts",
+        "packages/assistant/src/tool-runtime/dispatch.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@alfred/assistant/knowledge/internal"],
+                "message": "The knowledge internal tooling door is restricted to apps/server/src/scripts/** (see packages/assistant/src/knowledge/internal.ts). Import the sanctioned contract from @alfred/assistant/knowledge instead."
+              },
+              {
+                "group": ["@alfred/integrations/google/internal"],
+                "message": "The raw Gmail watch primitive is restricted to its one allowlisted friend file (see packages/integrations/src/google/internal.ts). Install a watch through installGmailWatchAndSeedCursor from @alfred/assistant/connections/ingestion, which also seeds the ingestion_state cursor; a raw installGmailWatch leaves the credential cursorless."
+              },
+              {
+                "group": ["@alfred/assistant/connections/ingestion/internal"],
+                "message": "The raw Gmail ingestion entry points are restricted to the operational scripts under apps/server/src/scripts/** and the ingestion-cursor test packages/assistant/test/gmail-ingest.test.ts (see packages/assistant/src/connections/ingestion/internal.ts). Import the sanctioned contract from @alfred/assistant/connections/ingestion instead, which drives ingestion through the BullMQ job that owns retry, burst dedup and the ingestion_state cursor."
+              },
+              {
+                "group": ["@alfred/assistant/tool-runtime/internal/registry"],
+                "message": "The global tool catalog is restricted to packages/assistant/src/tool-runtime/ (see packages/assistant/src/tool-runtime/internal/registry.ts, which owns the one mutable map). Import the sanctioned contract from @alfred/assistant/tool-runtime instead, whose index re-exports the catalog surface."
+              },
+              {
+                "group": [
+                  "@alfred/assistant/tool-runtime/internal/*",
+                  "@alfred/assistant/tool-runtime/internal/**"
+                ],
+                "message": "Every module under packages/assistant/src/tool-runtime/internal/ is private to packages/assistant/src/tool-runtime/, not one door but the whole directory. Import the sanctioned contract from @alfred/assistant/tool-runtime instead, whose index publishes the runtime surface. The narrower @alfred/assistant/tool-runtime/internal/registry group above is deliberately kept beside this one: a specifier holding a glob is gated on package existence alone, so the literal registry specifier is the only one in this family that `pnpm check:oxlint-config` still resolves through the exports map to a git-listed file."
+              },
+              {
+                "group": ["effect", "effect/*"],
+                "message": "The effect library is fenced to packages/assistant/src/connections/mcp/manager.ts (ADR-0114) and infra/** (ADR-0128, the Alchemy program). Write async/await anywhere else. Effect in another module needs an ADR with its own evidence, and then a new allowlist override in this file."
+              },
+              {
+                "group": [
+                  "@alfred/db",
+                  "@alfred/db/*",
+                  "@alfred/corpus",
+                  "@alfred/corpus/*",
+                  "@alfred/integrations",
+                  "@alfred/integrations/*",
+                  "@alfred/integrations/*/**"
+                ],
+                "allowTypeImports": true,
+                "message": "A tool module does not import a database or provider package as a value. Read through the binds on the run context (ctx.corpus, ctx.integrations), which packages/assistant/src/tool-runtime/context.ts builds. A type import is allowed."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       // no-unsafe-dictionary-type is at `error` for product source; test and
       // eval scopes are exempt ON PURPOSE. The rule asks an open dictionary
       // to name its value contract, which is load-bearing when the bag crosses
@@ -943,7 +1012,7 @@
       // no-unknown-returns stays off ON PURPOSE in the honest-boundary
       // file below. It is the canonical unknown-walker (contracts guards
       // getPath) whose contract IS an untyped value; narrowing belongs at
-      // callers via a schema, per packages/contracts/AGENTS.md. Every other honest `unknown` return in
+      // callers via a schema. Every other honest `unknown` return in
       // product source carries its own `oxlint-disable-next-line` with the
       // reason. A new open-`unknown` return anywhere else in product source
       // is an error.

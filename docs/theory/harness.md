@@ -263,7 +263,7 @@ The mechanism is the builder's choice under principle 6. The owner chose Effect 
 
 Two limits:
 
-- **Zod stays** the schema at each boundary ([schemas.md](../reference/schemas.md)). The harness does not use Effect `Schema`.
+- **Zod stays** the schema at each boundary. The harness does not use Effect `Schema`.
 - **Effect `Schedule` is for retries only.** A workflow schedule stays durable in the database (ADR-0027), never in memory.
 
 Every public function of the module returns a `Promise` (ADR-0129). The lint fence changes in the same change, and its stale message ("needs an ADR") is fixed then.

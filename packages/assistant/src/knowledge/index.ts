@@ -4,8 +4,6 @@
  * Observe (ADR-0067): `insertObservation` is the hard write gate. Consumers read
  * through `userModelReader`, never raw `WHERE projection_version = active`.
  * The chat extractor (`./extractor`) writes nothing durable.
- *
- * Terminology: see `docs/reference/glossary.md`.
  */
 export { requireEntityIdNamespace } from "./namespace";
 

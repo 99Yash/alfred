@@ -1,3 +1,7 @@
+---
+status: accepted
+supersedes: ADR-0123
+---
 # ADR-0137 — Memory is Notes with checked citations, and Instructions are separate
 
 **Status.** Accepted; not built. Owner decision, 2026-12-03 (grill). The full theory is [docs/theory/memory.md](../theory/memory.md).

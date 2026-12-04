@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0047 — Generic `event`-trigger dispatch: the `emitEvent` bus + triage unification
 
 **Status.** Accepted (m13 Phase 8a).

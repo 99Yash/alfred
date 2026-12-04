@@ -9,7 +9,7 @@ rung: none
 
 Use the named row type (`Document`) with `Pick` or `Omit`, and the `New*` insert type or `$inferInsert`.
 
-Why: a copy drifts when a column changes. Before you derive, read "Derive row types from the table" in `docs/reference/database.md`. Example: `rowToFact` in `packages/assistant/src/knowledge/facts.ts`.
+Why: a copy drifts when a column changes. Example: `rowToFact` in `packages/assistant/src/knowledge/facts.ts`.
 
 ## Bad
 

@@ -1,3 +1,7 @@
+---
+status: superseded
+superseded-by: ADR-0121
+---
 # ADR-0110 — A standing instruction hard-demotes its sender's surviving demand lane
 
 **Status.** Superseded by ADR-0121 decision 7. Triage slice 4a (2026-11-22) deleted the `standing` floor (`triage/floors/standing.ts`). No code demotes a label for an instruction; the model reads the instruction in the user's words. The text below is history.

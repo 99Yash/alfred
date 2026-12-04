@@ -9,7 +9,7 @@ rung: none
 
 Do not make a `types.ts`, `schemas.ts` or per-package `schemas/` folder.
 
-Why: a grab-bag file groups by syntax and hides the owner. See "Colocate the schema with its type, caps, and minting logic" in `docs/reference/schemas.md`.
+Why: a grab-bag file groups by syntax and hides the owner.
 
 ## Bad
 

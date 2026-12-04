@@ -11,6 +11,7 @@ import { noDashInWebCopyRule } from "./rules/no-dash-in-web-copy.ts";
 import { noDeltaClassUtilityCollisionRule } from "./rules/no-delta-class-utility-collision.ts";
 import { noExportedHasherRule } from "./rules/no-exported-hasher.ts";
 import { noFunctionWrapperShimRule } from "./rules/no-function-wrapper-shim.ts";
+import { noModuleScopeDbCallRule } from "./rules/no-module-scope-db-call.ts";
 import { noNeverSentinelBindingRule } from "./rules/no-never-sentinel-binding.ts";
 import { noRawBullmqQueueRule } from "./rules/no-raw-bullmq-queue.ts";
 import { noSwallowedCatchRule } from "./rules/no-swallowed-catch.ts";
@@ -40,6 +41,7 @@ const alfredPlugin = eslintCompatPlugin({
     "no-delta-class-utility-collision": noDeltaClassUtilityCollisionRule,
     "no-exported-hasher": noExportedHasherRule,
     "no-function-wrapper-shim": noFunctionWrapperShimRule,
+    "no-module-scope-db-call": noModuleScopeDbCallRule,
     "no-never-sentinel-binding": noNeverSentinelBindingRule,
     "no-raw-bullmq-queue": noRawBullmqQueueRule,
     "no-swallowed-catch": noSwallowedCatchRule,

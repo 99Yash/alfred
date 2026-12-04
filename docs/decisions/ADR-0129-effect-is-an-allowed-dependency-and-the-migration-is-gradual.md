@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0129 — Effect is an allowed dependency; the migration is gradual (ACCEPTED — 2026-11-18)
 
 **Status.** Accepted. Owner decision, given in session on 2026-11-18. Amends [ADR-0114](./ADR-0114-effect-runs-the-mcp-connection-lifecycle-and-nothing-else.md) and supersedes its island rule and its per-module-ADR gate. Also the basis for [ADR-0128](./ADR-0128-railway-deployment-config-is-an-alchemy-program.md), whose infra program is the first adoption outside the ADR-0114 island.

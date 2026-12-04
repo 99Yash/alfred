@@ -232,18 +232,6 @@ A review that returns only local nits ran only the surface sweep. Before you fin
 
 Silence is not evidence of a clean structure. It usually shows that the direction never ran.
 
-## Summary pass
-
-1. **Orient:** state the intent and the obligations. Classify the changed files as authored sources, generated artifacts or external internals.
-2. **Map the domain:** recover the dimensions that can make or break each obligation.
-3. **Probe and look up:** run grounded domain changes, compare each claim with its code mechanism, and classify mismatches with the six axes. Measure changed call sites for required knowledge and call-site narrative. Send execution counterexamples down.
-4. **Sweep the surface:** apply [review-checklist.md](./review-checklist.md) to authored sources. Compare generated artifacts with their sources.
-5. **Gate up-candidates:** name the exposed change, the shared truth, the anti-pattern risk, the mechanism, the remaining gap and the ledger. Ask: would one domain change land in one place, because no other place exists?
-6. **Choose depth:** select risky invariants and restructures that move ownership or behavior.
-7. **Drill down:** follow each claim through the system, through time and to the deciding substrate. Look for a breaking sequence.
-8. **Loop:** if several down-findings share a cause, look up for the missing mechanism. Prove any up-proposal down again.
-9. **Report:** give the up-observation and the conclusion of each selected claim.
-
 The incident behind the invariant-closure rule is in `.lessons/refresh-pr-head-before-final-review.md`. The reasons behind the architecture are in [decisions.md](../../decisions.md).
 
 The vocabulary comes from the [DDD reference](https://www.domainlanguage.com/ddd/reference/) (identity, authority, aggregates, bounded contexts), [Parnas's decomposition criterion](https://dl.acm.org/doi/10.1145/361598.361623) (change-oriented boundaries), [Parse, Don't Validate](https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/) (representation at trust boundaries), [safety and liveness](https://www.cs.cornell.edu/fbs/publications/DefLiveness.pdf), [Lamport's causal ordering](https://lamport.azurewebsites.net/pubs/time-clocks.pdf) and [transaction limits](https://www.vldb.org/conf/1981/P144.PDF) (down-proof), and [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#name-idempotent-methods) (retry semantics). These sources give questions, not architectures to impose.

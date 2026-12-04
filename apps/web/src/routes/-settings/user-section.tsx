@@ -148,7 +148,7 @@ export function UserSection() {
     }
   };
 
-  // No device count gate: Better Auth cannot count some valid sessions (docs/reference/auth.md).
+  // No device count gate: Better Auth cannot count some valid sessions.
   const onRevokeOtherSessions = async () => {
     setRevokingOthers(true);
 

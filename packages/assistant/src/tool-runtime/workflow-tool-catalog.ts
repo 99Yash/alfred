@@ -29,7 +29,7 @@ export type WorkflowToolCatalog = ReadonlyMap<ToolName, WorkflowToolFacts>;
  * Why the seam: inverts workflows -> tools.
  * Wiring: tool-runtime/workflow-tool-catalog-source.ts installs; workflows readiness
  *   (runtime-readiness.ts, authoring.ts, revisions.ts) reads.
- * See: ADR-0089, and docs/reference/tool-runtime-map.md.
+ * See: ADR-0089.
  */
 export interface WorkflowToolCatalogSource {
   catalog(): WorkflowToolCatalog;

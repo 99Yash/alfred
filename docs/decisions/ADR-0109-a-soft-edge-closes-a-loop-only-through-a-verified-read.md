@@ -1,3 +1,6 @@
+---
+status: proposed
+---
 # ADR-0109 — A soft edge closes a loop only through a verified read: the model picks reads and cites them, and code checks identity, time, and state
 
 **Status.** Proposed, 2026-10-20. Slice 1 (rule 2, identity containment) is built. Slices 2 to 4 are deferred: a production measurement found no loop that they can close (see "Slice 2 measured and deferred"). A log line counts the loops that they would read. This ADR amends ADR-0062 (propose/dispose and the #1196 MCP health amendment) and ADR-0092 D5 (the fallback floor of each vendor). It keeps ADR-0048-D and ADR-0103.

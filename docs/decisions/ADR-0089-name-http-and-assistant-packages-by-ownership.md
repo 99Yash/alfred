@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0089 — Name HTTP and assistant packages by ownership
 
 **Status.** Accepted. Migration in progress.

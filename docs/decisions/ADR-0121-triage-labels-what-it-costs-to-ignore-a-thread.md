@@ -1,3 +1,7 @@
+---
+status: accepted
+supersedes: ADR-0110
+---
 # ADR-0121 — Triage labels what it costs to ignore a thread; the model weighs evidence, and code decides only three things
 
 **Status.** Accepted (the owner settled [`docs/theory/triage.md`](../theory/triage.md)); partly built. Slices 0 to 3 and 4a are built: each active standing instruction goes to the model in the user's words, and no code matches it to mail (2026-11-22). Slices 4b to 7 are open; the plan has the state of each. The design comes from a grilling session with the owner on 2026-11-06. The settled model is [`docs/theory/triage.md`](../theory/triage.md); this ADR records the decision and what it replaces. The build plan is [`docs/plans/triage-theory-v1.md`](../plans/triage-theory-v1.md). **Amended 2026-11-14 (owner decision):** decision 10 becomes a gather (judge → gather → judge) from three code triggers, not a stronger second call. The gather may search, so it supersedes the "no search for each mail" rule of decision 6 and the "no activity search and no embeddings" item of the preserved behavior for the gather only. The first call still searches nothing. Decision 6 gives the profile two bounded parts. The theory page states the echo rule and the mail-fact set.

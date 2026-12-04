@@ -16,11 +16,11 @@ Each rule has the rule and the reason. Its smell file has a Bad and a Good examp
 - **Record a probe before you claim that only one function mints a brand, that a misuse does not compile, or that `check-types` catches a form.** Probe each form, and include the mints that need no cast: a type guard, `z.custom<Brand>()`, and `Object.assign` onto a branded value. Claim only the forms that fail. [Smell](./smells/brand-claim-needs-probe.md).
   Why: a `unique symbol` brand is only a type tag, so each expression of the brand type mints it. `alfred/no-brand-mint-outside-owner` fails a type guard or a `z.custom` of a brand outside its owner file. No gate stops a cast, a merge, or a mint in the owner file. Example: the `RedactedToolInput` doc in `packages/ai/src/metering/langfuse.ts` names the forms that still compile (#1540). A draft of #1548 said that the compiler proves that no stored image part reaches the model, but a swap of two arguments of one type compiled. The local lesson is `.lessons/a-brand-only-mint-claim-is-false-*`.
 - **Check the `.d.ts` file or the library source before you say a library cannot do something.** [Smell](./smells/check-dts-before-library-claim.md).
-  Why: most limits are an option that nobody found. See `docs/reference/typescript.md`.
+  Why: most limits are an option that nobody found.
 - **Choose the type of an open dictionary.** Use a parsed schema, a `Record` keyed by a literal union with `satisfies`, a `Map`, or `JsonValue`. [Smell](./smells/choose-open-dictionary-type.md).
   Why: `Record<string, unknown>` is not a substitute for a parse. See `docs/research/narrow-record-types-2026-08-09.md`.
 - **Derive a row type from its table.** Use the named row type (`Document`) with `Pick` or `Omit`, and the `New*` insert type or `$inferInsert`. [Smell](./smells/derive-row-type-from-table.md).
-  Why: a copy drifts when a column changes. Before you derive, read "Derive row types from the table" in `docs/reference/database.md`. Example: `rowToFact` in `packages/assistant/src/knowledge/facts.ts`.
+  Why: a copy drifts when a column changes. Example: `rowToFact` in `packages/assistant/src/knowledge/facts.ts`.
 - **Keep a literal type only when it is a different concept, and say why in one comment.** A wire reshape is the usual case. [Smell](./smells/literal-type-only-for-new-concept.md).
   Why: the next reviewer otherwise collapses it to the row type. Example: the `Synced*` read models in `packages/sync/src/schemas.ts`.
 - **Name a symbol for its domain role, not its structure.** Do not use `shape` for a payload or a credential. `DayShape` is a real domain term and stays. [Smell](./smells/name-for-domain-role.md).
@@ -28,9 +28,9 @@ Each rule has the rule and the reason. Its smell file has a Bad and a Good examp
 - **Give a shape that two packages share one owning schema.** Consumers derive with `.pick`, `.omit` or `.extend`. A producer pins its return type to the owner. [Smell](./smells/one-owning-schema-per-shared-shape.md).
   Why: a field renamed by the producer then fails `tsc` and does not drop from the client. Example: `readIntegrationStatus` in `packages/assistant/src/connections/availability.ts`.
 - **Choose `k?: T` or `k?: T | undefined` for each optional field.** Keep `k?: T` when absence has a meaning, and omit the key with a conditional spread. [Smell](./smells/optional-field-absence-choice.md).
-  Why: a present `undefined` binds `NULL` where an absent key takes the column `DEFAULT`. See "`exactOptionalPropertyTypes`" in `docs/reference/typescript.md`.
+  Why: a present `undefined` binds `NULL` where an absent key takes the column `DEFAULT`.
 - **Put a shape in the file that mints or stores it.** Do not make a `types.ts`, `schemas.ts` or per-package `schemas/` folder. [Smell](./smells/shape-in-minting-file.md).
-  Why: a grab-bag file groups by syntax and hides the owner. See "Colocate the schema with its type, caps, and minting logic" in `docs/reference/schemas.md`.
+  Why: a grab-bag file groups by syntax and hides the owner.
 - **Give a zod-validated value the type `z.infer<typeof schema>`.** Do not write a parallel `interface`. [Smell](./smells/zod-infer-not-parallel-interface.md).
   Why: the schema is the source of the type. Example: `SetPreferenceArgs` in `packages/assistant/src/settings/preferences.ts`.
 
@@ -39,11 +39,11 @@ Each rule has the rule and the reason. Its smell file has a Bad and a Good examp
 - **Centralize duplicated logic only when the copies change together.** Leave a similar shape that changes on its own. [Smell](./smells/centralize-only-when-copies-change-together.md).
   Why: a wrong merge couples two concepts. Example: `parseEmailAddress` in `@alfred/contracts`.
 - **Put a constant at its narrowest stable owner.** Use `@alfred/contracts` only for a value that the server and the web app must agree on, in the file of the schema that enforces it. Keep implementation mechanics (timeouts, TTLs, batch sizes) in the owning package, next to the code that reads them. [Smell](./smells/constant-at-narrowest-owner.md).
-  Why: a value in the wrong package becomes a second door. See "Colocate the schema with its type, caps, and minting logic" in `docs/reference/schemas.md`.
+  Why: a value in the wrong package becomes a second door.
 - **Make a dedicated constants file only when its values couple.** [Smell](./smells/constants-file-only-when-coupled.md).
   Why: a file of unrelated values fails the deletion test. Example: `derivePoolMax()` in `packages/env/src/pool.ts`.
 - **Use an environment variable only for a deploy knob, a secret or an endpoint.** [Smell](./smells/env-var-only-for-deploy-knob.md).
-  Why: an env var is not a way to avoid a name. See "Environment variables" in `docs/reference/architecture.md`.
+  Why: an env var is not a way to avoid a name.
 - **Name a threshold, cap, TTL, retry count, batch size or budget.** Give it a short reason when the value is not clear. Simple arithmetic stays inline. [Smell](./smells/name-policy-number.md).
   Why: an unnamed number hides a policy. Example: `CONTEXT_SEARCH_MAX_LIMIT` in `packages/contracts/src/context-search.ts`.
 
@@ -56,7 +56,7 @@ Each rule has the rule and the reason. Its smell file has a Bad and a Good examp
 - **Map every provider status in a closed table. Make an unknown status a fault, not a default.** [Smell](./smells/closed-provider-status-map.md).
   Why: an unknown state that reads as `absent` counts toward a demotion. Example: `VERDICT_BY_VERCEL_STATE`, #1364.
 - **Give a new endpoint the auth and rate limit of its group.** Run `db:generate` then `db:migrate`, never `db:push`. [Smell](./smells/endpoint-auth-and-migrations.md).
-  Why: an uncovered route is open. See [elysia.md](./elysia.md) and [database.md](./database.md).
+  Why: an uncovered route is open.
 - **Give every external call that is not a model call a deadline and the signal of its caller.** Cancel the siblings of a `Promise.all` when one fails. A model call through the AI SDK is gated by `alfred/ai-call-needs-abort-signal` ([external-call-timeout-and-abort](./smells/external-call-timeout-and-abort.md)). [Smell](./smells/external-call-deadline-and-sibling-cancel.md).
   Why: a call with no deadline holds a worker until the peer closes the socket, and a loser of a `Promise.all` keeps a billable call open. Example: #1086.
 - **Make work that BullMQ or a webhook retries idempotent.** Derive a stable key. [Smell](./smells/idempotent-retried-work.md).

@@ -25,7 +25,7 @@ export type ReaderDeclinedReason = (typeof READER_DECLINED_REASONS)[number];
 /**
  * Source-side shapes (ADR-0101). `searchContext` rejects a card whose
  * `source.id` differs from the source that produced it.
- * Registration validates the manifest (#466). Terms: `docs/reference/glossary.md`.
+ * Registration validates the manifest (#466).
  */
 
 /** One source's answer. */

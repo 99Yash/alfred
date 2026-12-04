@@ -1,3 +1,6 @@
+---
+status: proposed
+---
 # ADR-0117 — The briefing states what it cannot see, and what in the world touches the user
 
 **Status.** Proposed. Slices 1, 2, and 3 are built (2026-11-01), with the changes in **Built: slices 1 and 2** and **Built: slice 3**. Slice 4 is not built. Generalizes the connection block of the ADR-0100 amendment of 2026-10-28 to every briefing input. Extends ADR-0048 (content model) and ADR-0064 (quiet morning). Uses the ADR-0100 cause-and-recovery shape.

@@ -5,8 +5,8 @@
 // type - cross-boundary shapes live in @alfred/contracts domain files, synced
 // read models in @alfred/sync/src/schemas.ts, provider wire shapes next to
 // their client, and lookup-by-name surfaces in registries like
-// TOOL_INPUT_SCHEMAS. That ownership is deliberate (see
-// docs/reference/schemas.md); what it never provided was a front door. This
+// TOOL_INPUT_SCHEMAS. That ownership is deliberate; what it
+// never provided was a front door. This
 // script is that front door, so nobody has to read every module to answer
 // "does a parser for this shape already exist?".
 //

@@ -172,6 +172,7 @@ jobs:
           corepack pnpm check:doc-symbols
           corepack pnpm check:prose-locators
           corepack pnpm check:plan-status
+          corepack pnpm check:decision-index
           corepack pnpm check:action-pins
           corepack pnpm check:campaign-state
           corepack pnpm check:merge-guard

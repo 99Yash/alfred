@@ -1,5 +1,7 @@
 # ADR-0039 — Email attachment ingestion: dedicated `attachments` family, page-bounded typed chunks, separate extraction queue
 
+> **Superseded by [ADR-0091](./ADR-0091-grounded-pdf-ingestion-deterministic-extraction.md).** This design was never built: no `attachments` tables and no extraction queue exist. The text below is history.
+
 **Decision.** Attachments on ingested emails become first-class entities with their own ingestion path, distinct from the existing `documents`/`chunks` text flow. Three pieces:
 
 1. **Schema family** — new `attachments` and `attachment_pages` tables; `chunks` gains `attachment_page_id` (xor with `document_id`) plus segment-typing columns.

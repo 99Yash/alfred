@@ -110,7 +110,7 @@ export async function refoldActiveGmailKindProjection(
       `[user-model.refold] BLOCKED user=${userId} reason=logic-drift ` +
         `active=${activeChecksum} recomputed=${recomputedChecksum} — classifier output changed ` +
         `since activation; scheduled auto-activation is disabled until a manual re-validation ` +
-        `(see docs/reference/user-model-gmail-projection-activation.md)`,
+        `(re-run the projection under a new --projection-version, then re-activate it)`,
     );
 
     return { status: "blocked", reason: "logic-drift", activeChecksum, recomputedChecksum };

@@ -147,7 +147,7 @@ function classifyFromKind(parsed: Mailbox | null): SenderKind {
   // The human is in the display name ("Vaibhav (via LinkedIn)"); the envelope is the platform's.
   if (isServicePlatformDomain(domain)) return "service";
 
-  // Ambiguous, so `unknown`. See `docs/reference/triage.md` (#1187).
+  // Ambiguous, so `unknown`. (#1187)
   if (localKind) return localKind;
 
   // Same order as `classifyEntityKind`, so triage is not stricter than the set's owner.

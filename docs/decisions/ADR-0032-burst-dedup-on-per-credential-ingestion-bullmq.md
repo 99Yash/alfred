@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0032 — Burst dedup on per-credential ingestion: BullMQ `deduplication: { id, ttl }`, never a static `jobId`
 
 **Status.** Accepted. Amended by [ADR-0119](./ADR-0119-a-bullmq-queue-is-declared-once-and-each-job-kind-owns-its-rules.md): the dedup rule is on the catalog entry of the job kind, not at each call site. The webhook now enqueues `gmail.poll_recent`, and the sweep enqueues `gmail.poll_history` with `keepLastIfActive`. The code sketch below shows the original call sites.

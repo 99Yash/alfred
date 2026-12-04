@@ -1,3 +1,7 @@
+---
+status: superseded
+superseded-by: ADR-0137
+---
 # ADR-0123 — A claim row is the authority and cites its evidence; the observation log stays the activity record
 
 **Status.** Superseded by [ADR-0137](./ADR-0137-memory-is-notes-with-checked-citations-and-instructions-are-separate.md) (owner, 2026-12-03). The unit of memory is now a Note with checked citations, not a claim row, and Instructions get their own table. The claim columns of step 1 stay in `user_facts` until the deletes of ADR-0137. The text below is history.

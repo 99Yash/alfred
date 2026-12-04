@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0104 — Drive is a live Context Search source, not an ingestion lane
 
 **Status.** Accepted. Issue #1078, epic #422. `createDriveContextSource` is registered at the composition root with the three local sources.

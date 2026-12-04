@@ -1,3 +1,6 @@
+---
+status: proposed
+---
 # ADR-0111 — Structured workspace memory: claims project from the observation log, a reconciliation sweep writes them, and a curiosity step reinforces them (PROPOSED — grilled 2026-10-21)
 
 **Status.** Superseded in part by ADR-0123 (2026-11-11). A claim is a row with evidence, not a projection of the observation log. The reconciliation sweep is one capture path. ADR-0123 and docs/theory/memory.md do not carry forward the curiosity step or its budget. [decisions.md](../../decisions.md) records this amendment.

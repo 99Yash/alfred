@@ -21,53 +21,52 @@ A DB CHECK on a status column enforces membership only. No CHECK in this repo en
 
 ## Index
 
-| Machine                                      | Kind     | Owner module                                                           | DB enforcement                                                                               |
-| -------------------------------------------- | -------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `agent_runs.status`                          | explicit | `packages/assistant/src/execution/executor.ts`                         | CHECK (membership); partial unique indexes on dedup key, concurrency key, chat thread, event |
-| `agent_steps.status`                         | explicit | `packages/assistant/src/execution/executor.ts`                         | CHECK; unique (run, step, attempt)                                                           |
-| Run lease and cancel fence                   | implicit | `packages/assistant/src/execution/executor.ts`                         | none                                                                                         |
-| `skill_runs.status`                          | explicit | `packages/assistant/src/skills/revisions.ts`                           | unique run id; no CHECK                                                                      |
-| `skills.status`                              | explicit | `packages/assistant/src/skills/revisions.ts`                           | none                                                                                         |
-| Workflow last run copy                       | implicit | `packages/assistant/src/execution/run-outcome.ts`                      | none                                                                                         |
-| `action_stagings.status` and `outcome`       | explicit | `packages/assistant/src/execution/staged-action.ts`                    | unique (run, tool call); partial unique on unknown outcome; no CHECK                         |
-| `chat_messages.status`                       | explicit | `packages/assistant/src/chat/chat-turn-closure.ts`                     | none (conflict rule only)                                                                    |
-| Chat turn in-run state                       | implicit | `packages/assistant/src/chat/chat-turn-state.ts`                       | partial unique (one live run per thread)                                                     |
-| `chat_attachments.status`                    | explicit | `packages/assistant/src/chat/turn-admission.ts`                        | none (dead states)                                                                           |
-| `chat_attachment_representations.status`     | explicit | `packages/assistant/src/chat/attachments/attachment-enrichment.ts`     | primary key                                                                                  |
-| Conversation compaction                      | implicit | `packages/assistant/src/chat/compaction/chat-context-store.ts`         | CHECK pairs on watermarks                                                                    |
-| `todos.status`                               | explicit | `packages/http/src/sync/write/todos.ts`                                | CHECK; attribution trigger                                                                   |
-| `email_triage` row                           | implicit | `packages/assistant/src/triage/store.ts`                               | primary key; category CHECK                                                                  |
-| Reply drafting                               | implicit | `packages/assistant/src/reply-drafting/workflow.ts`                    | occurrence unique index                                                                      |
-| `document_asks.status`                       | explicit | `packages/assistant/src/connections/document-asks/store.ts`            | CHECK; coherence CHECK; unique source                                                        |
-| `artifacts.status`                           | explicit | `packages/assistant/src/artifacts/write.ts`                            | none                                                                                         |
-| `briefings.status`                           | explicit | `packages/assistant/src/briefings/store.ts`                            | unique (user, date, slot); no CHECK                                                          |
-| `briefing_runs.status`                       | explicit | none (legacy archive)                                                  | partial unique on composed                                                                   |
-| `email_sends.status`                         | explicit | `packages/assistant/src/delivery/notify.ts`                            | CHECK; unique (user, idempotency key)                                                        |
-| Delivery-alert repeat window                 | implicit | `packages/assistant/src/connections/ingestion/delivery-alert-sweep.ts` | none                                                                                         |
-| Shared thread publish and revoke             | implicit | `packages/assistant/src/sharing/shared-threads.ts`                     | unique slug; unique (thread, digest)                                                         |
-| Chat thread soft delete                      | implicit | `packages/http/src/sync/write/chat.ts`                                 | none; each writer filters `deleted_at IS NULL` under a row lock                              |
-| `integration_credentials.status`             | explicit | `packages/integrations/src/google/credentials.ts`                      | CHECK; unique (user, provider, account)                                                      |
-| `mcp_connections.status` and catalog pointer | explicit | `packages/assistant/src/connections/mcp/manager.ts`                    | composite FK on the pointer; no CHECK                                                        |
-| `workflows.status` and `blocked`             | explicit | `packages/assistant/src/automation/revisions.ts`                       | composite FKs on revision pointers; no CHECK                                                 |
-| `event_receipts.processing_status`           | explicit | `packages/assistant/src/connections/ingestion/inbound-deliver.ts`      | unique delivery id; no CHECK                                                                 |
-| Gmail history cursor                         | implicit | `packages/assistant/src/connections/ingestion/gmail-ingest.ts`         | unique (credential, stream); monotonic SQL upsert                                            |
-| `user_facts.status`                          | explicit | `packages/assistant/src/knowledge/facts.ts`                            | none                                                                                         |
-| `projection_runs.status`                     | explicit | `packages/assistant/src/knowledge/projection.ts`                       | CHECK (status, completed pairs); unique (user, name, version)                                |
-| Memory extraction stamp                      | implicit | `packages/assistant/src/knowledge/workflow-operations.ts`              | none                                                                                         |
-| Chat stream cell                             | client   | `apps/web/src/lib/chat/chat-stream-state.ts`                           | n/a                                                                                          |
-| Live artifact stream                         | client   | `apps/web/src/lib/chat/use-artifact-stream.ts`                         | n/a                                                                                          |
-| Composer queue and dispatch                  | client   | `apps/web/src/lib/chat/use-queue-dispatch.ts`                          | n/a                                                                                          |
-| Send and pending turn                        | client   | `apps/web/src/lib/chat/use-send-message.ts`                            | n/a                                                                                          |
-| Approval card                                | client   | `apps/web/src/components/approvals/use-approval-decision.ts`           | n/a                                                                                          |
-| Replicache client lifecycle                  | client   | `apps/web/src/lib/replicache/context.tsx`                              | n/a                                                                                          |
-| Replicache push handler                      | client   | `packages/http/src/sync/push.ts`                                       | last mutation id per client                                                                  |
-| SSE bus and replay cursor                    | client   | `apps/web/src/lib/events/stream.ts`                                    | n/a                                                                                          |
+| Machine                                      | Kind     | Owner module                                                           |
+| -------------------------------------------- | -------- | ---------------------------------------------------------------------- |
+| `agent_runs.status`                          | explicit | `packages/assistant/src/execution/executor.ts`                         |
+| `agent_steps.status`                         | explicit | `packages/assistant/src/execution/executor.ts`                         |
+| Run lease and cancel fence                   | implicit | `packages/assistant/src/execution/executor.ts`                         |
+| `skill_runs.status`                          | explicit | `packages/assistant/src/skills/revisions.ts`                           |
+| `skills.status`                              | explicit | `packages/assistant/src/skills/revisions.ts`                           |
+| Workflow last run copy                       | implicit | `packages/assistant/src/execution/run-outcome.ts`                      |
+| `action_stagings.status` and `outcome`       | explicit | `packages/assistant/src/execution/staged-action.ts`                    |
+| `chat_messages.status`                       | explicit | `packages/assistant/src/chat/chat-turn-closure.ts`                     |
+| Chat turn in-run state                       | implicit | `packages/assistant/src/chat/chat-turn-state.ts`                       |
+| `chat_attachments.status`                    | explicit | `packages/assistant/src/chat/turn-admission.ts`                        |
+| `chat_attachment_representations.status`     | explicit | `packages/assistant/src/chat/attachments/attachment-enrichment.ts`     |
+| Conversation compaction                      | implicit | `packages/assistant/src/chat/compaction/chat-context-store.ts`         |
+| `todos.status`                               | explicit | `packages/http/src/sync/write/todos.ts`                                |
+| `email_triage` row                           | implicit | `packages/assistant/src/triage/store.ts`                               |
+| Reply drafting                               | implicit | `packages/assistant/src/reply-drafting/workflow.ts`                    |
+| `document_asks.status`                       | explicit | `packages/assistant/src/connections/document-asks/store.ts`            |
+| `artifacts.status`                           | explicit | `packages/assistant/src/artifacts/write.ts`                            |
+| `briefings.status`                           | explicit | `packages/assistant/src/briefings/store.ts`                            |
+| `email_sends.status`                         | explicit | `packages/assistant/src/delivery/notify.ts`                            |
+| Delivery-alert repeat window                 | implicit | `packages/assistant/src/connections/ingestion/delivery-alert-sweep.ts` |
+| Shared thread publish and revoke             | implicit | `packages/assistant/src/sharing/shared-threads.ts`                     |
+| Chat thread soft delete                      | implicit | `packages/http/src/sync/write/chat.ts`                                 |
+| `integration_credentials.status`             | explicit | `packages/integrations/src/google/credentials.ts`                      |
+| `mcp_connections.status` and catalog pointer | explicit | `packages/assistant/src/connections/mcp/manager.ts`                    |
+| `workflows.status` and `blocked`             | explicit | `packages/assistant/src/automation/revisions.ts`                       |
+| `event_receipts.processing_status`           | explicit | `packages/assistant/src/connections/ingestion/inbound-deliver.ts`      |
+| Gmail history cursor                         | implicit | `packages/assistant/src/connections/ingestion/gmail-ingest.ts`         |
+| `user_facts.status`                          | explicit | `packages/assistant/src/knowledge/facts.ts`                            |
+| `projection_runs.status`                     | explicit | `packages/assistant/src/knowledge/projection.ts`                       |
+| Memory extraction stamp                      | implicit | `packages/assistant/src/knowledge/workflow-operations.ts`              |
+| Chat stream cell                             | client   | `apps/web/src/lib/chat/chat-stream-state.ts`                           |
+| Live artifact stream                         | client   | `apps/web/src/lib/chat/use-artifact-stream.ts`                         |
+| Composer queue and dispatch                  | client   | `apps/web/src/lib/chat/use-queue-dispatch.ts`                          |
+| Send and pending turn                        | client   | `apps/web/src/lib/chat/use-send-message.ts`                            |
+| Approval card                                | client   | `apps/web/src/components/approvals/use-approval-decision.ts`           |
+| Replicache client lifecycle                  | client   | `apps/web/src/lib/replicache/context.tsx`                              |
+| Replicache push handler                      | client   | `packages/http/src/sync/push.ts`                                       |
+| SSE bus and replay cursor                    | client   | `apps/web/src/lib/events/stream.ts`                                    |
 
 ## Runs and steps
 
 ### `agent_runs.status`
 
-States: pending, runnable, running, waiting, deferred (live); completed, failed, cancelled, blocked (terminal). The set is `runStatusSchema` in `packages/contracts/src/agent.ts`.
+The state set is `runStatusSchema` in `packages/contracts/src/agent.ts`. `TERMINAL_RUN_STATUSES` names the terminal states.
 
 | From                            | To                     | Trigger                                                       | Guard                                                                                                                                | Where                                          |
 | ------------------------------- | ---------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
@@ -106,7 +105,7 @@ Invariants:
 
 ### `agent_steps.status`
 
-States: running, completed, failed, interrupted, deferred, blocked.
+The state set is `agentStepStatusSchema` in `packages/contracts/src/agent.ts`.
 
 | From    | To                                        | Trigger                        | Guard                                                                      | Where                                          |
 | ------- | ----------------------------------------- | ------------------------------ | -------------------------------------------------------------------------- | ---------------------------------------------- |
@@ -125,7 +124,7 @@ Invariants:
 
 | Columns                                  | Meaning                     | Writers                                                                                    |
 | ---------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------ |
-| `last_checkpoint_at` + running + attempt | the lease                   | `leaseRun` sets it; `heartbeatRun` refreshes it every 10 s; reclaim after the stale window |
+| `last_checkpoint_at` + running + attempt | the lease                   | `leaseRun` sets it; `heartbeatRun` refreshes it every `HEARTBEAT_INTERVAL_MS`; reclaim after the stale window |
 | `cancellation_generation`                | cancel fence                | `cancelRunInTx` only                                                                       |
 | `deferred_until`                         | set while deferred          | set on defer, cleared on lease; a cancel leaves it set (harmless)                          |
 | `wake_condition`                         | set while waiting           | set on interrupt, cleared on signal and on cancel                                          |
@@ -157,15 +156,15 @@ Invariants:
 
 ### Run queues
 
-- The agent run queue in `packages/assistant/src/execution/queue.ts` has step jobs and keyed start jobs. Any number of jobs can exist for one run. The DB lease decides who runs. A resume sweep re-enqueues pending, runnable, due deferred, and stale running runs every 30 s.
-- The sub-agent join wake queue in `packages/assistant/src/execution/sub-agent-join-wake-queue.ts` holds one delayed job per child at the 6-minute ceiling. A 60 s reconciler in `packages/assistant/src/execution/sub-agent-join-wake-worker.ts` backs it up.
-- The approval expiry job and its 5-minute reconciler in `packages/assistant/src/execution/approval-expiry-worker.ts` go through `expireStagedAction`, which locks the run, then the staging.
+- The agent run queue in `packages/assistant/src/execution/queue.ts` has step jobs and keyed start jobs. Any number of jobs can exist for one run. The DB lease decides who runs. A resume sweep re-enqueues pending, runnable, due deferred, and stale running runs every `RESUME_SWEEP_INTERVAL_MS`.
+- The sub-agent join wake queue in `packages/assistant/src/execution/sub-agent-join-wake-queue.ts` holds one delayed job per child at `AWAIT_SUB_AGENT_CEILING_MS`. A reconciler in `packages/assistant/src/execution/sub-agent-join-wake-worker.ts` backs it up.
+- The approval expiry job and its reconciler in `packages/assistant/src/execution/approval-expiry-worker.ts` go through `expireStagedAction`, which locks the run, then the staging.
 
 ## Approvals and chat
 
 ### `action_stagings.status` and `outcome`
 
-States: pending, approved, rejected, expired, executed, failed. The companion `outcome` has the values planned, awaiting_approval, dispatching, succeeded, failed, unknown, superseded, compensated, refused. Other companion columns: `requires_approval` (a gated pending row is a card; an ungated pending row is runnable), `dispatch_claimed_at` (set with no result means "may have run"), and `row_version` (the client CAS token).
+The state set is `actionStagingStatusSchema`, and the companion `outcome` set is `effectOutcomeSchema` (both in `packages/contracts/src/actions.ts`). Other companion columns: `requires_approval` (a gated pending row is a card; an ungated pending row is runnable), `dispatch_claimed_at` (set with no result means "may have run"), and `row_version` (the client CAS token).
 
 | From                        | To                                | Trigger                                   | Guard                                                                                              | Where                                                                    |
 | --------------------------- | --------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -199,7 +198,7 @@ Invariants:
 
 ### `chat_messages.status`
 
-States: complete, failed. An absent row means "streaming". The row is written only at the terminal point.
+The state set is `ChatMessageStatus`. An absent row means "streaming". The row is written only at the terminal point.
 
 | From   | To                   | Trigger                                   | Guard                                                        | Where                                              |
 | ------ | -------------------- | ----------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------- |
@@ -218,7 +217,7 @@ Invariants:
 
 The run steps are chat turn, then dispatch tools, then chat turn, park, or done. The checkpoint in `packages/assistant/src/chat/chat-turn-state.ts` holds the start time, the park time and park kind (join or gate, set by `interruptChatRun`, cleared by `foldResumedPark`), the pending tool calls, the reissue flag, and the retry counters.
 
-The stop flag is a Redis key with a 15-minute TTL in `packages/assistant/src/chat/stop-signal.ts`. `stopChatTurn` sets it and refuses terminal and waiting runs. The stream poll, the capacity backoff, and each tool batch read it. When the dispatch tools step resumes from a gate park, it deletes the flag (`clearChatStop`) before its stop check, so the user's decision outranks an earlier Stop. A join park keeps the flag.
+The stop flag is a Redis key with a TTL (`STOP_TTL_SECONDS`) in `packages/assistant/src/chat/stop-signal.ts`. `stopChatTurn` sets it and refuses terminal and waiting runs. The stream poll, the capacity backoff, and each tool batch read it. When the dispatch tools step resumes from a gate park, it deletes the flag (`clearChatStop`) before its stop check, so the user's decision outranks an earlier Stop. A join park keeps the flag.
 
 Invariants:
 
@@ -257,7 +256,7 @@ Invariants: DB CHECKs pair each watermark. Code CASes keep the watermark from mo
 
 ### `todos.status`
 
-States: suggested, open, done, dismissed, cleared. `LIVE_TODO_STATUSES` is suggested and open. Companion columns: the completion time (set while done, kept on cleared), the one-shot attribution, and the update time, which drives the 30-day re-suggest window.
+The state set is `TODO_STATUSES`, and `LIVE_TODO_STATUSES` names the live states. Companion columns: the completion time (set while done, kept on cleared), the one-shot attribution, and the update time, which drives the re-suggest window (`RESUGGEST_SUPPRESSION_WINDOW_DAYS`).
 
 | From            | To                       | Trigger                                                                                     | Guard                                                                              | Where                                     |
 | --------------- | ------------------------ | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------- |
@@ -277,7 +276,7 @@ States: suggested, open, done, dismissed, cleared. `LIVE_TODO_STATUSES` is sugge
 Invariants:
 
 - DB-enforced: status membership (CHECK). The attribution trigger raises unless each status change carries a valid attribution. Identity columns cannot change. Identity source refs and the todo event log are append-only. The DB does not enforce legal transitions; the trigger only logs them.
-- Code-enforced: every server transition is a CAS on the source status, so a Replicache redelivery is a no-op. System retraction for a reply or a payment touches suggested rows only. `suggestTodo` serializes on the per-user advisory lock and merges, so at most one live todo exists per identity. No unique index backs this. `suggestTodo` suppresses a new suggestion for 30 days after a done, dismissed, or cleared todo with the same identity (SM-06).
+- Code-enforced: every server transition is a CAS on the source status, so a Replicache redelivery is a no-op. System retraction for a reply or a payment touches suggested rows only. `suggestTodo` serializes on the per-user advisory lock and merges, so at most one live todo exists per identity. No unique index backs this. `suggestTodo` suppresses a new suggestion for the re-suggest window after a done, dismissed, or cleared todo with the same identity (SM-06).
 - Assumed only: done means the completion time is set. A merge target is still live when the merge update runs (SM-34).
 
 Client and server guards differ in two places, both benign. The client `todoComplete` accepts suggested, but the UI sends `todoCompleteSuggestion` for suggestions. The client `todoDismiss` deletes a row in any status, but the server dismisses only live rows, so a done row flickers and then comes back on rebase.
@@ -304,7 +303,7 @@ Invariants: one run per (thread, document) through the occurrence unique index. 
 
 ### `document_asks.status`
 
-States: active, resolved.
+The state set is `DOCUMENT_ASK_STATUSES`.
 
 | From   | To       | Trigger           | Guard                                           | Where                                                       |
 | ------ | -------- | ----------------- | ----------------------------------------------- | ----------------------------------------------------------- |
@@ -315,7 +314,7 @@ Invariants: DB CHECKs enforce membership, resolution coherence (all resolution c
 
 ### `artifacts.status`
 
-States: generating, complete, error. There is no DB CHECK.
+The state set is `ArtifactStatus`. There is no DB CHECK.
 
 | From       | To              | Trigger                                         | Guard                                                         | Where                                              |
 | ---------- | --------------- | ----------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------- |
@@ -333,7 +332,7 @@ Notes have no state machine. The only writer is the `noteCreate` insert.
 
 ### `briefings.status`
 
-States: pending, gathering, composing, composed, sent, suppressed, failed. This is a TypeScript union with no DB CHECK. Companion columns: `send_decision`, the watermark (set at composed, then again at sent or suppressed), `email_send_id`, and the prose fields. `updateBriefing` in `packages/assistant/src/briefings/store.ts` updates by id with no status guard.
+The state set is the `BriefingStatus` union, with no DB CHECK. Companion columns: `send_decision`, the watermark (set at composed, then again at sent or suppressed), `email_send_id`, and the prose fields. `updateBriefing` in `packages/assistant/src/briefings/store.ts` updates by id with no status guard.
 
 | From                                    | To                               | Trigger                                                                                | Guard                                                                  | Where                                                     |
 | --------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------- |
@@ -349,7 +348,7 @@ States: pending, gathering, composing, composed, sent, suppressed, failed. This 
 | composed                                | sent                             | `markBriefingSent` (also on a duplicate send)                                          | none                                                                   | `packages/assistant/src/briefings/workflow-operations.ts` |
 | pending, gathering, composing           | failed                           | run ends failed or cancelled outside the step: terminal closure (`failBriefingForRun`) | the run owns the row (`agent_run_id`); status re-checked in the update | `packages/assistant/src/briefings/store.ts`               |
 
-Runs start from the hourly tick (`packages/assistant/src/briefings/worker.ts`, one occurrence key per tick time) and from the manual endpoint in `packages/http/src/me.ts`. The endpoint blocks sent, suppressed, pending, gathering, and composing rows, lets composed and failed through, and has a 60 s Redis throttle that fails open. Each manual request gets its own request id in `enqueueBriefingRun`, so a retry after a failed run starts a new run (SM-04).
+Runs start from the hourly tick (`packages/assistant/src/briefings/worker.ts`, one occurrence key per tick time) and from the manual endpoint in `packages/http/src/me.ts`. The endpoint blocks sent, suppressed, pending, gathering, and composing rows, lets composed and failed through, and has a Redis throttle (`BRIEFING_RUN_THROTTLE_SECONDS`) that fails open. Each manual request gets its own request id in `enqueueBriefingRun`, so a retry after a failed run starts a new run (SM-04).
 
 Invariants:
 
@@ -357,11 +356,11 @@ Invariants:
 - Code-enforced: terminal rows are never composed again. Only sent and suppressed rows move the next window. A crash after the email row is sent but before `markBriefingSent` heals on re-run, because `notify` returns duplicate. A run that ends failed or cancelled leaves the row that it owns failed, not live; a composed row stays for a later run to send (SM-11).
 - Assumed only: at most one live run per (user, date, slot). Status, slot, and send decision values are valid. The run state parses with `stateSchema`; if it does not, the closure is skipped and the row stays live.
 
-`briefing_runs.status` (composing, composed, failed) is a legacy archive with no writer. Meeting prep is designed, not built, and has no machine yet.
+Meeting prep is designed, not built, and has no machine yet.
 
 ### `email_sends.status`
 
-States: queued, sent, failed. The sent time and provider message id are set only when sent.
+The state set is `EMAIL_SEND_STATUSES`. The sent time and provider message id are set only when sent.
 
 | From           | To                     | Trigger                                                       | Guard                                         | Where                                       |
 | -------------- | ---------------------- | ------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------- |
@@ -372,7 +371,7 @@ States: queued, sent, failed. The sent time and provider message id are set only
 | queued         | failed                 | the send throws, or the provider returns another error        | status is not sent                            | `packages/assistant/src/delivery/notify.ts` |
 | queued         | no write (duplicate)   | the provider answers `concurrent_idempotent_requests`         | the other caller owns the outcome             | `packages/assistant/src/delivery/notify.ts` |
 
-Callers: the daily briefing, the legacy briefing, the delivery-alert sweep, the approval worker, the workflow-blocked email, the skill documentation email, and the drift health alert.
+Callers: each kind in `NOTIFICATION_KINDS` has one caller. The briefing workflow sends both the morning and the evening kind. Callers import `notify` as `send` from `@alfred/assistant/delivery`.
 
 Invariants:
 
@@ -396,7 +395,7 @@ States: live (`chat_threads.deleted_at` is null) and deleted. There is no way ba
 
 ### `integration_credentials.status`
 
-States: active, needs_reauth. A deleted row is the implicit third state.
+The state set is `CredentialStatus`. A deleted row is the implicit third state.
 
 | From   | To                       | Trigger                                  | Guard                                              | Where                                                                    |
 | ------ | ------------------------ | ---------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -410,7 +409,7 @@ Invariants: DB CHECK and unique (user, provider, account). Two refreshes cannot 
 
 ### `mcp_connections.status` and catalog pointer
 
-States: disconnected, connecting, ready, stale, auth_required, failed. There is no DB CHECK. A composite FK ties `current_catalog_revision_id` to the connection's own revision. Readers gate on the pointer, not on the status. The in-memory `McpConnectionManager` keeps one generation per connection per process.
+The state set is `McpConnectionStatus`. There is no DB CHECK. A composite FK ties `current_catalog_revision_id` to the connection's own revision. Readers gate on the pointer, not on the status. The in-memory `McpConnectionManager` keeps one generation per connection per process.
 
 | From                             | To                          | Trigger                                     | Guard                                                                | Where                                                        |
 | -------------------------------- | --------------------------- | ------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------ |

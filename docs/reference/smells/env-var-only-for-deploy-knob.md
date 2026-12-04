@@ -7,7 +7,7 @@ rung: none
 
 # Use an environment variable only for a deploy knob, a secret or an endpoint.
 
-Why: an env var is not a way to avoid a name. See "Environment variables" in `docs/reference/architecture.md`.
+Why: an env var is not a way to avoid a name.
 
 ## Bad
 

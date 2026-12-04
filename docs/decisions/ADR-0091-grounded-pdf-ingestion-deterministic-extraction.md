@@ -1,3 +1,6 @@
+---
+supersedes: ADR-0039
+---
 # ADR-0091 — Grounded PDF ingestion: deterministic extraction at one seam, page-level citations
 
 **Decision.** Alfred reads a PDF one deterministic way, at one seam, for all four doors — chat upload, `system.fetch_url`, Gmail attachment, Drive file. A new package **`@alfred/extraction`** wraps `@firecrawl/pdf-inspector` (pinned) behind `createPdfExtractor(limits)(bytes): Promise<ExtractedPdf>`, a bytes-in/pages-out seam whose only runtime dependency is the pinned library — no `@alfred/db` edge. Every door configures three required limits: input bytes, output characters, and total parse milliseconds. The wrapper returns a six-kind union, `extracted | text_without_pages | needs_ocr | encrypted | invalid | limit_exceeded`, maps the library's PascalCase classification labels, normalizes every page number to 1-indexed (the library mixes 0- and 1-indexed across its own API), and carries the garbled-text flags (`suspected_garbled_text`, `hasEncodingIssues`). The multimodal model moves to the edge: only `needs_ocr` (scanned/image-based bytes) reaches a model, and a model-read PDF asserts no page. Alfred never states a page the extractor did not prove.

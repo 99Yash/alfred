@@ -1,3 +1,6 @@
+---
+status: proposed
+---
 # ADR-0115 — Every state change names its actor and its authority, and the database keeps the history
 
 **Status.** Proposed. Slice 1 (contract and todos) is built in #1586; the other slices are not built. Extends the todo attribution of #1177 (`todo_events`, migration 0134) to the other entities that a user sees and an agent can change. Gives ADR-0113 its authority rule. Uses the existing ledgers (`action_stagings`, `mcp_invocation`, the outbound email log of ADR-0020) and does not replace them.

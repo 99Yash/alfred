@@ -1,3 +1,6 @@
+---
+status: proposed
+---
 # ADR-0116 — Code Mode can write: each write is a host call that goes through dispatch, carries the ADR-0115 record, and is planned before it is applied
 
 **Status.** Proposed; not built. Records the owner decision of 2026-10-22 that Code Mode can write (`docs/theory/product-direction.md` §3). Amends ADR-0087, which scopes `code.run` to reads and to context virtualization. Depends on ADR-0115 slices 1 and 2. Uses Armin Ronacher, "What is Codemode" (2026-10-06, <https://lucumr.pocoo.org/2026/10/6/codemode/>) as the outside reference. **Amended 2026-11-11 by [ADR-0124](./ADR-0124-code-mode-is-the-chat-read-path.md):** MCP read tools go through Code Mode, which reverses the rejected alternative "MCP tools only through Code Mode" for reads. Writes stay direct tool calls until a trace shows a bulk write that a direct call cannot do well. Then this ADR is built.

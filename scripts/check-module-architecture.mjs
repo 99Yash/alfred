@@ -209,7 +209,26 @@ const EXECUTION_MODULE = "execution";
 // the entry enforced nothing. `executionGateLivenessViolations` is what refused to let
 // the stale name survive the deletion of the api tree, which is the failure mode that
 // closure exists for. No `execution -> automation` edge exists today.
-const EXECUTION_FORBIDDEN_PRODUCT_MODULES = new Set(["triage", "automation"]);
+//
+// `chat` was named in the list above but was not in the set until the text audit of
+// 2026-12. The live graph had no `execution -> chat` edge, so the entry went in with zero
+// violations.
+const EXECUTION_FORBIDDEN_PRODUCT_MODULES = new Set(["triage", "chat", "automation"]);
+
+// Absolute forbidden edges between two product modules. Like the execution set above, each
+// row is checked against the live module graph and never against the baseline, because an
+// acyclic edge passes the cycle rule and a regenerated baseline would record it. A row whose
+// endpoint is not a live module directory is a violation, for the reason
+// `executionGateLivenessViolations` gives.
+//
+// `chat` and `automation` are the two user surfaces of the tool runtime.
+// Chat executes tools and automation reads the
+// catalog. Each one crosses to the tool runtime through one boot seam, so neither one
+// imports the other.
+const FORBIDDEN_MODULE_EDGES = [
+  { from: "chat", to: "automation" },
+  { from: "automation", to: "chat" },
+];
 
 function normalizePath(path) {
   return path.split(sep).join("/");
@@ -878,15 +897,14 @@ function ratchetList(root, path) {
 /**
  * The CYCLIC SUBSET of a recorded edge list.
  *
- * `scripts/module-architecture-baseline.json` records the whole graph, but
- * {@link checkArchitecture} consults it as a cycle ALLOWLIST: an entry there means
- * "this cyclic edge is permitted". Comparing a live cycle against the raw recorded
- * list conflates the two — an edge recorded because it was ordinary acyclic debt
- * would double as a permission slip on the day it joins a cycle, and a new cycle
- * whose forward direction happens to be recorded would be reported in one direction
- * only. Putting the recorded list through the SAME SCC pass the live graph goes
- * through settles it: a recorded ACYCLIC edge grants nothing, so the recorded graph
- * is a record, not a permission.
+ * {@link checkArchitecture} consults each graph in
+ * `scripts/module-architecture-baseline.json` as a cycle ALLOWLIST: an entry there
+ * means "this cyclic edge is permitted". The generated file holds cycle edges only
+ * ({@link recordedGraph}), and {@link baselineRecordFaults} refuses a file with an
+ * acyclic edge. The check still puts the recorded list through the SAME SCC pass the
+ * live graph goes through, for the hand-edited file that has not been loaded through
+ * that refusal (the self-test drives): an acyclic edge then grants nothing, and a new
+ * cycle whose forward direction is recorded is reported in both directions.
  */
 function cyclicEdgeKeysOf(keys) {
   const edges = edgesFromKeys(keys);
@@ -1221,18 +1239,30 @@ function collectArchitecture() {
   };
 }
 
+/**
+ * A recorded graph holds the CYCLIC SUBSET of the live graph and its components, and
+ * nothing else. The check reads a recorded edge only as a cycle permission (see
+ * {@link cyclicEdgeKeysOf}), so an acyclic edge in the file permits nothing. The file once
+ * held the whole graph and drifted: 43 package edges against 59 live, and module names
+ * that no longer existed, while every check stayed green. {@link baselineRecordFaults}
+ * refuses a file that records an acyclic edge, so that drift cannot come back.
+ */
+function recordedGraph(graph) {
+  return { edges: cyclicEdgeKeysOf(graph.edges), sccs: graph.sccs };
+}
+
 function baselineDocument(architecture) {
   return {
     version: 1,
     target: "docs/plans/agent-friendly-module-structure.md",
-    packageGraph: architecture.packageGraph,
-    assistantModuleGraph: architecture.moduleGraph,
+    packageGraph: recordedGraph(architecture.packageGraph),
+    assistantModuleGraph: recordedGraph(architecture.moduleGraph),
     legacyExceptions: {
       privateModuleImports: {
         owner: "assistant-migration",
         removalPhase: "Phases 1-6",
         reason:
-          "Existing API modules import another module's implementation. Each migration slice must remove entries and cannot add replacements.",
+          "This list held API files that imported another module's implementation. Campaign item 149 deleted the last of them together with packages/api/src/modules and the two transitional doors that were its only readers, so the list is now empty. The comparison is a superset test, so an empty list closes the ratchet completely: no caller may add an entry back.",
         imports: uniqueSorted(
           architecture.exceptions.privateModuleImports.map((entry) => entry.key),
         ),
@@ -1306,7 +1336,41 @@ function loadBaseline(path = BASELINE_PATH) {
     };
   }
 
+  const recordFaults = baselineRecordFaults(parsed);
+
+  if (recordFaults.length > 0) {
+    return {
+      ok: false,
+      error: `${relativeToRoot(path)} records edges that permit nothing: ${recordFaults.join(", ")}. A recorded graph holds only its cyclic edges, because the check reads a recorded edge only as a cycle permission. Delete the listed edges from the file.`,
+    };
+  }
+
   return { ok: true, baseline: parsed };
+}
+
+/**
+ * Every recorded graph that holds an ACYCLIC edge, as one sentence naming the list and the
+ * edges. {@link baselineDocument} writes only the cyclic subset (see {@link recordedGraph}),
+ * so a generated file has no such edge. A hand edit or a merge can add one, and the file
+ * then claims to record a graph that the check never compares with the tree.
+ *
+ * Runs after {@link baselineSelfPermissionFaults}, so the edges here already form exactly
+ * the declared components.
+ */
+function baselineRecordFaults(parsed) {
+  const faults = [];
+
+  for (const graph of RECORDED_GRAPHS) {
+    const edges = ratchetList(parsed, graph.path);
+    const cyclic = new Set(cyclicEdgeKeysOf(edges));
+    const acyclic = uniqueSorted(edges.filter((key) => !cyclic.has(key)));
+
+    if (acyclic.length > 0) {
+      faults.push(`${graph.path} holds ${JSON.stringify(acyclic)}, which form no cycle`);
+    }
+  }
+
+  return faults;
 }
 
 /**
@@ -1599,6 +1663,57 @@ const text = 'import "ignored-string"';
   if (forbiddenSilent.length > 0) {
     failures.push(
       `execution forbidden-import fixture mismatch: expected no violation for execution -> integrations, received ${JSON.stringify(forbiddenSilent)}`,
+    );
+  }
+
+  // `chat` is a locked module too, so it gets its own live fixture (item 11).
+  const forbiddenFiredChat = executionForbiddenImportViolations([
+    { from: "execution", to: "chat" },
+  ]);
+
+  if (!forbiddenFiredChat.some((violation) => violation.includes("execution -> chat"))) {
+    failures.push(
+      `execution forbidden-import fixture mismatch: expected an execution -> chat violation, received ${JSON.stringify(forbiddenFiredChat)}`,
+    );
+  }
+
+  // Forbidden module edges between the two user surfaces. Each row must fire in its own
+  // direction, a permitted edge must stay silent, and a row endpoint that is not a live
+  // module must be reported by name.
+  const surfaceNodes = ["chat", "automation", "tool-runtime"];
+
+  for (const edge of ["chat -> automation", "automation -> chat"]) {
+    const fired = forbiddenModuleEdgeViolations(edgesFromKeys([edge]), surfaceNodes);
+
+    if (JSON.stringify(fired) !== JSON.stringify([`forbidden module edge: ${edge}`])) {
+      failures.push(
+        `forbidden module edge fixture mismatch: expected exactly "forbidden module edge: ${edge}", received ${JSON.stringify(fired)}`,
+      );
+    }
+  }
+
+  const surfaceSilent = forbiddenModuleEdgeViolations(
+    edgesFromKeys(["chat -> tool-runtime", "automation -> tool-runtime"]),
+    surfaceNodes,
+  );
+
+  if (surfaceSilent.length > 0) {
+    failures.push(
+      `forbidden module edge fixture mismatch: expected no violation for edges to tool-runtime, received ${JSON.stringify(surfaceSilent)}`,
+    );
+  }
+
+  const surfaceLiveness = forbiddenModuleEdgeViolations([], ["chat"]);
+
+  if (
+    !surfaceLiveness.some((violation) =>
+      violation.includes(
+        'forbidden module edge chat -> automation names unknown module "automation"',
+      ),
+    )
+  ) {
+    failures.push(
+      `forbidden module edge liveness fixture mismatch: expected an unknown-module violation for "automation", received ${JSON.stringify(surfaceLiveness)}`,
     );
   }
 
@@ -2110,9 +2225,25 @@ const text = 'import "ignored-string"';
     );
   }
 
-  // Baseline-as-cycle-allowlist drives (item 15). The recorded graph is a
-  // full-graph mirror consulted as a cycle allowlist, so the comparison must run
-  // over the baseline's CYCLIC SUBSET. Today's real baseline permits ZERO cycles in
+  // (iii-b) The forbidden-module-edge gate is wired into `checkArchitecture`. A deleted
+  // `violations.push(...)` line turns this red, because the live graph has no such edge.
+  const forbiddenEdgeWiringDrive = checkArchitecture(
+    syntheticArchitecture({
+      moduleGraph: { edges: ["chat -> automation"] },
+      moduleNodes: [EXECUTION_MODULE, ...EXECUTION_FORBIDDEN_PRODUCT_MODULES],
+    }),
+    syntheticBaseline(),
+  );
+
+  if (!forbiddenEdgeWiringDrive.includes("forbidden module edge: chat -> automation")) {
+    failures.push(
+      `forbidden module edge wiring self-test mismatch: expected checkArchitecture to report "forbidden module edge: chat -> automation", received ${JSON.stringify(forbiddenEdgeWiringDrive)}`,
+    );
+  }
+
+  // Baseline-as-cycle-allowlist drives (item 15). The recorded graph is consulted as a
+  // cycle allowlist, so the comparison must run over the baseline's CYCLIC SUBSET even
+  // for a hand-edited baseline that holds an acyclic edge. Today's real baseline permits ZERO cycles in
   // both graphs, so nothing observable changes on the live tree — these synthetic
   // drives are the only evidence the rule does anything, and (iv) is the one that
   // was red before the fix.
@@ -2206,13 +2337,12 @@ const text = 'import "ignored-string"';
   // decision pinned shut. The coupling runs the other way too — re-introduce a real-tree
   // read in `checkArchitecture` and an ordinary composition violation surfaces here as
   // "parser self-test failed", taking `--print-graph` and `--write-baseline` with it.
-  const acceptedEmission = baselineEmission(
-    syntheticArchitecture({
-      packageGraph: { edges: ["a -> b"], sccs: [] },
-      moduleNodes: liveModuleNodes,
-    }),
-    syntheticBaseline({ packageGraph: { edges: ["a -> b"] } }),
-  );
+  const acceptedArchitecture = syntheticArchitecture({
+    packageGraph: { edges: ["a -> b"], sccs: [] },
+    moduleNodes: liveModuleNodes,
+  });
+
+  const acceptedEmission = baselineEmission(acceptedArchitecture, syntheticBaseline());
 
   if (!acceptedEmission.ok || acceptedEmission.violations.length !== 0) {
     failures.push(
@@ -2220,22 +2350,44 @@ const text = 'import "ignored-string"';
     );
   }
 
-  // (viii-b) The emitted document is the CURRENT graph. Driven through
-  // `baselineDocument` directly, which reads only its argument, so this pin does not
-  // depend on the state of the real tree the way `ok` does.
+  // (viii-b) The emitted document is the CYCLIC SUBSET of the current graph: the cycle
+  // edges are kept and the acyclic edge is dropped. Driven through `baselineDocument`
+  // directly, which reads only its argument, so this pin does not depend on the state of
+  // the real tree the way `ok` does.
   const emittedDocument = baselineDocument(
-    syntheticArchitecture({ packageGraph: { edges: ["a -> b"], sccs: [] } }),
+    syntheticArchitecture({
+      packageGraph: { edges: ["a -> b", "b -> a", "b -> c"], sccs: [["a", "b"]] },
+    }),
   );
 
-  if (JSON.stringify(emittedDocument.packageGraph.edges) !== JSON.stringify(["a -> b"])) {
+  if (
+    JSON.stringify(emittedDocument.packageGraph) !==
+    JSON.stringify({ edges: ["a -> b", "b -> a"], sccs: [["a", "b"]] })
+  ) {
     failures.push(
-      `baseline document self-test mismatch: expected the emitted document to carry the current package graph, received ${JSON.stringify(emittedDocument.packageGraph.edges)}`,
+      `baseline document self-test mismatch: expected the emitted document to carry the cyclic subset of the current package graph, received ${JSON.stringify(emittedDocument.packageGraph)}`,
+    );
+  }
+
+  // (viii-c0) A recorded graph that holds an acyclic edge is refused at load, and a
+  // recorded cycle is not.
+  const acyclicRecordFaults = baselineRecordFaults(
+    syntheticBaseline({ packageGraph: { edges: ["a -> b", "b -> a", "b -> c"], sccs: [] } }),
+  );
+
+  if (
+    JSON.stringify(acyclicRecordFaults) !==
+    JSON.stringify(['packageGraph.edges holds ["b -> c"], which form no cycle'])
+  ) {
+    failures.push(
+      `baseline record self-test mismatch: expected one fault naming the acyclic edge "b -> c", received ${JSON.stringify(acyclicRecordFaults)}`,
     );
   }
 
   if (
     acceptedEmission.ok &&
-    JSON.stringify(acceptedEmission.document) !== JSON.stringify(emittedDocument)
+    JSON.stringify(acceptedEmission.document) !==
+      JSON.stringify(baselineDocument(acceptedArchitecture))
   ) {
     failures.push(
       "baseline emission self-test mismatch: an accepted emission must carry exactly the document `baselineDocument` derives from the same architecture",
@@ -2257,17 +2409,20 @@ const text = 'import "ignored-string"';
     );
   }
 
-  // (ix) The delta must name what regeneration would change, in both directions.
+  // (ix) The delta must name what regeneration would change, in both directions. The
+  // planted edges are cycles, because the document records cycle edges only.
   const packageEdgeDelta = baselineDelta(
-    syntheticBaseline({ packageGraph: { edges: ["a -> b", "c -> d"] } }),
-    baselineDocument(syntheticArchitecture({ packageGraph: { edges: ["a -> b", "e -> f"] } })),
+    syntheticBaseline({ packageGraph: { edges: ["a -> b", "b -> a", "c -> d", "d -> c"] } }),
+    baselineDocument(
+      syntheticArchitecture({ packageGraph: { edges: ["a -> b", "b -> a", "e -> f", "f -> e"] } }),
+    ),
   ).packageEdges;
 
-  if (
-    JSON.stringify(packageEdgeDelta) !== JSON.stringify({ added: ["e -> f"], removed: ["c -> d"] })
-  ) {
+  const expectedPackageEdgeDelta = { added: ["e -> f", "f -> e"], removed: ["c -> d", "d -> c"] };
+
+  if (JSON.stringify(packageEdgeDelta) !== JSON.stringify(expectedPackageEdgeDelta)) {
     failures.push(
-      `baseline delta self-test mismatch: expected added ["e -> f"] and removed ["c -> d"], received ${JSON.stringify(packageEdgeDelta)}`,
+      `baseline delta self-test mismatch: expected ${JSON.stringify(expectedPackageEdgeDelta)}, received ${JSON.stringify(packageEdgeDelta)}`,
     );
   }
 
@@ -2661,8 +2816,7 @@ const text = 'import "ignored-string"';
 
   // (xiv) `loadBaseline`'s two read failures. Both were undriven: deleting the
   // `existsSync` branch left an absent file reporting itself as "not valid JSON: ENOENT"
-  // with every gate green, which contradicts the enumeration in
-  // `docs/reference/architecture.md`. Neither drive writes anything — the missing case
+  // with every gate green. Neither drive writes anything — the missing case
   // names a path that must not exist, and the unparseable case names this script, a real
   // file that is not JSON.
   const missingBaselineLoad = loadBaseline(
@@ -3213,6 +3367,42 @@ function executionGateLivenessViolations(moduleNodes) {
 }
 
 /**
+ * The {@link FORBIDDEN_MODULE_EDGES} gate. A live edge that a row names is a violation, and
+ * a row endpoint that names no live module directory is a violation too: a renamed module
+ * would otherwise turn its row into a pass that enforces nothing. Pure over the two lists
+ * so the self-test can drive it on a synthetic graph.
+ *
+ * @param {{ from: string, to: string }[]} moduleEdges
+ * @param {string[]} moduleNodes
+ * @param {{ from: string, to: string }[]} [forbidden]
+ * @returns {string[]}
+ */
+function forbiddenModuleEdgeViolations(
+  moduleEdges,
+  moduleNodes,
+  forbidden = FORBIDDEN_MODULE_EDGES,
+) {
+  const liveModules = new Set(moduleNodes);
+  const liveEdges = new Set(moduleEdges.map((edge) => edgeKey(edge.from, edge.to)));
+  const violations = [];
+
+  for (const row of forbidden) {
+    for (const endpoint of [row.from, row.to]) {
+      if (liveModules.has(endpoint)) continue;
+      violations.push(
+        `forbidden module edge ${edgeKey(row.from, row.to)} names unknown module "${endpoint}" — renamed or removed? update FORBIDDEN_MODULE_EDGES`,
+      );
+    }
+
+    if (liveEdges.has(edgeKey(row.from, row.to))) {
+      violations.push(`forbidden module edge: ${edgeKey(row.from, row.to)}`);
+    }
+  }
+
+  return violations;
+}
+
+/**
  * The connections-barrel forbidden-reach gate (item 52). Absolute, like
  * {@link executionForbiddenImportViolations}: consulted against the walk of the CURRENT tree,
  * never the baseline, so no ratchet regeneration can permit it later.
@@ -3317,14 +3507,15 @@ function checkArchitecture(architecture, baseline) {
     violations.push(`workspace enumeration: ${failure}`);
   }
 
-  // The baseline records the whole graph but is consulted ONLY as a cycle
-  // allowlist, so it goes through the same SCC pass the live graph does — see
-  // `cyclicEdgeKeysOf`. A recorded acyclic edge permits nothing.
+  // The baseline records cycle edges only and is consulted ONLY as a cycle
+  // allowlist. It still goes through the same SCC pass the live graph does — see
+  // `cyclicEdgeKeysOf` — so a hand-edited acyclic edge permits nothing.
   const permittedCyclicPackageEdges = new Set(cyclicEdgeKeysOf(baseline.packageGraph.edges));
   const permittedCyclicModuleEdges = new Set(cyclicEdgeKeysOf(baseline.assistantModuleGraph.edges));
   const currentModuleEdges = edgesFromKeys(architecture.moduleGraph.edges);
   violations.push(...executionForbiddenImportViolations(currentModuleEdges));
   violations.push(...executionGateLivenessViolations(architecture.moduleNodes));
+  violations.push(...forbiddenModuleEdgeViolations(currentModuleEdges, architecture.moduleNodes));
   violations.push(...connectionsBarrelReachViolations(architecture.connectionsBarrelReach));
   const packageCycles = cyclicEdgeKeysOf(architecture.packageGraph.edges);
   const moduleCycles = cyclicEdgeKeysOf(architecture.moduleGraph.edges);

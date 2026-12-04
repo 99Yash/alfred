@@ -4,6 +4,7 @@ import {
   type RestPassthroughRequest,
   type ResultRecipient,
 } from "@alfred/contracts";
+// oxlint-disable-next-line no-restricted-imports -- PassthroughUrlError is a value class that the provider package owns; the adapter catches it by instanceof.
 import { PassthroughUrlError, type RestPassthroughCapability } from "@alfred/integrations/shared";
 import { REST_GATE_CONFIG } from "./config";
 import { assertReadableRestRequest } from "./gate";
