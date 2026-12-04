@@ -1,33 +1,10 @@
 # Elysia patterns
 
-Elysia processes requests: `onRequest → transform → beforeHandle → handler → afterHandle → mapResponse → afterResponse`. Errors from any stage after routing jump to `onError`.
-
-Key patterns in this repo:
-
-```ts
-// Auth guard via macro (packages/http/src/middleware/auth.ts)
-// The session check runs in `transform`, before validation, so an anonymous caller gets 401,
-// not the route's schema messages. `resolve` then gives the handler `user`.
-app.use(authMacro).get("/protected", ({ user }) => user, { auth: true });
-// At boot, `assertRouteAuthInventory` (packages/http/src/route-auth-inventory.ts) walks
-// `app.routes`. A route with no `auth` guard must have a row in its PUBLIC_ROUTES table, or
-// the server does not start.
-
-// Global error handler (packages/http/src/middleware/error-handler.ts)
-// Normalises all errors to { error: string, code: string }.
-// Throw an Errors.* factory from services; do not set.status manually.
-// throw Errors.NotFoundError("Thread not found");
-// Catch by code, not by class: if (isApiError(err, "CONFLICT")) …
-
-// Session cache (packages/http/src/middleware/session-cache.ts)
-// Call getSessionCached(request) — never auth().api.getSession() directly.
-```
-
-Plugin scope: hooks registered via `.use(plugin)` apply to routes defined after that call. Use `{ as: 'global' }` on `onError` to catch errors from all plugins.
+The auth guard (`{ auth: true }`), the route inventory check at boot, the error handler, and the session cache are in `packages/http/src/middleware/` and `packages/http/src/route-auth-inventory.ts`. Gates enforce the error factory and the session cache. Do not set `set.status` manually.
 
 ## Response shapes
 
-There is no shared envelope type. Errors already have one shape (`{ error, code }`, above). Success bodies follow these rules, and Eden carries each shape to the web client as a type:
+There is no shared envelope type. Errors already have one shape (`{ error, code }`). Success bodies follow these rules, and Eden carries each shape to the web client as a type:
 
 - **Bare acknowledgment.** A mutation with nothing to report returns `{ ok: true }`. A delete also echoes the id: `{ id, ok: true }`.
 - **Several outcomes.** When a success can end in more than one way, return one `status` discriminant and the fields each variant needs: `{ status: "queued", slot, runId }`, `{ status: "restaged", runId }`. Do not put `ok: true` beside `status`. An expected failure that the client renders is a variant too (`{ status: "failed", failure }`). Other failures are thrown `Errors.*`.

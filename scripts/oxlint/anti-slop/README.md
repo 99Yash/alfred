@@ -9,136 +9,70 @@ copy we own, not a dependency we track.
   `require-readable-spacing`, and `c44ef22ca116d0ba62a3ff663a0bd13a3f3fa40b` for
   `require-readable-spacing.ts` plus its vendored `vendor/eslint-stylistic/`
   dependency. The second revision also carries upstream fixes to rules we keep at
-  the first; porting those is a separate change, not part of this one.
-- Two rules were ported forward to `f2a8e0b9a479f3c7fa75d64ab7341add40eab7e1`
-  ("fix: refine third-party and boundary conventions"): `no-shape-in-symbol-names.ts`
-  gained `isBorrowedMemberName` (a static member read such as Zod's `schema.shape`
-  belongs to its owner and cannot be renamed locally) and `no-runtime-typeof.ts`
-  gained `isExistenceProbe` (`typeof x === "undefined"` establishes whether a
-  binding exists rather than narrowing its representation). Their fixtures were
-  re-copied from the same revision. (`no-shape-in-symbol-names` was dropped
-  outright in #1149; only the `no-runtime-typeof` port survives.)
+  the first; porting those is a separate change.
+- `no-runtime-typeof.ts` was ported forward to
+  `f2a8e0b9a479f3c7fa75d64ab7341add40eab7e1` ("fix: refine third-party and
+  boundary conventions"), with its fixtures. It gained `isExistenceProbe`:
+  `typeof x === "undefined"` establishes whether a binding exists, so it does not
+  report.
 - Upstream license: MIT (see `./LICENSE`; retained because these files are copied,
   not rewritten). `vendor/eslint-stylistic/` carries its own `LICENSE` and
   `UPSTREAM.md` provenance, because the padding rule is vendored from ESLint
   Stylistic rather than written by anti-slop.
-- The vendored directory is excluded from `pnpm lint` via `ignorePatterns` in the
-  root `.oxlintrc.json`. We copy the rules verbatim so future upstream diffs stay
-  reviewable; the plugin is proven by `pnpm check:oxlint-plugin`'s fixtures and
-  root-config drive, not by linting its own source.
-- Plugin API: `@oxlint/plugins`, a root devDependency pinned to the same minor as
-  `oxlint` itself. Upstream ships both at one version and the rules import
-  `SourceCode` / `Scope` internals, so `oxlint` was moved to `^1.78.0` here to
-  match rather than run a 1.77 host against a 1.78 plugin API.
+- We copy the rules verbatim so future upstream diffs stay reviewable. So
+  `pnpm lint` does not lint this directory.
+- Plugin API: keep `@oxlint/plugins` on the same minor as `oxlint`. The rules
+  import `SourceCode` / `Scope` internals, so a host on an older minor than the
+  plugin API can break them.
 
 ## What is enforced
 
-**Eleven rules at `error`** — ratchets with zero violations in the tree:
+[enforced-rules.md](../../../docs/reference/enforced-rules.md#lint-rules-anti-slop-plugin)
+lists the rules at `error`, with their scopes and options. The adoption history
+is in `docs/research/anti-slop-paydown-2026-09-12.md`.
 
-| Rule                         | What it rejects                                                         |
-| ---------------------------- | ----------------------------------------------------------------------- |
-| `no-module-mocking`          | `vi.mock` / `jest.mock` and friends, in favor of real seams             |
-| `no-reflect-apply`           | `Reflect.apply`, in favor of a typed call                               |
-| `no-widen-then-assert`       | widening a known value to `unknown` and asserting it back               |
-| `no-object-parameters`       | `object` type on function inputs                                        |
-| `no-chained-type-assertions` | nested `as` / angle-bracket assertions                                  |
-| `no-known-value-widening`    | broadening known literal types to `Record<string, T>`                   |
-| `no-unknown-type-aliases`    | type aliases that resolve to `unknown`                                  |
-| `require-readable-spacing`   | missing blank lines between declarations and statement groups (autofix) |
-| `no-unsafe-dictionary-type`  | `Record<string, unknown>` and equivalents                               |
-| `no-runtime-typeof`          | runtime `typeof` checks instead of boundary parsing                     |
-| `no-unknown-returns`         | functions returning `unknown`                                           |
-
-All but `require-readable-spacing` were adopted at warn with violations
-and driven to zero before promotion (`no-chained-type-assertions`: 46 → 0;
-`no-known-value-widening`: 290 → 0; `no-unknown-type-aliases` was clean on arrival
-and never had any).
-
-`require-safety-comment-for-type-assertion` was removed outright after measuring
-281 violations in the tree with all 281 under the test/eval exemption and 0 in
-product source: a rule enforced on zero files is worse than no rule, because it
-reads as a live invariant while protecting nothing. The `SAFETY:` convention it
-asked for lives on as review judgment (`docs/reference/review-checklist.md`), and the
-rule's history — the first promotion after a by-surface scoping, 12
-product-source sites driven to zero — stays recorded in
-`docs/research/anti-slop-paydown-2026-09-12.md`.
-
-`no-unsafe-dictionary-type` is the second rule promoted after a by-surface
-scoping. Its governed product-source sites (64 at promotion) were narrowed to
-`JsonObject` or a closed type per the `narrow-record-types` decision table;
-the honest-boundary files (canonical guards, parser staging buffers, generic
-row envelopes) and the test/eval/script scopes are exempted by `overrides`
-entries in `.oxlintrc.json`, because an honest dynamic dictionary is not debt
-and a fixture's capture buffer has no contract to name. "Zero
-`Record<string, unknown>` spellings" is explicitly the wrong success metric.
-
-`require-readable-spacing` is the one autofix rule. It was adopted by running
-`pnpm exec oxlint --config .oxlintrc.json --fix .`, which inserted blank lines
-only — 17,337 lines across 1,301 files — and changed nothing else. Its policy is
-upstream's: a blank line after the import block, between top-level declarations,
-around multiline bindings and block-like statements, and before
-`return`/`if`/`switch`/`try`/`for`/`while`/`do`. It never removes a blank line and
-takes no options; the vendored source is the policy. The padding engine is the
-ESLint Stylistic `padding-line-between-statements` rule, vendored under
-`vendor/eslint-stylistic/` with its own license and provenance.
-
-`no-runtime-typeof` runs with `{ "allowInTypeGuards": true }` (see
-`.oxlintrc.json`), so a `typeof` check inside a `value is T` predicate does not
-report.
-
-`pnpm check:oxlint-plugin` holds all of that together: it runs the upstream
-fixtures, asserts every vendored rule is registered here, and DRIVES each rule
-through the root config to prove it reports at its expected severity. Read the
-header of `scripts/check-oxlint-plugin.mjs` for why enablement cannot be read
-out of `oxlint --print-config`.
+- `require-safety-comment-for-type-assertion` was removed. All 281 of its
+  violations were under the test/eval exemption and 0 were in product source. A
+  rule that is enforced on zero files reads as a live invariant while it
+  protects nothing.
+- `no-unsafe-dictionary-type` exempts the honest-boundary files (canonical
+  guards, parser staging buffers, generic row envelopes) and the test, eval and
+  script scopes through `overrides` in `.oxlintrc.json`. An honest dynamic
+  dictionary is not debt. "Zero `Record<string, unknown>` spellings" is the
+  wrong success metric.
+- `require-readable-spacing` is the one autofix rule. It inserts blank lines
+  only, never removes one, and takes no options: the vendored source is the
+  policy.
 
 ## Why some rules are not here
 
 Three upstream rules conflict with invariants this repo holds on purpose:
 
-- `no-conditional-empty-object-spread` (257) rejects `...(x ? { x } : {})`. That is
-  the idiom `exactOptionalPropertyTypes: true`
-  (`packages/config/tsconfig.base.json`) requires in order to omit an optional
-  property rather than set it to `undefined`. The rule would trade a working
-  invariant for a stylistic one.
-- `no-unknown-parameters` (394) rejects `unknown` inputs. It therefore rejects the
-  signature of every boundary validator the root `CLAUDE.md` mandates — a parser
-  whose input is already typed has nothing left to prove. `isPassthroughPreferenceOn(value: unknown)`
-  is the rule working exactly as designed and the repo being right anyway.
-- `no-reflect-get` (15) rejects `Reflect.get`. Every site here is
-  `isIndexable(value)` followed by a field read off a **class instance** — a caught
-  `Error`, a node-postgres `DatabaseError`, a Drizzle `DrizzleQueryError`. The
-  suggested replacement, `getPath`, is built on `isRecord`, which rejects anything
-  whose prototype is not `Object.prototype`, so it returns `undefined` for all of
-  them. `packages/contracts/CLAUDE.md` documents the `isIndexable` + `Reflect.get`
-  pair as the correct answer to this exact question.
+- `no-conditional-empty-object-spread` rejects `...(x ? { x } : {})`. That is
+  the idiom `exactOptionalPropertyTypes: true` requires in order to omit an
+  optional property rather than set it to `undefined`.
+- `no-unknown-parameters` rejects `unknown` inputs. It therefore rejects the
+  signature of every boundary validator, such as
+  `isPassthroughPreferenceOn(value: unknown)`. A parser whose input is already
+  typed has nothing left to prove.
+- `no-reflect-get` rejects `Reflect.get`. Here each site is `isIndexable(value)`
+  followed by a field read off a **class instance**: a caught `Error`, a
+  node-postgres `DatabaseError`, a Drizzle `DrizzleQueryError`. The suggested
+  replacement, `getPath`, is built on `isRecord`, which rejects anything whose
+  prototype is not `Object.prototype`, so it returns `undefined` for all of them.
 
-`no-shape-in-symbol-names` was dropped in #1149 for the worst signal-to-noise
-ratio in the set: a case-insensitive substring ban on `shape` cannot tell the
-genuine target (the credential `shape` field in
-`packages/contracts/src/integrations/registry.ts`, which wants a domain role) from the legitimate domain concept (`DayShape` /
-`day_shape` / `gatherDayShape`, the real product value behind the
-`get_day_shape` tool) or test-helper noise (`nestedShapeFailures`,
-`isCodeShaped`). The naming preference lives in
-`docs/reference/review-checklist.md` instead of in a rule.
+`no-shape-in-symbol-names` was dropped in #1149. A case-insensitive substring
+ban on `shape` cannot tell the credential `shape` field, which wants a domain
+role, from the domain concept `DayShape`. The naming preference is the review
+smell `name-for-domain-role`.
 
-Two newer upstream rules are simply not adopted yet, not rejected on conflict:
-`no-array-filter-map` and `no-reduce-accumulator-copy`. Both are performance rules
-with their own adoption bar, and neither was pulled in with the spacing rule.
+Two newer upstream rules are not adopted yet, not rejected on conflict:
+`no-array-filter-map` and `no-reduce-accumulator-copy`. Both are performance
+rules with their own adoption bar.
 
 ## Updating from upstream
 
-The vendor is a copy, so `pnpm format` owns its formatting and diffs against
-upstream will show whitespace. To pull a fix: re-copy the specific
-`rules/<name>.ts`, its fixtures and any `shared/` module it imports; update the
-commit SHA above; run `pnpm check:oxlint-plugin`. Do not vendor a rule without its
-fixtures — the gate rejects that, because a rule that silently stops matching
-leaves a green tree behind it.
-
-Upstream's `<rule>.test.ts` is renamed to `<rule>.rule-test.ts` on the way in.
-`*.test.ts` is a load-bearing name here: `isScanFile` in
-`scripts/test-id-prefixes.mjs` claims every `*.test.ts` wherever it lives for the
-DB test-id census, whose walk covers only `packages` and `apps`, so the upstream
-name put these files inside a scan surface and outside its walk. That check's
-self-test caught it. These are fixtures this gate runs, not a suite a workspace
-runner owns.
+To pull a fix, re-copy the specific `rules/<name>.ts`, its fixtures and any
+`shared/` module it imports. Update the commit SHA above, then run
+`pnpm check:oxlint-plugin`. `pnpm format` owns the formatting of the copy, so a
+diff against upstream shows whitespace.

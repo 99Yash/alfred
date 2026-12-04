@@ -1,77 +1,49 @@
 # Operations scripts
 
 `apps/server/src/scripts` is the local/prod operator command module. It
-intentionally contains entrypoints, not application modules. Prefer unit tests
-for normal regression coverage; use scripts for smoke checks, backfills, prod
-repair, and manual activation.
+intentionally contains entrypoints, not application modules. Scripts are for smoke
+checks, prod repair, and manual activation. They are not regression proof.
 
 ## Script classes
 
-| Folder       | Prefix / shape         | Use                                                                | Safety default                                                        |
-| ------------ | ---------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| `smokes/`    | `smoke-*`              | End-to-end or integration smoke. Often needs real env/credentials. | May mutate local DB; read header before running against real mailbox. |
-| `backfills/` | `backfill-*-committed` | Backfill existing data.                                            | Dry by default unless `--commit` is passed.                           |
-| `dry-runs/`  | `dry-run-*`            | Read-only analysis or fixture replay.                              | No writes expected.                                                   |
-| `backfills/` | `project-*-committed`  | Projection run / activation style job.                             | Dry by default; `--commit` persists; extra flags may activate.        |
-| `repairs/`   | `repair-*-committed`   | Narrow prod repair.                                                | Treat as high risk; dry first if supported.                           |
-| `probes/`    | `probe-*`              | Diagnostic latency/provider probe.                                 | Usually read-only or external-call only.                              |
-| `qa/`        | `qa-*`                 | Manual QA seed/helper.                                             | Local/dev preferred.                                                  |
-| `ops/`       | `trigger-*-committed`  | Enqueue a real run.                                                | Dry by default unless `--commit` is passed.                           |
-| `ops/`       | `seed-*`               | Seed idempotent app data.                                          | Idempotent by design; still read header.                              |
+| Folder      | Prefix / shape        | Use                                                                | Safety default                                                        |
+| ----------- | --------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| `smokes/`   | `smoke-*`             | End-to-end or integration smoke. Often needs real env/credentials. | May mutate local DB; read header before running against real mailbox. |
+| `dry-runs/` | `dry-run-*`           | Read-only analysis or fixture replay.                              | No writes expected.                                                   |
+| `probes/`   | `probe-*`             | Diagnostic latency/provider probe.                                 | Usually read-only or external-call only.                              |
+| `qa/`       | `qa-*`                | Manual QA seed/helper.                                             | Local/dev preferred.                                                  |
+| `ops/`      | `trigger-*-committed` | Enqueue a real run.                                                | Dry by default unless `--commit` is passed.                           |
+| `ops/`      | `seed-*`              | Seed idempotent app data.                                          | Idempotent by design; still read header.                              |
 
-## Current inventory
+No gate checks the prefixes. Three files do not follow them:
+`apps/server/src/scripts/dry-runs/triage-classification-watch.ts`,
+`apps/server/src/scripts/dry-runs/triage-prompt-replay.ts`, and
+`apps/server/src/scripts/smokes/echo-with-approval.ts`. The `backfills/` and `repairs/`
+folders left the tree on 2026-11-17.
 
-The filesystem is the inventory:
-
-```bash
-ls apps/server/src/scripts/*/
-```
-
-A list transcribed into this file is only ever a stale copy of that output.
-
-## Run patterns
-
-Local TS:
-
-```bash
-cd apps/server
-pnpm exec tsx --env-file=.env src/scripts/smokes/smoke-triage.ts
-```
-
-Prod bundle:
-
-```bash
-node apps/server/dist/scripts/backfills/backfill-gmail-observations-committed.js --emails=user@example.com
-node apps/server/dist/scripts/backfills/backfill-gmail-observations-committed.js --emails=user@example.com --commit
-```
+A `*-committed` script is dry by default and writes only with `--commit`.
 
 ## Prod scripts and the Railway bill
 
-Railway bills the server container's memory minute-by-minute. It does not bill builds, and it
-does not bill your machine. A heavy prod script run through `railway ssh` executes inside the
-server container, so its whole burst is billed memory on top of the always-on floor (the Oct
-2026 $5 warning traced to these weekend bursts plus the baseline).
+Railway bills the memory of the server container by the minute. It does not bill builds
+or your machine. A script that runs through `railway ssh` runs inside the server
+container, so its whole burst is billed memory.
 
-DB-only scripts need no Redis and no queue, which are the only things that must live in the
-private network. Run those from your machine instead:
+Run a DB-only prod script from your machine against `DATABASE_PUBLIC_URL`:
 
 ```bash
-railway ssh --service server -- node dist/scripts/...        # avoid: billed container burst
 export DATABASE_URL="$(railway variable list --service Postgres --json | jq -r '.DATABASE_PUBLIC_URL')"
-node apps/server/dist/scripts/backfills/backfill-gmail-observations-committed.js --commit  # not billed
+node apps/server/dist/scripts/<folder>/<script>.js --commit  # not billed
 ```
 
-Reach for `railway ssh` only when the job must touch prod Redis or enqueue through BullMQ, and
+Use `railway ssh` only when the job must touch prod Redis or enqueue through BullMQ, and
 keep such runs short.
 
 ## Rules
 
-- Read script header first; most scripts document exact env and risk.
-- Dry-run before `--commit` when available.
+- Before a prod script: read its header, dry-run first, and confirm that
+  `GMAIL_MAILBOX_WRITES_ENABLED` is what you intend.
 - Never use `db:push` for prod ops; migrations only.
-- For Gmail-mutating smokes, confirm `GMAIL_MAILBOX_WRITES_ENABLED` intent.
-- Add new scripts under the folder from the table. If no class fits, update
-  this doc and `apps/server/src/scripts/README.md`.
 
 ## Provider webhook subscriptions
 
@@ -100,15 +72,11 @@ deliberately unsubscribed; app-level deliveries name no installation and drop
 silently (#1209). A delivery that names an installation no active credential
 holds reports an `ingress.no_owner` warning.
 
-Production held no `ci_attempt` or `ci_target` row (measured 2026-10-20), so a
-`[owner/repo] Run failed: <workflow> - <branch> (<sha>)` mail could not close
-when a later run on the branch passed; a `PR run failed` mail closed through
-its pull request instead. That was this App's state until 2026-11-26: the failed
-`deploy-production` run of commit 2c73512 stayed surfaced across three briefings
-even though two later runs on main passed, because no check-suite delivery could
-ever fold the `ci_target` row. The runbook above filled the lane on 2026-11-26;
-the live proof is the workflow_dispatch run 45829122662's completed check suite
-folding a `ci_target` row.
+Before 2026-11-26, no check-suite delivery could fold a `ci_target` row. So a
+`[owner/repo] Run failed: <workflow> - <branch> (<sha>)` mail could not close when a
+later run on the branch passed: the failed `deploy-production` run of commit 2c73512
+stayed in three briefings. The live proof of the fix is the check suite of the
+workflow_dispatch run 45829122662, which folded a `ci_target` row.
 
 An event that needs a permission the App does not hold is not offered on the
 page. Adding a permission asks the installation to approve it again.
@@ -125,14 +93,14 @@ off. Do not turn a webhook back on: the route answers 404.
 Project `vermithor-485206`, topic `projects/vermithor-485206/topics/gmail-push`.
 The topic grants Pub/Sub Publisher to the Gmail push service account.
 
-| setting | value |
-| --- | --- |
-| Delivery type | Push |
-| Endpoint URL | `https://api.alfred.beauty/webhooks/gmail` |
-| Authentication | On, service account `gmail-push-pusher@vermithor-485206.iam.gserviceaccount.com` |
-| Audience | `https://api.alfred.beauty/webhooks/gmail` (must equal `GOOGLE_PUBSUB_AUDIENCE` on Railway) |
-| Retry policy | Exponential backoff, 10 s to 600 s |
-| Expiry period | **Never expire** |
+| setting        | value                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------- |
+| Delivery type  | Push                                                                                        |
+| Endpoint URL   | `https://api.alfred.beauty/webhooks/gmail`                                                  |
+| Authentication | On, service account `gmail-push-pusher@vermithor-485206.iam.gserviceaccount.com`            |
+| Audience       | `https://api.alfred.beauty/webhooks/gmail` (must equal `GOOGLE_PUBSUB_AUDIENCE` on Railway) |
+| Retry policy   | Exponential backoff, 10 s to 600 s                                                          |
+| Expiry period  | **Never expire**                                                                            |
 
 Why "Never expire" matters. The first subscription of this name was created on
 2026-05-20 with the console default, which deletes a subscription after 31 days
@@ -143,44 +111,9 @@ audit log holds no DeleteSubscription entry, because the expiry is a system
 action. From then until 2026-09-06 every Gmail sync ran as `reason=poll-fallback`
 and a new email waited up to 10 minutes for a tag. If push stops again, check
 this subscription first. A `gmail.poll_recent` line in the server log proves that
-push is live: only the webhook enqueues that job. The first one after the
-recreation ran at 14:33:52 UTC on 2026-09-06, between two sweeps.
+push is live: only the webhook enqueues that job.
 
-The following code supports recovery and diagnosis (#998):
-
-- Each sweep considers every active Gmail cursor. It does not use the previous
-  sync completion time as a cutoff. `GMAIL_POLL_SWEEP_INTERVAL_MS` belongs to the
-  assistant ingestion policy. A sweep during an active poll retains one follow-up
-  through BullMQ `keepLastIfActive`. Queue delays, Gmail calls, and indexing can
-  still extend delivery beyond the five-minute schedule.
-- The Gmail integration page shows "Push stale" when a fallback poll inserts an
-  unannounced message and its start time is more than
-  `GMAIL_PUSH_DELIVERY_GRACE_MS` after the last push receipt. This ten-minute
-  grace is a push delivery latency budget. Poll processing time does not count.
-  A receipt with a history ID at or above the inserted addition's ID excludes
-  that change from the evidence, even if an old `internalDate` hid it from the
-  realtime search. The receipt query uses the highest numeric ID, so delivery
-  order does not change this decision.
-- `gmailPushStaleStatus` supplies the timestamp and its meaning to the account
-  row. With a receipt, the UI says "Last push". Without one, it says "Watch
-  installed". Renewal preserves `installedAt` and updates `renewedAt`.
-  Existing rows retain the installation timestamp available at this upgrade;
-  earlier installation times cannot be recovered from overwritten metadata.
-- `ingestion_state.last_webhook_sync_at` records successful webhook fetch and
-  persistence, including empty or deduplicated results. A thrown error or a
-  partial message failure does not advance it. Embedding, attachment jobs, and
-  triage run after or outside this timestamp. Receipt time proves transport
-  delivery; it does not prove successful sync completion.
-
-Workflow trigger readiness still permits delivery through the fallback sweep.
-A dead push subscription can therefore leave readiness healthy while the account
-row shows a warning. This is an explicit limit of the binary readiness model:
-marking push failure unhealthy there would defer Gmail-triggered runs that the
-sweep can deliver. A separate push health dimension is outside this change.
-
-The warning is evidence of missing delivery, not proof that the subscription is
-permanently dead. Gmail can delay or drop notifications; see the
-[Gmail push reliability limits](https://developers.google.com/workspace/gmail/api/guides/push#reliability).
-Receipt retention must preserve delivery time and the highest history ID before
-old receipts are removed. Existing fallback timestamps written before this fix
-can retain an old warning until the next push arrives.
+A dead push subscription can leave workflow trigger readiness healthy while the
+account row shows "Push stale", because the fallback sweep still delivers. This is a
+known limit of the binary readiness model: to mark push failure unhealthy would defer
+Gmail-triggered runs that the sweep can deliver.

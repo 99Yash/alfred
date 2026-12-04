@@ -18,7 +18,7 @@ The registry improves three axes (1, 5 and 6). The guard split improves two (2 a
 - **Tier 2.** `setLocalStorageItem` refuses an invalid value with `safeParse`.
 - **Tier 3.** The registry is the one catalog. `safeGet`, `safeSet` and `safeRemove` are the intended door to `window.localStorage`.
 - **Tier 4.** `guards.test.ts` catches an `isRecord` regression, but it does not stop someone who widens it again.
-- **Tier 5.** "Do not call `window.localStorage` outside `storage.ts`" has no check. The sibling browser and server import rule moved from tier 5 to tier 1 when `check:web-boundaries` arrived. That is the upgrade the ladder asks for.
+- **Tier 5 to tier 1.** "Do not call `window.localStorage` outside `storage.ts`" was only a sentence. The `raw-local-storage` consolidation row now rejects the call. The sibling browser and server import rule made the same move when `check:web-boundaries` arrived. That is the upgrade the ladder asks for.
 
 A cast (`as`) asks the compiler to trust a claim that it did not prove. It is a tell for axis 5, not automatically a defect. Find the owning boundary, and decide whether a parse or a derived type can replace the claim.
 
@@ -34,7 +34,7 @@ Each row of the [shared helpers](./shared-helpers.md) table is a capability that
 
 ### A leaky primitive
 
-`grep -ro 'accessToken: string' packages/integrations/src | wc -l` returned 62 on the last count, down from 68 as GitHub and Vercel moved behind the user-bound integrations root. Count it again before you use the number. One CLAUDE.md bullet governs all of those sites: never log the token, never persist it on an error, never read the stale one.
+`grep -ro 'accessToken: string' packages/integrations/src | wc -l` counts the sites where a token travels as a bare `string`. Each site depends on a policy that the type does not carry: never log the token, never persist it on an error, never read the stale one.
 
 A type can carry that policy. `Redacted<T>` masks the value under `String()`, `JSON.stringify` and `util.inspect`. It keeps the plaintext in a `#private` field, so a structured logger finds nothing. It exposes one greppable `unwrap()`, which the function that builds the headers calls.
 

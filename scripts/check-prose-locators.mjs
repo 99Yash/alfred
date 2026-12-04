@@ -57,14 +57,6 @@ const ALLOWED = new Map([
     "docs/reference/auth.md:`apps/server/.env`",
     "env file created at boot, gitignored by design; the committed template is root `.env.example`",
   ],
-  [
-    "docs/reference/database.md:`apps/server/.env`",
-    "env file created at boot, gitignored by design; the committed template is root `.env.example`",
-  ],
-  [
-    "docs/reference/user-model-gmail-projection-activation.md:`apps/server/.env`",
-    "env file created at boot, gitignored by design; the committed template is root `.env.example`",
-  ],
   // The prod bundle path was a build artifact (tsc emitted it), not a tracked
   // source path. The backfill scripts left the tracked tree on 2026-11-17
   // (superseded-code ledger), and the doc line that named this artifact went

@@ -1,86 +1,60 @@
-# Domain glossary — invented terms
+# Glossary — implementation words
 
-One place to look up the invented vocabulary that code, plans, and ADRs use.
-Each entry is one sentence plus the module that owns the definition. Where two
-registries reuse a word for different things, the entry names each sense.
-
-Product/domain nouns ("sender prior", "account persona") live in
-[`../../CONTEXT.md`](../../CONTEXT.md); this file covers the implementation
-vocabulary those entries assume.
+Domain nouns live in [`../../CONTEXT.md`](../../CONTEXT.md), which also defines
+_Standing instruction_, _Evidence card_, _Observation layer_, and the object-state
+_Registry_ (`IntegrationObjectDef`). This file covers only the implementation words that code comments use and
+that CONTEXT.md does not define. Each entry names the module that owns the definition.
 
 ## Triage
 
-**floor** — A deterministic post-classification step that guarantees a rule the
-prompt only asks for as judgment, folding a fixed sequence over the model's
-category. Owner: `packages/assistant/src/triage/floors/floor.ts` (sequence in
-`floors/index.ts`). *Reused:* the tool registry calls the always-confirm `high`
-risk tier a "one-way floor" (`packages/assistant/src/tool-runtime/internal/registry.ts`).
+**floor** — A deterministic step after classification that guarantees a rule the
+prompt only asks for as judgment. Owner: `packages/assistant/src/triage/floors/floor.ts`
+(sequence in `floors/index.ts`).
 
-**hedge** — A second, cancellable duplicate of the classify request sent only
-after a healthy call would already have answered, where the first draw to land
-wins; it is not a retry. Owner: `packages/assistant/src/triage/hedge.ts`.
+**hedge** — A second, cancellable copy of the classify request, sent only after a
+healthy call would already have answered. The first answer wins. It is not a retry.
+Owner: `packages/assistant/src/triage/hedge.ts`.
 
-**verdict** — The closed outcome a floor returns (`keep`/`demote`/`escalate`)
-that `applyFloorVerdict` alone turns into a classification, so a floor cannot
-express an illegal edit. Owner: `packages/assistant/src/triage/floors/floor.ts`.
+**verdict** — The closed outcome a floor returns (`keep`, `demote`, or `escalate`).
+Only `applyFloorVerdict` turns it into a classification, so a floor cannot make an
+illegal edit. Owner: `packages/assistant/src/triage/floors/floor.ts`.
 
-**closure** — In triage, the outcome that the user's underlying request or loop
-is resolved (the `done` category); a workflow run's client-facing ending is a
-separate, execution-level closure. Owner:
-`packages/assistant/src/triage/classify.ts`; execution sense:
-`packages/assistant/src/execution/registry.ts` (`Workflow.closure`).
+**closure** — Two senses. In triage, the `done` category: the underlying request or
+loop is resolved (`packages/assistant/src/triage/classify.ts`). In execution, the
+ending of a workflow run that the client sees (`Workflow.closure` in
+`packages/assistant/src/execution/registry.ts`).
 
-**observation** — A single persisted, source-attributed fact (for example one
-Gmail message); triage additionally assembles a deterministic pre-model
-observation layer to focus the cheap classifier. Owner:
-`packages/assistant/src/triage/observations.ts` (substrate side:
-`packages/assistant/src/knowledge/observations.ts`, shape in
-`packages/contracts/src/user-model.ts`).
+**observation** — One persisted, source-attributed fact, for example one Gmail message.
+Owner: `packages/assistant/src/knowledge/observations.ts`; shape in
+`packages/contracts/src/user-model.ts`.
 
-**standing (instruction)** — A durable, behavior-changing directive the user
-states in plain language, stored as a `user_facts` row whose registered
-`effects` consumers branch on. Owner:
-`packages/contracts/src/standing-instructions.ts`; readers in
-`packages/assistant/src/knowledge/standing-instructions.ts`. *Reused:* a
-"standing watch" is a recurring read-only script, not an instruction.
+## User model
 
-## User model / knowledge
+**observation fold** — The deterministic replay of observations into entity profiles
+for one projection run. Owner: `packages/assistant/src/knowledge/gmail-kind-fold.ts`.
 
-**observation fold** — The deterministic replay of observations into
-materialized entity profiles for one projection run. Owner:
-`packages/assistant/src/knowledge/gmail-kind-fold.ts`.
+**projection** — A versioned read model built from observations and activated before
+any consumer reads it. Owner: `packages/assistant/src/knowledge/projection.ts`. A
+second sense: the integration registry calls each slug-keyed table that it derives a
+"projection" (`packages/contracts/src/integrations/projections.ts`).
 
-**projection** — A versioned, materialized read model built from observations
-and activated before any consumer reads it. Owner:
-`packages/assistant/src/knowledge/projection.ts`. *Reused:* the integration
-registry calls each slug-keyed table derived from its record a "projection"
-(`packages/contracts/src/integrations/projections.ts`).
-
-**refold** — Re-running the fold over newer observations behind a frozen-logic
-gate that auto-activates only when the current fold still reproduces the active
-run's checksum. Owner: `packages/assistant/src/knowledge/refold.ts`.
+**refold** — A new run of the fold over newer observations. It activates automatically
+only when the current fold still reproduces the checksum of the active run. Owner:
+`packages/assistant/src/knowledge/refold.ts`.
 
 ## Registries and retrieval
 
-**registry** — A boot-time map that owns one closed key space and the facts
-keyed by it. Three registries reuse the word: the tool registry
+**registry** — A boot-time map that owns one closed key space and the facts keyed by
+it. Three registries use the word: the tool registry
 (`packages/assistant/src/tool-runtime/internal/registry.ts`), the context-source
-registry (`packages/assistant/src/context-search/registry.ts`), and the
-integration registry (`packages/contracts/src/integrations/registry.ts`).
+registry (`packages/assistant/src/context-search/registry.ts`), and the integration
+registry (`packages/contracts/src/integrations/registry.ts`).
 
-**bind** — To hand a tool a call-scoped, already-authenticated dependency at
-dispatch (the provider bind and corpus bind). Owner:
-`packages/assistant/src/tool-runtime/internal/registry.ts`. *Reused:* the
-connected-account lifecycle calls binding a provider credential to an account
-"credential binding" (`packages/assistant/src/connections/index.ts`); the
-integration registry declares one `credential` per slug
-(`packages/contracts/src/integrations/registry.ts`).
+**bind** — A call-scoped, already-authenticated dependency that dispatch gives a tool
+(the provider bind and the corpus bind). `packages/assistant/src/tool-runtime/context.ts`
+builds the binds.
 
-**manifest** — A retrieval source's own declaration of what it can answer and
-how it can be read, validated at registration and consulted only by the read
-boundary. Owner: `packages/contracts/src/source-manifest.ts`; reader
+**manifest** — The declaration of a retrieval source: what it can answer and how it can
+be read. Registration validates it, and only the read boundary reads it. Owner:
+`packages/contracts/src/source-manifest.ts`; reader
 `packages/assistant/src/context-search/manifest.ts`.
-
-**evidence card** — The single cross-integration shape every Context Search
-source adapter returns and the packer renders for the model. Owner:
-`packages/contracts/src/evidence-card.ts`.

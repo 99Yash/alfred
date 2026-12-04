@@ -21,7 +21,7 @@ Read this page before you design a change, add a prompt rule, a floor, a table, 
 | [product-direction.md](./product-direction.md) | The owner's plan compared with Dimension and with the built code.          |
 | [state-machines.md](../reference/state-machines.md) | Each status machine, its transitions, and its invariants.              |
 
-Last verified: 2026-11-21 at `b23d0ed09`. The stage facts come from `product-flow.md` and keep the commit that each section names.
+Last verified against code: 2026-11-21 at `b23d0ed09`. A row that names a later date changed after that check. The stage facts come from `product-flow.md` and keep the commit that each section names.
 
 ---
 
@@ -62,7 +62,7 @@ The usual pattern: the owner states the principle early, and the agent applies i
    Touches: context graph, memory, triage input, integrations.
 4. **Facts go in, the model judges, and code owns only guarantees.** Give the model the facts in the words of the source. Do not change them into code verdicts (booleans, sender lists, floors). Code decides only what must never be wrong: security, the user's own correction, and a named person. The judge is never one stateless call. Where the model judges (a label, a matter, a remark, an ask, a todo), it can gather evidence from the settled stores of every integration before it decides. Importance weighs the whole picture. The user's words about what matters count wherever they occur. *(Early and repeated: "no hardcoded bot slugs" on 05-26, 06-02, and 06-09. Late: a stock instruction became 13 sender addresses and lost its meaning. The judge gathers: owner, 2026-11-14.)*
    Touches: triage, Instructions, connection copy, briefing, remarks, todos, asks.
-5. **The system must not learn from itself.** Only what the user did is evidence. *(Late: `incrementSenderPrior` counts the model's own label, and production has 0 user corrections in 1,512 triage rows.)*
+5. **The system must not learn from itself.** Only what the user did is evidence. *(Late: `incrementSenderPrior` counted the model's own label until #1771 removed it, and production had 0 user corrections in 1,512 triage rows.)*
    Touches: triage priors, memory, the user model.
 6. **The product job comes before the mechanism.** The owner decides the job of a feature, the worst error, the label set, and what Alfred may do alone. The agent decides parsers, schemas, and code shape. Dimension is a research input, not a default, because Alfred has one user. *(Early: Ably and TurboPuffer were rejected. CI failures are `fyi` because of the owner's workflow. The 2026-11-04 sweep closed 97 issues that gave no product gain.)*
    Touches: every new feature and ADR.
