@@ -177,6 +177,10 @@ patchedDependencies:
   #   `.alchemy` directories at any depth the same way.
   # - ServiceProvider deploy wait: drop when the provider's wait covers long
   #   Railway builds (60 retries x 10 s against a 600 s cap today).
+  # - ServiceProvider SKIPPED upload: Railway skips an upload whose files did not
+  #   change, and the patch accepts the skip only when an active, ready
+  #   deployment carries the same code hash in its deploy message. Drop it
+  #   when the provider settles a SKIPPED deployment itself.
   # - Up upload states, transport policy, and the unique deploy message: the
   #   upload never repeats a submission — redirects are off, a confirmed
   #   refusal survives a stalled body read, an ambiguous write fails the
