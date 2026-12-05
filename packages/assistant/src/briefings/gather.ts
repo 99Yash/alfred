@@ -6,12 +6,17 @@ import type {
   BriefingSlot,
   CalendarContribution,
   DayShape,
+  DayShapeCiTarget,
   IanaTimezone,
   GatherInput,
   GatherProvenance,
   WeatherContribution,
 } from "@alfred/contracts";
-import { mailboxLabel, parseGmailDocumentMetadata } from "@alfred/contracts";
+import {
+  DAY_SHAPE_CI_TARGETS_MAX,
+  mailboxLabel,
+  parseGmailDocumentMetadata,
+} from "@alfred/contracts";
 import { db } from "@alfred/db";
 import { documents, emailTriage } from "@alfred/db/schemas";
 import { integrations } from "@alfred/integrations";
@@ -724,6 +729,115 @@ export async function gatherBriefing(args: GatherBriefingArgs): Promise<GatherBr
   };
 }
 
+/** The attributes of a stored CI row that the CI read needs. A row without them is left out. */
+const ciRowAttributesSchema = z.object({
+  head_sha: z.string().min(7).max(64),
+  head_branch: z.string().min(1),
+});
+
+/** The branch of a CI target id `owner/repo#branch`. The repository part holds no `#`. */
+function ciTargetBranch(targetId: string): string | null {
+  const at = targetId.indexOf("#");
+
+  return at < 0 || at === targetId.length - 1 ? null : targetId.slice(at + 1);
+}
+
+/**
+ * The CI state of each branch whose check suites changed in the window (ADR-0122, amendment
+ * 2026-12-05). The stored target holds only the newest suite that finished on the branch, and a
+ * commit has one suite for each workflow, so the target alone can say `success` while the deploy
+ * of the same commit failed. So the read counts every finished suite of the target's head commit.
+ * GitHub sends a mail when a run fails and none when a rerun passes, so this is the only input
+ * that shows a later pass. A suite that still runs has no row, so it is not counted.
+ */
+async function readCiTargets(args: {
+  userId: string;
+  windowStart: Date;
+  windowEnd: Date;
+}): Promise<DayShapeCiTarget[]> {
+  const targets = await objectStateStore.list(args.userId, "github", {
+    kind: "ci_target",
+    deliveredWithin: { start: args.windowStart, end: args.windowEnd },
+    limit: DAY_SHAPE_CI_TARGETS_MAX,
+  });
+
+  if (targets.length === 0) return [];
+
+  // `list` returns no attributes, so read the head commit of each target by its branch.
+  const branches = [...new Set(targets.flatMap((t) => ciTargetBranch(t.externalId) ?? []))];
+
+  const targetRows = await objectStateStore.listByIdentityValue(
+    args.userId,
+    "github",
+    "ci_target",
+    "head_branch",
+    branches,
+  );
+
+  const headOf = new Map<string, z.infer<typeof ciRowAttributesSchema>>();
+
+  for (const row of targetRows) {
+    const parsed = ciRowAttributesSchema.safeParse(row.attributes);
+
+    if (parsed.success) headOf.set(row.ref.objectId, parsed.data);
+  }
+
+  const shas = [...new Set([...headOf.values()].map((head) => head.head_sha))];
+
+  const attemptRows = await objectStateStore.listByIdentityValue(
+    args.userId,
+    "github",
+    "ci_attempt",
+    "head_sha",
+    shas,
+  );
+
+  const attemptStates = await objectStateStore.getStates(
+    args.userId,
+    attemptRows.map((row) => row.ref),
+  );
+
+  const attempts = attemptRows.flatMap((row) => {
+    const parsed = ciRowAttributesSchema.safeParse(row.attributes);
+    const state = attemptStates.get(row.ref.objectId);
+
+    return parsed.success && state ? [{ ...parsed.data, state }] : [];
+  });
+
+  return targets.flatMap((target): DayShapeCiTarget[] => {
+    const head = headOf.get(target.objectId);
+
+    if (!head || !target.repo) return [];
+
+    const repo = target.repo.toLowerCase();
+
+    const suites = attempts.filter(
+      (a) =>
+        a.head_sha === head.head_sha &&
+        a.head_branch === head.head_branch &&
+        a.state.repo?.toLowerCase() === repo,
+    );
+
+    const finishedAt = suites.flatMap((a) => {
+      const at = a.state.providerEventAt ?? a.state.stateDeliveredAt;
+
+      return at ? [at.getTime()] : [];
+    });
+
+    if (suites.length === 0 || finishedAt.length === 0) return [];
+
+    return [
+      {
+        target: target.externalId,
+        headSha: head.head_sha,
+        passed: suites.filter((a) => a.state.nativeState === "success").length,
+        failed: suites.filter((a) => a.state.nativeState === "failure").length,
+        lastFinishedAt: new Date(Math.max(...finishedAt)).toISOString(),
+      },
+    ];
+  });
+}
+
 /** Tunable. Zero activity is the only "quiet" (#230). */
 const DAY_SHAPE_BUSY_AT = 8;
 
@@ -755,11 +869,21 @@ export async function gatherDayShape(args: {
   const activityVolume: DayShape["activityVolume"] =
     activityCount === 0 ? "quiet" : activityCount >= DAY_SHAPE_BUSY_AT ? "busy" : "normal";
 
+  const ciTargets = await readCiTargets({
+    userId: args.userId,
+    windowStart: args.windowStart,
+    windowEnd: args.windowEnd,
+  });
+
+  // An empty list stays absent, so a day with no CI change gives the composer no CI line.
+  const ci = ciTargets.length === 0 ? {} : { ciTargets };
+
   if (args.githubMerged) {
     return {
       activityVolume,
       shipped: shippedFromGithubRead(args.githubMerged, MAX_SHIPPED),
       shippedTotal: args.githubMerged.total,
+      ...ci,
     };
   }
 
@@ -774,7 +898,7 @@ export async function gatherDayShape(args: {
     .slice(0, MAX_SHIPPED)
     .map((o) => ({ title: o.title, ...(o.url ? { url: o.url } : {}) }));
 
-  return { activityVolume, shipped };
+  return { activityVolume, shipped, ...ci };
 }
 
 /** The activity lines that one gather stores. A push group is one line (`activityItemsOf`). */

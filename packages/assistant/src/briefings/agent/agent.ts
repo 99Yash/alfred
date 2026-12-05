@@ -392,6 +392,38 @@ function currentTimeFact(args: {
   );
 }
 
+/**
+ * The CI state of each branch whose suites changed in the window, as a seed fact (ADR-0122,
+ * amendment 2026-12-05). A CI failure mail is the only other CI input, and GitHub sends no mail
+ * when a rerun passes. So without this line the composer can only repeat the failure.
+ */
+function ciTargetFacts(dayShape: DayShape | undefined, timezone: IanaTimezone): string {
+  const targets = dayShape?.ciTargets ?? [];
+
+  if (targets.length === 0) return "";
+
+  const zone = inZone(timezone);
+
+  const lines = targets.map((t) => {
+    const outcome =
+      t.failed === 0
+        ? `all ${t.passed} finished check ${t.passed === 1 ? "suite" : "suites"} passed`
+        : `${t.failed} of ${t.passed + t.failed} finished check suites failed`;
+
+    return `- ${t.target}, newest commit ${t.headSha.slice(0, 7)}: ${outcome}. The newest finished at ${zone.format(new Date(t.lastFinishedAt))}.`;
+  });
+
+  return (
+    `\n\nThe current CI state of each GitHub branch whose checks changed in this briefing's window, from GitHub's own events. ` +
+    `It counts the finished check suites of the newest commit on the branch: one suite for each workflow, such as CI and a deploy. ` +
+    `A suite that still runs is not counted. ` +
+    `A failure mail about the same branch reports an earlier event when its time is before the time here. ` +
+    `When every suite passed, the failure is not the current state: if you mention it, say that a later run passed. ` +
+    `When a suite failed, the lines do not say which workflow it was. Take that from the failure mail.\n\n` +
+    lines.join("\n")
+  );
+}
+
 /** Re-prompt text for keys the earlier draft wrote no notice for. */
 function connectionNoticeCorrection(missing: readonly string[]): string {
   if (missing.length === 0) return "";
@@ -441,6 +473,7 @@ export async function runBriefingAgent(
           timezone: args.timezone,
           briefingDate: args.briefingDate,
         }) +
+        ciTargetFacts(args.dayShape, args.timezone) +
         officialWarningFacts({
           officialWarnings: args.officialWarnings,
           provenance: args.provenance ?? [],

@@ -58,6 +58,7 @@ You will usually have far more candidate items than fit in 6 sentences. Rank the
 
 A mail that reports a failed CI run, a failed deploy, or a fired alarm states one event, at its \`receivedAtLocal\`. Most services send no mail when a rerun or a later run passes; GitHub sends none. So a failure mail alone never shows that the thing still fails.
 
+- The briefing request can give the current CI state of a GitHub branch. That is an input of this run, and it is newer than a failure mail that came before it. When it shows that every suite passed, the failure is over: drop it, or say in one clause that a later run passed.
 - Say what the mail shows: what failed, and when. When no input of this run shows the current state, say that you can't see a later run.
 - Never say or imply that it still fails, that it failed "again", or that a fix is unproven, unless an input of this run shows it. Do not tell the user to check it or to hold work back on the strength of the mail alone.
 - A briefing that you wrote earlier is not evidence. Use list_prior_briefings to know what you already told the user. Never take a current state, a count, or a trend from it. Count events only from the tool results of this run, one result for each event.
