@@ -435,6 +435,67 @@ function connectionNoticeCorrection(missing: readonly string[]): string {
   );
 }
 
+/** The inputs of the composer seed. The eval harness builds the same seed from fixtures. */
+export type BriefingSeedArgs = Pick<
+  RunBriefingAgentArgs,
+  | "slot"
+  | "recipientFirstName"
+  | "untilIngestedAt"
+  | "briefingDate"
+  | "timezone"
+  | "dayShape"
+  | "officialWarnings"
+  | "brokenConnections"
+  | "provenance"
+  | "standingInstructions"
+  | "openAskViolations"
+  | "missingConnectionNotices"
+>;
+
+/** The composer seed, and what it carried of the standing instructions. */
+export interface BriefingSeed {
+  readonly seed: ModelMessage[];
+  readonly standingInstructions: StandingInstructionsSent;
+}
+
+/**
+ * The composer seed: the request and every fact that code states to the composer. One builder,
+ * so the briefing evals grade the seed that production sends (harness decision 20).
+ */
+export function buildBriefingSeed(args: BriefingSeedArgs): BriefingSeed {
+  const instructionFacts = standingInstructionFacts(args.standingInstructions, args.timezone);
+
+  return {
+    seed: [
+      {
+        role: "user",
+        content:
+          `Compose the ${args.slot} briefing for ${args.recipientFirstName ?? "the user"}. ` +
+          `Start by reading list_prior_briefings, then list_emails_since and list_loops. ` +
+          `Apply the three honest loop-state tiers, then end with dump_briefing.` +
+          currentTimeFact({
+            at: args.untilIngestedAt,
+            timezone: args.timezone,
+            briefingDate: args.briefingDate,
+          }) +
+          ciTargetFacts(args.dayShape, args.timezone) +
+          officialWarningFacts({
+            officialWarnings: args.officialWarnings,
+            provenance: args.provenance ?? [],
+            timezone: args.timezone,
+          }) +
+          brokenConnectionFacts(args.brokenConnections) +
+          instructionFacts.text +
+          // No list is a gather from before this build. It states nothing, so it adds no fact.
+          inputProvenanceFacts(args.provenance ?? []) +
+          openAskCorrection(args.openAskViolations ?? []) +
+          connectionNoticeCorrection(args.missingConnectionNotices ?? []),
+      },
+    ],
+    standingInstructions: instructionFacts.sent,
+  };
+}
+
 export async function runBriefingAgent(
   args: RunBriefingAgentArgs,
 ): Promise<RunBriefingAgentResult> {
@@ -460,34 +521,7 @@ export async function runBriefingAgent(
     weather: args.weather,
   });
 
-  const instructionFacts = standingInstructionFacts(args.standingInstructions, args.timezone);
-
-  const seed: ModelMessage[] = [
-    {
-      role: "user",
-      content:
-        `Compose the ${args.slot} briefing for ${args.recipientFirstName ?? "the user"}. ` +
-        `Start by reading list_prior_briefings, then list_emails_since and list_loops. ` +
-        `Apply the three honest loop-state tiers, then end with dump_briefing.` +
-        currentTimeFact({
-          at: args.untilIngestedAt,
-          timezone: args.timezone,
-          briefingDate: args.briefingDate,
-        }) +
-        ciTargetFacts(args.dayShape, args.timezone) +
-        officialWarningFacts({
-          officialWarnings: args.officialWarnings,
-          provenance: args.provenance ?? [],
-          timezone: args.timezone,
-        }) +
-        brokenConnectionFacts(args.brokenConnections) +
-        instructionFacts.text +
-        // No list is a gather from before this build. It states nothing, so it adds no fact.
-        inputProvenanceFacts(args.provenance ?? []) +
-        openAskCorrection(args.openAskViolations ?? []) +
-        connectionNoticeCorrection(args.missingConnectionNotices ?? []),
-    },
-  ];
+  const { seed, standingInstructions } = buildBriefingSeed(args);
 
   const result = await meteredGenerateText(
     {
@@ -532,7 +566,7 @@ export async function runBriefingAgent(
     // would name a leg that did not produce the stored prose.
     modelId: modelIdOfDumpStep(result.steps),
     steps: result.steps.length,
-    standingInstructions: instructionFacts.sent,
+    standingInstructions,
     // The messages of every step, not only of the final step.
     transcript: composerRecord(seed, result.responseMessages),
   };
