@@ -49,7 +49,7 @@ The CC BY-NC sources are permitted only while Alfred is not commercial. Items fr
 | A background run cannot change a standing instruction | The instruction tools are not in the layers of a background run, so the call does not compile (section 6) |
 | A step over the escalation cap runs on Haiku and the record says why | The escalation route reads the month's spend before it chooses the model |
 
-## 2. Owner decisions, 2026-12-02 and 2026-12-03
+## 2. Owner decisions, 2026-12-02 to 2026-12-05
 
 1. **Workflows and the harness come first.** They go before triage, the journal, and memory in the README order. This lifts core-agent.md's "not now".
 2. **The read-only Context layer is on by default for every run**, including the workflows the owner writes. Fine-grained permission composition comes later. Alfred has one user, so scopes are not a concern now.
@@ -82,6 +82,10 @@ Owner decision, 2026-12-03:
 
 21. **The evals live in a private repo.** The cases come from the owner's production data, for example the redacted standing instructions of case 1, and the `alfred` repo is public. So every eval moves to the private repo `99Yash/alfred-evals`. It is cloned at `packages/assistant/evals/`, and `.gitignore` ignores that path, so the eval paths on this page stay valid in the clone. The judgments that the evals grade stay public in `@alfred/assistant/harness` (decision 20). Public CI does not check an eval now (ADR-0133, amendment 2026-12-03).
 
+Owner decision, 2026-12-05:
+
+22. **A built-in workflow gets the full power of the harness, and the API stays able to restrict it.** A built-in revision, for example the briefing, lists every capability that a background run can have (section 3.1). So the briefing can call `web_search` and `fetch_url`. The list stays on the revision, and dispatch checks it for every run kind. To restrict a built-in workflow later, change its revision, not the code that runs it. The rows of section 3.1 that say "No" for a background run do not change. A run with no user present cannot ask a question, and it must not write an Instruction for the user (ADR-0137 decision 4). Delegation waits for its cost measurement (section 7).
+
 ## 3. The harness
 
 ### 3.1 Context (read-only, on by default)
@@ -101,7 +105,7 @@ Every run gets three things, in this order:
 | The run's own output | `create_artifact`, `append_artifact_page`, `append_artifact_section`, `update_artifact` | Yes | Yes |
 | Memory | `suggest_todo`, `resolve_todo`. No Note write: only the thread worker and the nightly pass write Notes (memory.md §5, ADR-0137) | Yes | Todos only. A run writes no Note (section 3.5) |
 | Standing instructions | `remember` (it stores only standing instructions), `edit_instruction`, `forget_instruction` | Yes. `forget_instruction` already needs no card | No |
-| Outbound web | `web_search`, `fetch_url` | Yes | Only if the revision lists it |
+| Outbound web | `web_search`, `fetch_url` | Yes | Only if the revision lists it. A built-in revision lists it (decision 22) |
 | Delegation | `spawn_sub_agent` | Yes | Not until the measurement of section 7 |
 | Questions and authoring | `ask_user`, `author_workflow`, `activate_workflow`, `recover_workflow` | Yes | No. A question becomes a proposal in the run's view (ADR-0099, ADR-0132) |
 
@@ -331,7 +335,7 @@ Each new primitive is checked against these workflows:
 
 1. **The eval cases of section 1 are written** (2026-12-02, decision 20). Next: the owner's redacted traces for case 5, checked against all sources of each briefing. The change-gate case needs a week of real poll results, so it is finished when the first watch runs (step 5).
 2. **Typed-failures PR 2 is partly built** (2026-12-05, ADR-0138). On a direct call, a dead refresh token or a missing scope inside a native Google tool reaches the model as a catalog code, and the chat offers the repair on the same turn. Open: the repair target, the repair through Code Mode, and the per-source Contacts permission.
-3. **The harness module (Effect)**: the Context layer (the day block, Gather, search over Notes and the activity record) for every run kind. Built-in runs get revision ids, and the briefing and memory-extraction ticks move onto the generic dispatch (workflows.md section 4).
+3. **The harness module (Effect)**: the Context layer (the day block, Gather, search over Notes and the activity record) for every run kind. Built-in runs get revision ids, and the briefing and memory-extraction ticks move onto the generic dispatch (workflows.md section 4). Each built-in revision lists the full set of capabilities that a background run can have (decision 22).
 4. **Run memory and the run record**, with a budget and a dry run.
 5. **The trigger family**: the transition event from the object-state store, typed conditions, the evaluated `filter`, schedule presets, watch a read, and the "only if" gate. Then the per-run chat-like view.
 6. **Proposals** (ADR-0132, #1853) and the ADR-0136 capability lists.
