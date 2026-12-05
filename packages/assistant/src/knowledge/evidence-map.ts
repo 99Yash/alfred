@@ -161,8 +161,9 @@ const EVIDENCE_MAP = defineEvidenceMap([
   {
     store: "Instructions",
     tables: [instructions],
-    reach: "from the first standing instruction, 2026-09-08",
-    gaps: "only sender rules have effects that code enforces; other words reach a run only as text",
+    reach:
+      "only the Instructions in force now; `list_instructions` returns at most 100 of them, newest first",
+    gaps: "no reader returns a forgotten or edited Instruction; no code applies a stored effect, and triage and the briefing read the words as text",
     answers: ["said"],
     lineage: {
       adr: "ADR-0137",

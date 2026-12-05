@@ -260,6 +260,7 @@ An **Instruction** is a rule from the user to Alfred, about what to do or not do
 
 - The user is the authority. Alfred never infers an Instruction, never rewrites it, and never asks for a confirmation of it.
 - It lives in its own table, `instructions` (built 2026-12-05, migration 0190). The revision counter of ADR-0113 moved with it.
+- The move has two releases. Migration 0190 copies the rows and keeps the `user_facts` rows, because the server of the last release reads them until the new server is healthy. A later contract migration copies the rows that the last release wrote, deletes the `user_facts` rows, and adds a CHECK that refuses the key.
 - It can have effects that code enforces, as the standing instructions have now (ADR-0106, ADR-0121).
 - "Keep my replies short" is an Instruction. "Yash seems to prefer short replies", which Alfred concludes from edits, is a statement in the user Note.
 - The write path stays as now. Chat saves an Instruction with no card only when code finds its words in a user turn of the thread. Otherwise the user approves a card (ADR-0130 amendment, 2026-11-23).
@@ -443,7 +444,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 | Part | Theory | Code | The gap today |
 | --- | --- | --- | --- |
 | Notes: subjects, header, cited statements, versions | Settled | Not built | `user_facts` holds claim rows with `author`, `evidence`, and `producer` (migration 0184). No Note store exists. A demo `notes` table exists and holds nothing. |
-| Instructions in their own table | Settled | Built (2026-12-05) | The rows moved with their ids, and a CHECK keeps them out of `user_facts`. Every reader goes through `knowledge/standing-instructions.ts` and `knowledge/instructions-in-words.ts`. The memory page lists them in the user's words, and its forget calls `forgetStandingInstruction`. Edit stays in chat. |
+| Instructions in their own table | Settled | Partly (2026-12-05) | Migration 0190 copied the rows with their ids. The `user_facts` copies stay until the contract migration, which also adds the CHECK that refuses the key. Every reader goes through `knowledge/standing-instructions.ts` and `knowledge/instructions-in-words.ts`. The memory page shows one entry for each Instruction, in the user's words and with its mailbox. Its forget retires every row of that Instruction. Edit stays in chat. |
 | The evidence rule for a chat thread | Settled | Not built | The ADR-0130 amendment check finds an Instruction's words in a user turn. No check reads a thread for a statement. |
 | The thread worker | Settled | Not built | The old chat extractor runs when its flag is on, and it discards its output (`chat/chat-memory-capture.ts`). The flag is off in prod. |
 | The nightly pass | Settled (GPT-6.2 Sol at `high`) | Not built | Code Mode (ADR-0124) is built. The pass is not built (#535). A probe reached Sol through the gateway on 2026-12-03. |

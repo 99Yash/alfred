@@ -9,6 +9,8 @@ status: accepted
 
 **ADR-0113 amendment (2026-10-25, proposed).** The v2 shape gains a plain-text `scope`, matched at read time by the cheap triage call, beside optional exact targets. `enforcement` becomes the stored `effects` list, and capture stores only the effects that the user's words ask for. Resolve-at-write still holds for targets. Capture never expands a class of mail into a sender list. Micro-decision 8 changes: match kind (target or scope) no longer decides precedence. An instruction declares that it narrows another one with `exceptionOf`, and only that declaration makes it more specific. Undeclared conflicts go to the capture conflict gate, and recency decides any that remain.
 
+**ADR-0137 amendment (2026-12-05).** The `user_facts` store in this ADR is superseded. An Instruction lives in the `instructions` table (ADR-0137 decision 4). Migration 0190 copied the rows with their ids, and the revision trigger of ADR-0113 moved to that table. The `user_facts` copies stay until the contract migration deletes them. No reader of this release reads them as Instructions.
+
 **Why this is its own ADR.** Surfaced 2026-06-17. It is architectural and hard-to-reverse (a stored wire format + an application model a dozen call sites depend on), it **reverses a framing locked six questions earlier in the same session** (an enumerated per-consumer `effects` contract → prose-first), it **refines a repeatedly-enshrined principle** ("category stays honest, never bend it"), and it **amends ADR-0051** by feeding the deliberately context-free cheap classifier a new deterministic signal. Each is hard-to-reverse or surprising-without-context.
 
 **Micro-decisions.**

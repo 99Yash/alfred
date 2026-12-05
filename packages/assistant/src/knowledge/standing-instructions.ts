@@ -38,7 +38,7 @@ import {
   STANDING_INSTRUCTION_OVERLAP_LIMIT,
   type CaptureClock,
 } from "./sender-suppression";
-import { instructionKeyOf } from "./instructions-in-words";
+import { instructionEntryIdOf, instructionKeyOf } from "./instructions-in-words";
 import { valueSignature } from "./signature";
 
 export const STANDING_INSTRUCTION_LIST_LIMIT = 100;
@@ -493,7 +493,7 @@ export async function checkStandingInstructionCapture(args: {
 /**
  * Store a v2 standing instruction, or revise one (ADR-0113 capture). It runs with no card
  * (ADR-0130 decision 2). Code mints the instruction id; a revision keeps it and
- * adds 1 to `revision`. The `user_facts` trigger raises the set revision with the write.
+ * adds 1 to `revision`. The `instructions` trigger raises the set revision with the write.
  */
 export async function saveStandingInstruction(args: {
   userId: string;
@@ -567,7 +567,6 @@ export async function saveStandingInstruction(args: {
           .values({
             userId: args.userId,
             value: stored.value,
-
             status: "confirmed",
             ...instructionColumns(args.provenance),
             validFrom: sql`${at}::timestamptz`,
@@ -959,24 +958,62 @@ async function lockStandingInstructionRows(
 }
 
 /**
- * Retire the named instruction and every active row with the same words, so neither triage nor
- * the briefing reads those words again. Each retired row gets an observation.
- *
- * `exec` is the caller's transaction, as a sync push holds one; the caller then sends the poke
- * after its commit. `"own"` opens a transaction here and pokes after it.
+ * True when `id` names a row of `instructions` for the user, in any status. The legacy
+ * `factReject` mutator of a tab from before the move asks this, so its reject of an Instruction
+ * takes the forget path and not the copy in `user_facts`.
  */
-export async function forgetStandingInstruction(args: {
+export async function isInstructionRow(runner: DbRunner, userId: string, id: string) {
+  const [row] = await runner
+    .select({ id: instructions.id })
+    .from(instructions)
+    .where(and(eq(instructions.userId, userId), eq(instructions.id, id)))
+    .limit(1);
+
+  return row !== undefined;
+}
+
+interface ForgetArgs {
   userId: string;
-  factId: string;
   reason?: string | null | undefined;
   source?: MemorySource | undefined;
+  /**
+   * The caller's transaction, as a sync push holds one; the caller then sends the poke after its
+   * commit. `"own"` opens a transaction here and pokes after it.
+   */
   exec: DbTransaction | "own";
-}): Promise<ForgetStandingInstructionResult> {
+}
+
+/**
+ * Retire the named instruction and every active row with the same words, so neither triage nor
+ * the briefing reads those words again. Each retired row gets an observation.
+ */
+export async function forgetStandingInstruction(
+  args: ForgetArgs & { factId: string },
+): Promise<ForgetStandingInstructionResult> {
+  return forgetSameWords(args, (rows) => rows.find((row) => row.factId === args.factId));
+}
+
+/**
+ * The memory page's forget: retire each active row of the Instruction that `entryId` names
+ * (`instructionEntryIdOf`), as {@link forgetStandingInstruction} does for one of its rows.
+ */
+export async function forgetInstructionEntry(
+  args: ForgetArgs & { entryId: string },
+): Promise<ForgetStandingInstructionResult> {
+  return forgetSameWords(args, (rows) =>
+    rows.find((row) => instructionEntryIdOf(row.value) === args.entryId),
+  );
+}
+
+async function forgetSameWords(
+  args: ForgetArgs,
+  pick: (rows: readonly ManagedStandingInstruction[]) => ManagedStandingInstruction | undefined,
+): Promise<ForgetStandingInstructionResult> {
   const forgotten = await runAtomic(args.exec === "own" ? db() : args.exec, async (tx) => {
     // Wait for a capture that reads these rows as a revision or exception target.
     const at = await lockStandingInstructionCapture(tx, args.userId);
     const rows = await readManagedStandingInstructions(tx, args.userId, at);
-    const named = rows.find((row) => row.factId === args.factId);
+    const named = pick(rows);
 
     if (!named) return null;
 
@@ -1021,23 +1058,27 @@ export async function forgetStandingInstruction(args: {
           factId: row.factId,
           instruction: row.value,
           reason:
-            row.factId === args.factId
+            row.factId === named.factId
               ? (args.reason ?? null)
-              : `same words as ${args.factId}${args.reason ? `: ${args.reason}` : ""}`,
+              : `same words as ${named.factId}${args.reason ? `: ${args.reason}` : ""}`,
           source: args.source,
         },
         tx,
       );
     }
 
-    return { instruction: named.value, retiredFactIds: retiredRows.map((row) => row.factId) };
+    return {
+      factId: named.factId,
+      instruction: named.value,
+      retiredFactIds: retiredRows.map((row) => row.factId),
+    };
   });
 
   if (!forgotten) return { ok: false, status: "not_found" };
 
   if (args.exec === "own") emitReplicachePokes([args.userId]);
 
-  return { ok: true, status: "forgotten", factId: args.factId, ...forgotten };
+  return { ok: true, status: "forgotten", ...forgotten };
 }
 
 /**
@@ -1218,7 +1259,6 @@ async function supersedeStandingInstruction(
     .values({
       userId: args.userId,
       value: args.nextValue,
-
       status: "confirmed",
       ...instructionColumns(args.provenance),
       validFrom: sql`${args.at}::timestamptz`,

@@ -16,7 +16,7 @@ import {
   standingInstructionTargetKey,
   standingInstructionValueSchema,
   type MemorySource,
-  claimProvenanceSchema,
+  userClaimProvenanceSchema,
   type UserClaimProvenance,
   type ObservationSource,
   type StandingInstructionDroppedInput,
@@ -48,12 +48,13 @@ interface ActiveStandingInstructionV1 {
 
 /**
  * The evidence and the producer of an Instruction write. Only the user makes an Instruction, so the
- * provenance is the user's own and the parse requires a link that only the user gives (ADR-0123).
+ * parse accepts only the user's provenance, with a link that only the user gives (ADR-0123). The
+ * `instructions_evidence_items_shape` CHECK refuses a link with no reference.
  */
 export function instructionColumns(
   provenance: UserClaimProvenance,
 ): Pick<Instruction, "evidence" | "producer"> {
-  const parsed = claimProvenanceSchema.parse(provenance);
+  const parsed = userClaimProvenanceSchema.parse(provenance);
 
   return { evidence: parsed.evidence, producer: parsed.producer };
 }

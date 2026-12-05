@@ -1,10 +1,10 @@
-import { forgetStandingInstruction } from "@alfred/assistant/knowledge";
+import { forgetInstructionEntry } from "@alfred/assistant/knowledge";
 import type { DbTransaction } from "@alfred/db";
 import type { InstructionForgetArgs } from "@alfred/sync";
 
 /**
  * The memory page's forget. It takes the same path as the chat tool `forget_instruction`: the
- * capture lock, every active row with the same words, and one observation for each retired row.
+ * capture lock, every active row of the Instruction, and one observation for each retired row.
  * An Instruction that is no longer in force is a no-op.
  */
 export async function instructionForget(
@@ -12,9 +12,9 @@ export async function instructionForget(
   args: InstructionForgetArgs,
   userId: string,
 ): Promise<void> {
-  await forgetStandingInstruction({
+  await forgetInstructionEntry({
     userId,
-    factId: args.instructionId,
+    entryId: args.entryId,
     source: { kind: "user" },
     exec: tx,
   });

@@ -1,5 +1,5 @@
 {
-  "id": "f8fc0444-a96f-46d8-b294-83cf8586b032",
+  "id": "505521ca-3efd-4363-ba4a-49acf635df13",
   "prevId": "d2c305ab-19ea-4bfa-95fe-b765f735b0f4",
   "version": "7",
   "dialect": "postgresql",
@@ -8172,6 +8172,10 @@
           "name": "instructions_cites_user",
           "value": "jsonb_typeof(\"instructions\".\"evidence\") = 'array' AND (\"instructions\".\"status\" <> 'confirmed' OR \"instructions\".\"evidence\" @> '[{\"kind\":\"chat_message\"}]'::jsonb OR \"instructions\".\"evidence\" @> '[{\"kind\":\"user_edit\"}]'::jsonb OR \"instructions\".\"evidence\" @> '[{\"kind\":\"tool_approval\"}]'::jsonb)"
         },
+        "instructions_evidence_items_shape": {
+          "name": "instructions_evidence_items_shape",
+          "value": "NOT jsonb_path_exists(\"instructions\".\"evidence\", '$[*] ? (!exists(@.kind) || @.kind.type() != \"string\" || !(@.kind == \"chat_message\" || @.kind == \"document\" || @.kind == \"observation\" || @.kind == \"user_edit\" || @.kind == \"tool_approval\" || @.kind == \"web_page\"))') AND NOT jsonb_path_exists(\"instructions\".\"evidence\", '$[*] ? ((@.kind == \"chat_message\" || @.kind == \"document\" || @.kind == \"observation\") && (!exists(@.id) || @.id.type() != \"string\" || @.id == \"\"))') AND NOT jsonb_path_exists(\"instructions\".\"evidence\", '$[*] ? ((@.kind == \"user_edit\") && (!exists(@.at) || @.at.type() != \"string\" || @.at == \"\"))') AND NOT jsonb_path_exists(\"instructions\".\"evidence\", '$[*] ? ((@.kind == \"tool_approval\") && (!exists(@.stagingId) || @.stagingId.type() != \"string\" || @.stagingId == \"\"))') AND NOT jsonb_path_exists(\"instructions\".\"evidence\", '$[*] ? ((@.kind == \"web_page\") && (!exists(@.url) || @.url.type() != \"string\" || @.url == \"\"))')"
+        },
         "instructions_producer_shape": {
           "name": "instructions_producer_shape",
           "value": "jsonb_typeof(\"instructions\".\"producer\") = 'object' AND \"instructions\".\"producer\" ? 'pipeline'"
@@ -8856,10 +8860,6 @@
         "user_facts_producer_shape": {
           "name": "user_facts_producer_shape",
           "value": "jsonb_typeof(\"user_facts\".\"producer\") = 'object' AND \"user_facts\".\"producer\" ? 'pipeline'"
-        },
-        "user_facts_no_standing_instruction": {
-          "name": "user_facts_no_standing_instruction",
-          "value": "\"user_facts\".\"key\" <> 'standing_instruction'"
         }
       },
       "isRLSEnabled": false
