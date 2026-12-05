@@ -1,23 +1,12 @@
 import { isUninformativeRelationshipFact } from "@alfred/assistant/knowledge";
 import { userFacts, type UserFact } from "@alfred/db/schemas";
 import { SYNC_MODEL } from "@alfred/sync";
-import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { SerializationError } from "./entity-row";
 import { syncEntity } from "./sync-entity";
 
-/**
- * Migration 0190 copied the standing instructions to `instructions` and left the old rows for the
- * last release. The memory page shows them from the `instruction` entity, so this read skips the
- * copies. The contract migration deletes them, and then this filter goes.
- */
-const INSTRUCTION_COPY_KEY = "standing_instruction";
-
 const syncsToClient = (userId: string) =>
-  and(
-    eq(userFacts.userId, userId),
-    inArray(userFacts.status, ["proposed", "confirmed"]),
-    ne(userFacts.key, INSTRUCTION_COPY_KEY),
-  );
+  and(eq(userFacts.userId, userId), inArray(userFacts.status, ["proposed", "confirmed"]));
 
 // Hide proposed relationship facts nobody can review (no-reply senders, empty values).
 // Both stages run it, in case the value changes during the pull.

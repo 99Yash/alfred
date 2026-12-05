@@ -113,6 +113,8 @@ export const userFacts = pgTable(
       "user_facts_producer_shape",
       sql`jsonb_typeof(${t.producer}) = 'object' AND ${t.producer} ? 'pipeline'`,
     ),
+    // A standing instruction lives in `instructions` (ADR-0137 decision 4), never here.
+    check("user_facts_no_standing_instruction", sql`${t.key} <> 'standing_instruction'`),
   ],
 );
 
@@ -134,8 +136,8 @@ export type InstructionStatus = (typeof INSTRUCTION_STATUSES)[number];
  * An Instruction (ADR-0137 decision 4, docs/theory/memory.md §5.3): a rule from the user to
  * Alfred, in the user's words. Only the user makes one, so a row has no author and no confidence.
  * `value` is the stored standing-instruction value (`@alfred/contracts` standing-instructions,
- * v1 or v2). Migration 0190 copied the rows from `user_facts` with their ids. The `user_facts`
- * copies stay until the contract migration, so the server of the last release still reads them.
+ * v1 or v2). Migration 0190 copied the rows from `user_facts` with their ids, and migration 0191
+ * deleted the `user_facts` rows.
  *
  * Status: `confirmed` is in force while `valid_until` is null or in the future; an edit or a
  * revision marks the old row `edited`; a forget marks it `rejected`.
