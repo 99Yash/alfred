@@ -401,6 +401,7 @@ function ciTargetFacts(dayShape: DayShape | undefined, timezone: IanaTimezone): 
     `\n\nThe current CI state of each GitHub branch whose checks changed in this briefing's window, from GitHub's own events. ` +
     `It counts the finished check suites of the newest commit on the branch: one suite for each workflow, such as CI and a deploy. ` +
     `A suite that still runs is not counted. ` +
+    `A branch where every suite passed is not news by itself: use its line only to judge a failure mail about it. ` +
     `A failure mail about the same branch reports an earlier event when its time is before the time here. ` +
     `When every suite passed, the failure is not the current state: if you mention it, say that a later run passed. ` +
     `When a suite failed, the lines do not say which workflow it was. Take that from the failure mail.\n\n` +
