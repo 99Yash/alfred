@@ -163,7 +163,9 @@ export {
 
 export {
   editStandingInstruction,
+  forgetInstructionEntry,
   forgetStandingInstruction,
+  isInstructionRow,
   listStandingInstructions,
   // Chat capture uses `saveStandingInstruction` (ADR-0113). The v1 writer stays in the inner
   // module for its tests until the v1 rows migrate (plan PR 5).
@@ -177,8 +179,10 @@ export {
 // Triage and the briefing composer read the instructions in the user's words (triage slice 4a).
 export {
   instructionsInWordsOf,
+  readActiveInstructions,
   readInstructionsInWords,
   renderInstructionsInWords,
+  type ActiveInstruction,
   type InstructionInWords,
   type InstructionsInWordsRead,
 } from "./instructions-in-words";

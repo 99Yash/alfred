@@ -6,7 +6,9 @@ import {
   type StandingInstructionValueV2,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
-import { userFacts } from "@alfred/db/schemas";
+import { sha256Hex } from "@alfred/db/hash";
+import type { DbRunner } from "@alfred/db/helpers";
+import { instructions } from "@alfred/db/schemas";
 import { desc } from "drizzle-orm";
 import { userIdentity } from "@alfred/assistant/settings";
 import { inZone } from "@alfred/assistant/time";
@@ -32,6 +34,15 @@ export interface InstructionInWords {
   since: Date;
   /** The one mailbox the instruction is for. Null means every mailbox. */
   mailbox: InstructionMailbox | null;
+}
+
+/**
+ * One Instruction as the user sees it, with the id that acts on it. The id is a hash of the
+ * mailbox bound and the words ({@link instructionEntryIdOf}), so it names every stored row of the
+ * Instruction. It is not the v2 `instructionId` and not a row id.
+ */
+export interface ActiveInstruction extends InstructionInWords {
+  id: string;
 }
 
 /** A failed read is not "none": the trace must tell the two apart. */
@@ -89,6 +100,21 @@ export function instructionKeyOf(value: StandingInstructionValueV2): string | nu
 }
 
 /**
+ * The id of the Instruction that a row belongs to: a hash of {@link instructionKeyOf}. Rows with
+ * one id are one Instruction, and a forget of the id retires each of them. Null when the words
+ * are blank.
+ */
+export function instructionEntryIdOf(value: StandingInstructionValueV2): string | null {
+  const key = instructionKeyOf(value);
+
+  return key === null ? null : entryIdOfKey(key);
+}
+
+function entryIdOfKey(key: string): string {
+  return sha256Hex(key).slice(0, 32);
+}
+
+/**
  * One entry for each different text and mailbox bound, oldest first. The text is the user's
  * `phrasing`, or the `directive` when the phrasing is empty. Rows with the same text (whitespace
  * and case ignored) and the same bound are one instruction. The same words with a different
@@ -107,7 +133,19 @@ export function instructionsInWordsOf(
   rows: readonly InstructionRow[],
   mailboxByAccountId: ReadonlyMap<string, string> = new Map(),
 ): InstructionInWords[] {
-  const byKey = new Map<string, { instruction: InstructionInWords; captures: Set<string> }>();
+  return activeInstructionsOf(rows, mailboxByAccountId).map(({ words, since, mailbox }) => ({
+    words,
+    since,
+    mailbox,
+  }));
+}
+
+/** {@link instructionsInWordsOf}, with the id of each Instruction. */
+function activeInstructionsOf(
+  rows: readonly InstructionRow[],
+  mailboxByAccountId: ReadonlyMap<string, string>,
+): ActiveInstruction[] {
+  const byKey = new Map<string, { instruction: ActiveInstruction; captures: Set<string> }>();
 
   const oldestFirst = rows.toSorted((a, b) => a.validFrom.getTime() - b.validFrom.getTime());
 
@@ -116,6 +154,7 @@ export function instructionsInWordsOf(
 
     if (key === null) continue;
 
+    const id = entryIdOfKey(key);
     const accountId = mailboxBoundOf(row.value);
     const capture = row.producerRunId;
     const seen = byKey.get(key);
@@ -123,6 +162,7 @@ export function instructionsInWordsOf(
     if (!seen) {
       byKey.set(key, {
         instruction: {
+          id,
           words: wordsOf(row.value),
           since: row.validFrom,
           mailbox:
@@ -152,15 +192,18 @@ export function instructionsInWordsOf(
  * Every active row of any stored version, read as v2, with its producer run. A row of neither shape
  * is skipped.
  */
-async function readInstructionRows(userId: string): Promise<InstructionRow[]> {
-  const facts = await db()
+async function readInstructionRows(
+  userId: string,
+  runner: DbRunner = db(),
+): Promise<InstructionRow[]> {
+  const facts = await runner
     .select({
-      id: userFacts.id,
-      value: userFacts.value,
+      id: instructions.id,
+      value: instructions.value,
       validFrom: instructionSaidAt,
-      producer: userFacts.producer,
+      producer: instructions.producer,
     })
-    .from(userFacts)
+    .from(instructions)
     .where(activeStandingInstructionsWhere(userId))
     .orderBy(desc(instructionSaidAt));
 
@@ -190,15 +233,37 @@ export async function readInstructionsInWords(
       return bound === null || options.forAccountId === undefined || bound === options.forAccountId;
     });
 
-    // The addresses are one more read, so only when a row names a mailbox.
-    const mailboxByAccountId = rows.some((row) => mailboxBoundOf(row.value) !== null)
-      ? (await userIdentity({ userId })).mailboxByAccountId
-      : undefined;
-
-    return { kind: "loaded", instructions: instructionsInWordsOf(rows, mailboxByAccountId) };
+    return {
+      kind: "loaded",
+      instructions: instructionsInWordsOf(rows, await mailboxAddressesFor(userId, rows)),
+    };
   } catch (error) {
     return { kind: "read_failed", error };
   }
+}
+
+/** The addresses are one more read, so only when a row names a mailbox. */
+async function mailboxAddressesFor(
+  userId: string,
+  rows: readonly InstructionRow[],
+): Promise<ReadonlyMap<string, string> | undefined> {
+  return rows.some((row) => mailboxBoundOf(row.value) !== null)
+    ? (await userIdentity({ userId })).mailboxByAccountId
+    : undefined;
+}
+
+/**
+ * The Instructions in force as the user sees them, for every mailbox, oldest first: the rows that
+ * triage and the briefing read now, grouped as they read them, with the id that a forget takes.
+ * `runner` is the caller's transaction, as a sync pull holds one. A failed read throws.
+ */
+export async function readActiveInstructions(
+  userId: string,
+  runner?: DbRunner,
+): Promise<ActiveInstruction[]> {
+  const rows = await readInstructionRows(userId, runner);
+
+  return activeInstructionsOf(rows, (await mailboxAddressesFor(userId, rows)) ?? new Map());
 }
 
 export interface RenderedInstructionsInWords {

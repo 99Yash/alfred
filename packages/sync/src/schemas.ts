@@ -241,6 +241,31 @@ export const syncedFactSchema = z.object({
 export type SyncedFact = z.infer<typeof syncedFactSchema>;
 
 /**
+ * An Instruction in force (ADR-0137 decision 4), as the memory page shows it: one entry for each
+ * Instruction that triage and the briefing read, in the user's words. `id` is the Instruction's
+ * entry id (a hash of its words and its mailbox), which `instructionForget` takes. It is not a row id.
+ */
+export const syncedInstructionSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  /** The user's words, verbatim. */
+  words: z.string(),
+  /** When the user last said the words. */
+  since: isoDateTimeStringSchema,
+  /** The one mailbox the Instruction is for. Null means every mailbox. */
+  mailbox: z
+    .object({
+      accountId: z.string(),
+      /** Null when that mailbox is not an active connection now. */
+      address: z.string().nullable(),
+    })
+    .nullable(),
+  rowVersion: z.number(),
+});
+
+export type SyncedInstruction = z.infer<typeof syncedInstructionSchema>;
+
+/**
  * The gather as the web reads it. The web does not render `provenance` or `official_warnings`, and their
  * closed enums and bounds must not drop the whole briefing row: a stale tab or a rolled-back server
  * can meet a member that its build does not know. So an unreadable field reads as absent. The

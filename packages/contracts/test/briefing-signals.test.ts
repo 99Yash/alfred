@@ -5,9 +5,9 @@ import {
   BRIEFING_CONTEXT_SIGNALS,
   briefingContextSignalSchema,
   isBriefingContextSignalKind,
-  isUserFactKey,
   MAX_BRIEFING_SIGNAL_EVIDENCE,
   MAX_BRIEFING_SIGNAL_SUMMARY_LENGTH,
+  isFactKey,
 } from "@alfred/contracts";
 
 describe("briefing context signal taxonomy", () => {
@@ -49,11 +49,7 @@ describe("briefing context signal taxonomy", () => {
 describe("briefing signal memory-write policy (ADR-0083 §3)", () => {
   test("signals are a namespace disjoint from user_facts keys", () => {
     for (const kind of BRIEFING_CONTEXT_SIGNAL_KINDS) {
-      assert.equal(
-        isUserFactKey(kind),
-        false,
-        `signal "${kind}" collides with a real user_facts key`,
-      );
+      assert.equal(isFactKey(kind), false, `signal "${kind}" collides with a real user_facts key`);
     }
   });
 });

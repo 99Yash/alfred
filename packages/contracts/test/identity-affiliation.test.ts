@@ -16,11 +16,11 @@ import {
   isObservationKindForSource,
   isProjectionIdentityKey,
   isStrongerGrounding,
-  isUserFactKey,
   observationInsertSchema,
   PROJECTION_IDENTITY_KEYS,
   type DomainClass,
   type GroundingTier,
+  isFactKey,
 } from "@alfred/contracts";
 
 /** The deterministic core of identity affiliation (ADR-0080). */
@@ -263,7 +263,7 @@ describe("per-key grounding rule (§5)", () => {
 
   test("PROJECTION_IDENTITY_KEYS are real fact keys and recognized by the guard", () => {
     for (const key of PROJECTION_IDENTITY_KEYS) {
-      assert.ok(isUserFactKey(key), key);
+      assert.ok(isFactKey(key), key);
       assert.ok(isProjectionIdentityKey(key), key);
     }
 

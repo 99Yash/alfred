@@ -4,13 +4,25 @@ import { Brain, Sparkles } from "lucide-react";
 import { useMemo } from "react";
 import { AppCard } from "~/components/ui/v2";
 import { CachedSyncNotice } from "~/components/cached-sync-notice";
+import { InstructionsSection } from "./instructions-section";
 import { ProposedFactCard } from "./proposed-fact-card";
 import { SectionHeading } from "./section-heading";
 import { useMemoryFacts } from "./use-memory-facts";
+import { useMemoryInstructions } from "./use-memory-instructions";
 
 export function MemoryPage() {
-  const { facts, loading, error, retry, confirmFact, rejectFact } = useMemoryFacts();
-  const hasCachedFacts = facts.length > 0;
+  const { facts, loading: factsLoading, error, retry, confirmFact, rejectFact } = useMemoryFacts();
+
+  const {
+    instructions,
+    loading: instructionsLoading,
+    synced: instructionsSynced,
+    forgetInstruction,
+  } = useMemoryInstructions();
+
+  // Both subscriptions decide the page: one unread list is not an empty list.
+  const loading = factsLoading || instructionsLoading;
+  const hasCachedMemory = facts.length > 0 || instructions.length > 0;
 
   const { proposed, confirmed } = useMemo(() => {
     const p: SyncedFact[] = [];
@@ -37,7 +49,7 @@ export function MemoryPage() {
           </p>
         </header>
 
-        {error && !hasCachedFacts ? (
+        {error && !hasCachedMemory ? (
           <AppCard className="mx-auto mt-12 flex w-full max-w-3xl flex-col items-center justify-center gap-3 px-6 py-12 text-center">
             <p className="text-sm font-medium text-app-fg-4">Memory could not sync</p>
             <p className="max-w-[28rem] text-xs leading-5 text-app-fg-3">{error}</p>
@@ -56,6 +68,11 @@ export function MemoryPage() {
         ) : (
           <div className="mx-auto mt-12 w-full max-w-3xl space-y-12">
             {error ? <CachedSyncNotice subject="memory" error={error} retry={retry} /> : null}
+            <InstructionsSection
+              instructions={instructions}
+              synced={instructionsSynced}
+              forgetInstruction={forgetInstruction}
+            />
             <section className="space-y-3">
               <SectionHeading
                 title="Proposed"

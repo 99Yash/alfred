@@ -18,6 +18,7 @@ import {
   syncedTodoSchema,
   syncedTriageTagSchema,
   syncedWorkflowSchema,
+  syncedInstructionSchema,
 } from "./schemas";
 
 /**
@@ -28,8 +29,10 @@ import {
  *
  * 2 (2026-11-23, ADR-0123): a fact has `author` and `evidence` in place of `source`, `validFrom`
  * can be null, and `factConfirm` carries `seenRowVersion`.
+ * 3 (2026-12-05, ADR-0137): standing instructions leave `fact` for their own `instruction` entity,
+ * with the `instructionForget` mutator.
  */
-export const REPLICACHE_SCHEMA_VERSION = "2";
+export const REPLICACHE_SCHEMA_VERSION = "3";
 
 /**
  * One synced entity: its key prefix, its schema, and its key builders.
@@ -220,6 +223,7 @@ const syncModels = {
   chatatt: model("chatatt", syncedChatAttachmentSchema, { key: ["id"] }),
   artifact: model("artifact", syncedArtifactSchema, { key: ["id"] }),
   triagetag: model("triagetag", syncedTriageTagSchema, { key: ["threadId"] }),
+  instruction: model("instruction", syncedInstructionSchema, { key: ["id"] }),
 };
 
 export const SYNC_MODEL = syncModels satisfies {

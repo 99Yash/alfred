@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
 import {
-  STANDING_INSTRUCTION_KEY,
   STANDING_INSTRUCTION_SCHEMA_VERSION,
   standingInstructionTargetKey,
   SUPPRESSION_EFFECTS,
@@ -11,7 +10,7 @@ import {
   getStringPath,
 } from "@alfred/contracts";
 import { closeConnections, db } from "@alfred/db";
-import { observations, user, userFacts } from "@alfred/db/schemas";
+import { observations, user, instructions } from "@alfred/db/schemas";
 import { eq, inArray, like } from "drizzle-orm";
 
 import { closeReplicachePokeBridge } from "@alfred/assistant/realtime";
@@ -117,15 +116,14 @@ describe("standing instruction management (DB-backed)", { skip: SKIP }, () => {
   test("list caps model-facing instructions and reports truncation metadata", async () => {
     const userId = await seedUser();
     await db()
-      .insert(userFacts)
+      .insert(instructions)
       .values(
         Array.from({ length: STANDING_INSTRUCTION_LIST_LIMIT + 101 }, (_, i) => ({
           userId,
-          key: STANDING_INSTRUCTION_KEY,
           value: instructionValue(`sender-${i}@example.com`, `Sender ${i}`),
-          confidence: 1,
-          status: "confirmed",
-          ...TEST_USER_CLAIM_COLUMNS,
+          status: "confirmed" as const,
+          evidence: TEST_USER_CLAIM_COLUMNS.evidence,
+          producer: TEST_USER_CLAIM_COLUMNS.producer,
           validFrom: new Date(Date.UTC(2026, 0, 1, 0, i)),
           validUntil: null,
         })),
@@ -158,7 +156,13 @@ describe("standing instruction management (DB-backed)", { skip: SKIP }, () => {
     const userId = await seedUser();
     const factId = await remember(userId, "drop@example.com", "Drop Me");
 
-    const result = await forgetStandingInstruction({ userId, factId, reason: "user asked" });
+    const result = await forgetStandingInstruction({
+      userId,
+      factId,
+      reason: "user asked",
+      exec: "own",
+    });
+
     assert.equal(result.ok, true);
 
     assert.equal(result.status, "forgotten");
@@ -171,13 +175,22 @@ describe("standing instruction management (DB-backed)", { skip: SKIP }, () => {
     const userId = await seedUser();
     const factId = await remember(userId, "drop-twice@example.com", "Drop Twice");
 
-    const first = await forgetStandingInstruction({ userId, factId, reason: "user asked" });
+    const first = await forgetStandingInstruction({
+      userId,
+      factId,
+      reason: "user asked",
+      exec: "own",
+    });
+
     assert.equal(first.ok, true);
 
-    assert.deepEqual(await forgetStandingInstruction({ userId, factId, reason: "again" }), {
-      ok: false,
-      status: "not_found",
-    });
+    assert.deepEqual(
+      await forgetStandingInstruction({ userId, factId, reason: "again", exec: "own" }),
+      {
+        ok: false,
+        status: "not_found",
+      },
+    );
   });
 
   test("forget refuses an id that isn't this user's standing instruction", async () => {
@@ -186,15 +199,18 @@ describe("standing instruction management (DB-backed)", { skip: SKIP }, () => {
     const factId = await remember(owner, "owned@example.com", "Owned");
 
     // Wrong user can't reach it.
-    assert.deepEqual(await forgetStandingInstruction({ userId: stranger, factId }), {
+    assert.deepEqual(await forgetStandingInstruction({ userId: stranger, factId, exec: "own" }), {
       ok: false,
       status: "not_found",
     });
     // Unknown id is a no-op too.
-    assert.deepEqual(await forgetStandingInstruction({ userId: owner, factId: "fact_nope" }), {
-      ok: false,
-      status: "not_found",
-    });
+    assert.deepEqual(
+      await forgetStandingInstruction({ userId: owner, factId: "fact_nope", exec: "own" }),
+      {
+        ok: false,
+        status: "not_found",
+      },
+    );
     // The real instruction is untouched.
     assert.equal((await listStandingInstructions(owner)).instructions.length, 1);
   });
@@ -247,6 +263,7 @@ describe("standing instruction management (DB-backed)", { skip: SKIP }, () => {
       userId,
       factId: edited.factId,
       reason: "user asked",
+      exec: "own",
     });
 
     assert.equal(forgotten.ok, true);
@@ -329,9 +346,9 @@ describe("standing instruction management (DB-backed)", { skip: SKIP }, () => {
     );
 
     const rows = await db()
-      .select({ id: userFacts.id })
-      .from(userFacts)
-      .where(eq(userFacts.userId, userId));
+      .select({ id: instructions.id })
+      .from(instructions)
+      .where(eq(instructions.userId, userId));
 
     assert.equal(rows.length, 1);
     assert.equal(rows[0]?.id, factId);

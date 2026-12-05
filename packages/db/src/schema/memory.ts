@@ -35,6 +35,14 @@ function memorySourceShapeCheck(source: AnyPgColumn) {
     AND (${source}->'meta' IS NULL OR jsonb_typeof(${source}->'meta') = 'object')`;
 }
 
+/**
+ * Each evidence link names its item: a known kind with its nonempty string reference. The writer
+ * parses the whole record (`claimProvenanceSchema`); this check stops a writer that skips the parse.
+ */
+function evidenceItemsShape(evidence: AnyPgColumn) {
+  return sql`NOT jsonb_path_exists(${evidence}, '$[*] ? (!exists(@.kind) || @.kind.type() != "string" || !(@.kind == "chat_message" || @.kind == "document" || @.kind == "observation" || @.kind == "user_edit" || @.kind == "tool_approval" || @.kind == "web_page"))') AND NOT jsonb_path_exists(${evidence}, '$[*] ? ((@.kind == "chat_message" || @.kind == "document" || @.kind == "observation") && (!exists(@.id) || @.id.type() != "string" || @.id == ""))') AND NOT jsonb_path_exists(${evidence}, '$[*] ? ((@.kind == "user_edit") && (!exists(@.at) || @.at.type() != "string" || @.at == ""))') AND NOT jsonb_path_exists(${evidence}, '$[*] ? ((@.kind == "tool_approval") && (!exists(@.stagingId) || @.stagingId.type() != "string" || @.stagingId == ""))') AND NOT jsonb_path_exists(${evidence}, '$[*] ? ((@.kind == "web_page") && (!exists(@.url) || @.url.type() != "string" || @.url == ""))')`;
+}
+
 // Memory tables (ADRs 0012, 0013, 0019). Status and kind columns are `text`,
 // not pg enums, because enum migrations are awkward. Zod validates them.
 
@@ -95,12 +103,7 @@ export const userFacts = pgTable(
       "user_facts_user_claim_cites_user",
       sql`${t.author} <> 'user' OR ${t.status} NOT IN ('proposed', 'confirmed') OR ${t.evidence} @> '[{"kind":"chat_message"}]'::jsonb OR ${t.evidence} @> '[{"kind":"user_edit"}]'::jsonb OR ${t.evidence} @> '[{"kind":"tool_approval"}]'::jsonb`,
     ),
-    // Each link names its item: a known kind with its nonempty string reference. The writer parses
-    // the whole record (`claimProvenanceSchema`); this check stops a writer that skips the parse.
-    check(
-      "user_facts_evidence_items_shape",
-      sql`NOT jsonb_path_exists(${t.evidence}, '$[*] ? (!exists(@.kind) || @.kind.type() != "string" || !(@.kind == "chat_message" || @.kind == "document" || @.kind == "observation" || @.kind == "user_edit" || @.kind == "tool_approval" || @.kind == "web_page"))') AND NOT jsonb_path_exists(${t.evidence}, '$[*] ? ((@.kind == "chat_message" || @.kind == "document" || @.kind == "observation") && (!exists(@.id) || @.id.type() != "string" || @.id == ""))') AND NOT jsonb_path_exists(${t.evidence}, '$[*] ? ((@.kind == "user_edit") && (!exists(@.at) || @.at.type() != "string" || @.at == ""))') AND NOT jsonb_path_exists(${t.evidence}, '$[*] ? ((@.kind == "tool_approval") && (!exists(@.stagingId) || @.stagingId.type() != "string" || @.stagingId == ""))') AND NOT jsonb_path_exists(${t.evidence}, '$[*] ? ((@.kind == "web_page") && (!exists(@.url) || @.url.type() != "string" || @.url == ""))')`,
-    ),
+    check("user_facts_evidence_items_shape", evidenceItemsShape(t.evidence)),
     // Only the user confirms: a confirmed row is the user's own claim, or carries the user's confirm.
     check(
       "user_facts_confirmed_by_user",
@@ -120,12 +123,72 @@ export const userFactInsertSchema = createInsertSchema(userFacts, {
 });
 
 // ---------------------------------------------------------------------------
+// instructions
+// ---------------------------------------------------------------------------
+
+export const INSTRUCTION_STATUSES = ["confirmed", "edited", "rejected"] as const;
+
+export type InstructionStatus = (typeof INSTRUCTION_STATUSES)[number];
+
+/**
+ * An Instruction (ADR-0137 decision 4, docs/theory/memory.md §5.3): a rule from the user to
+ * Alfred, in the user's words. Only the user makes one, so a row has no author and no confidence.
+ * `value` is the stored standing-instruction value (`@alfred/contracts` standing-instructions,
+ * v1 or v2). Migration 0190 copied the rows from `user_facts` with their ids. The `user_facts`
+ * copies stay until the contract migration, so the server of the last release still reads them.
+ *
+ * Status: `confirmed` is in force while `valid_until` is null or in the future; an edit or a
+ * revision marks the old row `edited`; a forget marks it `rejected`.
+ */
+export const instructions = pgTable(
+  "instructions",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => createId("instr")),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    value: jsonb("value").notNull(),
+    status: text("status").$type<InstructionStatus>().notNull(),
+    /** The user's act that made the row: a chat turn, an approved card, or a memory-page edit. */
+    evidence: jsonb("evidence").$type<ClaimEvidence[]>().notNull(),
+    /** The pipeline, the run, the deployed commit, and the model that wrote the row. */
+    producer: jsonb("producer").$type<ClaimProducer>().notNull(),
+    /** When the user said it. Null only on a row whose start was not recorded. */
+    validFrom: timestamp("valid_from", { withTimezone: true }),
+    validUntil: timestamp("valid_until", { withTimezone: true }),
+    /** The row this one replaces. */
+    supersedesId: text("supersedes_id"),
+    rowVersion: integer("row_version").notNull().default(0),
+    ...lifecycle_dates,
+  },
+  (t) => [
+    index("instructions_user_status_idx").on(t.userId, t.status),
+    index("instructions_supersedes_idx").on(t.supersedesId),
+    check("instructions_status_valid", sql`${t.status} IN (${inList(INSTRUCTION_STATUSES)})`),
+    // An Instruction in force cites what only the user gives.
+    check(
+      "instructions_cites_user",
+      sql`jsonb_typeof(${t.evidence}) = 'array' AND (${t.status} <> 'confirmed' OR ${t.evidence} @> '[{"kind":"chat_message"}]'::jsonb OR ${t.evidence} @> '[{"kind":"user_edit"}]'::jsonb OR ${t.evidence} @> '[{"kind":"tool_approval"}]'::jsonb)`,
+    ),
+    check("instructions_evidence_items_shape", evidenceItemsShape(t.evidence)),
+    check(
+      "instructions_producer_shape",
+      sql`jsonb_typeof(${t.producer}) = 'object' AND ${t.producer} ? 'pipeline'`,
+    ),
+  ],
+);
+
+export type Instruction = typeof instructions.$inferSelect;
+
+// ---------------------------------------------------------------------------
 // standing_instruction_set_revisions
 // ---------------------------------------------------------------------------
 
 /**
- * One row per user (ADR-0113). A trigger on `user_facts` (migration 0154) raises `revision` at
- * each standing-instruction write, edit, status change, or deletion, in the same transaction.
+ * One row per user (ADR-0113). A trigger on `instructions` (migration 0190) raises `revision` at
+ * each instruction write, edit, status change, or deletion, in the same transaction.
  * Code never writes `revision`. A stored match records the revision it read, so a reader can tell that
  * the set changed since. No row reads as revision 0.
  */

@@ -146,19 +146,22 @@ function citesUser(evidence: readonly ClaimEvidence[]): boolean {
   return evidence.some((link) => userClaimEvidenceSchema.safeParse(link).success);
 }
 
+/** The provenance of a user claim: it cites at least one link that only the user gives. */
+export const userClaimProvenanceSchema = z.object({
+  author: z.literal("user"),
+  evidence: claimEvidenceListSchema.min(1).refine(citesUser, {
+    message: "a user claim cites a chat turn, a user edit, or a tool approval",
+  }),
+  producer: claimProducerSchema,
+});
+
 /**
  * The runtime contract of one claim write, as one record: the author, the evidence, and the
  * producer together. A user claim must cite evidence that only the user gives. The writer still
  * resolves the cited source and checks its authority (ADR-0115); this parse checks the shape.
  */
 export const claimProvenanceSchema = z.discriminatedUnion("author", [
-  z.object({
-    author: z.literal("user"),
-    evidence: claimEvidenceListSchema.min(1).refine(citesUser, {
-      message: "a user claim cites a chat turn, a user edit, or a tool approval",
-    }),
-    producer: claimProducerSchema,
-  }),
+  userClaimProvenanceSchema,
   z.object({
     author: z.literal("agent"),
     evidence: claimEvidenceListSchema.min(1),

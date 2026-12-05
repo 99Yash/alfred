@@ -195,6 +195,7 @@ const instructionAdapter: SystemToolInstructionAdapter = {
         id: context.toolCallId,
         meta: { runId: context.runId, stepId: context.stepId },
       },
+      exec: "own",
     });
   },
   instructionWordsAreTheUsers({ userId, threadId, words, names }) {

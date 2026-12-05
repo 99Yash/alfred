@@ -28,6 +28,7 @@ import {
   todoPromoteArgsSchema,
   todoReopenArgsSchema,
   triageTagOverrideArgsSchema,
+  instructionForgetArgsSchema,
   workflowUpdateArgsSchema,
   type MutatorName,
 } from "@alfred/sync";
@@ -61,6 +62,7 @@ import {
   todoReopen,
 } from "./todos";
 import { triageTagOverride } from "./triage-tags";
+import { instructionForget } from "./instructions";
 import { workflowUpdate } from "./workflows";
 
 export type { MutatorFollowUp, MutatorResult } from "./mutator";
@@ -138,4 +140,5 @@ export const serverMutators: ServerMutatorsRegistry = {
     run: triageTagOverride,
     followUp: (_userId, args) => [{ kind: "relabelThread", sourceThreadId: args.threadId }],
   },
+  instructionForget: { args: instructionForgetArgsSchema, run: instructionForget },
 };

@@ -122,7 +122,7 @@ export function listInstructionsEvidence(output: ListInstructionsResult): ReadEv
     output.instructions.map((summary) => ({
       ref: {
         kind: "record",
-        store: "user_fact",
+        store: "instruction",
         id: summary.factId,
         depth: "body",
         version: String(summary.instruction.revision),

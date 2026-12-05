@@ -1,4 +1,11 @@
-import { confirmFact, createFact, editFact, rejectFact } from "@alfred/assistant/knowledge";
+import {
+  confirmFact,
+  createFact,
+  editFact,
+  forgetStandingInstruction,
+  isInstructionRow,
+  rejectFact,
+} from "@alfred/assistant/knowledge";
 import type { DbTransaction } from "@alfred/db";
 import type { FactConfirmArgs, FactCreateArgs, FactEditArgs, FactRejectArgs } from "@alfred/sync";
 
@@ -36,12 +43,28 @@ export async function factCreate(
   });
 }
 
-/** Also record the (key, value) signature so extraction does not propose it again (ADR-0019). */
+/**
+ * Also record the (key, value) signature so extraction does not propose it again (ADR-0019).
+ * A tab from before the Instructions move (schema version 2) can queue a reject of an Instruction.
+ * That reject takes the Instruction's forget path, so the Instruction leaves force.
+ */
 export async function factReject(
   tx: DbTransaction,
   args: FactRejectArgs,
   userId: string,
 ): Promise<void> {
+  if (await isInstructionRow(tx, userId, args.factId)) {
+    await forgetStandingInstruction({
+      userId,
+      factId: args.factId,
+      reason: args.reason ?? null,
+      source: { kind: "user" },
+      exec: tx,
+    });
+
+    return;
+  }
+
   await rejectFact({
     factId: args.factId,
     userId,
