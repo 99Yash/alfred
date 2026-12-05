@@ -105,13 +105,13 @@ The target model is [`triage.md`](./triage.md) (ADR-0121, proposed). This sectio
 | Provider   | Status                                                                                   |
 | ---------- | ---------------------------------------------------------------------------------------- |
 | GitHub PRs | Works                                                                                    |
-| GitHub CI  | Reducer exists. No receipts in production (the App does not have the Checks permission). |
+| GitHub CI  | Works. Receipts since 2026-11-26, when the App got the Checks permission (ADR-0134).    |
 | Railway    | Works (pull only)                                                                        |
 | Vercel     | Writer works. No kind can close a loop.                                                  |
 | Sentry     | Reducer exists. No issue alert in production yet.                                        |
 | MCP health | Writer exists. No approved mapping.                                                      |
 
-**The runtime agent check.** This is the ADR-0109 runtime closure verifier: the model selects reads and cites values, and code checks identity, time, and state. It is designed and deferred. The trigger to build it is the `[briefing.gather] soft-edge loops with no hard edge` log line (`briefings/gather.ts:415-442`). The 2026-10-20 replay found 35 such loops: 23 have no object state, and 12 are GitHub CI mails blocked by the Checks permission.
+**The runtime agent check.** This is the ADR-0109 runtime closure verifier: the model selects reads and cites values, and code checks identity, time, and state. It is designed and deferred. The trigger to build it is the `[briefing.gather] soft-edge loops with no hard edge` log line (`briefings/gather.ts:415-442`). The 2026-10-20 replay found 35 such loops: 23 have no object state, and 12 are GitHub CI mails blocked by the Checks permission. The App has that permission since 2026-11-26 (ADR-0134).
 
 **Gaps.**
 
