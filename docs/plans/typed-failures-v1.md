@@ -1,12 +1,14 @@
 ---
 status: in-progress
-evidence: "PR 1 (the catalog) merged as #941. PRs 2 to 5 not built; FAILURE_PRESENTATION is still in message-bubble.tsx."
+evidence: "PR 1 (the catalog) merged as #941. PR 2 (the classifier) built, ADR-0138. PRs 3 to 5 not built; FAILURE_PRESENTATION is still in message-bubble.tsx."
 ---
 
 # Typed failures v1 — one catalog, one classifier per seam, a structured fix
 
 > **Status.** PR 1 (the catalog) built on branch `feat/typed-failures-catalog`, 2026-09-02.
-> PRs 2 to 5 are not started. Deviations from section 7 are listed at the end of section 7.
+> PR 2 (the classifier) built on 2026-12-05, recorded in
+> [ADR-0138](../decisions/ADR-0138-a-typed-failure-in-a-tool-call-reaches-the-model-as-its-refusal-code.md).
+> PRs 3 to 5 are not started. Deviations from section 7 are listed at the end of section 7.
 > Note: the parse site this plan calls `extractStoredError` is now
 > `publicAppErrorFromStored` in `@alfred/contracts/app-errors` (the one-line forward is deleted).
 > This plan reshapes the error
@@ -361,6 +363,29 @@ lost their recovery prose ("Reconnect X in settings"). The plan said "no behavio
 for the model except `fix`"; the model now reads the recovery from `fix.kind` and the
 message states only the fact. That is the design's intent, recorded here because it is a
 copy change the model sees before PR 3 wires `fix` into the web.
+
+**PR 2 as built (deviations), 2026-12-05.** ADR-0138 records the decisions. Since this plan
+was written, #1748 moved the Google model tools to the Google Workspace MCP servers. Only
+`sheets.append_values` and `contacts.*` still call Google over REST, and GitHub and Railway are
+MCP only. So:
+
+- The codes take the names of the health floor: `not_connected`, `needs_reauth`, and
+  `missing_scope`, each with an integration slug, not `connection_required`, `reauth_required`,
+  and `scope_required`. `mcp_reauth_required` is deleted. `provider_rate_limited` is added. A
+  missing scope names its slug, not a Google feature: the reconnect of a slug asks for its scopes.
+- `classifyToolFailure` lives in `packages/assistant/src/tool-runtime/internal/tool-failure.ts`
+  and takes the tool's integration. `toPublicAppError` is deleted, with its tests in
+  `contracts` and `logging`.
+- The Google failures are Effect `Data.TaggedError` classes in
+  `packages/integrations/src/google/errors.ts` (owner decision). There is no `TaggedError` base
+  and no `hasTag`. `HttpError` stays a plain class with `_tag`, because `contracts` goes into the
+  web bundle. The MCP error classes, `GoogleCredentialNotFoundError`, and `CredentialVaultError`
+  do not change: no classifier switches on them yet.
+- The MCP door maps a consent failure to `needs_reauth` and `insufficient_scope` to
+  `missing_scope`, with the built-in's slug or `mcp`.
+- No mid-call reauth test (owner decision): the `assertNever` default is the proof. No
+  consolidation hint for a plain throw in a tool body.
+- An HTTP 403 and the ambiguous MCP 401 stay out of scope (ADR-0138).
 
 **PR 5 — the HTTP bridge (optional).** The error-handler maps `AppError` to `ApiError`
 through `fix.kind`. Fold the route messages that repeat three or more times

@@ -5,7 +5,6 @@
  * Design: `docs/plans/typed-failures-v1.md`.
  */
 import { z } from "zod";
-import { isHttpError } from "../errors";
 import { enumGuard, isRecord } from "../guards";
 import { typedKeys } from "../records";
 import type { ApprovalSetting } from "../approval-cause";
@@ -13,7 +12,6 @@ import { DIRECT_READ_ROUTE_REASON_TEXT, directReadRouteReasonSchema } from "../t
 import {
   INTEGRATION_DISPLAY_NAMES,
   INTEGRATION_SLUGS,
-  isIntegrationSlug,
   type IntegrationSlug,
 } from "../integrations";
 
@@ -149,12 +147,46 @@ export const APP_ERROR_REGISTRY = defineFailureCatalog({
     why: "A cancellation fence advanced between dispatch and execution.",
     fix: { kind: "none" },
   },
-  mcp_reauth_required: {
-    message:
-      "This MCP server needs to be reconnected. Tell the user to reconnect it in Settings; the same call fails until then.",
-    why: "The MCP server asked for a new OAuth consent: no refresh token, a revoked grant, or a missing scope.",
-    fix: { kind: "reconnect", integration: "mcp" },
-  },
+  // The three refusals of the health floor (`ToolUnavailabilityCode`), when the call itself finds
+  // them: one name for one fact, before the call and during it (harness.md §3.4).
+  not_connected: withParams(integrationParams, {
+    message: ({ integration }) =>
+      `${label(integration)} is not connected. The same call fails until the user connects it.`,
+    why: "No active credential exists for this integration when the call asks for one.",
+    fix: ({ integration }) => ({ kind: "connect", integration }),
+  }),
+  needs_reauth: withParams(integrationParams, {
+    message: ({ integration }) =>
+      `${integration === "mcp" ? "This MCP server" : label(integration)} needs to be reconnected. ` +
+      "The same call fails until the user reconnects it.",
+    why: "The stored grant was revoked or expired and cannot refresh, or the provider asked for a new consent.",
+    fix: reconnect,
+  }),
+  missing_scope: withParams(integrationParams, {
+    message: ({ integration }) =>
+      `${integration === "mcp" ? "This MCP server" : label(integration)} is connected without the permission that this call needs. ` +
+      "The same call fails until the user reconnects it and grants that permission.",
+    why: "The credential is active, but its grant does not hold the scope of this call.",
+    fix: reconnect,
+  }),
+  provider_rate_limited: withParams(
+    z.object({
+      integration: integrationSlug.optional(),
+      retryAfterSeconds: z.number().int().nonnegative().optional(),
+    }),
+    {
+      message: ({ integration, retryAfterSeconds }) =>
+        `${integration ? label(integration) : "The provider"} is limiting the rate of calls. ` +
+        (retryAfterSeconds === undefined
+          ? "Wait before you call it again."
+          : `Wait ${retryAfterSeconds} seconds before you call it again.`),
+      why: "The provider answered HTTP 429.",
+      fix: ({ retryAfterSeconds }): Fix =>
+        retryAfterSeconds === undefined
+          ? { kind: "retry" }
+          : { kind: "retry", afterSeconds: retryAfterSeconds },
+    },
+  ),
   mcp_catalog_stale: {
     message:
       "This MCP server's tool list changed after Alfred checked this call, so the call did not run. Call mcp.call again with the same connectionId, remoteName, and arguments: Alfred checks it against the new tool list.",
@@ -329,28 +361,6 @@ export class AppError<C extends AppErrorCode = AppErrorCode> extends Error {
 
 function asErrorOptions(value: unknown): ErrorOptions | undefined {
   return isRecord(value) && "cause" in value ? { cause: value.cause } : undefined;
-}
-
-/**
- * An `AppError` keeps its shape. Anything else becomes `fallback`, except a
- * per-input `HttpError` (400/413/422): `retry` would make the model resend a call
- * that cannot pass, so it gets `correct_input`.
- */
-export function toPublicAppError(
-  err: unknown,
-  fallback: PublicAppError = publicAppError(FALLBACK_APP_ERROR_CODE),
-): PublicAppError {
-  if (err instanceof AppError) return err.public;
-
-  if (isHttpError(err) && err.perInputPermanent) {
-    return publicAppError("upstream_rejected_input", {
-      // A provider that is not a slug, such as an embedding vendor, gets generic wording.
-      ...(isIntegrationSlug(err.provider) ? { integration: err.provider } : {}),
-      status: err.status,
-    });
-  }
-
-  return fallback;
 }
 
 /** Re-mint a stored `execute_error`. Bad or old rows become the fallback; stored text is never trusted. */

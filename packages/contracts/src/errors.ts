@@ -80,6 +80,8 @@ interface HttpErrorArgs {
   body: string;
   /** Defaults to `GET`. */
   method?: string | undefined;
+  /** The `Retry-After` header in its seconds form. The HTTP-date form is dropped. */
+  retryAfterSeconds?: number | undefined;
 }
 
 /** A failed upstream HTTP response. Branch on its fields, not on the message text. */
@@ -90,6 +92,7 @@ export class HttpError extends Error {
   readonly url: string;
   readonly body: string;
   readonly method: string;
+  readonly retryAfterSeconds: number | undefined;
 
   constructor(args: HttpErrorArgs) {
     const method = args.method ?? "GET";
@@ -101,6 +104,7 @@ export class HttpError extends Error {
     this.url = args.url;
     this.body = args.body;
     this.method = method;
+    this.retryAfterSeconds = args.retryAfterSeconds;
   }
 
   /** 429 or 5xx. */
@@ -151,5 +155,13 @@ export async function httpErrorFromResponse(
     url: opts.url ?? res.url,
     method: opts.method,
     body: opts.bodyPolicy === "omit" ? "" : summarizeBody(raw),
+    retryAfterSeconds: retryAfterSeconds(res.headers.get("retry-after")),
   });
+}
+
+/** The seconds form of `Retry-After` as a whole number. `undefined` for the HTTP-date form or junk. */
+function retryAfterSeconds(header: string | null): number | undefined {
+  if (header === null || !/^\d+$/.test(header.trim())) return undefined;
+
+  return Number(header.trim());
 }

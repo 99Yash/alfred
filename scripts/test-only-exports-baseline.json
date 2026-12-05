@@ -266,7 +266,6 @@
   "packages/contracts/src/app-errors/index.ts": [
     "APP_ERROR_CODES",
     "APP_ERROR_REGISTRY",
-    "FALLBACK_APP_ERROR_CODE",
     "FIX_KINDS",
     "isFixKind"
   ],

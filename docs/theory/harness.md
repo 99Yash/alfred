@@ -131,7 +131,7 @@ One closed catalog of typed refusals. The model sees each one with its fix, and 
 | `not_declared` | The revision does not list this capability | edit the workflow |
 | `needs_approval` | The effect needs the owner | a proposal |
 
-Gap today: `missing_scope` is declared but nothing produces it. A Google scope error reaches the model as `tool_execution_failed`. Typed-failures PR 2 ([typed-failures-v1.md](../plans/typed-failures-v1.md)) closes this, with or without Effect.
+When a call itself finds one of the first three refusals, the model gets the same code, with the integration slug and the fix ([ADR-0138](../decisions/ADR-0138-a-typed-failure-in-a-tool-call-reaches-the-model-as-its-refusal-code.md), typed-failures PR 2). Gap today: the web does not read `fix` yet, so the reconnect prompt of a failed call comes from the model's words only (typed-failures PR 3).
 
 ### 3.5 Run memory
 
@@ -317,7 +317,7 @@ Each new primitive is checked against these workflows:
 | --- | --- | --- | --- |
 | Context layer on by default, the core, the day block | Settled (owner review 2026-12-02); briefings in the day block open | Not built | Three loops, each with its own context path; an authored workflow gets only its `allowedTools` |
 | Gather: recall and selection | Settled (owner review 2026-12-02) | Partly (reply drafting only) | Four designs, one built |
-| Refusals | Settled | Partly | `missing_scope` never produced (typed-failures PR 2) |
+| Refusals | Settled | Partly | The web does not read `fix` (typed-failures PR 3) |
 | Run memory | Settled | Not built | No run reads its earlier runs |
 | No memory writes from a background run, no instruction writes | Settled (owner review 2026-12-02; amended by ADR-0137, 2026-12-03) | Not built | Only the thread worker and the nightly pass write Notes; neither exists yet |
 | Run record, budget, dry run | Settled shape (owner review 2026-12-02); the values are a trial | Partly | No record for a quiet or skipped run; step caps only; no cost cap |
@@ -330,7 +330,7 @@ Each new primitive is checked against these workflows:
 ## 11. Order of work
 
 1. **The eval cases of section 1 are written** (2026-12-02, decision 20). Next: the owner's redacted traces for case 5, checked against all sources of each briefing. The change-gate case needs a week of real poll results, so it is finished when the first watch runs (step 5).
-2. **Typed-failures PR 2**: `missing_scope` reaches the model. No Effect needed.
+2. **Typed-failures PR 2**: built 2026-12-05 (ADR-0138). A typed failure in a call reaches the model as its refusal code. The Google failures are Effect tagged errors.
 3. **The harness module (Effect)**: the Context layer (the day block, Gather, search over Notes and the activity record) for every run kind. Built-in runs get revision ids, and the briefing and memory-extraction ticks move onto the generic dispatch (workflows.md section 4).
 4. **Run memory and the run record**, with a budget and a dry run.
 5. **The trigger family**: the transition event from the object-state store, typed conditions, the evaluated `filter`, schedule presets, watch a read, and the "only if" gate. Then the per-run chat-like view.

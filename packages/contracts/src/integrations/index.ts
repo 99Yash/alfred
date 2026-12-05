@@ -55,4 +55,8 @@ export {
   selectGithubAccountRow,
 } from "./connected";
 
-export { type GoogleAuthority, googleAuthorityScopes } from "./google-authority";
+export {
+  type GoogleAuthority,
+  googleAuthorityScopes,
+  googleAuthoritySlug,
+} from "./google-authority";

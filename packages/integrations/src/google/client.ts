@@ -14,6 +14,7 @@ import {
   type RespondToEventArgs,
   type UpdateEventArgs,
 } from "./calendar";
+import { GoogleCredentialSelectionError } from "./errors";
 import { getOwnedFreshAccessToken, listCredentials, type CredentialRow } from "./credentials";
 import { getDocument, type GetDocumentArgs } from "./docs";
 import {
@@ -82,17 +83,6 @@ export interface GoogleTokenResolver {
 }
 
 export type GoogleCredential = Pick<CredentialRow, "id" | "accountId" | "accountLabel">;
-
-export class GoogleCredentialSelectionError extends Error {
-  readonly _tag = "GoogleCredentialSelectionError" as const;
-  constructor(
-    readonly authority: GoogleAuthority,
-    readonly reason: "connection_required" | "scope_required",
-  ) {
-    super(`[google.credentials] ${authority}: ${reason}`);
-    this.name = "GoogleCredentialSelectionError";
-  }
-}
 
 async function credentialsForAuthority(
   userId: string,

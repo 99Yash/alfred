@@ -11,6 +11,7 @@ import { serverEnv } from "@alfred/env/server";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
 import { INTEGRATION_FETCH_TIMEOUT_MS } from "../shared/authed-fetch";
+import { GoogleReauthRequiredError } from "./errors";
 
 export type { AccountPersona } from "@alfred/contracts";
 
@@ -176,18 +177,6 @@ export interface RefreshTokenResult {
   /** Most refresh responses omit this. */
   refreshToken?: string | undefined;
   scopes: string[];
-}
-
-/**
- * `invalid_grant`: the refresh token is dead (revoked, password reset, or 6 months unused).
- * The app is In Production, so the Testing-mode 7-day expiry does not apply.
- * Only re-consent fixes it; callers mark the credential `needs_reauth`.
- */
-export class GoogleReauthRequiredError extends Error {
-  constructor(detail: string) {
-    super(`[google.oauth] refresh token revoked or expired — re-consent required: ${detail}`);
-    this.name = "GoogleReauthRequiredError";
-  }
 }
 
 export async function refreshAccessToken(refreshToken: string): Promise<RefreshTokenResult> {

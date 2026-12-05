@@ -10,13 +10,18 @@ export { createEvent, listEvents } from "./calendar";
 
 export {
   createGoogleClient,
-  GoogleCredentialSelectionError,
   type GoogleClient,
   type GoogleCredential,
   type GoogleTokenResolver,
 } from "./client";
 
 export type { CredentialRow } from "./credentials";
+
+export {
+  GoogleCredentialSelectionError,
+  GoogleReauthRequiredError,
+  type GoogleCredentialSelectionReason,
+} from "./errors";
 
 export { getFreshAccessToken, getGoogleMcpAccessToken, upsertCredential } from "./credentials";
 
@@ -104,7 +109,6 @@ export {
   detectPersona,
   exchangeCode,
   getGoogleOAuthConfig,
-  GoogleReauthRequiredError,
   scopesForFeatures,
 } from "./oauth";
 

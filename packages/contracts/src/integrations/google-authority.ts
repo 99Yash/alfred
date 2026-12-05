@@ -33,6 +33,24 @@ const AUTHORITY_SCOPES: ReadonlyMap<string, readonly GoogleScope[]> = new Map(
   }),
 );
 
+const AUTHORITY_SLUGS: ReadonlyMap<string, GoogleSlug> = new Map(
+  GOOGLE_SLUGS.flatMap((slug) => [
+    [slug, slug] as const,
+    ...Object.keys(INTEGRATIONS[slug].credential.grants).map(
+      (grant) => [`${slug}_${grant}`, slug] as const,
+    ),
+  ]),
+);
+
+/** The integration that owns an authority: the reconnect of that slug asks for its scopes. */
+export function googleAuthoritySlug(authority: GoogleAuthority): GoogleSlug {
+  const slug = AUTHORITY_SLUGS.get(authority);
+
+  if (slug === undefined) throw new Error(`Unknown Google authority: ${authority}`);
+
+  return slug;
+}
+
 /** The scopes that satisfy one authority. Any one of them is enough. */
 export function googleAuthorityScopes(authority: GoogleAuthority): readonly GoogleScope[] {
   const scopes = AUTHORITY_SCOPES.get(authority);

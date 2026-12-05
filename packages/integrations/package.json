@@ -21,6 +21,7 @@
     "@alfred/env": "workspace:*",
     "@alfred/logging": "workspace:*",
     "drizzle-orm": "^0.45.2",
+    "effect": "catalog:",
     "jose": "^6.2.2",
     "zod": "catalog:"
   },

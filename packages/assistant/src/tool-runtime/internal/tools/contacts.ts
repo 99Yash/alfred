@@ -9,12 +9,8 @@ import {
   type ReadEvidenceRefDraft,
 } from "@alfred/contracts";
 import { itemEvidence, type DeliveredItem } from "../../item-evidence";
-import {
-  AppError,
-  publicAppError,
-  toPublicAppError,
-  type PublicAppError,
-} from "@alfred/contracts/app-errors";
+import { classifyToolFailure } from "../tool-failure";
+import { AppError, publicAppError, type PublicAppError } from "@alfred/contracts/app-errors";
 import type { Integrations } from "@alfred/integrations";
 import type { ContactSummary } from "@alfred/integrations/google";
 import { logger } from "@alfred/logging";
@@ -72,10 +68,10 @@ export const contactsTools: readonly RegisteredTool[] = [
               })),
             );
           } catch (err) {
-            const failure = toPublicAppError(
-              err,
-              publicAppError("account_read_failed", { integration: "contacts" }),
-            );
+            const failure = classifyToolFailure(err, {
+              integration: "contacts",
+              fallback: publicAppError("account_read_failed", { integration: "contacts" }),
+            });
 
             logger.error(
               { err, event: "contacts_source_read_failed", source, userId: ctx.userId },

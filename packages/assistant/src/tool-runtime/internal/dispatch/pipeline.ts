@@ -81,7 +81,6 @@ import {
 import {
   publicAppError,
   publicAppErrorFromStored,
-  toPublicAppError,
   type AppErrorCode,
 } from "@alfred/contracts/app-errors";
 import { logger, safeErrorDiagnostic } from "@alfred/logging";
@@ -102,6 +101,7 @@ import {
 } from "../tools/passthrough";
 import { toolExecuteContext } from "../../context";
 import { executedResultOutcome } from "../result-routing";
+import { classifyToolFailure } from "../tool-failure";
 import {
   approvalCauseFact,
   approvalCauseNow,
@@ -2115,7 +2115,7 @@ async function executeAndCommit(
     });
   } catch (err) {
     // ADR-0070 §1.3: map to a public error, so raw exception text never persists.
-    const error = toPublicAppError(err);
+    const error = classifyToolFailure(err, { integration: call.tool.integration });
     logger.error(
       { err, event: "tool_execution_failed", toolName: call.tool.name, runId: ctx.runId },
       error.message,
@@ -2233,7 +2233,7 @@ async function executeFastPath(
     };
   } catch (err) {
     // ADR-0070 §1.3: raw exception text never reaches the model.
-    const error = toPublicAppError(err);
+    const error = classifyToolFailure(err, { integration: tool.integration });
     logger.error(
       { err, event: "tool_execution_failed", toolName: tool.name, runId: ctx.runId },
       error.message,

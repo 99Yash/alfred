@@ -5,7 +5,8 @@ import { integrationCredentials, type IntegrationCredential } from "@alfred/db/s
 import { and, asc, eq, sql } from "drizzle-orm";
 import { upsertIntegrationCredential } from "../shared/credential-upsert";
 import { GOOGLE_EXCHANGE_METADATA_KEYS, type GoogleExchangeMetadata } from "./credential-metadata";
-import { GoogleReauthRequiredError, refreshAccessToken } from "./oauth";
+import { GoogleReauthRequiredError } from "./errors";
+import { refreshAccessToken } from "./oauth";
 
 /**
  * Google credential storage. `getFreshAccessToken` refreshes on demand, not on a cron.

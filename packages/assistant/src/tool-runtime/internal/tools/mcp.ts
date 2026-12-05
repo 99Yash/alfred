@@ -346,7 +346,16 @@ export const mcpTools: readonly RegisteredTool[] = [
       } catch (error) {
         // Only errors that escape the broker reach here; ambiguous outcomes keep their barrier.
         if (needsMcpReauthorization(error)) {
-          throw new AppError("mcp_reauth_required", { cause: error });
+          // A built-in names its own slug: a Google Workspace server is repaired by the Google
+          // reconnect of that slug, not by an MCP reconnect. A user-added server is `mcp`.
+          const integration =
+            (await integrationOfMcpConnection(ctx.userId, input.connectionId)) ?? "mcp";
+
+          if (error instanceof McpClientError && error.code === "insufficient_scope") {
+            throw new AppError("missing_scope", { integration }, { cause: error });
+          }
+
+          throw new AppError("needs_reauth", { integration }, { cause: error });
         }
 
         // A generic "try again" makes the model resend the same call, so these name the next step.

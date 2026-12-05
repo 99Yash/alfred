@@ -80,7 +80,7 @@ const MCP_TOOL_ERROR_MESSAGE =
 /** Authorization and effect certainty are independent: reconnecting never clears the barrier. */
 function ambiguousFailureMessage(error: unknown): string {
   return needsMcpReauthorization(error)
-    ? `${AMBIGUOUS_MESSAGE} ${publicAppError("mcp_reauth_required").message}`
+    ? `${AMBIGUOUS_MESSAGE} ${publicAppError("needs_reauth", { integration: "mcp" }).message}`
     : AMBIGUOUS_MESSAGE;
 }
 
