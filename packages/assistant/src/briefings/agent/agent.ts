@@ -1,6 +1,17 @@
-import { route, meteredGenerateText, isStepCount, type ModelMessage } from "@alfred/ai";
+import {
+  route,
+  meteredGenerateText,
+  isStepCount,
+  type ModelMessage,
+  type TranscriptMessage,
+} from "@alfred/ai";
 import {
   assertNever,
+  boundForModel,
+  isJsonObject,
+  toJsonValue,
+  type BoundedResult,
+  type JsonValue,
   type BriefingFootprintVerdict,
   type BriefingGather,
   type BriefingLoop,
@@ -111,6 +122,11 @@ export interface RunBriefingAgentResult {
   steps: number;
   /** What the seed carried of the standing instructions, for the compose log line. */
   standingInstructions: StandingInstructionsSent;
+  /**
+   * The record of this pass (`composerRecord`): the seed, each tool call with its input, and each
+   * tool result. The compose step stores it in `agent_runs.transcript`, for an audit only.
+   */
+  transcript: TranscriptMessage[];
 }
 
 /** The instructions that the seed carried, or the failed read that it stated. */
@@ -459,7 +475,139 @@ export async function runBriefingAgent(
     modelId: modelIdOfDumpStep(result.steps),
     steps: result.steps.length,
     standingInstructions: instructionFacts.sent,
+    // The messages of every step, not only of the final step.
+    transcript: composerRecord(seed, result.responseMessages),
   };
+}
+
+type AssistantPart = Exclude<
+  Extract<ModelMessage, { role: "assistant" }>["content"],
+  string
+>[number];
+
+type ToolPart = Extract<ModelMessage, { role: "tool" }>["content"][number];
+
+type ToolOutput = Extract<ToolPart, { type: "tool-result" }>["output"];
+
+/**
+ * The record of one compose pass: the seed, then the model's text, reasoning text, and tool calls
+ * with their input, then each tool result. The `dump_briefing` call input is the final dump.
+ * The record keeps no provider options, so no reasoning signature or encrypted reasoning goes to
+ * the row. A reasoning part with no text has nothing to read, so the record drops it.
+ */
+function composerRecord(
+  seed: readonly ModelMessage[],
+  messages: readonly ModelMessage[],
+): TranscriptMessage[] {
+  return [...seed, ...messages.flatMap(recordedMessage)];
+}
+
+function recordedMessage(message: ModelMessage): TranscriptMessage[] {
+  switch (message.role) {
+    case "system":
+    case "user":
+      return [message];
+    case "assistant": {
+      if (!Array.isArray(message.content)) return [message];
+
+      const content = message.content.flatMap(recordedAssistantPart);
+
+      return content.length === 0 ? [] : [{ role: "assistant", content }];
+    }
+
+    case "tool": {
+      const content = message.content.flatMap((part): ToolPart[] =>
+        part.type === "tool-result"
+          ? [
+              {
+                type: "tool-result",
+                toolCallId: part.toolCallId,
+                toolName: part.toolName,
+                output: recordedOutput(part.output),
+              },
+            ]
+          : [],
+      );
+
+      return content.length === 0 ? [] : [{ role: "tool", content }];
+    }
+
+    default:
+      return assertNever(message, "briefing response message");
+  }
+}
+
+function recordedAssistantPart(part: AssistantPart): AssistantPart[] {
+  switch (part.type) {
+    case "text":
+      return [{ type: "text", text: part.text }];
+    case "reasoning":
+      return part.text === "" ? [] : [{ type: "reasoning", text: part.text }];
+    case "tool-call":
+      return [
+        {
+          type: "tool-call",
+          toolCallId: part.toolCallId,
+          toolName: part.toolName,
+          input: part.input,
+        },
+      ];
+    // The briefing tools make no file, no approval, and no result that the provider runs.
+    case "custom":
+    case "file":
+    case "reasoning-file":
+    case "tool-approval-request":
+    case "tool-result":
+      return [];
+    default:
+      return assertNever(part, "briefing assistant part");
+  }
+}
+
+/**
+ * A tool result under the one size rule (`boundForModel`), with its truncation note beside it, so
+ * a large `list_emails_since` result cannot make the row large. The value goes through a JSON
+ * round trip, which is what the jsonb column stores. A cut text result becomes JSON, because the
+ * note needs a field.
+ */
+function recordedOutput(output: ToolOutput): ToolOutput {
+  switch (output.type) {
+    case "execution-denied":
+      return output.reason === undefined
+        ? { type: output.type }
+        : { type: output.type, reason: output.reason };
+    case "text":
+    case "error-text": {
+      const bounded = boundForModel(output.value);
+
+      return bounded.truncation === undefined
+        ? { type: output.type, value: output.value }
+        : {
+            type: output.type === "text" ? "json" : "error-json",
+            value: withTruncationNote(bounded),
+          };
+    }
+
+    case "json":
+    case "content":
+      return { type: "json", value: withTruncationNote(boundForModel(toJsonValue(output.value))) };
+    case "error-json":
+      return {
+        type: "error-json",
+        value: withTruncationNote(boundForModel(toJsonValue(output.value))),
+      };
+    default:
+      return assertNever(output, "briefing tool output");
+  }
+}
+
+/** A cut record carries its note as a field. Any other value goes under `value`, so the note stays. */
+function withTruncationNote({ value, truncation }: BoundedResult): JsonValue {
+  if (truncation === undefined) return value;
+
+  return isJsonObject(value)
+    ? toJsonValue({ ...value, truncation })
+    : toJsonValue({ value, truncation });
 }
 
 /**

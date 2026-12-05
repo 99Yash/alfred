@@ -1,3 +1,4 @@
+import type { TranscriptMessage } from "@alfred/ai";
 import { gatherBriefing } from "./gather";
 import { inZone, parseLocalDateKey } from "@alfred/assistant/time";
 import { settings } from "@alfred/assistant/settings";
@@ -419,6 +420,8 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
   let body: ComposedBriefingBody;
   let surfacedDocumentIds: string[] = [];
   let connectionNotices: BriefingConnectionNotice[] = [];
+  // What the composer read, pass by pass, for an audit. The re-prompt pass appends.
+  let composerRecord: TranscriptMessage[] = [];
 
   // One notice per connection, written by the composer; send adds the name and the link.
   const brokenConnections = listStateBrokenConnections(ctx.state);
@@ -484,6 +487,7 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
 
     result = await compose([], []);
     body = result.briefing;
+    composerRecord = result.transcript;
 
     // Open-ask guard (#1082): one aimed re-prompt, then a downgrade, then failure.
     // The guard may block or drop, never write prose. The connection-notice check shares the
@@ -498,6 +502,7 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
       );
       result = await compose(violations, missingNotices);
       body = result.briefing;
+      composerRecord = [...composerRecord, ...result.transcript];
       violations = await audit(body);
       missingNotices = missingNoticeKeys(brokenConnections, result.briefing.connectionNotices);
     }
@@ -569,6 +574,9 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
         connectionNotices,
       },
     },
+    // An audit record only: no briefing step reads `ctx.transcript`, so no later model call
+    // gets it as input.
+    transcript: [...ctx.transcript, ...composerRecord],
     nextStep: "send",
   };
 }
