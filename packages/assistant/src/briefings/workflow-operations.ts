@@ -1,4 +1,5 @@
-import type { TranscriptMessage } from "@alfred/ai";
+import { parseStoredTranscript, toStoredTranscript, type TranscriptMessage } from "@alfred/ai";
+import { logger } from "@alfred/logging";
 import { gatherBriefing } from "./gather";
 import { inZone, parseLocalDateKey } from "@alfred/assistant/time";
 import { settings } from "@alfred/assistant/settings";
@@ -45,6 +46,7 @@ import {
   type BriefingConnectionNotice,
   type BriefingGather,
   type BriefingLoop,
+  sanitizeToolResult,
   toMessage,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
@@ -576,9 +578,34 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
     },
     // An audit record only: no briefing step reads `ctx.transcript`, so no later model call
     // gets it as input.
-    transcript: [...ctx.transcript, ...composerRecord],
+    transcript: [...ctx.transcript, ...storableRecord(ctx.runId, composerRecord)],
     nextStep: "send",
   };
+}
+
+/**
+ * The composer record, only when it passes the parse that the executor runs before the next
+ * step (`parseStoredTranscript`), in the form that the executor stores: `toStoredTranscript`, then
+ * `sanitizeToolResult`, then the JSON round trip of the jsonb column. A record that fails would stop
+ * `send`, and an audit record must never stop a briefing. So it is dropped, with a log line.
+ */
+function storableRecord(runId: string, record: TranscriptMessage[]): TranscriptMessage[] {
+  try {
+    const stored: unknown = JSON.parse(
+      JSON.stringify(sanitizeToolResult(toStoredTranscript(record)).value),
+    );
+
+    parseStoredTranscript(stored);
+
+    return record;
+  } catch (err) {
+    logger.warn(
+      { err, runId, messages: record.length },
+      "[briefing.compose] the composer record fails the transcript parse; it is not stored",
+    );
+
+    return [];
+  }
 }
 
 /** One read of the instructions, and one more after a failure. Each failure is a log line. */
