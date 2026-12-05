@@ -35,20 +35,20 @@ A search on 2026-12-05 at `3854cc271` found 14 prompt sites that put outside tex
 | --- | --- | --- |
 | Run compactor | `packages/assistant/src/execution/run-compaction/compactor.ts` | Done: assistant turns and tool results are untrusted. User and system messages stay outside. A directive is only the owner's own typed words. |
 | Triage classify | `packages/assistant/src/triage/classify.ts` | Done: the subject, body, mailboxes, Reply-To, the names in the mail, thread messages, and Alfred's web research are untrusted. |
-| Reply drafting | `packages/assistant/src/reply-drafting/compose.ts` | Open |
-| Document memory extraction | `packages/assistant/src/knowledge/extraction.ts` | Open |
-| Skill documentation compose | `packages/assistant/src/skills/compose.ts` | Open |
-| Chat conversation summary | `packages/assistant/src/chat/compaction/conversation-summary-generator.ts`, `chat-context-assembly.ts` | Open |
-| Chat memory extraction | `packages/assistant/src/knowledge/extractor.ts` | Open |
-| Cold-start research chain | `packages/assistant/src/knowledge/cold-start/` | Open |
-| Briefing composer seed | `packages/assistant/src/briefings/agent/agent.ts` | Open |
-| Delivery alert copy | `packages/assistant/src/connections/ingestion/delivery-alert-copy.ts` | Open |
-| Failed-write judge | `packages/assistant/src/chat/failed-write-report.ts` | Open |
-| Thread title and follow-ups | `packages/assistant/src/chat/chat-thread-title.ts`, `chat-follow-ups.ts` | Open |
-| Skill distill | `packages/assistant/src/skills/distill.ts` | Open |
-| Web search query | `packages/assistant/src/knowledge/web-search.ts` | Open |
+| Reply drafting | `packages/assistant/src/reply-drafting/compose.ts` | Open: [#1950](https://github.com/99Yash/alfred/issues/1950) |
+| Document memory extraction | `packages/assistant/src/knowledge/extraction.ts` | Open: [#1949](https://github.com/99Yash/alfred/issues/1949) |
+| Skill documentation compose | `packages/assistant/src/skills/compose.ts` | Open: [#1949](https://github.com/99Yash/alfred/issues/1949) |
+| Chat conversation summary | `packages/assistant/src/chat/compaction/conversation-summary-generator.ts`, `chat-context-assembly.ts` | Open: [#1951](https://github.com/99Yash/alfred/issues/1951) |
+| Chat memory extraction | `packages/assistant/src/knowledge/extractor.ts` | Open: [#1949](https://github.com/99Yash/alfred/issues/1949) |
+| Cold-start research chain | `packages/assistant/src/knowledge/cold-start/` | Open: [#1949](https://github.com/99Yash/alfred/issues/1949) |
+| Briefing composer seed | `packages/assistant/src/briefings/agent/agent.ts` | Open: [#1952](https://github.com/99Yash/alfred/issues/1952) |
+| Delivery alert copy | `packages/assistant/src/connections/ingestion/delivery-alert-copy.ts` | Open: [#1952](https://github.com/99Yash/alfred/issues/1952) |
+| Failed-write judge | `packages/assistant/src/chat/failed-write-report.ts` | Open: [#1951](https://github.com/99Yash/alfred/issues/1951) |
+| Thread title and follow-ups | `packages/assistant/src/chat/chat-thread-title.ts`, `chat-follow-ups.ts` | Open: [#1951](https://github.com/99Yash/alfred/issues/1951) |
+| Skill distill | `packages/assistant/src/skills/distill.ts` | Open: [#1949](https://github.com/99Yash/alfred/issues/1949) |
+| Web search query | `packages/assistant/src/knowledge/web-search.ts` | Open: [#1953](https://github.com/99Yash/alfred/issues/1953) |
 
-Four sites escape outside text with their own code: `<trigger_event>` (`execution/workflows/user-authored-brief.ts`), `<recalled_chats>` (`chat/turn-context.ts`), `<sub_agent_result>` (`execution/sub-agent-join.ts`), and the harness prompts (`harness/*.ts`). They move to the helper when their area changes.
+Four sites escape outside text with their own code: `<trigger_event>` (`execution/workflows/user-authored-brief.ts`), `<recalled_chats>` (`chat/turn-context.ts`), `<sub_agent_result>` (`execution/sub-agent-join.ts`), and the harness prompts (`harness/*.ts`). They move to the helper in [#1953](https://github.com/99Yash/alfred/issues/1953).
 
 ## 4. Residual risk
 
