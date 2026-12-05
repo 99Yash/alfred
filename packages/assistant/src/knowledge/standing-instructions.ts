@@ -960,7 +960,7 @@ async function lockStandingInstructionRows(
 /**
  * True when `id` names a row of `instructions` for the user, in any status. The legacy
  * `factReject` mutator of a tab from before the move asks this, so its reject of an Instruction
- * takes the forget path and not the copy in `user_facts`.
+ * takes the forget path. `user_facts` has no Instruction row to reject.
  */
 export async function isInstructionRow(runner: DbRunner, userId: string, id: string) {
   const [row] = await runner
