@@ -1,8 +1,11 @@
 import {
+  UNTRUSTED_TEXT_RULE,
   route,
   meteredGenerateObject,
+  untrustedText,
   type LanguageModel,
   type MeteredGenerateObjectArgs,
+  type UntrustedText,
 } from "@alfred/ai";
 import {
   TODO_DECISION_OUTCOMES,
@@ -243,7 +246,7 @@ function renderThreadObservation(obs: Observations): string[] {
 
       for (const m of t.recentMessages) {
         const who = m.direction === "sent" ? "you sent" : "received";
-        lines.push(`  - [${who}] ${m.snippet}`);
+        lines.push(`  - [${who}] ${mailText("thread_message", m.snippet)}`);
       }
     }
   } else {
@@ -291,7 +294,7 @@ function renderObservations(obs: Observations): string {
   if (obs.userContext) {
     lines.push(
       // A model's synthesis of web pages: an agent claim that the user never confirmed (ADR-0123).
-      `What Alfred researched about the user (recorded ${obs.userContext.recordedAt.toISOString()}; ${UNCONFIRMED_CLAIM_LABEL}): ${clipUserContextLine(obs.userContext.text)}`,
+      `What Alfred researched about the user (recorded ${obs.userContext.recordedAt.toISOString()}; ${UNCONFIRMED_CLAIM_LABEL}): ${untrustedText({ source: "web", field: "alfred_research" }, clipUserContextLine(obs.userContext.text))}`,
       `  ${USER_CONTEXT_HANDLING_RULE}`,
     );
   }
@@ -312,21 +315,31 @@ function renderObservations(obs: Observations): string {
   return lines.join("\n");
 }
 
-/** `Name <addr>`, or the bare address. The From, To, and Cc lines share it. */
-function mailboxText(address: string, displayName: string | null): string {
-  return displayName ? `${displayName} <${address}>` : address;
+/** Mail text in its untrusted element (docs/theory/untrusted-text.md). */
+function mailText(field: string, text: string): UntrustedText {
+  return untrustedText({ source: "mail", field }, text);
+}
+
+/**
+ * `Name <addr>`, or the bare address, in one untrusted element: the sender writes both. The From,
+ * To, and Cc lines share it.
+ */
+function mailboxText(field: string, address: string, displayName: string | null): UntrustedText {
+  return mailText(field, displayName ? `${displayName} <${address}>` : address);
 }
 
 function recipientLine(
   label: string,
   list: readonly MailRecipient[] | null,
-  withHistory: (recipient: MailRecipient) => string,
+  withHistory: (field: string, recipient: MailRecipient) => string,
 ): string[] {
   if (list === null) return [];
 
   if (list.length === 0) return [`${label}: (empty)`];
 
-  return [`${label}: ${list.map(withHistory).join(", ")}`];
+  const field = label.toLowerCase();
+
+  return [`${label}: ${list.map((recipient) => withHistory(field, recipient)).join(", ")}`];
 }
 
 /**
@@ -337,8 +350,11 @@ export function triageEmailHeaderLines(facts: MailFacts): string[] {
   const { arrivedAt, sender, stated } = facts;
   const shown = new Set<string>();
 
-  const withHistory = ({ address, displayName, history, isUser }: MailRecipient): string => {
-    const mailbox = mailboxText(address, displayName);
+  const withHistory = (
+    field: string,
+    { address, displayName, history, isUser }: MailRecipient,
+  ): string => {
+    const mailbox = mailboxText(field, address, displayName);
 
     if (isUser) return `${mailbox} (you)`;
 
@@ -349,8 +365,10 @@ export function triageEmailHeaderLines(facts: MailFacts): string[] {
   };
 
   return [
-    ...(sender.address ? [`From: ${withHistory({ ...sender, address: sender.address })}`] : []),
-    ...(facts.replyTo ? [`Reply-To: ${facts.replyTo}`] : []),
+    ...(sender.address
+      ? [`From: ${withHistory("from", { ...sender, address: sender.address })}`]
+      : []),
+    ...(facts.replyTo ? [`Reply-To: ${mailText("reply_to", facts.replyTo)}`] : []),
     ...recipientLine("To", facts.to, withHistory),
     ...recipientLine("Cc", facts.cc, withHistory),
     ...(facts.receivedBy ? [`Received by: your account ${facts.receivedBy}`] : []),
@@ -358,9 +376,15 @@ export function triageEmailHeaderLines(facts: MailFacts): string[] {
     ...(facts.arrivedAt
       ? [`Date: ${facts.arrivedAt.local} (${facts.arrivedAt.weekday}, ${facts.arrivedAt.timezone})`]
       : []),
-    ...(stated.devices.length ? [`Device named in the mail: ${stated.devices.join("; ")}`] : []),
-    ...(stated.places.length ? [`Place named in the mail: ${stated.places.join("; ")}`] : []),
-    ...(stated.apps.length ? [`App named in the mail: ${stated.apps.join("; ")}`] : []),
+    ...(stated.devices.length
+      ? [`Device named in the mail: ${mailText("device", stated.devices.join("; "))}`]
+      : []),
+    ...(stated.places.length
+      ? [`Place named in the mail: ${mailText("place", stated.places.join("; "))}`]
+      : []),
+    ...(stated.apps.length
+      ? [`App named in the mail: ${mailText("app", stated.apps.join("; "))}`]
+      : []),
     ...(facts.hasAttachments ? ["Attachments: yes"] : []),
   ];
 }
@@ -368,8 +392,21 @@ export function triageEmailHeaderLines(facts: MailFacts): string[] {
 function userPrompt(args: ClassifyEmailArgs, instructionSection: string | null): string {
   const lines: string[] = [];
 
+  // The parse is code-owned. The body actor's name and handle are read from the mail.
+  const { bodyActor, ...senderParse } = args.mailFacts.sender.parse.context;
   lines.push("=== SenderContext ===");
-  lines.push(JSON.stringify(args.mailFacts.sender.parse.context));
+  lines.push(JSON.stringify(senderParse));
+
+  if (bodyActor) {
+    const handle = bodyActor.handle
+      ? `, handle ${mailText("body_actor_handle", bodyActor.handle)}`
+      : "";
+
+    lines.push(
+      `Body actor: kind ${bodyActor.kind}, name ${mailText("body_actor_name", bodyActor.name)}${handle}`,
+    );
+  }
+
   lines.push("");
 
   // For the ownership gate (rule 16a). Absent, the model guesses.
@@ -395,10 +432,11 @@ function userPrompt(args: ClassifyEmailArgs, instructionSection: string | null):
   lines.push("");
 
   lines.push("=== Subject — context, not proof of user ownership ===");
-  lines.push(args.mailFacts.subject?.trim() || "(no subject)");
+  const subject = args.mailFacts.subject?.trim();
+  lines.push(subject ? mailText("subject", subject) : "(no subject)");
   lines.push("");
   lines.push("=== Body ===");
-  lines.push(args.mailFacts.body);
+  lines.push(mailText("body", args.mailFacts.body));
 
   lines.push("");
   lines.push("=== Earlier thread context — use this to decide loop state and ownership ===");
@@ -428,7 +466,7 @@ function floorSignalText(document: ClassifyEmailArgs["document"]): string {
  * granted access" reads as an unknown third party.
  */
 function classifySystemPrompt(): string {
-  return `${SYSTEM_PROMPT}\n\n${selfIdentityGrounding()}`;
+  return `${SYSTEM_PROMPT}\n\n${UNTRUSTED_TEXT_RULE}\n\n${selfIdentityGrounding()}`;
 }
 
 export interface ClassifyEmailResult {
