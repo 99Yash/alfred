@@ -15,7 +15,7 @@ function statuses(
 }
 
 describe("splitPersistedToolCalls", () => {
-  test("nudge entries leave the card list; everything else passes through", () => {
+  test("bounce entries leave the card list; a call that ran keeps its card beside its offer", () => {
     const { cards, nudges } = splitPersistedToolCalls([
       {
         toolCallId: "t1",
@@ -28,15 +28,26 @@ describe("splitPersistedToolCalls", () => {
         toolName: "contacts.search",
         status: "failed",
         segmentIndex: 0,
+        nonExecution: true,
         connectNudge: { integration: "gmail", action: "connect" },
+      },
+      {
+        toolCallId: "t3",
+        toolName: "contacts.get",
+        status: "failed",
+        segmentIndex: 0,
+        connectNudge: { integration: "contacts", action: "reconnect" },
       },
     ]);
 
     assert.deepEqual(
       cards.map((c) => c.toolCallId),
-      ["t1"],
+      ["t1", "t3"],
     );
-    assert.deepEqual(nudges, [{ integration: "gmail", action: "connect" }]);
+    assert.deepEqual(nudges, [
+      { integration: "gmail", action: "connect" },
+      { integration: "contacts", action: "reconnect" },
+    ]);
   });
 
   test("repeated bounces for one integration keep position but take the last offer", () => {
@@ -46,6 +57,7 @@ describe("splitPersistedToolCalls", () => {
         toolName: "contacts.search",
         status: "failed",
         segmentIndex: 0,
+        nonExecution: true,
         connectNudge: { integration: "gmail", action: "connect" },
       },
       {
@@ -53,6 +65,7 @@ describe("splitPersistedToolCalls", () => {
         toolName: "vercel.list_projects",
         status: "failed",
         segmentIndex: 1,
+        nonExecution: true,
         connectNudge: { integration: "vercel", action: "connect" },
       },
       {
@@ -60,6 +73,7 @@ describe("splitPersistedToolCalls", () => {
         toolName: "contacts.get",
         status: "failed",
         segmentIndex: 2,
+        nonExecution: true,
         connectNudge: { integration: "gmail", action: "reconnect" },
       },
     ]);

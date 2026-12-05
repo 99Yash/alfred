@@ -1,4 +1,5 @@
 import {
+  assertNever,
   EVIDENCE_CITATION_LABEL_MAX_CHARS,
   EVIDENCE_CITATION_URL_MAX_CHARS,
   EVIDENCE_NOTE_MAX_CHARS,
@@ -276,7 +277,16 @@ async function readDrive(
 /** The reader-owned skip for a credential error, or `undefined` for a real failure. */
 function readerDeclinedReason(error: unknown): ReaderDeclinedReason | undefined {
   if (error instanceof GoogleCredentialSelectionError) {
-    return error.reason === "connection_required" ? "not-connected" : "missing-scope";
+    switch (error.reason) {
+      case "connection_required":
+        return "not-connected";
+      case "reauth_required":
+        return "needs-reauth";
+      case "scope_required":
+        return "missing-scope";
+      default:
+        return assertNever(error.reason, "GoogleCredentialSelectionError reason");
+    }
   }
 
   if (error instanceof GoogleReauthRequiredError) return "needs-reauth";

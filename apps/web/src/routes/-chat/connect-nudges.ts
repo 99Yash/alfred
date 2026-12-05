@@ -36,6 +36,7 @@ export interface PersistedToolCallSplit {
 /**
  * Split a persisted turn into cards and repair offers, deduped like the live stream:
  * first-appearance order, last offer wins. A bounce must never draw as a failed step.
+ * A call that ran and failed keeps its card beside its offer, as it streamed live.
  */
 export function splitPersistedToolCalls(
   toolCalls: readonly SyncedChatToolCall[],
@@ -44,14 +45,11 @@ export function splitPersistedToolCalls(
   const offers = new Map<string, ChatConnectNudge>();
 
   for (const call of toolCalls) {
-    if (call.connectNudge === undefined) {
-      cards.push(resolveToolCall(call));
-      continue;
-    }
+    // `null`: a repair that no longer parses. A bounce with one draws nothing.
+    if (call.connectNudge) offers.set(call.connectNudge.integration, call.connectNudge);
 
-    // A bounce whose repair no longer parses: neither card nor offer.
-    if (call.connectNudge === null) continue;
-    offers.set(call.connectNudge.integration, call.connectNudge);
+    if (call.connectNudge !== undefined && call.nonExecution === true) continue;
+    cards.push(resolveToolCall(call));
   }
 
   return { cards, nudges: [...offers.values()] };

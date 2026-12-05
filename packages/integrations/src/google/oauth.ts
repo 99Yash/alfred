@@ -184,6 +184,7 @@ export interface RefreshTokenResult {
  * Only re-consent fixes it; callers mark the credential `needs_reauth`.
  */
 export class GoogleReauthRequiredError extends Error {
+  readonly _tag = "GoogleReauthRequiredError" as const;
   constructor(detail: string) {
     super(`[google.oauth] refresh token revoked or expired — re-consent required: ${detail}`);
     this.name = "GoogleReauthRequiredError";

@@ -9,16 +9,12 @@ import {
   type ReadEvidenceRefDraft,
 } from "@alfred/contracts";
 import { itemEvidence, type DeliveredItem } from "../../item-evidence";
-import {
-  AppError,
-  publicAppError,
-  toPublicAppError,
-  type PublicAppError,
-} from "@alfred/contracts/app-errors";
+import { AppError, publicAppError, type PublicAppError } from "@alfred/contracts/app-errors";
 import type { Integrations } from "@alfred/integrations";
 import type { ContactSummary } from "@alfred/integrations/google";
 import { logger } from "@alfred/logging";
 import { liveTool, type RegisteredTool } from "@alfred/assistant/tool-runtime";
+import { classifyToolFailure, isKnownToolFailure } from "../tool-failure";
 
 type ContactsClient = Integrations["google"]["contacts"];
 
@@ -60,7 +56,7 @@ export const contactsTools: readonly RegisteredTool[] = [
       const failures: Array<{ source: ContactSource } & PublicAppError> = [];
 
       // One source can fail alone (a scope unchecked at consent); keep the other's results.
-      await Promise.all(
+      const thrown = await Promise.all(
         sources.map(async (source) => {
           try {
             contacts.push(
@@ -71,9 +67,12 @@ export const contactsTools: readonly RegisteredTool[] = [
                 pageSize: input.maxResults,
               })),
             );
+
+            return undefined;
           } catch (err) {
-            const failure = toPublicAppError(
+            const failure = classifyToolFailure(
               err,
+              "contacts",
               publicAppError("account_read_failed", { integration: "contacts" }),
             );
 
@@ -82,11 +81,19 @@ export const contactsTools: readonly RegisteredTool[] = [
               failure.message,
             );
             failures.push({ source, ...failure });
+
+            return err;
           }
         }),
       );
 
       if (failures.length === sources.length) {
+        // Keep the cause when a source names a repair: the dispatcher maps the same throw to the
+        // same code. Source order picks one, so the same failures give the same result.
+        const repair = thrown.find(isKnownToolFailure);
+
+        if (repair !== undefined) throw repair;
+
         throw new AppError("integration_unavailable", { integration: "contacts" });
       }
 

@@ -520,8 +520,6 @@ export function applyChatFrame(
     if (p.connectNudge) {
       // Never cleared mid-turn. Last write wins, as in `splitPersistedToolCalls` on reload.
       r.connectNudges.set(p.connectNudge.integration, p.connectNudge);
-
-      return true;
     }
 
     // A retraction still re-projects, with no timing mark.

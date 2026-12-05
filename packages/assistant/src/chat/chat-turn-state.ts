@@ -46,7 +46,8 @@ export type PendingToolCall = z.infer<typeof pendingToolCallSchema>;
 
 // `satisfies`: a key the persisted card declares and this shape lacks fails to compile,
 // and so does a key this shape adds that the card does not declare. It checks keys, not
-// value types. `nonExecution` and `verifiedRead` are the keys the sync wire drops on purpose.
+// value types. `verifiedRead` is the key the sync wire drops on purpose. `nonExecution` crosses
+// it, so a reload hides the card of a refusal and keeps the card of a call that ran (ADR-0138).
 const toolCallLogSchema = z.object({
   toolCallId: z.string(),
   toolName: z.string(),
@@ -61,15 +62,15 @@ const toolCallLogSchema = z.object({
   nonExecution: z.boolean().optional(),
   // A direct read that a `code_run` run sent into a script (ADR-0124). Not a failed write.
   verifiedRead: z.literal(true).optional(),
-  // Connection-health rejection only (#378). `.catch`: a slug this build does not
-  // know reads as no nudge instead of failing the whole state parse.
+  // A connection-health rejection (#378), or a failure with a connect or reconnect fix. `.catch`:
+  // a slug this build does not know reads as no nudge instead of failing the whole state parse.
   connectNudge: chatConnectNudgeSchema.optional().catch(undefined),
   // Why a card asked (ADR-0130 amendment (c)). `.catch`: a bad value reads as none.
   approvalReason: approvalReasonSchema.optional().catch(undefined),
   // The web pages of a `code_run` script (ADR-0124). The preview prunes them, so they ride apart.
   scriptSources: scriptSourcesSchema.optional().catch(undefined),
   segmentIndex: z.number().int().nonnegative().default(0),
-} satisfies Record<keyof ChatMessageToolCall | "nonExecution" | "verifiedRead", z.ZodType>);
+} satisfies Record<keyof ChatMessageToolCall | "verifiedRead", z.ZodType>);
 
 export type ToolCallLogEntry = z.infer<typeof toolCallLogSchema>;
 

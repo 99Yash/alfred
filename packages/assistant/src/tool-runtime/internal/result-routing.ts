@@ -17,7 +17,7 @@ import {
 } from "@alfred/contracts";
 
 import type { CompletedToolCall, ProposedToolCall, ToolCallRun } from "../index";
-import type { PublicAppError } from "@alfred/contracts/app-errors";
+import type { Fix, PublicAppError } from "@alfred/contracts/app-errors";
 import type { CardOutcome, RejectedToolResult, ToolCallDispatchResult } from "./adapter";
 import { NO_TOOL_EFFECTS } from "./registry";
 import { parkResult } from "./result-handles";
@@ -264,16 +264,38 @@ export function completedToolCall<Call extends ProposedToolCall>(
   };
 }
 
-/** Maps a connection-health refusal to its repair. Policy refusals get no nudge. */
+/**
+ * Maps a connection-health refusal, or a failure whose `fix` is a connect or a reconnect, to its
+ * repair. Policy refusals get no nudge.
+ */
 function connectNudgeFromDispatch(
   result: TerminalToolCallDispatchResult,
 ): ChatConnectNudge | undefined {
+  if (result.kind === "failed") return connectNudgeFromFix(result.error.fix);
+
   if (result.kind !== "not_allowed" || result.unavailability === undefined) return undefined;
   const action = connectActionFor(result.unavailability);
 
   if (action === undefined) return undefined;
 
   return { integration: result.result.integration, action };
+}
+
+/** A failure the user repairs in Settings gets the nudge on the turn where it happened. */
+function connectNudgeFromFix(fix: Fix): ChatConnectNudge | undefined {
+  switch (fix.kind) {
+    case "connect":
+    case "reconnect":
+      return { integration: fix.integration, action: fix.kind };
+    case "retry":
+    case "correct_input":
+    case "start_new_thread":
+    case "change_setting":
+    case "none":
+      return undefined;
+    default:
+      return assertNever(fix, "failure fix");
+  }
 }
 
 function connectActionFor(code: ToolUnavailabilityCode): ChatConnectNudge["action"] | undefined {

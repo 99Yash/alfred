@@ -1,4 +1,4 @@
-import { holdsAnyScope, type AccountPersona } from "@alfred/contracts";
+import { assertNever, holdsAnyScope, type AccountPersona } from "@alfred/contracts";
 import { db } from "@alfred/db";
 import { credentialVault } from "@alfred/db/credential-vault";
 import { integrationCredentials, type IntegrationCredential } from "@alfred/db/schemas";
@@ -155,22 +155,43 @@ export async function getFreshAccessToken(credentialId: string): Promise<string>
 }
 
 /**
+ * Why an owned token read gave no token. Each state has its own repair, so the caller must not
+ * fold them into one: `absent` (no such row of this user, or no refresh token) is a connect,
+ * `needs_reauth` is a reconnect, and `missing_scope` is a reconnect that grants the scope.
+ */
+export type OwnedAccessToken =
+  | { kind: "token"; accessToken: string }
+  | { kind: "absent" }
+  | { kind: "needs_reauth" }
+  | { kind: "missing_scope" };
+
+/**
  * The token of one of this user's active Google rows that holds a scope from `anyOfScopes`, read
- * once. `null` when the row is absent, foreign, not active, or holds none of the scopes.
+ * once. Throws `GoogleReauthRequiredError` when Google refuses the refresh, or when another worker
+ * marked the row `needs_reauth` after this read.
  * @internal Package-private: the user-bound Google client's token resolver is the only caller.
  */
 export async function getOwnedFreshAccessToken(args: {
   userId: string;
   credentialId: string;
   anyOfScopes: readonly string[];
-}): Promise<string | null> {
+}): Promise<OwnedAccessToken> {
   const current = await loadCredential(args.credentialId, { ownerId: args.userId });
 
-  if (current?.status !== "active" || !holdsAnyScope(current.scopes, args.anyOfScopes)) {
-    return null;
+  if (current === null) return { kind: "absent" };
+
+  switch (current.status) {
+    case "needs_reauth":
+      return { kind: "needs_reauth" };
+    case "active":
+      break;
+    default:
+      return assertNever(current.status, "credential status");
   }
 
-  return freshAccessToken(current);
+  if (!holdsAnyScope(current.scopes, args.anyOfScopes)) return { kind: "missing_scope" };
+
+  return { kind: "token", accessToken: await freshAccessToken(current) };
 }
 
 /**
@@ -211,10 +232,17 @@ async function freshAccessToken(current: StoredCredentialRow): Promise<string> {
 
   const resolution = await db().transaction(async (tx): Promise<RefreshResolution> => {
     // Lock and re-read so only one worker calls Google; the others use its token.
-    const cred = requireActiveCredential(
-      await loadCredential(credentialId, { ex: tx, lockForUpdate: true }),
-      credentialId,
-    );
+    const locked = await loadCredential(credentialId, { ex: tx, lockForUpdate: true });
+
+    // Another worker's refresh was refused first. Same fact, same repair, as a refusal here.
+    if (locked?.status === "needs_reauth") {
+      return {
+        kind: "reauth",
+        error: new GoogleReauthRequiredError("another refresh marked the credential needs_reauth"),
+      };
+    }
+
+    const cred = requireActiveCredential(locked, credentialId);
 
     if (!isExpiringSoon(cred)) return { kind: "token", accessToken: cred.accessToken };
 

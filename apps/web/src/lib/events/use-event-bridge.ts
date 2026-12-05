@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { authClient } from "~/lib/auth/auth-client";
+import { INTEGRATION_STATUS_QUERY_KEY } from "~/lib/integrations/use-integration-status";
 import { openEventStream } from "./stream";
 import { assertNever } from "@alfred/contracts";
 
@@ -21,6 +22,14 @@ export function useEventBridge(): void {
           case "inbox.updated":
             void queryClient.invalidateQueries({ queryKey: ["me", "inbox"] });
             break;
+          // A repair offer means the server changed a credential, maybe inside this call. The
+          // offer hides against connection status, so a cached "connected" must not hide it.
+          case "chat.tool":
+            if (frame.payload.connectNudge) {
+              void queryClient.invalidateQueries({ queryKey: INTEGRATION_STATUS_QUERY_KEY });
+            }
+
+            break;
           // Their stream hooks own these kinds; no React Query cache reads them.
           case "agent.progress":
           case "agent.run":
@@ -29,7 +38,6 @@ export function useEventBridge(): void {
           case "chat.delta":
           case "chat.message":
           case "chat.reasoning":
-          case "chat.tool":
           case "memory.fact_learned":
           case "tool.call":
             break;

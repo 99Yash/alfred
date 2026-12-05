@@ -144,6 +144,22 @@ export const APP_ERROR_REGISTRY = defineFailureCatalog({
     why: "Every connected credential for this integration failed the same read.",
     fix: reconnect,
   }),
+  connection_required: withParams(integrationParams, {
+    message: ({ integration }) => `${label(integration)} is not connected.`,
+    why: "The tool found no active credential for the integration when it ran.",
+    fix: ({ integration }) => ({ kind: "connect", integration }),
+  }),
+  reauth_required: withParams(integrationParams, {
+    message: ({ integration }) => `${label(integration)} needs to be reconnected.`,
+    why: "The provider refused the refresh token while the tool ran, so the credential is now needs_reauth.",
+    fix: reconnect,
+  }),
+  scope_required: withParams(integrationParams, {
+    message: ({ integration }) =>
+      `${label(integration)} is connected without the permission this call needs.`,
+    why: "No active credential holds a scope of the authority the tool asked for.",
+    fix: reconnect,
+  }),
   run_cancelled: {
     message: "The run was cancelled; this action did not run.",
     why: "A cancellation fence advanced between dispatch and execution.",

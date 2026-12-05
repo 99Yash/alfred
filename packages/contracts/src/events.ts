@@ -171,9 +171,10 @@ export const chatToolSchema = z.object({
   /** The dispatcher rejected this call before it ran. The client retracts the `started` card. */
   nonExecution: z.boolean().optional(),
   /**
-   * Set with `nonExecution` when the bounce was connection health, so chat can offer a nudge.
+   * The repair chat offers: on a connection-health bounce (with `nonExecution`), or on a call
+   * that ran and failed with a `connect` or `reconnect` fix (no `nonExecution`, ADR-0138).
    * `.catch` keeps the frame when this bundle does not know the slug: only the nudge drops,
-   * and the retraction still lands.
+   * and the retraction or the result still lands.
    */
   connectNudge: chatConnectNudgeSchema.optional().catch(undefined),
   /**
