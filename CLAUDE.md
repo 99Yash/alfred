@@ -9,7 +9,8 @@ Alfred is a single-user personal assistant on a system that the owner controls. 
 ## How to write it
 
 - The gates are the rules. `pnpm check-types` and `pnpm check` (lint, format, and each `check:*` script) fail on a broken rule and say why. Run them before you finish.
-- Do not add tests. Make the compiler, a parse at the owning boundary, or a gate carry the proof. State the residual risk in the PR body.
+- Make the compiler, a parse at the owning boundary, or a gate carry the proof. State the residual risk in the PR body.
+- Ask the owner before you add a test. Add it only if the owner agrees.
 - Reuse before you write. Search for the existing helper, schema, or constant first.
 - Use the words in [CONTEXT.md](./CONTEXT.md).
 
