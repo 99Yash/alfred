@@ -330,7 +330,7 @@ Each new primitive is checked against these workflows:
 ## 11. Order of work
 
 1. **The eval cases of section 1 are written** (2026-12-02, decision 20). Next: the owner's redacted traces for case 5, checked against all sources of each briefing. The change-gate case needs a week of real poll results, so it is finished when the first watch runs (step 5).
-2. **Typed-failures PR 2**: `missing_scope` reaches the model. No Effect needed.
+2. **Typed-failures PR 2 is built** (2026-12-05, ADR-0138). A dead refresh token or a missing scope inside a native tool reaches the model as a catalog code, and the chat offers the repair on the same turn.
 3. **The harness module (Effect)**: the Context layer (the day block, Gather, search over Notes and the activity record) for every run kind. Built-in runs get revision ids, and the briefing and memory-extraction ticks move onto the generic dispatch (workflows.md section 4).
 4. **Run memory and the run record**, with a budget and a dry run.
 5. **The trigger family**: the transition event from the object-state store, typed conditions, the evaluated `filter`, schedule presets, watch a read, and the "only if" gate. Then the per-run chat-like view.

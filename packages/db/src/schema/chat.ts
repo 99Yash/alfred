@@ -42,9 +42,12 @@ export interface ChatMessageToolCall {
   sanitized?: boolean | undefined;
   /** The narration segment this call follows. Absent reads as 0. */
   segmentIndex?: number | undefined;
+  /** The call was refused before it ran. A stored refusal always has a `connectNudge`. */
+  nonExecution?: boolean | undefined;
   /**
-   * Set only when a connection-health check bounced the call, so a reload offers the repair again.
-   * A newer build can store a slug this enum lacks. Only `syncedChatToolCallSchema` checks it.
+   * Set when a connection-health check bounced the call, or when the call failed with a connect or
+   * reconnect fix, so a reload offers the repair again. A newer build can store a slug this enum
+   * lacks. Only `syncedChatToolCallSchema` checks it.
    */
   connectNudge?: ChatConnectNudge | undefined;
   /**

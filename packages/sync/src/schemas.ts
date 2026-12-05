@@ -348,9 +348,12 @@ export const syncedChatToolCallSchema = z.object({
   sanitized: z.boolean().optional(),
   /** The narration segment this call follows. Defaulted so older rows still parse. */
   segmentIndex: z.number().default(0),
+  /** The call was refused before it ran. Persisted only beside a `connectNudge`. */
+  nonExecution: z.boolean().optional(),
   /**
-   * Set only on a connection-health bounce, so a reload can offer the repair again.
-   * `null` means an unreadable nudge. The `catch` stops it from dropping the whole message.
+   * Set on a connection-health bounce, or on a call that failed with a connect or reconnect fix,
+   * so a reload can offer the repair again. `null` means an unreadable nudge. The `catch` stops
+   * it from dropping the whole message.
    */
   connectNudge: chatConnectNudgeSchema.nullable().optional().catch(null),
   /**

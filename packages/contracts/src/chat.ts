@@ -51,9 +51,9 @@ export type ChatErrorKind = (typeof chatErrorKindValues)[number];
 export const chatErrorKindSchema = z.enum(chatErrorKindValues);
 
 /**
- * The repair the chat offers when a tool call is refused for connection health.
- * A closed enum, so a persisted slug the registry dropped fails the parse on replay.
- * `reconnect` covers `needs_reauth` and `missing_scope`.
+ * The repair the chat offers when a tool call is refused for connection health, or fails with a
+ * `connect` or `reconnect` fix (ADR-0138). A closed enum, so a persisted slug the registry dropped
+ * fails the parse on replay. `reconnect` covers `needs_reauth` and `missing_scope`.
  */
 export const chatConnectNudgeSchema = z.object({
   integration: z.enum(INTEGRATION_SLUGS),

@@ -1,12 +1,13 @@
 ---
 status: in-progress
-evidence: "PR 1 (the catalog) merged as #941. PRs 2 to 5 not built; FAILURE_PRESENTATION is still in message-bubble.tsx."
+evidence: "PR 1 (the catalog) merged as #941. PR 2 (the classifier) built with a smaller scope, ADR-0138. PRs 3 to 5 not built; FAILURE_PRESENTATION is still in message-bubble.tsx."
 ---
 
 # Typed failures v1 — one catalog, one classifier per seam, a structured fix
 
 > **Status.** PR 1 (the catalog) built on branch `feat/typed-failures-catalog`, 2026-09-02.
-> PRs 2 to 5 are not started. Deviations from section 7 are listed at the end of section 7.
+> PR 2 (the classifier) built 2026-12-05 with a smaller scope ([ADR-0138](../decisions/ADR-0138-the-tool-seam-maps-a-typed-integration-failure-to-a-catalog-code.md)).
+> PRs 3 to 5 are not started. Deviations from section 7 are listed at the end of section 7.
 > Note: the parse site this plan calls `extractStoredError` is now
 > `publicAppErrorFromStored` in `@alfred/contracts/app-errors` (the one-line forward is deleted).
 > This plan reshapes the error
@@ -361,6 +362,22 @@ lost their recovery prose ("Reconnect X in settings"). The plan said "no behavio
 for the model except `fix`"; the model now reads the recovery from `fix.kind` and the
 message states only the fact. That is the design's intent, recorded here because it is a
 copy change the model sees before PR 3 wires `fix` into the web.
+
+**PR 2 as built (2026-12-05, ADR-0138).** #1748 moved the Google Workspace reads to the
+Google MCP servers, so the only native Google tools are the three contacts tools. The scope is
+smaller than the text above:
+
+- `classifyToolFailure` is in `packages/assistant/src/tool-runtime/internal/tool-failure.ts`.
+  It maps `GoogleCredentialSelectionError` and `GoogleReauthRequiredError` (which gets a `_tag`)
+  with an exhaustive switch, and sends each other throw to `toPublicAppError`, which stays in
+  contracts for the `upstream_rejected_input` map.
+- The catalog gets `connection_required`, `reauth_required`, and `scope_required`, each with the
+  integration of the tool that failed.
+- `connectNudgeFromDispatch` reads `fix` from a `failed` result here, not in PR 3. The stored
+  tool call and the synced schema carry `nonExecution`, so a reload keeps the card of a call
+  that ran.
+- Not built: the `_tag` on the other classes, the 401, 403, and 429 maps, and the tool-body
+  throw hint. Add a union member when a native tool produces that failure.
 
 **PR 5 — the HTTP bridge (optional).** The error-handler maps `AppError` to `ApiError`
 through `fix.kind`. Fold the route messages that repeat three or more times
