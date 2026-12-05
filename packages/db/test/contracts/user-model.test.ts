@@ -27,12 +27,10 @@ import {
   observationSourceSchema,
   observationSubjectSchema,
   isFactKey,
-  isUserFactKey,
   PROJECTION_RUN_STATUS,
   projectionCursorValueSchema,
   projectionRunStatusSchema,
   projectionSourceHighWatermarkSchema,
-  STANDING_INSTRUCTION_KEY,
 } from "@alfred/contracts";
 import { computeStableEntityId, makeEntityNodeInsert } from "@alfred/db/helpers";
 
@@ -290,15 +288,7 @@ describe("user_facts key gates", () => {
   test("isFactKey covers only the durable fact ontology, not the standing-instruction key", () => {
     assert.equal(isFactKey("employer"), true);
     assert.equal(isFactKey("timezone"), true);
-    assert.equal(isFactKey(STANDING_INSTRUCTION_KEY), false);
     assert.equal(isFactKey("zoom_meeting_passcode"), false);
-  });
-
-  test("isUserFactKey is the column gate: ontology PLUS the standing-instruction key", () => {
-    assert.equal(isUserFactKey("employer"), true);
-    // A standing instruction is a legal user_facts.key, so the column gate must accept it.
-    assert.equal(isUserFactKey(STANDING_INSTRUCTION_KEY), true);
-    assert.equal(isUserFactKey("zoom_meeting_passcode"), false);
   });
 });
 

@@ -1,6 +1,6 @@
 /**
  * The v1 `rememberSenderSuppression` writer, unpublished (its last production consumer
- * was the backfill script, now archived), plus the `user_facts` row primitives that the
+ * was the backfill script, now archived), plus the `instructions` row primitives that the
  * v2 capture in `./standing-instructions` shares with it. The writer and its v1 helpers
  * leave with plan PR 5; the primitives stay.
  */
@@ -16,6 +16,7 @@ import {
   standingInstructionTargetKey,
   standingInstructionValueSchema,
   type MemorySource,
+  claimProvenanceSchema,
   type UserClaimProvenance,
   type ObservationSource,
   type StandingInstructionDroppedInput,
@@ -24,7 +25,6 @@ import {
   type StandingInstructionTarget,
   type StandingInstructionValue,
   type StandingInstructionValueV2,
-  STANDING_INSTRUCTION_KEY,
   STANDING_INSTRUCTION_SCHEMA_VERSION,
   SUPPRESSION_EFFECTS,
   memorySourceSchema,
@@ -33,11 +33,10 @@ import {
 import { db, type DbTransaction } from "@alfred/db";
 import { sha256Canonical } from "@alfred/db/hash";
 import type { DbRunner } from "@alfred/db/helpers";
-import { userFacts } from "@alfred/db/schemas";
+import { instructions, type Instruction } from "@alfred/db/schemas";
 import { and, desc, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { emitReplicachePokes } from "@alfred/assistant/triggers";
-import { claimColumns } from "./facts";
 import { insertObservation } from "./observations";
 
 /** A stored v1 row, for the v1 writer and `edit_instruction`. Both leave with plan PR 5. */
@@ -45,6 +44,18 @@ interface ActiveStandingInstructionV1 {
   factId: string;
   value: StandingInstructionValue;
   validFrom: Date;
+}
+
+/**
+ * The evidence and the producer of an Instruction write. Only the user makes an Instruction, so the
+ * provenance is the user's own and the parse requires a link that only the user gives (ADR-0123).
+ */
+export function instructionColumns(
+  provenance: UserClaimProvenance,
+): Pick<Instruction, "evidence" | "producer"> {
+  const parsed = claimProvenanceSchema.parse(provenance);
+
+  return { evidence: parsed.evidence, producer: parsed.producer };
 }
 
 /** A prompt-budget cap, not a correctness one. `overlapCount` and `relatedCount` keep the true total. */
@@ -58,11 +69,10 @@ export function activeStandingInstructionsWhere(userId: string, at?: CaptureCloc
   const clock = at === undefined ? sql`now()` : sql`${at}::timestamptz`;
 
   return and(
-    eq(userFacts.userId, userId),
-    eq(userFacts.key, STANDING_INSTRUCTION_KEY),
-    eq(userFacts.status, "confirmed"),
-    or(isNull(userFacts.validFrom), lte(userFacts.validFrom, clock)),
-    or(isNull(userFacts.validUntil), gt(userFacts.validUntil, clock)),
+    eq(instructions.userId, userId),
+    eq(instructions.status, "confirmed"),
+    or(isNull(instructions.validFrom), lte(instructions.validFrom, clock)),
+    or(isNull(instructions.validUntil), gt(instructions.validUntil, clock)),
   );
 }
 
@@ -71,7 +81,9 @@ export function activeStandingInstructionsWhere(userId: string, at?: CaptureCloc
  * capture; a row with no start (ADR-0123 lets it be null) falls back to its write time.
  */
 export const instructionSaidAt =
-  sql<Date>`coalesce(${userFacts.validFrom}, ${userFacts.createdAt})`.mapWith(userFacts.createdAt);
+  sql<Date>`coalesce(${instructions.validFrom}, ${instructions.createdAt})`.mapWith(
+    instructions.createdAt,
+  );
 
 export function selectActiveStandingInstructionFacts(
   userId: string,
@@ -79,8 +91,8 @@ export function selectActiveStandingInstructionFacts(
   at?: CaptureClock,
 ) {
   return runner
-    .select({ id: userFacts.id, value: userFacts.value, validFrom: instructionSaidAt })
-    .from(userFacts)
+    .select({ id: instructions.id, value: instructions.value, validFrom: instructionSaidAt })
+    .from(instructions)
     .where(activeStandingInstructionsWhere(userId, at))
     .orderBy(desc(instructionSaidAt));
 }
@@ -407,8 +419,8 @@ export async function rememberSenderSuppression(
 
     // Re-check inside the lock: the outer read raced with other inserters.
     const rivals = await tx
-      .select({ id: userFacts.id, value: userFacts.value, validFrom: instructionSaidAt })
-      .from(userFacts)
+      .select({ id: instructions.id, value: instructions.value, validFrom: instructionSaidAt })
+      .from(instructions)
       .where(activeStandingInstructionsWhere(parsed.userId))
       .orderBy(desc(instructionSaidAt));
 
@@ -427,18 +439,17 @@ export async function rememberSenderSuppression(
       return { id: rival.factId, instruction: rival.value, duplicate: true as const, overlaps };
 
     const [inserted] = await tx
-      .insert(userFacts)
+      .insert(instructions)
       .values({
         userId: parsed.userId,
-        key: STANDING_INSTRUCTION_KEY,
         value: instruction,
-        confidence: 1,
+
         status: "confirmed",
-        ...claimColumns(args.provenance),
+        ...instructionColumns(args.provenance),
         validFrom: new Date(),
         validUntil: null,
       })
-      .returning({ id: userFacts.id });
+      .returning({ id: instructions.id });
 
     if (!inserted) return null;
 

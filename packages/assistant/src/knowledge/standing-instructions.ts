@@ -4,7 +4,6 @@ import {
   domainSchema,
   normalizeEmailAddress,
   renderStandingInstructionDirective,
-  STANDING_INSTRUCTION_KEY,
   standingInstructionTargetKey,
   standingInstructionScopeRelation,
   standingInstructionScopesIntersect,
@@ -25,21 +24,21 @@ import {
   type StandingInstructionValue,
 } from "@alfred/contracts";
 import { db, type DbTransaction } from "@alfred/db";
-import { createId, type DbRunner } from "@alfred/db/helpers";
-import { rejectedInferences, userFacts } from "@alfred/db/schemas";
+import { createId, runAtomic, type DbRunner } from "@alfred/db/helpers";
+import { instructions } from "@alfred/db/schemas";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { emitReplicachePokes } from "@alfred/assistant/triggers";
 import {
   appendStandingInstructionObservation,
   activeStandingInstructionsWhere,
+  instructionColumns,
   normalizeOptionalLabel,
   selectActiveStandingInstructionFacts,
   STANDING_INSTRUCTION_OVERLAP_LIMIT,
   type CaptureClock,
 } from "./sender-suppression";
 import { instructionKeyOf } from "./instructions-in-words";
-import { claimColumns } from "./facts";
 import { valueSignature } from "./signature";
 
 export const STANDING_INSTRUCTION_LIST_LIMIT = 100;
@@ -275,16 +274,15 @@ async function readCaptureState(
   if (missing.length === 0) return { active, retired: new Set() };
 
   // A v1 row's id is its fact id. A v2 row keeps its id in the value across revisions.
-  const instructionIdColumn = sql<string | null>`${userFacts.value}->>'instructionId'`;
+  const instructionIdColumn = sql<string | null>`${instructions.value}->>'instructionId'`;
 
   const rows = await runner
-    .select({ factId: userFacts.id, instructionId: instructionIdColumn })
-    .from(userFacts)
+    .select({ factId: instructions.id, instructionId: instructionIdColumn })
+    .from(instructions)
     .where(
       and(
-        eq(userFacts.userId, userId),
-        eq(userFacts.key, STANDING_INSTRUCTION_KEY),
-        or(inArray(userFacts.id, missing), inArray(instructionIdColumn, missing)),
+        eq(instructions.userId, userId),
+        or(inArray(instructions.id, missing), inArray(instructionIdColumn, missing)),
       ),
     );
 
@@ -533,22 +531,22 @@ export async function saveStandingInstruction(args: {
 
       if (closing.length > 0) {
         const closed = await tx
-          .update(userFacts)
+          .update(instructions)
           .set({
             status: "edited",
             validUntil: sql`${at}::timestamptz`,
-            rowVersion: sql`${userFacts.rowVersion} + 1`,
+            rowVersion: sql`${instructions.rowVersion} + 1`,
           })
           .where(
             and(
               inArray(
-                userFacts.id,
+                instructions.id,
                 closing.map((row) => row.factId),
               ),
               activeStandingInstructionsWhere(args.userId, at),
             ),
           )
-          .returning({ id: userFacts.id });
+          .returning({ id: instructions.id });
 
         // The v1 writer and a v1 edit from an older deploy do not take the capture lock. Roll back.
         const closedIds = new Set(closed.map((row) => row.id));
@@ -565,19 +563,18 @@ export async function saveStandingInstruction(args: {
         instruction = stored.row.value;
       } else {
         const [inserted] = await tx
-          .insert(userFacts)
+          .insert(instructions)
           .values({
             userId: args.userId,
-            key: STANDING_INSTRUCTION_KEY,
             value: stored.value,
-            confidence: 1,
+
             status: "confirmed",
-            ...claimColumns(args.provenance),
+            ...instructionColumns(args.provenance),
             validFrom: sql`${at}::timestamptz`,
             validUntil: null,
             supersedesId: previous?.factId ?? null,
           })
-          .returning({ id: userFacts.id });
+          .returning({ id: instructions.id });
 
         if (!inserted) throw new Error("[memory.standing-instructions] insert returned no row");
 
@@ -963,15 +960,19 @@ async function lockStandingInstructionRows(
 
 /**
  * Retire the named instruction and every active row with the same words, so neither triage nor
- * the briefing reads those words again. Each retired row gets a rejection and an observation.
+ * the briefing reads those words again. Each retired row gets an observation.
+ *
+ * `exec` is the caller's transaction, as a sync push holds one; the caller then sends the poke
+ * after its commit. `"own"` opens a transaction here and pokes after it.
  */
 export async function forgetStandingInstruction(args: {
   userId: string;
   factId: string;
   reason?: string | null | undefined;
   source?: MemorySource | undefined;
+  exec: DbTransaction | "own";
 }): Promise<ForgetStandingInstructionResult> {
-  const forgotten = await db().transaction(async (tx) => {
+  const forgotten = await runAtomic(args.exec === "own" ? db() : args.exec, async (tx) => {
     // Wait for a capture that reads these rows as a revision or exception target.
     const at = await lockStandingInstructionCapture(tx, args.userId);
     const rows = await readManagedStandingInstructions(tx, args.userId, at);
@@ -990,41 +991,27 @@ export async function forgetStandingInstruction(args: {
     // The `status = 'confirmed'` guard is the concurrency control: a row that another writer
     // closed since the read is not returned, and so it is not reported as retired.
     const retired = await tx
-      .update(userFacts)
+      .update(instructions)
       .set({
         status: "rejected",
         validUntil: sql`${at}::timestamptz`,
-        rowVersion: sql`${userFacts.rowVersion} + 1`,
+        rowVersion: sql`${instructions.rowVersion} + 1`,
       })
       .where(
         and(
           inArray(
-            userFacts.id,
+            instructions.id,
             group.map((row) => row.factId),
           ),
           activeStandingInstructionsWhere(args.userId, at),
         ),
       )
-      .returning({ id: userFacts.id });
+      .returning({ id: instructions.id });
 
     const retiredIds = new Set(retired.map((row) => row.id));
     const retiredRows = group.filter((row) => retiredIds.has(row.factId));
 
     if (retiredRows.length === 0) return null;
-
-    // The rejection signature keys on the stored value.
-    await tx
-      .insert(rejectedInferences)
-      .values(
-        retiredRows.map((row) => ({
-          userId: args.userId,
-          key: STANDING_INSTRUCTION_KEY,
-          valueSignature: valueSignature(row.stored),
-          proposedFactId: row.factId,
-          reason: args.reason ?? null,
-        })),
-      )
-      .onConflictDoNothing();
 
     for (const row of retiredRows) {
       await appendStandingInstructionObservation(
@@ -1048,7 +1035,7 @@ export async function forgetStandingInstruction(args: {
 
   if (!forgotten) return { ok: false, status: "not_found" };
 
-  emitReplicachePokes([args.userId]);
+  if (args.exec === "own") emitReplicachePokes([args.userId]);
 
   return { ok: true, status: "forgotten", factId: args.factId, ...forgotten };
 }
@@ -1213,33 +1200,32 @@ async function supersedeStandingInstruction(
   },
 ): Promise<string | null> {
   const [closed] = await tx
-    .update(userFacts)
+    .update(instructions)
     .set({
       status: "edited",
       validUntil: sql`${args.at}::timestamptz`,
-      rowVersion: sql`${userFacts.rowVersion} + 1`,
+      rowVersion: sql`${instructions.rowVersion} + 1`,
     })
     .where(
-      and(eq(userFacts.id, args.factId), activeStandingInstructionsWhere(args.userId, args.at)),
+      and(eq(instructions.id, args.factId), activeStandingInstructionsWhere(args.userId, args.at)),
     )
-    .returning({ id: userFacts.id });
+    .returning({ id: instructions.id });
 
   if (!closed) return null;
 
   const [inserted] = await tx
-    .insert(userFacts)
+    .insert(instructions)
     .values({
       userId: args.userId,
-      key: STANDING_INSTRUCTION_KEY,
       value: args.nextValue,
-      confidence: 1,
+
       status: "confirmed",
-      ...claimColumns(args.provenance),
+      ...instructionColumns(args.provenance),
       validFrom: sql`${args.at}::timestamptz`,
       validUntil: null,
       supersedesId: args.factId,
     })
-    .returning({ id: userFacts.id });
+    .returning({ id: instructions.id });
 
   if (!inserted) throw new Error("[memory.standing-instructions] edit insert returned no row");
 

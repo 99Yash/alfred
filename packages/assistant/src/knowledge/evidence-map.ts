@@ -31,6 +31,7 @@ import {
   memoryChunks,
   observations,
   senderPriors,
+  instructions,
   userFacts,
 } from "@alfred/db/schemas";
 import { getTableName, type Table } from "drizzle-orm";
@@ -155,6 +156,17 @@ const EVIDENCE_MAP = defineEvidenceMap([
       adr: "ADR-0123",
       change:
         "each row is a claim that cites its evidence, author, and producer; name links are not built yet",
+    },
+  },
+  {
+    store: "Instructions",
+    tables: [instructions],
+    reach: "from the first standing instruction, 2026-09-08",
+    gaps: "only sender rules have effects that code enforces; other words reach a run only as text",
+    answers: ["said"],
+    lineage: {
+      adr: "ADR-0137",
+      change: "standing instructions left `user_facts` for their own table (decision 4)",
     },
   },
   {

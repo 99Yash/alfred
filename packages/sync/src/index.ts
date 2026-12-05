@@ -18,6 +18,7 @@ export {
   type SyncedSkillRun,
   type SyncedActionStaging,
   type SyncedFact,
+  type SyncedInstruction,
   type SyncedBriefing,
   type SyncedTodo,
   type SyncedChatThread,
@@ -103,4 +104,6 @@ export {
   triageTagOverrideArgsSchema,
   type TriageTagOverrideArgs,
   triageTagOverrideClient,
+  instructionForgetArgsSchema,
+  type InstructionForgetArgs,
 } from "./mutators/index";

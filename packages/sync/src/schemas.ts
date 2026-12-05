@@ -241,6 +241,21 @@ export const syncedFactSchema = z.object({
 export type SyncedFact = z.infer<typeof syncedFactSchema>;
 
 /**
+ * An Instruction in force (ADR-0137 decision 4), as the memory page shows it: the user's own words
+ * and when the user said them. The stored value stays on the server.
+ */
+export const syncedInstructionSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  /** The user's words, verbatim. */
+  phrasing: z.string(),
+  saidAt: isoDateTimeStringSchema,
+  rowVersion: z.number(),
+});
+
+export type SyncedInstruction = z.infer<typeof syncedInstructionSchema>;
+
+/**
  * The gather as the web reads it. The web does not render `provenance` or `official_warnings`, and their
  * closed enums and bounds must not drop the whole briefing row: a stale tab or a rolled-back server
  * can meet a member that its build does not know. So an unreadable field reads as absent. The

@@ -1,8 +1,8 @@
 /**
  * Standing instructions: durable directives the user states in plain words
- * ("stop emailing me about Ben Book"). Stored as a `user_facts` row with
- * `key="standing_instruction"` (ADR-0056, 0057, 0058). Targets are a union on
- * `kind`: a sender address or a sender domain.
+ * ("stop emailing me about Ben Book"). Stored as an `instructions` row (ADR-0137
+ * decision 4; before it, a `user_facts` row with `key="standing_instruction"`, ADR-0056,
+ * 0057, 0058). Targets are a union on `kind`: a sender address or a sender domain.
  */
 
 import { z } from "zod";
@@ -14,8 +14,6 @@ import {
   triageTodoSuggestionSchema,
 } from "./triage";
 import { assertNever } from "./errors";
-
-export const STANDING_INSTRUCTION_KEY = "standing_instruction";
 
 /** Bump on an incompatible `value` change. Writers stamp the current version. */
 export const STANDING_INSTRUCTION_SCHEMA_VERSION = 1 as const;

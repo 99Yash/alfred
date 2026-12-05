@@ -11,7 +11,6 @@ import { HOSTNAME } from "./hostname";
 import { sourceIdentitySchema } from "./source-identity";
 import { classifyConnectedAccount, domainClassSchema } from "./identity-affiliation";
 import { pluckField, typedKeys } from "./records";
-import { STANDING_INSTRUCTION_KEY } from "./standing-instructions";
 import { assertNever } from "./errors";
 import { OBJECT_KEY_MATCHES, OBJECT_STATE_PROVIDERS } from "./object-state-vocabulary";
 import { triageCategorySchema } from "./triage";
@@ -1147,7 +1146,7 @@ export interface FactTypeDef {
 /**
  * The one registry of durable fact types (D8). Transient content such as passcodes is not a fact.
  * Keys are concepts: `employer`, never `current_company`. `status` and validity windows carry currentness.
- * Gate `user_facts.key` writes with `isUserFactKey`, which also admits `standing_instruction`.
+ * Gate `user_facts.key` writes with `isFactKey`. A standing instruction lives in `instructions`.
  */
 export const FACT_ONTOLOGY = {
   // identity
@@ -1265,14 +1264,4 @@ export function canonicalizeFactKey(rawKey: string): CanonicalizeFactKeyResult {
   }
 
   return { ok: false, reason: "unknown_key" };
-}
-
-/**
- * Every legal `user_facts.key`: the ontology plus `standing_instruction` (ADR-0058).
- * Gate column writes with this; classify fact types with `isFactKey`.
- */
-export type UserFactKey = FactKey | typeof STANDING_INSTRUCTION_KEY;
-
-export function isUserFactKey(key: string): key is UserFactKey {
-  return isFactKey(key) || key === STANDING_INSTRUCTION_KEY;
 }

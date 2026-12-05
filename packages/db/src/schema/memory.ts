@@ -110,6 +110,8 @@ export const userFacts = pgTable(
       "user_facts_producer_shape",
       sql`jsonb_typeof(${t.producer}) = 'object' AND ${t.producer} ? 'pipeline'`,
     ),
+    // A standing instruction lives in `instructions` (ADR-0137 decision 4), never here.
+    check("user_facts_no_standing_instruction", sql`${t.key} <> 'standing_instruction'`),
   ],
 );
 
@@ -120,12 +122,70 @@ export const userFactInsertSchema = createInsertSchema(userFacts, {
 });
 
 // ---------------------------------------------------------------------------
+// instructions
+// ---------------------------------------------------------------------------
+
+export const INSTRUCTION_STATUSES = ["confirmed", "edited", "rejected"] as const;
+
+export type InstructionStatus = (typeof INSTRUCTION_STATUSES)[number];
+
+/**
+ * An Instruction (ADR-0137 decision 4, docs/theory/memory.md §5.3): a rule from the user to
+ * Alfred, in the user's words. Only the user makes one, so a row has no author and no confidence.
+ * `value` is the stored standing-instruction value (`@alfred/contracts` standing-instructions,
+ * v1 or v2). The rows moved from `user_facts` with their ids (migration 0190).
+ *
+ * Status: `confirmed` is in force while `valid_until` is null or in the future; an edit or a
+ * revision marks the old row `edited`; a forget marks it `rejected`.
+ */
+export const instructions = pgTable(
+  "instructions",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => createId("instr")),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    value: jsonb("value").notNull(),
+    status: text("status").$type<InstructionStatus>().notNull(),
+    /** The user's act that made the row: a chat turn, an approved card, or a memory-page edit. */
+    evidence: jsonb("evidence").$type<ClaimEvidence[]>().notNull(),
+    /** The pipeline, the run, the deployed commit, and the model that wrote the row. */
+    producer: jsonb("producer").$type<ClaimProducer>().notNull(),
+    /** When the user said it. Null only on a row whose start was not recorded. */
+    validFrom: timestamp("valid_from", { withTimezone: true }),
+    validUntil: timestamp("valid_until", { withTimezone: true }),
+    /** The row this one replaces. */
+    supersedesId: text("supersedes_id"),
+    rowVersion: integer("row_version").notNull().default(0),
+    ...lifecycle_dates,
+  },
+  (t) => [
+    index("instructions_user_status_idx").on(t.userId, t.status),
+    index("instructions_supersedes_idx").on(t.supersedesId),
+    check("instructions_status_valid", sql`${t.status} IN (${inList(INSTRUCTION_STATUSES)})`),
+    // An Instruction in force cites what only the user gives.
+    check(
+      "instructions_cites_user",
+      sql`jsonb_typeof(${t.evidence}) = 'array' AND (${t.status} <> 'confirmed' OR ${t.evidence} @> '[{"kind":"chat_message"}]'::jsonb OR ${t.evidence} @> '[{"kind":"user_edit"}]'::jsonb OR ${t.evidence} @> '[{"kind":"tool_approval"}]'::jsonb)`,
+    ),
+    check(
+      "instructions_producer_shape",
+      sql`jsonb_typeof(${t.producer}) = 'object' AND ${t.producer} ? 'pipeline'`,
+    ),
+  ],
+);
+
+export type Instruction = typeof instructions.$inferSelect;
+
+// ---------------------------------------------------------------------------
 // standing_instruction_set_revisions
 // ---------------------------------------------------------------------------
 
 /**
- * One row per user (ADR-0113). A trigger on `user_facts` (migration 0154) raises `revision` at
- * each standing-instruction write, edit, status change, or deletion, in the same transaction.
+ * One row per user (ADR-0113). A trigger on `instructions` (migration 0190) raises `revision` at
+ * each instruction write, edit, status change, or deletion, in the same transaction.
  * Code never writes `revision`. A stored match records the revision it read, so a reader can tell that
  * the set changed since. No row reads as revision 0.
  */

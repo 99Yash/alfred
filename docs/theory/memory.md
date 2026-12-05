@@ -259,7 +259,7 @@ A statement that the user said is the authority for its own time, not forever. "
 An **Instruction** is a rule from the user to Alfred, about what to do or not do.
 
 - The user is the authority. Alfred never infers an Instruction, never rewrites it, and never asks for a confirmation of it.
-- It lives in its own table, `instructions` (not built). The revision counter of ADR-0113 moves with it.
+- It lives in its own table, `instructions` (built 2026-12-05, migration 0190). The revision counter of ADR-0113 moved with it.
 - It can have effects that code enforces, as the standing instructions have now (ADR-0106, ADR-0121).
 - "Keep my replies short" is an Instruction. "Yash seems to prefer short replies", which Alfred concludes from edits, is a statement in the user Note.
 - The write path stays as now. Chat saves an Instruction with no card only when code finds its words in a user turn of the thread. Otherwise the user approves a card (ADR-0130 amendment, 2026-11-23).
@@ -443,7 +443,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 | Part | Theory | Code | The gap today |
 | --- | --- | --- | --- |
 | Notes: subjects, header, cited statements, versions | Settled | Not built | `user_facts` holds claim rows with `author`, `evidence`, and `producer` (migration 0184). No Note store exists. A demo `notes` table exists and holds nothing. |
-| Instructions in their own table | Settled | Not built | Standing instructions are `user_facts` rows with `key="standing_instruction"`. `read_user_context` returns them mixed with claims, and the "forget" path of the memory page does not call `forgetStandingInstruction`. |
+| Instructions in their own table | Settled | Built (2026-12-05) | The rows moved with their ids, and a CHECK keeps them out of `user_facts`. Every reader goes through `knowledge/standing-instructions.ts` and `knowledge/instructions-in-words.ts`. The memory page lists them in the user's words, and its forget calls `forgetStandingInstruction`. Edit stays in chat. |
 | The evidence rule for a chat thread | Settled | Not built | The ADR-0130 amendment check finds an Instruction's words in a user turn. No check reads a thread for a statement. |
 | The thread worker | Settled | Not built | The old chat extractor runs when its flag is on, and it discards its output (`chat/chat-memory-capture.ts`). The flag is off in prod. |
 | The nightly pass | Settled (GPT-6.2 Sol at `high`) | Not built | Code Mode (ADR-0124) is built. The pass is not built (#535). A probe reached Sol through the gateway on 2026-12-03. |
@@ -472,7 +472,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 **An asked transaction proves the loop first** (owner, 2026-11-30). The first slice of the writers is one matter that the user asked Alfred to watch: a refund or an order. Later evidence joins it. A passed date or silence does not close it. Positive credit or delivery evidence closes it. A retry and a concurrent capture make one matter. A user stop fences a late run. The A56 trail is its security fixture. Item-opened matters, wide link search, and remarks come after this slice works.
 
 1. This page and ADR-0137.
-2. The `instructions` table. Move the standing instructions, and give every reader one door to them.
+2. The `instructions` table. Move the standing instructions, and give every reader one door to them. Built on 2026-12-05.
 3. The `notes` table, after the demo table and the `/notes` page go. Seed the first Notes from the rows that the user said or confirmed.
 4. The readers: the user Note in the cached prompt, the ranked list, the name lookup, and Code Mode search over Notes.
 5. The thread worker on Haiku 5.5, with the cited-write eval as its gate.

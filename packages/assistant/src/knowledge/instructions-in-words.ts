@@ -6,7 +6,7 @@ import {
   type StandingInstructionValueV2,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
-import { userFacts } from "@alfred/db/schemas";
+import { instructions } from "@alfred/db/schemas";
 import { desc } from "drizzle-orm";
 import { userIdentity } from "@alfred/assistant/settings";
 import { inZone } from "@alfred/assistant/time";
@@ -155,12 +155,12 @@ export function instructionsInWordsOf(
 async function readInstructionRows(userId: string): Promise<InstructionRow[]> {
   const facts = await db()
     .select({
-      id: userFacts.id,
-      value: userFacts.value,
+      id: instructions.id,
+      value: instructions.value,
       validFrom: instructionSaidAt,
-      producer: userFacts.producer,
+      producer: instructions.producer,
     })
-    .from(userFacts)
+    .from(instructions)
     .where(activeStandingInstructionsWhere(userId))
     .orderBy(desc(instructionSaidAt));
 

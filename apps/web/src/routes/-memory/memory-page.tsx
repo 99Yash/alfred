@@ -4,6 +4,7 @@ import { Brain, Sparkles } from "lucide-react";
 import { useMemo } from "react";
 import { AppCard } from "~/components/ui/v2";
 import { CachedSyncNotice } from "~/components/cached-sync-notice";
+import { InstructionsSection } from "./instructions-section";
 import { ProposedFactCard } from "./proposed-fact-card";
 import { SectionHeading } from "./section-heading";
 import { useMemoryFacts } from "./use-memory-facts";
@@ -56,6 +57,7 @@ export function MemoryPage() {
         ) : (
           <div className="mx-auto mt-12 w-full max-w-3xl space-y-12">
             {error ? <CachedSyncNotice subject="memory" error={error} retry={retry} /> : null}
+            <InstructionsSection />
             <section className="space-y-3">
               <SectionHeading
                 title="Proposed"

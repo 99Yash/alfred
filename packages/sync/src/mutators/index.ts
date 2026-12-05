@@ -57,6 +57,7 @@ import {
   chatThreadSetPinnedClient,
 } from "./chat";
 import { triageTagOverrideArgsSchema, triageTagOverrideClient } from "./triage-tags";
+import { instructionForgetArgsSchema, instructionForgetClient } from "./instructions";
 
 export { noteCreateArgsSchema, type NoteCreateArgs } from "./notes";
 
@@ -146,6 +147,12 @@ export {
   triageTagOverrideClient,
 } from "./triage-tags";
 
+export {
+  instructionForgetArgsSchema,
+  type InstructionForgetArgs,
+  instructionForgetClient,
+} from "./instructions";
+
 /** Client mutators by Replicache name. The server map uses the same names. */
 export const clientMutators = {
   noteCreate: noteCreateClient,
@@ -176,6 +183,7 @@ export const clientMutators = {
   chatThreadSetApprovalMode: chatThreadSetApprovalModeClient,
   chatThreadDelete: chatThreadDeleteClient,
   triageTagOverride: triageTagOverrideClient,
+  instructionForget: instructionForgetClient,
 };
 
 export type ClientMutators = typeof clientMutators;
@@ -212,6 +220,7 @@ export const mutatorArgsSchemas = {
   chatThreadSetApprovalMode: chatThreadSetApprovalModeArgsSchema,
   chatThreadDelete: chatThreadDeleteArgsSchema,
   triageTagOverride: triageTagOverrideArgsSchema,
+  instructionForget: instructionForgetArgsSchema,
 } satisfies {
   [N in MutatorName]: ZodType<Parameters<ClientMutators[N]>[1]>;
 };
