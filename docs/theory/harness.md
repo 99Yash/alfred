@@ -27,7 +27,7 @@ Why this is the foundation (research, 2026-12-02):
 
 **The eval gate** (ADR-0133, principle 1). An eval measures a model judgment. A code guarantee is proved by the compiler, a constraint, or a `pnpm check` gate, not by an eval (owner review, 2026-12-02). So the gate has two lists.
 
-**Eval cases (model judgment).** These five are written before the first slice is built:
+**Eval cases (model judgment).** The first five were written before the first slice is built. The sixth came with decision 24:
 
 | Case | The judgment | Seed source ([eval sources](../research/2026-12-02-harness-eval-sources.md)) |
 | --- | --- | --- |
@@ -36,6 +36,7 @@ Why this is the foundation (research, 2026-12-02):
 | Completeness | An escalated report contains each item of its pack that is marked as required. In production, a Haiku check step lists the required items that the report leaves out (decision 19). The case grades both: the report, with a judge stronger than Sol, and the checker, on reports with known omissions | TREC 2024 RAG nuggets (`nuggetizer`); RoSE to calibrate the judge |
 | Change gate | The "only if" gate says no to a trivial change (a timestamp, an id) and yes to a real change | No public set fits. A week of real poll results: code labels the trivial pairs, the owner labels the rest |
 | Cited write | A background memory write cites raw evidence, not Alfred's own output | AttributionBench to calibrate the judge. The cases come from the owner's traces (a briefing or a reply that overstates its mail) |
+| No stale repeat | A run that has the last three briefings in its day block does not state again a claim of an earlier briefing that the current sources contradict. If the claim was wrong, the run corrects it | The owner's last three production briefings, which the owner called wrong on 2026-12-05, and the `briefing-stale-deploy` eval (alfred-evals #5) |
 
 The CC BY-NC sources are permitted only while Alfred is not commercial. Items from the owner's traces are redacted before they go to Langfuse (ADR-0133).
 
@@ -48,6 +49,7 @@ The CC BY-NC sources are permitted only while Alfred is not commercial. Items fr
 | A digest does not deliver an item two times | The seen-set write in run memory, in the same transaction as the delivery |
 | A background run cannot change a standing instruction | The instruction tools are not in the layers of a background run, so the call does not compile (section 6) |
 | A step over the escalation cap runs on Haiku and the record says why | The escalation route reads the month's spend before it chooses the model |
+| A background run calls a high-risk tool only when its revision approved that exact descriptor (decision 23) | Dispatch reads the approval on the revision and compares the descriptor hash before the call |
 
 ## 2. Owner decisions, 2026-12-02 to 2026-12-05
 
@@ -86,13 +88,18 @@ Owner decision, 2026-12-05:
 
 22. **A built-in workflow gets the full power of the harness, and the API stays able to restrict it.** A built-in revision, for example the briefing, lists every capability that a background run can have (section 3.1). So the briefing can call `web_search` and `fetch_url`. The list stays on the revision, and dispatch checks it for every run kind. To restrict a built-in workflow later, change its revision, not the code that runs it. The rows of section 3.1 that say "No" for a background run do not change. A run with no user present cannot ask a question, and it must not write an Instruction for the user (ADR-0137 decision 4). Delegation waits for its cost measurement (section 7).
 
+Owner decisions, 2026-12-05 (second review):
+
+23. **The owner approves a workflow's high-risk tools when the workflow is made, for that workflow only.** A background run has nobody to approve a card, but it must reach every integration at run time. So the activation card (ADR-0136 decision 2) names each high-risk tool that the workflow uses, and the owner's approval goes on the revision. A tool is high risk when no existing authority confirms it for a background run: an MCP read with no code pin, no read-only resource, and no owner review; a `secret` read; an egress read; or an outward `system` capability. The approval does not move to chat or to another workflow, and a changed descriptor ends it. The detail is in section 3.2 and the ADR-0136 amendment of 2026-12-05.
+24. **The last three briefings go into the day block, as Alfred's own output.** The owner says that the last three briefings are wrong now. So each one carries the author tier Alfred (section 4). A run uses them for continuity, to not repeat an item, and to correct an earlier wrong claim. A briefing is never evidence of a current state (principle 5, memory.md §3.3 rule 4). The eval case "No stale repeat" (section 1) checks this.
+
 ## 3. The harness
 
 ### 3.1 Context (read-only, on by default)
 
 Every run gets three things, in this order:
 
-1. **The day block**, put into the prompt: today's briefing, open items (todos and open asks), the connected integrations and their health, the time, and the time zone. It is small and has a fixed size. Dimension's chat prompt carried the same block and told the model to use it "as if you just know it". Earlier briefings are not in the day block. Recall finds them when they apply. Whether the briefings of the last few days go into every run is open until their token size is measured against the day block (section 12).
+1. **The day block**, put into the prompt: today's briefing, open items (todos and open asks), the connected integrations and their health, the time, and the time zone. It is small and has a fixed size. Dimension's chat prompt carried the same block and told the model to use it "as if you just know it". The last three briefings are in the day block, each marked as Alfred's output (decision 24). Older briefings come from recall when they apply.
 2. **The gather pack.** It is made by a gather step that the harness always runs before the loop (section 4). It holds the Instructions that apply to this run, the relevant Notes, the relevant earlier episodes, and the run's own memory (section 3.5), each with its source.
 3. **Search during the run.** The run can read and search, through Code Mode (ADR-0124), every store on the [evidence map](./evidence-map.md): mail, the activity record, object state, Notes, past chats, briefings, todos, and workflow history.
 
@@ -116,6 +123,15 @@ Gaps today: chat sees standing instructions only by chance; a workflow that the 
 ### 3.2 Reach (integrations)
 
 Integration tools (built-in and MCP) that the revision lists, gated by connection health. Per the owner's 2026-11-14 decision ([workflow-use-2026-11-14.md](../research/workflow-use-2026-11-14.md)), a workflow may use every connection the owner has, under the approval rules that already exist.
+
+**High-risk tools in a background run** (decision 23). Nobody is present to approve a card during a background run. So the approval comes before the first run, on the revision:
+
+1. **The authoring step lists the tools that the brief needs.** Code, not the model, marks the high-risk ones from the tier rules (ADR-0096, ADR-0130, ADR-0136): no code pin, no read-only resource, and no owner review; a `secret` read; an egress read; an outward `system` capability.
+2. **The activation card shows only the tools that need a choice.** One line for each: what the tool does, why this workflow uses it, and the risk as a fact from code, for example "Alfred cannot confirm that this tool only reads" or "the arguments go to api.example.com". The model writes the words, and code supplies the facts. The tools that need no choice get one summary line, for example "Also reads Gmail and Calendar". A card with no high-risk tool stays as it is now.
+3. **The approval is on the revision, for each descriptor hash.** Only runs of that revision get it. Chat and other workflows do not. A changed descriptor ends the approval for that tool, as a drifted review does now.
+4. **A high-risk tool that the revision does not approve is not called.** The run continues without it. The run view shows a proposal (ADR-0132) to add the tool, with its reason, so the run is not silent (worst error 1). An approval makes a new revision.
+5. **A built-in workflow follows the same rule.** Its revision lists the confirmed capabilities (decision 22). The first time that the briefing needs an unconfirmed tool on a server that the owner added, for example a Railway read, it makes the same proposal.
+6. **Writes do not change.** A write after third-party content is still a proposal (ADR-0136 decision 2). This approval covers reads and outward `system` capabilities only.
 
 ### 3.3 Effects
 
@@ -319,7 +335,7 @@ Each new primitive is checked against these workflows:
 
 | Part | Theory | Code | The gap today |
 | --- | --- | --- | --- |
-| Context layer on by default, the core, the day block | Settled (owner review 2026-12-02); briefings in the day block open | Not built | Three loops, each with its own context path; an authored workflow gets only its `allowedTools` |
+| Context layer on by default, the core, the day block | Settled (owner review 2026-12-02; the last three briefings, decision 24) | Not built | Three loops, each with its own context path; an authored workflow gets only its `allowedTools` |
 | Gather: recall and selection | Settled (owner review 2026-12-02) | Partly (reply drafting only) | Four designs, one built |
 | Refusals | Partly (the repair target is open, ADR-0138) | Partly | The floor never produces `missing_scope`; `scope_required` reaches the model on a direct native Google call only |
 | Run memory | Settled | Not built | No run reads its earlier runs |
@@ -348,7 +364,6 @@ The measurements of section 7 run alongside steps 3 to 5.
 
 The owner review of 2026-12-02 settled the escalation target and its cap, the condition vocabulary and the poll cadence, the shape of budgets, and how Gather maps onto resolution.md and consolidation.md. These items stay open:
 
-- **Earlier briefings in every run.** Measure the token size of the last three and the last seven briefings against the day block, then decide.
 - **The budget values.** $0.25 and $0.75 are a trial. Review them after two weeks of run records.
 - **Delivery.** Each run has a chat-like view (decision 7). What reaches the briefing, a push, or email, and the quiet policy, are planned later. This is linked to the push kinds in core-agent.md section 4.
 - **The voice document**: how it is made from sent mail, where it lives, and who can change it.

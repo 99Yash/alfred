@@ -3,7 +3,7 @@ status: accepted
 ---
 # ADR-0136 — An effect that outlives the turn or carries data out needs the owner's authority
 
-**Status.** Accepted; not built. Owner decision, 2026-12-01. The owner accepted the agent's recommendation on each of the five `Decide:` issues of the 2026-11-22 security audit: #1888, #1893, #1892, #1885, and #1886. The owner asked for a robust build, not a fast one.
+**Status.** Accepted; not built. Owner decision, 2026-12-01. Amendment 2026-12-05: the owner approves a workflow's high-risk tools on its activation card. The owner accepted the agent's recommendation on each of the five `Decide:` issues of the 2026-11-22 security audit: #1888, #1893, #1892, #1885, and #1886. The owner asked for a robust build, not a fast one.
 
 Amends: [ADR-0017](./ADR-0017-skills-workflows-skills-are-markdown-workflows.md) (who may change a live skill body), [ADR-0040](./ADR-0040-m13-phase-4-brief-only-execution-ping-pong.md) decision 5 (`system.*` is autonomous), [ADR-0069](./ADR-0069-high-risktier-tools-always-confirm-a-hard.md) amendment 2026-10-24 (Full Autonomy), [ADR-0076](./ADR-0076-system-fetch-url-is-an-autonomous-arbitrary-url.md) alternative (c) (a fetch cap), [ADR-0096](./ADR-0096-a-read-only-mcp-surface-downgrades-structurally.md) (built-in read classes), and [ADR-0130](./ADR-0130-chat-reads-ask-only-for-secrets-with-one-size-rule-and-discovery-in-the-sandbox.md) decisions 1, 2, and 3 and amendment (a). Uses: [ADR-0132](./ADR-0132-a-follow-up-is-a-proposal-that-carries-its-action.md) (a proposal carries its action).
 
@@ -76,6 +76,18 @@ Each slice states its worst error and its eval or gate before it builds (princip
 
 - **The value of the fetch cap.** It waits on fetch counts from real research runs.
 - **The theory page for skills.** Decision 1 is the first rule of it. The rest (which skills load in a run, the built-in set, the outside registries) waits on the theory work for the Pro tier.
+
+## Amendment 2026-12-05: the owner approves a workflow's high-risk tools on its activation card
+
+Owner decision, 2026-12-05 ([harness.md](../theory/harness.md) decision 23). A background run must reach every integration at run time. But a read that no authority confirmed asks under `gated`, and a background run has nobody to approve the card. So decision 2 grows:
+
+- **The revision lists the high-risk tools that it uses, with the descriptor hash of each.** A tool is high risk when no existing authority confirms it for a background run: an MCP read with no code pin, no read-only resource, and no owner review; a `secret` read; an egress read (decision 5); or an outward `system` capability.
+- **The activation card shows these tools and asks for one approval.** Code marks the tools, and the model writes one line for each: what it does and why the workflow uses it. Code supplies the risk as a fact.
+- **The approval is a declaration on an approved revision,** which is one of the three authorities of this ADR. It applies only to runs of that revision. A changed descriptor ends it for that tool.
+- **A run does not call a high-risk tool that its revision did not approve.** It continues without the tool and makes a proposal (ADR-0132) to add it.
+- **Writes do not change.** After third-party content, a write is still a proposal.
+
+The rejection of trust in `readOnlyHint` alone (ADR-0130, 2026-11-13) stays. The owner's approval on the card is the authority, not the hint.
 
 ## Alternatives rejected
 
