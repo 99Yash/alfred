@@ -195,6 +195,26 @@ export const dayShapeVolumeSchema = z.enum(DAY_SHAPE_VOLUMES);
 /** The `shipped` title bound. Every producer of a `shipped` title clips to this value. */
 export const DAY_SHAPE_TITLE_MAX = 300;
 
+/** The most CI branches that one day shape lists. */
+export const DAY_SHAPE_CI_TARGETS_MAX = 10;
+
+/**
+ * The CI state of one branch whose check suites changed in the window: the finished suites of
+ * the newest commit with a finished suite. GitHub sends a mail when a run fails, and none when a
+ * rerun passes, so a failure mail alone cannot show the current state. This can.
+ */
+export const dayShapeCiTargetSchema = z.object({
+  /** `owner/repo#branch`. */
+  target: z.string().min(1).max(DAY_SHAPE_TITLE_MAX),
+  headSha: z.string().min(7).max(64),
+  passed: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  /** ISO instant at which the newest of these suites finished. */
+  lastFinishedAt: z.iso.datetime({ offset: true }),
+});
+
+export type DayShapeCiTarget = z.infer<typeof dayShapeCiTargetSchema>;
+
 export const dayShapeSchema = z.object({
   activityVolume: dayShapeVolumeSchema,
   /** Work that shipped or resolved, for the evening recap. */
@@ -203,6 +223,8 @@ export const dayShapeSchema = z.object({
   ),
   /** Merges in the window when a live read counted them. `shipped` holds only the newest few. */
   shippedTotal: z.number().int().nonnegative().optional(),
+  /** The CI state of each branch whose suites changed in the window. Absent on old rows. */
+  ciTargets: z.array(dayShapeCiTargetSchema).max(DAY_SHAPE_CI_TARGETS_MAX).optional(),
   /**
    * Priority emails in the `demanding` band. With no activity and no events, zero
    * suppresses the morning briefing (#259). Absent on old rows and without email
