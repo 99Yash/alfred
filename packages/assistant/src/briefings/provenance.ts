@@ -222,7 +222,9 @@ export async function googleSelectionProvenance(
         reason: `${name} is connected, but without the permission that Alfred needs to read it.`,
         recovery: { kind: "connect", integration },
       };
+    // The health read tells a disconnect from a sign-in that no longer works.
     case "connection_required":
+    case "reauth_required":
       return connectionRequiredProvenance(userId, input, integration);
     default:
       return assertNever(err.reason, "Google credential selection reason");

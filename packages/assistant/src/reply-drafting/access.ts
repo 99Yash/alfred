@@ -28,7 +28,9 @@ export async function checkGmailDraftAccess(args: {
     if (!(err instanceof GoogleCredentialSelectionError)) throw err;
 
     switch (err.reason) {
+      // No mailbox can take a draft until the user reconnects, as before this reason existed.
       case "connection_required":
+      case "reauth_required":
         return { ok: false, reason: "gmail_not_connected" };
       case "scope_required":
         return { ok: false, reason: "gmail_send_scope_missing" };

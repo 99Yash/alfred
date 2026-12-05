@@ -46,7 +46,8 @@ export type PendingToolCall = z.infer<typeof pendingToolCallSchema>;
 
 // `satisfies`: a key the persisted card declares and this shape lacks fails to compile,
 // and so does a key this shape adds that the card does not declare. It checks keys, not
-// value types. `nonExecution` and `verifiedRead` are the keys the sync wire drops on purpose.
+// value types. `verifiedRead` is the key the sync wire drops on purpose. `nonExecution` crosses
+// it, so a reload hides the card of a refusal and keeps the card of a call that ran (ADR-0138).
 const toolCallLogSchema = z.object({
   toolCallId: z.string(),
   toolName: z.string(),

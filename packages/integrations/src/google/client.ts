@@ -71,7 +71,12 @@ import {
   type ListContactsArgs,
   type SearchContactsArgs,
 } from "./contacts";
-import { googleAuthorityScopes, holdsAnyScope, type GoogleAuthority } from "@alfred/contracts";
+import {
+  assertNever,
+  googleAuthorityScopes,
+  holdsAnyScope,
+  type GoogleAuthority,
+} from "@alfred/contracts";
 
 type WithCredentialId<T extends { accessToken: string }> = Omit<T, "accessToken"> & {
   credentialId: string;
@@ -87,7 +92,7 @@ export class GoogleCredentialSelectionError extends Error {
   readonly _tag = "GoogleCredentialSelectionError" as const;
   constructor(
     readonly authority: GoogleAuthority,
-    readonly reason: "connection_required" | "scope_required",
+    readonly reason: "connection_required" | "reauth_required" | "scope_required",
   ) {
     super(`[google.credentials] ${authority}: ${reason}`);
     this.name = "GoogleCredentialSelectionError";
@@ -109,14 +114,18 @@ async function credentialsHoldingAll(
   accountRef?: string,
 ): Promise<GoogleCredential[]> {
   // A pinned account that is gone is "not connected", not "missing a scope".
-  const active = (await listCredentials(userId, "google")).filter(
-    (credential) =>
-      credential.status === "active" &&
-      (accountRef === undefined || credential.accountId === accountRef),
+  const candidates = (await listCredentials(userId, "google")).filter(
+    (credential) => accountRef === undefined || credential.accountId === accountRef,
   );
 
+  const active = candidates.filter((credential) => credential.status === "active");
+
   if (active.length === 0) {
-    throw new GoogleCredentialSelectionError(authorities[0], "connection_required");
+    // A row that needs re-consent is a reconnect, not a connect.
+    throw new GoogleCredentialSelectionError(
+      authorities[0],
+      candidates.length === 0 ? "connection_required" : "reauth_required",
+    );
   }
 
   const holdsAll = (scopes: Iterable<string>) => {
@@ -293,15 +302,25 @@ export function createGoogleClient(
 /** Checks ownership of the credential id on every request. */
 export function googleClientForUser(options: ProviderBindOptions) {
   const client = createGoogleClient(async (credentialId, authority) => {
-    const accessToken = await getOwnedFreshAccessToken({
+    const owned = await getOwnedFreshAccessToken({
       userId: options.userId,
       credentialId,
       anyOfScopes: googleAuthorityScopes(authority),
     });
 
-    if (accessToken === null) throw new GoogleCredentialSelectionError(authority, "scope_required");
-
-    return accessToken;
+    // The row can change between selection and this read, so each state keeps its own repair.
+    switch (owned.kind) {
+      case "token":
+        return owned.accessToken;
+      case "absent":
+        throw new GoogleCredentialSelectionError(authority, "connection_required");
+      case "needs_reauth":
+        throw new GoogleCredentialSelectionError(authority, "reauth_required");
+      case "missing_scope":
+        throw new GoogleCredentialSelectionError(authority, "scope_required");
+      default:
+        return assertNever(owned, "owned Google access token");
+    }
   }, options.retry);
 
   const first = async (...authorities: [GoogleAuthority, ...GoogleAuthority[]]) => {

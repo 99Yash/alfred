@@ -150,14 +150,13 @@ export const APP_ERROR_REGISTRY = defineFailureCatalog({
     fix: ({ integration }) => ({ kind: "connect", integration }),
   }),
   reauth_required: withParams(integrationParams, {
-    message: ({ integration }) =>
-      `${label(integration)} needs to be reconnected. The same call fails until the user reconnects it.`,
+    message: ({ integration }) => `${label(integration)} needs to be reconnected.`,
     why: "The provider refused the refresh token while the tool ran, so the credential is now needs_reauth.",
     fix: reconnect,
   }),
   scope_required: withParams(integrationParams, {
     message: ({ integration }) =>
-      `${label(integration)} is connected without the permission this call needs. The same call fails until the user reconnects it and grants that permission.`,
+      `${label(integration)} is connected without the permission this call needs.`,
     why: "No active credential holds a scope of the authority the tool asked for.",
     fix: reconnect,
   }),

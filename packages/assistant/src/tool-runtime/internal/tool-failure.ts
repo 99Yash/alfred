@@ -14,15 +14,17 @@ import {
   GoogleReauthRequiredError,
 } from "@alfred/integrations/google";
 
-/** The failures this seam classifies. A new member does not compile until the switch maps it. */
-type KnownToolFailure = GoogleCredentialSelectionError | GoogleReauthRequiredError;
+/**
+ * The failures this seam classifies. The runtime check and the union both come from this list, so
+ * a new class here does not compile until the switch maps it, and a switch arm is never dead.
+ */
+const KNOWN_TOOL_FAILURES = [GoogleCredentialSelectionError, GoogleReauthRequiredError] as const;
 
-function knownToolFailure(err: unknown): KnownToolFailure | undefined {
-  if (err instanceof GoogleCredentialSelectionError || err instanceof GoogleReauthRequiredError) {
-    return err;
-  }
+type KnownToolFailure = InstanceType<(typeof KNOWN_TOOL_FAILURES)[number]>;
 
-  return undefined;
+/** A throw this seam maps to its own catalog code, never to the fallback. */
+export function isKnownToolFailure(err: unknown): err is KnownToolFailure {
+  return KNOWN_TOOL_FAILURES.some((known) => err instanceof known);
 }
 
 /**
@@ -34,24 +36,24 @@ export function classifyToolFailure(
   integration: IntegrationSlug,
   fallback?: PublicAppError,
 ): PublicAppError {
-  const known = knownToolFailure(err);
+  if (!isKnownToolFailure(err)) return toPublicAppError(err, fallback);
 
-  if (known === undefined) return toPublicAppError(err, fallback);
-
-  switch (known._tag) {
+  switch (err._tag) {
     case "GoogleCredentialSelectionError":
-      switch (known.reason) {
+      switch (err.reason) {
         case "connection_required":
           return publicAppError("connection_required", { integration });
+        case "reauth_required":
+          return publicAppError("reauth_required", { integration });
         case "scope_required":
           return publicAppError("scope_required", { integration });
         default:
-          return assertNever(known.reason, "GoogleCredentialSelectionError reason");
+          return assertNever(err.reason, "GoogleCredentialSelectionError reason");
       }
 
     case "GoogleReauthRequiredError":
       return publicAppError("reauth_required", { integration });
     default:
-      return assertNever(known, "known tool failure");
+      return assertNever(err, "known tool failure");
   }
 }

@@ -1,12 +1,12 @@
 ---
 status: in-progress
-evidence: "PR 1 (the catalog) merged as #941. PR 2 (the classifier) built with a smaller scope, ADR-0138. PRs 3 to 5 not built; FAILURE_PRESENTATION is still in message-bubble.tsx."
+evidence: "PR 1 (the catalog) merged as #941. PR 2 (the classifier) partly built, ADR-0138; the repair target, Code Mode, and the Contacts source permission are open. PRs 3 to 5 not built; FAILURE_PRESENTATION is still in message-bubble.tsx."
 ---
 
 # Typed failures v1 — one catalog, one classifier per seam, a structured fix
 
 > **Status.** PR 1 (the catalog) built on branch `feat/typed-failures-catalog`, 2026-09-02.
-> PR 2 (the classifier) built 2026-12-05 with a smaller scope ([ADR-0138](../decisions/ADR-0138-the-tool-seam-maps-a-typed-integration-failure-to-a-catalog-code.md)).
+> PR 2 (the classifier) partly built 2026-12-05 with a smaller scope ([ADR-0138](../decisions/ADR-0138-the-tool-seam-maps-a-typed-integration-failure-to-a-catalog-code.md)).
 > PRs 3 to 5 are not started. Deviations from section 7 are listed at the end of section 7.
 > Note: the parse site this plan calls `extractStoredError` is now
 > `publicAppErrorFromStored` in `@alfred/contracts/app-errors` (the one-line forward is deleted).
@@ -364,8 +364,8 @@ message states only the fact. That is the design's intent, recorded here because
 copy change the model sees before PR 3 wires `fix` into the web.
 
 **PR 2 as built (2026-12-05, ADR-0138).** #1748 moved the Google Workspace reads to the
-Google MCP servers, so the only native Google tools are the three contacts tools. The scope is
-smaller than the text above:
+Google MCP servers, so the native Google tools are the three contacts tools and
+`sheets.append_values`. The scope is smaller than the text above:
 
 - `classifyToolFailure` is in `packages/assistant/src/tool-runtime/internal/tool-failure.ts`.
   It maps `GoogleCredentialSelectionError` and `GoogleReauthRequiredError` (which gets a `_tag`)
@@ -375,7 +375,13 @@ smaller than the text above:
   integration of the tool that failed.
 - `connectNudgeFromDispatch` reads `fix` from a `failed` result here, not in PR 3. The stored
   tool call and the synced schema carry `nonExecution`, so a reload keeps the card of a call
-  that ran.
+  that ran. This covers a direct call only. A read inside `system.code_run` carries no repair.
+- The Google token read returns each credential state, so `reauth_required` and
+  `connection_required` do not collapse into `scope_required`.
+- The floor's `missing_scope` is still never produced. `scope_required` is the execution code
+  from the Google client.
+- Open (ADR-0138 "Open"): a precise repair target, the repair through Code Mode, and the
+  per-source Contacts permission.
 - Not built: the `_tag` on the other classes, the 401, 403, and 429 maps, and the tool-body
   throw hint. Add a union member when a native tool produces that failure.
 
