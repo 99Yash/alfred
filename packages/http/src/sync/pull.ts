@@ -85,6 +85,18 @@ export async function handlePull(
     const isColdSync = prev == null;
     const prevSnapshot: CVRSnapshot = prev ?? { entities: {} };
 
+    // Read the LMIDs before the entity rows. Push does not take the lock above. It commits a
+    // mutation's writes and its LMID together, and in READ COMMITTED each later statement sees
+    // that commit. So each acknowledged mutation is in the patch. A mutation that commits after
+    // this read can show in the patch with no acknowledgement: the client replays it on top, and
+    // the next pull acknowledges it. With the old order, a push between the reads was
+    // acknowledged with no patch, and its row was wrong until the next pull.
+    const clients = await tx
+      .select({ id: replicacheClient.id, lastMutationId: replicacheClient.lastMutationId })
+      .from(replicacheClient)
+      .where(eq(replicacheClient.clientGroupId, body.clientGroupID))
+      .orderBy(asc(replicacheClient.id));
+
     const patch: PatchOp[] = [];
 
     if (isColdSync) patch.push({ op: "clear" });
@@ -124,12 +136,6 @@ export async function handlePull(
 
       nextEntities[slug] = nextMap;
     }
-
-    const clients = await tx
-      .select({ id: replicacheClient.id, lastMutationId: replicacheClient.lastMutationId })
-      .from(replicacheClient)
-      .where(eq(replicacheClient.clientGroupId, body.clientGroupID))
-      .orderBy(asc(replicacheClient.id));
 
     const currentLmids: Record<string, number> = {};
 
