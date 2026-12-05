@@ -357,6 +357,25 @@ function officialWarningFacts(args: {
   );
 }
 
+/**
+ * The time of this briefing, in the user's zone. Every local time that a tool gives
+ * (`receivedAtLocal`, `occurredAtLocal`) has the same form, so the composer can say "last evening"
+ * or "this morning" against it. The instant is the frozen end of the gather window, not the clock
+ * at compose time, so a re-prompt pass states the same time. It is in the seed, not the system
+ * prompt, so the system prompt stays the same for each run.
+ */
+function currentTimeFact(args: {
+  at: Date;
+  timezone: IanaTimezone;
+  briefingDate: LocalDateKey;
+}): string {
+  return (
+    `\n\nIt is now ${inZone(args.timezone).format(args.at)} in the user's time zone (${args.timezone}). ` +
+    `This briefing is for ${args.briefingDate}. ` +
+    `Name each day and time against this time, not against the time of an item.`
+  );
+}
+
 /** Re-prompt text for keys the earlier draft wrote no notice for. */
 function connectionNoticeCorrection(missing: readonly string[]): string {
   if (missing.length === 0) return "";
@@ -401,6 +420,11 @@ export async function runBriefingAgent(
         `Compose the ${args.slot} briefing for ${args.recipientFirstName ?? "the user"}. ` +
         `Start by reading list_prior_briefings, then list_emails_since and list_loops. ` +
         `Apply the three honest loop-state tiers, then end with dump_briefing.` +
+        currentTimeFact({
+          at: args.untilIngestedAt,
+          timezone: args.timezone,
+          briefingDate: args.briefingDate,
+        }) +
         officialWarningFacts({
           officialWarnings: args.officialWarnings,
           provenance: args.provenance ?? [],
