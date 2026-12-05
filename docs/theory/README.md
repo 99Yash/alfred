@@ -16,6 +16,7 @@ Read this page before you design a change, add a prompt rule, a floor, a table, 
 | [core-agent.md](./core-agent.md)             | The settled theory of the core agent: one runner, its destination, the push, and the voice. |
 | [workflows.md](./workflows.md)               | The settled theory of the workflow class: defaults, implicit, and user-authored as metadata on one row. |
 | [harness.md](./harness.md)                   | Settled by owner review, 2026-12-02 (open items in its §12): what every run sees by default, remembers across runs, may change, and when it starts. |
+| [untrusted-text.md](./untrusted-text.md)     | Settled by the owner, 2026-12-05: how outside text goes in a prompt (one escaped `<untrusted>` element), and the prompt sites that still need it. |
 | [evidence-map.md](./evidence-map.md)         | The accepted theory of the evidence map: which stores exist, how far back each reaches, what each answers. |
 | [stores.md](./stores.md)                     | Closed on 2026-12-03; superseded by memory.md §2 and §6.4 (Record, State, and the two times). History only. |
 | [product-direction.md](./product-direction.md) | The owner's plan compared with Dimension and with the built code.          |

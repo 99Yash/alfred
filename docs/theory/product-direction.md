@@ -148,7 +148,7 @@ Triggers: `cron`, `manual`, `event` (Gmail `message_received`, and `{type:"raw",
 
 **Custody (owner decision, 2026-10-22).** A third party may hold the user's session cookies and may run code. This supersedes the ADR-0087 objection to Freestyle.sh and Vercel Sandbox. The condition: Alfred must refresh the third-party session at intervals, as it does for MCP OAuth, and it must show when a session needs the user again.
 
-**Security.** The docs have no prompt-injection guidance. `secretBindings.allowedDomains` limits where a secret goes, but it does not limit navigation.
+**Security.** [untrusted-text.md](./untrusted-text.md) (2026-12-05) says how outside text goes in a prompt. `secretBindings.allowedDomains` limits where a secret goes, but it does not limit navigation.
 
 ---
 

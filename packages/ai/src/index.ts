@@ -107,3 +107,10 @@ export {
   type LatencyHealth,
   type RuntimeLatencyKind,
 } from "./metering/index";
+
+export {
+  UNTRUSTED_TEXT_RULE,
+  untrustedText,
+  type UntrustedSource,
+  type UntrustedText,
+} from "./untrusted-text";

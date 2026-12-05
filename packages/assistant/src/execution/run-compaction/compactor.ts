@@ -1,16 +1,17 @@
 import type { TranscriptMessage } from "@alfred/ai";
+import { escapeMarkupText } from "@alfred/contracts";
 import {
   meteredGenerateText,
   requestFitsContextWindow,
   resolveModelContextWindow,
   route,
+  untrustedText,
   type AttributedCall,
   type LanguageModel,
-  type ModelMessage,
 } from "@alfred/ai";
 import { assertHandoffSections } from "./handoff";
 import { COMPACTOR_SYSTEM_PROMPT } from "./prompt";
-import { CHARS_PER_TOKEN, estimateTranscriptTokens } from "./tokens";
+import { CHARS_PER_TOKEN } from "./tokens";
 
 const compactorModel: LanguageModel = route("compactor").model();
 
@@ -50,7 +51,8 @@ export async function compactTranscript(
   args: CompactTranscriptArgs,
 ): Promise<CompactTranscriptResult> {
   const { prior, inFlightTail, attribution } = args;
-  const model = await selectCompactorModel(prior);
+  const payload = transcriptPayload(prior);
+  const model = await selectCompactorModel(Math.ceil(payload.length / CHARS_PER_TOKEN));
 
   const result = await meteredGenerateText(
     {
@@ -60,7 +62,7 @@ export async function compactTranscript(
       ...(args.timeoutMs === undefined ? {} : { timeout: args.timeoutMs }),
       temperature: 0,
       instructions: COMPACTOR_SYSTEM_PROMPT,
-      messages: [transcriptPayloadMessage(prior)],
+      messages: [{ role: "user", content: payload }],
     },
     {
       ...attribution,
@@ -83,15 +85,33 @@ export async function compactTranscript(
   };
 }
 
-function transcriptPayloadMessage(prior: readonly TranscriptMessage[]): ModelMessage {
-  return {
-    role: "user",
-    content: `Compact this Alfred transcript JSON. Preserve IDs and tool outcomes exactly where the system prompt requires them.\n\n${JSON.stringify(prior)}`,
-  };
+/**
+ * One `<message>` element per message, oldest first, with its content as JSON. The user's words
+ * and an earlier `<run_summary>` stay outside the untrusted element. An assistant turn and a tool
+ * result go inside it, because a model or a tool wrote them from outside text
+ * (docs/theory/untrusted-text.md). The size estimate reads this text, so the escape is counted.
+ */
+function transcriptPayload(prior: readonly TranscriptMessage[]): string {
+  const elements = prior.map((message) => {
+    const content = JSON.stringify(message.content);
+
+    const body =
+      message.role === "user" || message.role === "system"
+        ? escapeMarkupText(content)
+        : untrustedText(
+            message.role === "tool"
+              ? { source: "tool", field: "tool_result" }
+              : { source: "model", field: "assistant_message" },
+            content,
+          );
+
+    return `<message role="${message.role}">${body}</message>`;
+  });
+
+  return `Compact this Alfred transcript. It has one <message> element per message, oldest first. Each element holds the message content as JSON. Preserve IDs and tool outcomes exactly where the system prompt requires them.\n\n${elements.join("\n")}`;
 }
 
-async function selectCompactorModel(prior: readonly TranscriptMessage[]): Promise<LanguageModel> {
-  const priorTokens = estimateTranscriptTokens(prior);
+async function selectCompactorModel(priorTokens: number): Promise<LanguageModel> {
   const compactorWindow = await resolveModelContextWindow(compactorModel);
 
   if (
