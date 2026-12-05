@@ -228,6 +228,7 @@ auditConfig:
     - GHSA-mpg7-vg3p-wc3m # tar: newline injection in PAX records
     - GHSA-ffhw-4r4q-5cwv # tar: global PAX header injects a linkpath
     - GHSA-7c32-79xj-j3jp # tar: path reservation exhausts memory or CPU
+    - GHSA-9239-v992-p74f # tar: unbounded memory allocation bypasses maxDecompressionRatio
     - GHSA-72fp-85cc-g945 # tar: uncaught exception on a 4-byte zstd input
     - GHSA-xm6h-2993-3ch9 # tar: path reservation memory grows with symlink linkpath depth
     - GHSA-9hmx-4f52-v64x # tar: decompression buffers in memory without backpressure
