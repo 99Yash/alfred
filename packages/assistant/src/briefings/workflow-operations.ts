@@ -1,3 +1,5 @@
+import { parseStoredTranscript, toStoredTranscript, type TranscriptMessage } from "@alfred/ai";
+import { logger } from "@alfred/logging";
 import { gatherBriefing } from "./gather";
 import { inZone, parseLocalDateKey } from "@alfred/assistant/time";
 import { settings } from "@alfred/assistant/settings";
@@ -44,6 +46,7 @@ import {
   type BriefingConnectionNotice,
   type BriefingGather,
   type BriefingLoop,
+  sanitizeToolResult,
   toMessage,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
@@ -419,6 +422,8 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
   let body: ComposedBriefingBody;
   let surfacedDocumentIds: string[] = [];
   let connectionNotices: BriefingConnectionNotice[] = [];
+  // What the composer read, pass by pass, for an audit. The re-prompt pass appends.
+  let composerRecord: TranscriptMessage[] = [];
 
   // One notice per connection, written by the composer; send adds the name and the link.
   const brokenConnections = listStateBrokenConnections(ctx.state);
@@ -484,6 +489,7 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
 
     result = await compose([], []);
     body = result.briefing;
+    composerRecord = result.transcript;
 
     // Open-ask guard (#1082): one aimed re-prompt, then a downgrade, then failure.
     // The guard may block or drop, never write prose. The connection-notice check shares the
@@ -498,6 +504,7 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
       );
       result = await compose(violations, missingNotices);
       body = result.briefing;
+      composerRecord = [...composerRecord, ...result.transcript];
       violations = await audit(body);
       missingNotices = missingNoticeKeys(brokenConnections, result.briefing.connectionNotices);
     }
@@ -569,8 +576,36 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
         connectionNotices,
       },
     },
+    // An audit record only: no briefing step reads `ctx.transcript`, so no later model call
+    // gets it as input.
+    transcript: [...ctx.transcript, ...storableRecord(ctx.runId, composerRecord)],
     nextStep: "send",
   };
+}
+
+/**
+ * The composer record, only when it passes the parse that the executor runs before the next
+ * step (`parseStoredTranscript`), in the form that the executor stores: `toStoredTranscript`, then
+ * `sanitizeToolResult`, then the JSON round trip of the jsonb column. A record that fails would stop
+ * `send`, and an audit record must never stop a briefing. So it is dropped, with a log line.
+ */
+function storableRecord(runId: string, record: TranscriptMessage[]): TranscriptMessage[] {
+  try {
+    const stored: unknown = JSON.parse(
+      JSON.stringify(sanitizeToolResult(toStoredTranscript(record)).value),
+    );
+
+    parseStoredTranscript(stored);
+
+    return record;
+  } catch (err) {
+    logger.warn(
+      { err, runId, messages: record.length },
+      "[briefing.compose] the composer record fails the transcript parse; it is not stored",
+    );
+
+    return [];
+  }
 }
 
 /** One read of the instructions, and one more after a failure. Each failure is a log line. */
