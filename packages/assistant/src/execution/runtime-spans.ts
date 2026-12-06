@@ -10,7 +10,7 @@ import {
   type RuntimeSpanCloser,
   type RuntimeSpanInput,
 } from "@alfred/ai";
-import type { ToolName } from "@alfred/contracts";
+import type { RUN_STATUS_TRANSITIONS, ToolName, TransitionSource } from "@alfred/contracts";
 
 export const RUNTIME_TOOL_PRELOAD = "runtime.tool.preload";
 
@@ -183,8 +183,8 @@ export function startSubAgentWaitSpan(args: SubAgentWaitSpanArgs): SubAgentWaitS
 
 export const RUNTIME_QUEUE_LEASE = "runtime.queue.lease";
 
-/** The status just before the lease set `running`. */
-export type QueueLeaseFromStatus = "pending" | "runnable" | "running" | "deferred";
+/** The status just before the lease set `running`: a status with a move to running. */
+export type QueueLeaseFromStatus = TransitionSource<typeof RUN_STATUS_TRANSITIONS, "running">;
 
 export interface QueueLeaseSpanArgs {
   runId: string;

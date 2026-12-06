@@ -8,6 +8,7 @@ import {
 } from "./event-triggers";
 import { canonicalJson, savedToolEntryList, savedToolNameList, toolNameSchema } from "./tools";
 import { isRecord } from "./guards";
+import type { TransitionTable } from "./transitions";
 import { jsonObjectSchema } from "./user-model";
 
 /**
@@ -31,26 +32,74 @@ export const RUN_STATUSES = Object.freeze([...runStatusSchema.options]);
 
 export type RunStatus = z.infer<typeof runStatusSchema>;
 
-/** A data table, so a new status without an entry fails the build. */
-const RUN_STATUS_KIND = {
-  pending: "live",
-  runnable: "live",
-  running: "live",
-  waiting: "live",
-  completed: "terminal",
-  failed: "terminal",
-  cancelled: "terminal",
-  deferred: "live",
-  blocked: "terminal",
-} as const satisfies Record<RunStatus, "live" | "terminal">;
+/**
+ * The legal moves of `agent_runs.status`. `createRun` inserts a run as `pending`.
+ * - `leaseRun` moves pending, runnable, deferred, and a stale running run to running. It moves a
+ *   running run that its backstop stops to failed.
+ * - `commitGuardedRunUpdate` moves a live run to runnable, waiting, deferred, completed, blocked,
+ *   or failed. Its guard refuses a terminal row only; the step that commits leased the run, so the
+ *   row is running in practice.
+ * - `signalRunInTx` moves waiting to runnable.
+ * - `cancelRunInTx` moves a live run to cancelled.
+ *
+ * A status with no moves is terminal. Every writer reads this table, so a new status without a
+ * row fails the build.
+ */
+export const RUN_STATUS_TRANSITIONS = {
+  pending: [
+    "runnable",
+    "running",
+    "waiting",
+    "completed",
+    "failed",
+    "cancelled",
+    "deferred",
+    "blocked",
+  ],
+  runnable: [
+    "runnable",
+    "running",
+    "waiting",
+    "completed",
+    "failed",
+    "cancelled",
+    "deferred",
+    "blocked",
+  ],
+  running: [
+    "runnable",
+    "running",
+    "waiting",
+    "completed",
+    "failed",
+    "cancelled",
+    "deferred",
+    "blocked",
+  ],
+  waiting: ["runnable", "waiting", "completed", "failed", "cancelled", "deferred", "blocked"],
+  completed: [],
+  failed: [],
+  cancelled: [],
+  deferred: [
+    "runnable",
+    "running",
+    "waiting",
+    "completed",
+    "failed",
+    "cancelled",
+    "deferred",
+    "blocked",
+  ],
+  blocked: [],
+} as const satisfies TransitionTable<RunStatus>;
 
-/** The statuses `RUN_STATUS_KIND` marks `terminal`. */
+/** The statuses with no move in `RUN_STATUS_TRANSITIONS`. */
 export type TerminalRunStatus = {
-  [S in RunStatus]: (typeof RUN_STATUS_KIND)[S] extends "terminal" ? S : never;
+  [S in RunStatus]: (typeof RUN_STATUS_TRANSITIONS)[S] extends readonly [] ? S : never;
 }[RunStatus];
 
 export function isTerminalStatus(s: RunStatus): s is TerminalRunStatus {
-  return RUN_STATUS_KIND[s] === "terminal";
+  return RUN_STATUS_TRANSITIONS[s].length === 0;
 }
 
 /** In `runStatusSchema` order. SQL uses `runIsNotTerminal` from `@alfred/db`, not this list. */

@@ -6,6 +6,7 @@ import { attributionRecordSchema } from "./attribution";
 import { getObjectKindDef } from "./integration-objects";
 import type { ObjectStateProvider } from "./object-state-vocabulary";
 import { deriveLoopEntityRef } from "./loop-key";
+import type { TransitionSource, TransitionTable } from "./transitions";
 
 // ─── Status ────────────────────────────────────────────────────────────────
 
@@ -20,10 +21,31 @@ export type TodoStatus = (typeof TODO_STATUSES)[number];
 export const todoStatusSchema = z.enum(TODO_STATUSES);
 
 /**
- * The live todos: the ones the rail shows and a dismissal may target. The `live` filter of
- * `system.list_todos` reads this set.
+ * The legal moves of `todos.status`. The rail inserts a todo as `open` (`todoCreate`), and
+ * `suggestTodo` inserts one as `suggested`. Each server write is a compare-and-set on its source
+ * status, so a redelivery is a no-op:
+ * - `todoPromote` moves suggested to open, and `todoReopen` moves done to open.
+ * - `todoComplete` moves open to done, and `todoCompleteSuggestion` moves suggested to done.
+ * - `todoDismiss`, `resolveTodosForGmailSource`, and `resolveTodosByIds` move a live todo to
+ *   dismissed.
+ * - `todoClear` moves done to cleared.
  */
-export const LIVE_TODO_STATUSES = ["suggested", "open"] as const satisfies readonly TodoStatus[];
+export const TODO_TRANSITIONS = {
+  suggested: ["open", "done", "dismissed"],
+  open: ["done", "dismissed"],
+  done: ["open", "cleared"],
+  dismissed: [],
+  cleared: [],
+} as const satisfies TransitionTable<TodoStatus>;
+
+/**
+ * The live todos: the ones the rail shows and a dismissal may target. The `live` filter of
+ * `system.list_todos` reads this set. Each member has a move to `dismissed`.
+ */
+export const LIVE_TODO_STATUSES = [
+  "suggested",
+  "open",
+] as const satisfies readonly TransitionSource<typeof TODO_TRANSITIONS, "dismissed">[];
 
 export type LiveTodoStatus = (typeof LIVE_TODO_STATUSES)[number];
 

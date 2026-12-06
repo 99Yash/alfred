@@ -845,7 +845,7 @@ export const RULES = [
     re: /\bupdate\(\s*agentRuns\s*\)[^;]*?\.set\(\s*\{[^;]*?(?:\bstatus\s*(?::|(?=[,}]))|\[\s*["']status["']\s*\]\s*:)/,
     scope: "chain",
     severity: "gate",
-    fix: "Route `agent_runs.status` writes through commitGuardedRunUpdate in packages/api/src/modules/agent/executor.ts — it takes the row lock, refuses a superseded attempt, and refuses to write a live status over a terminal one. A bare .where(eq(agentRuns.id, …)) resurrects cancelled runs (#530). If the transaction already holds FOR UPDATE on the row and has checked the status under that lock (leaseRun's backstop), append `// drift-ok: <that reason>` to the `.update(agentRuns)` line.",
+    fix: "Route `agent_runs.status` writes through commitGuardedRunUpdate in packages/assistant/src/execution/executor.ts — it takes the row lock, refuses a superseded attempt, and refuses a move that RUN_STATUS_TRANSITIONS does not list, so it never writes a live status over a terminal one. A bare .where(eq(agentRuns.id, …)) resurrects cancelled runs (#530). If the transaction already holds FOR UPDATE on the row and has checked the status under that lock (leaseRun's backstop), append `// drift-ok: <that reason>` to the `.update(agentRuns)` line.",
   },
   {
     id: "unguarded-agent-run-status-upsert",
@@ -860,6 +860,44 @@ export const RULES = [
     scope: "chain",
     severity: "gate",
     fix: "Do not write agent_runs.status with raw SQL. Route lifecycle transitions through the owning agent service/executor door.",
+  },
+  {
+    id: "todo-write-outside-owner",
+    // `TODO_TRANSITIONS` (@alfred/contracts) states the legal moves of
+    // `todos.status`. Its writers read their source and target statuses from
+    // the table: the rail mutators, `suggestTodo`, and the two dismissals. A
+    // write in another module can skip the table and the compare-and-set on
+    // the source status. A Drizzle builder puts `.update(todos)` on its own
+    // line, so line scope sees it.
+    re: /\.(?:insert|update|delete)\(\s*todos\s*\)|\b(?:UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+"?todos\b/,
+    severity: "gate",
+    owners: [
+      "packages/http/src/sync/write/todos.ts",
+      "packages/assistant/src/tasks/suggest.ts",
+      "packages/assistant/src/tasks/resolve.ts",
+    ],
+    fix: "Write todos through packages/http/src/sync/write/todos.ts (rail mutators), packages/assistant/src/tasks/suggest.ts, or packages/assistant/src/tasks/resolve.ts. A status move reads its source and target from TODO_TRANSITIONS (`transition`, `transitionSources`) and is a compare-and-set on the source status.",
+  },
+  {
+    id: "email-send-write-outside-notify",
+    // `EMAIL_SEND_TRANSITIONS` (@alfred/db) states the legal moves of
+    // `email_sends.status`, and `notify` is the one writer. A second writer
+    // can move a `sent` row, and the idempotency ledger then sends twice.
+    re: /\.(?:insert|update|delete)\(\s*emailSends\s*\)|\b(?:UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+"?email_sends\b/,
+    severity: "gate",
+    owners: ["packages/assistant/src/delivery/notify.ts"],
+    fix: "Send email through notify() in packages/assistant/src/delivery/notify.ts. It is the one writer of email_sends, and each status write guards on the source statuses that EMAIL_SEND_TRANSITIONS lists, so a sent row stays sent.",
+  },
+  {
+    id: "document-ask-write-outside-store",
+    // `DOCUMENT_ASK_TRANSITIONS` (@alfred/contracts) states the one move of
+    // `document_asks.status`. The store inserts an active ask and resolves it
+    // in one compare-and-set with its evidence columns. A second writer can
+    // break the resolution columns that the CHECKs pair with the status.
+    re: /\.(?:insert|update|delete)\(\s*documentAsks\s*\)|\b(?:UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+"?document_asks\b/,
+    severity: "gate",
+    owners: ["packages/assistant/src/connections/document-asks/store.ts"],
+    fix: "Write document_asks through createIfAbsent or resolveIfActive in packages/assistant/src/connections/document-asks/store.ts. resolveIfActive reads its move from DOCUMENT_ASK_TRANSITIONS and writes the status with its evidence in one compare-and-set.",
   },
   {
     id: "email-triage-write-outside-owner",

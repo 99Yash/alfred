@@ -13,7 +13,9 @@ import {
   agentRunTriggerSchema,
   boundAgentRunError,
   isTerminalStatus,
+  RUN_STATUS_TRANSITIONS,
   runStatusSchema,
+  transition,
   wakeConditionSchema,
   type AgentRunTrigger,
   type ApprovalKind,
@@ -485,6 +487,9 @@ export async function signalRun(args: SignalArgs): Promise<boolean> {
   return outcome === "woken";
 }
 
+/** The one move a signal makes. */
+const SIGNAL_WAKE = transition(RUN_STATUS_TRANSITIONS, "waiting", "runnable");
+
 async function signalRunInTx(tx: AgentTx, args: SignalArgs): Promise<SignalOutcome> {
   const match = args.match ?? { kind: "any" };
 
@@ -503,7 +508,7 @@ async function signalRunInTx(tx: AgentTx, args: SignalArgs): Promise<SignalOutco
   if (!row) return "not_found";
   const { status } = row;
 
-  if (status !== "waiting") {
+  if (status !== SIGNAL_WAKE.from) {
     return isTerminalStatus(status) ? "already_terminal" : "not_waiting";
   }
 
@@ -532,7 +537,7 @@ async function signalRunInTx(tx: AgentTx, args: SignalArgs): Promise<SignalOutco
     // drift-ok: the SELECT above holds the lock and returned unless status is `waiting`.
     .update(agentRuns)
     .set({
-      status: "runnable",
+      status: SIGNAL_WAKE.to,
       wakeCondition: null,
       lastCheckpointAt: new Date(),
     })

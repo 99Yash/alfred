@@ -5,6 +5,8 @@ import {
   todoAttributionSchema,
   todoSourcesSchema,
   LIVE_TODO_STATUSES,
+  TODO_TRANSITIONS,
+  transitionSources,
   type TodoAttribution,
   type TodoSource,
   type TodoStatus,
@@ -18,6 +20,9 @@ import { emitReplicachePokes } from "@alfred/assistant/triggers";
 
 /** Live statuses a dismissal may target. */
 const liveTodoStatusSchema = z.enum(LIVE_TODO_STATUSES);
+
+/** The statuses `TODO_TRANSITIONS` lets move to dismissed. */
+const DISMISS_FROM = transitionSources(TODO_TRANSITIONS, "dismissed");
 
 const resolveTodosForGmailSourceArgsSchema = z
   .object({
@@ -227,7 +232,7 @@ export async function resolveTodosByIds(
       and(
         eq(todos.userId, parsed.userId),
         inArray(todos.id, requested),
-        inArray(todos.status, liveTodoStatusSchema.options),
+        inArray(todos.status, DISMISS_FROM),
       ),
     )
     .returning({ id: todos.id });

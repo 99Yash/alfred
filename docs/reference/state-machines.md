@@ -1,6 +1,6 @@
 # State machines
 
-This file lists every status machine in Alfred. For each machine it gives the states, the transitions, the guards, and the invariants. It also lists the invalid transitions that a review found, with a stable ID for each.
+This file lists every status machine in Alfred. For each machine it gives the states, the transitions, the guards, and the invariants. For a machine with a transition table in code, this file points to the table and does not repeat it. It also lists the invalid transitions that a review found, with a stable ID for each.
 
 ## What counts as a state machine
 
@@ -12,9 +12,11 @@ A state machine here is any value that moves through a fixed set of states under
 
 A DB CHECK on a status column enforces membership only. No CHECK in this repo enforces which transitions are legal. Each transition is legal only because its writer uses a guard: a row lock plus a re-check, a compare-and-set (CAS) `WHERE` clause, an advisory lock, or a unique index.
 
+A transition table in code maps each status to the statuses that one write may move it to, and a terminal status maps to `[]`. Each table is declared `satisfies TransitionTable<Status>` (`packages/contracts/src/transitions.ts`), so a new status with no row does not compile. The writers read their moves from the table through `canTransition`, `transitionSource`, `transitionSources`, and `transition`.
+
 ## How to keep this file current
 
-- When you add a writer that changes a status, add its row to the transition table of that machine. Give the trigger, the guard, and the function that writes it.
+- When you add a writer that changes a status, add its row to the transition table of that machine. Give the trigger, the guard, and the function that writes it. For a machine with a table in code, add the move to that table and name the writer in its comment.
 - When you add a new status column or a new implicit machine, add a row to the index and a section for it.
 - When a fix lands for a finding, change only its `Status:` line, for example to `Status: fixed in #1234`. Do not renumber the findings. A new finding takes the next free ID.
 - Reference code by repo-relative path and symbol name. Do not write line numbers.
@@ -66,23 +68,7 @@ A DB CHECK on a status column enforces membership only. No CHECK in this repo en
 
 ### `agent_runs.status`
 
-The state set is `runStatusSchema` in `packages/contracts/src/agent.ts`. `TERMINAL_RUN_STATUSES` names the terminal states.
-
-| From                            | To                     | Trigger                                                       | Guard                                                                                                                                | Where                                          |
-| ------------------------------- | ---------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
-| none                            | pending                | `createRun`                                                   | unique indexes (occurrence, dedup, concurrency, manual, event, chat thread, sub-agent); occurrence conflict returns the existing row | `packages/assistant/src/execution/service.ts`  |
-| pending, runnable, due deferred | running                | `leaseRun`                                                    | `FOR UPDATE SKIP LOCKED`; refuses terminal, waiting, future deferred, fresh running                                                  | `packages/assistant/src/execution/executor.ts` |
-| running (stale)                 | running (attempt + 1)  | `leaseRun` reclaim                                            | same lock; stale age at or above the step stale window                                                                               | `packages/assistant/src/execution/executor.ts` |
-| running (stale, 3 reclaims)     | failed                 | `leaseRun` backstop                                           | same lock                                                                                                                            | `packages/assistant/src/execution/executor.ts` |
-| running                         | runnable (attempt + 1) | `commitStepSuccessTx` next                                    | `guardRunOwnership`: attempt equal, cancel generation equal, not terminal                                                            | `packages/assistant/src/execution/executor.ts` |
-| running                         | completed              | `commitStepSuccessTx` done                                    | `guardRunOwnership`                                                                                                                  | `packages/assistant/src/execution/executor.ts` |
-| running                         | blocked                | `commitStepSuccessTx` blocked                                 | `guardRunOwnership`                                                                                                                  | `packages/assistant/src/execution/executor.ts` |
-| running                         | deferred (attempt + 1) | `commitStepSuccessTx` defer                                   | `guardRunOwnership`                                                                                                                  | `packages/assistant/src/execution/executor.ts` |
-| running                         | waiting (attempt + 1)  | `commitStepSuccessTx` interrupt                               | `guardRunOwnership`                                                                                                                  | `packages/assistant/src/execution/executor.ts` |
-| running                         | failed                 | `commitStepFailure`, `markRunFailed`                          | `guardRunOwnership`                                                                                                                  | `packages/assistant/src/execution/executor.ts` |
-| waiting                         | runnable               | `signalRunInTx` (wake, staged action, join wake, HTTP signal) | `FOR UPDATE`; status is waiting; wake matches                                                                                        | `packages/assistant/src/execution/service.ts`  |
-| any live                        | cancelled              | `cancelRunInTx` (cancel card, parent cascade)                 | `FOR UPDATE`; not terminal; bumps the cancel generation                                                                              | `packages/assistant/src/execution/service.ts`  |
-| running                         | running                | `heartbeatRun` (checkpoint time only)                         | CAS on status running and attempt                                                                                                    | `packages/assistant/src/execution/service.ts`  |
+`RUN_STATUS_TRANSITIONS` in `packages/contracts/src/agent.ts` gives the states, the transitions, and the writer of each transition. `isTerminalStatus` and `TERMINAL_RUN_STATUSES` derive from it.
 
 Invariants:
 
@@ -256,22 +242,7 @@ Invariants: DB CHECKs pair each watermark. Code CASes keep the watermark from mo
 
 ### `todos.status`
 
-The state set is `TODO_STATUSES`, and `LIVE_TODO_STATUSES` names the live states. Companion columns: the completion time (set while done, kept on cleared), the one-shot attribution, and the update time, which drives the re-suggest window (`RESUGGEST_SUPPRESSION_WINDOW_DAYS`).
-
-| From            | To                       | Trigger                                                                                     | Guard                                                                              | Where                                     |
-| --------------- | ------------------------ | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------- |
-| none            | open                     | `todoCreate` push                                                                           | conflict on id does nothing                                                        | `packages/http/src/sync/write/todos.ts`   |
-| none            | suggested                | `suggestTodo`                                                                               | transaction and per-user advisory lock when sources exist; merge or suppress first | `packages/assistant/src/tasks/suggest.ts` |
-| live            | same, sources merged     | `suggestTodo` merge                                                                         | advisory lock (suggest only); no status guard on the update                        | `packages/assistant/src/tasks/suggest.ts` |
-| open            | done                     | `todoComplete`                                                                              | status is open                                                                     | `packages/http/src/sync/write/todos.ts`   |
-| suggested       | done                     | `todoCompleteSuggestion`                                                                    | status is suggested                                                                | `packages/http/src/sync/write/todos.ts`   |
-| done            | open                     | `todoReopen`                                                                                | status is done                                                                     | `packages/http/src/sync/write/todos.ts`   |
-| suggested       | open                     | `todoPromote`                                                                               | status is suggested                                                                | `packages/http/src/sync/write/todos.ts`   |
-| suggested, open | dismissed                | `todoDismiss`                                                                               | status is live                                                                     | `packages/http/src/sync/write/todos.ts`   |
-| done            | cleared                  | `todoClear`                                                                                 | status is done                                                                     | `packages/http/src/sync/write/todos.ts`   |
-| any             | same (name, description) | `todoEdit`                                                                                  | owner only                                                                         | `packages/http/src/sync/write/todos.ts`   |
-| suggested, open | dismissed                | `resolveTodosForGmailSource` (reply close-loop, payment match, resolve by sender or thread) | per-status CAS on the ids matched in each status                                   | `packages/assistant/src/tasks/resolve.ts` |
-| suggested, open | dismissed                | `resolveTodosByIds`                                                                         | status is live                                                                     | `packages/assistant/src/tasks/resolve.ts` |
+`TODO_TRANSITIONS` in `packages/contracts/src/todos.ts` gives the states, the transitions, and the writer of each transition. `LIVE_TODO_STATUSES` names the live states. Companion columns: the completion time (set while done, kept on cleared), the one-shot attribution, and the update time, which drives the re-suggest window (`RESUGGEST_SUPPRESSION_WINDOW_DAYS`). `suggestTodo` merges sources into a live todo under the per-user advisory lock, with no status guard on the update. `todoEdit` changes the name and the description only.
 
 Invariants:
 
@@ -303,12 +274,7 @@ Invariants: one run per (thread, document) through the occurrence unique index. 
 
 ### `document_asks.status`
 
-The state set is `DOCUMENT_ASK_STATUSES`.
-
-| From   | To       | Trigger           | Guard                                           | Where                                                       |
-| ------ | -------- | ----------------- | ----------------------------------------------- | ----------------------------------------------------------- |
-| none   | active   | `createIfAbsent`  | unique source identity; conflict does nothing   | `packages/assistant/src/connections/document-asks/store.ts` |
-| active | resolved | `resolveIfActive` | CAS on active, identity, and kind in one update | `packages/assistant/src/connections/document-asks/store.ts` |
+`DOCUMENT_ASK_TRANSITIONS` in `packages/contracts/src/document-ask.ts` gives the states, the transitions, and the writer of each transition.
 
 Invariants: DB CHECKs enforce membership, resolution coherence (all resolution columns null while active, all set when resolved), and kind equality. Resolved is absorbing. Two active asks of one kind on one thread is a dead state (SM-30).
 
@@ -360,16 +326,7 @@ Meeting prep is designed, not built, and has no machine yet.
 
 ### `email_sends.status`
 
-The state set is `EMAIL_SEND_STATUSES`. The sent time and provider message id are set only when sent.
-
-| From           | To                     | Trigger                                                       | Guard                                         | Where                                       |
-| -------------- | ---------------------- | ------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------- |
-| none           | queued                 | `notify` insert                                               | unique (user, idempotency key)                | `packages/assistant/src/delivery/notify.ts` |
-| queued, failed | queued (error cleared) | `notify` upsert                                               | conflict update only where status is not sent | `packages/assistant/src/delivery/notify.ts` |
-| sent           | no write (duplicate)   | `notify`                                                      | the upsert returns no row                     | `packages/assistant/src/delivery/notify.ts` |
-| queued         | sent                   | the provider accepts, or answers `invalid_idempotent_request` | status is not sent                            | `packages/assistant/src/delivery/notify.ts` |
-| queued         | failed                 | the send throws, or the provider returns another error        | status is not sent                            | `packages/assistant/src/delivery/notify.ts` |
-| queued         | no write (duplicate)   | the provider answers `concurrent_idempotent_requests`         | the other caller owns the outcome             | `packages/assistant/src/delivery/notify.ts` |
+`EMAIL_SEND_TRANSITIONS` in `packages/db/src/schema/notifications.ts` gives the states, the transitions, and the writer of each transition. The sent time and provider message id are set only when sent. A provider answer of `invalid_idempotent_request` records sent, and an answer of `concurrent_idempotent_requests` writes nothing, because the other caller owns the outcome.
 
 Callers: each kind in `NOTIFICATION_KINDS` has one caller. The briefing workflow sends both the morning and the evening kind. Callers import `notify` as `send` from `@alfred/assistant/delivery`.
 

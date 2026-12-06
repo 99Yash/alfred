@@ -1,14 +1,21 @@
 import { db } from "@alfred/db";
-import { emailSends, type NotificationKind } from "@alfred/db/schemas";
+import { EMAIL_SEND_TRANSITIONS, emailSends, type NotificationKind } from "@alfred/db/schemas";
 import { serverEnv } from "@alfred/env/server";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Attachment } from "resend";
 import { getResendClient } from "./resend-client";
-import { toMessage, type JsonObject } from "@alfred/contracts";
+import { toMessage, transitionSources, type JsonObject } from "@alfred/contracts";
 import { userIdentity } from "@alfred/assistant/settings";
 
 /** Add a kind in `NOTIFICATION_KINDS` (`@alfred/db`), with an idempotency-key convention. */
 export type { NotificationKind };
+
+/** The source statuses of each write, from `EMAIL_SEND_TRANSITIONS`. `sent` is in none of them. */
+const REQUEUE_FROM = transitionSources(EMAIL_SEND_TRANSITIONS, "queued");
+
+const SENT_FROM = transitionSources(EMAIL_SEND_TRANSITIONS, "sent");
+
+const FAILED_FROM = transitionSources(EMAIL_SEND_TRANSITIONS, "failed");
 
 export interface NotifyArgs {
   userId: string;
@@ -64,7 +71,7 @@ export async function notify(args: NotifyArgs): Promise<NotifyResult> {
     .onConflictDoUpdate({
       target: [emailSends.userId, emailSends.idempotencyKey],
       set: { status: "queued", error: null },
-      setWhere: ne(emailSends.status, "sent"),
+      setWhere: inArray(emailSends.status, REQUEUE_FROM),
     })
     .returning({ id: emailSends.id });
 
@@ -150,7 +157,7 @@ async function markSent(emailSendId: string, providerMessageId: string | null): 
       error: null,
       sentAt: new Date(),
     })
-    .where(and(eq(emailSends.id, emailSendId), ne(emailSends.status, "sent")));
+    .where(and(eq(emailSends.id, emailSendId), inArray(emailSends.status, SENT_FROM)));
 }
 
 /** `sent` is terminal: a racing caller that lost at the provider must not overwrite it. */
@@ -161,7 +168,7 @@ async function markFailed(
   await db()
     .update(emailSends)
     .set({ status: "failed", error: message.slice(0, 1000) })
-    .where(and(eq(emailSends.id, emailSendId), ne(emailSends.status, "sent")));
+    .where(and(eq(emailSends.id, emailSendId), inArray(emailSends.status, FAILED_FROM)));
 
   return { status: "failed", emailSendId, error: message };
 }

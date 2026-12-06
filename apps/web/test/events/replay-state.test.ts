@@ -443,7 +443,7 @@ describe("event replay state", () => {
     assert.equal(replaySince(released), 80);
   });
 
-  // `blocked` is terminal in `RUN_STATUS_KIND`, so it releases too.
+  // `blocked` has no move in `RUN_STATUS_TRANSITIONS`, so it is terminal and releases too.
   test("agent.run/failed, cancelled and blocked also release the barrier", () => {
     for (const phase of ["failed", "cancelled", "blocked"] as const) {
       const runId = APPROVAL_REQUESTED.runId;

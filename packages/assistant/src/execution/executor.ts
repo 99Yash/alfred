@@ -3,10 +3,14 @@ import {
   AGENT_PROGRESS_MESSAGE_MAX,
   AGENT_STEP_PROGRESS_STATUSES,
   boundAgentRunError,
+  canTransition,
   isTerminalStatus,
+  RUN_STATUS_TRANSITIONS,
   sanitizeErrorMessage,
   sanitizeToolResult,
   toMessage,
+  transitionSource,
+  type RunStatus,
   type WakeCondition,
 } from "@alfred/contracts";
 import { createExecuteRowSchema, db, rowsFromExecute, type DbTransaction } from "@alfred/db";
@@ -91,6 +95,8 @@ class RunSupersededError extends Error {
  * Return `null` if this worker still owns the run, else why not.
  * One `SELECT ... FOR UPDATE`: the lock makes the status read here the one the write lands on.
  * `reclaim` wins a tie with `terminal` because it is the more actionable signal.
+ * With `to`, it also throws when `RUN_STATUS_TRANSITIONS` has no move from the locked status to
+ * `to`. A terminal status has no move, so it stays a `terminal` cause.
  *
  * Known deadlock: commits lock `agent_steps` then `agent_runs`; `leaseRun`'s reclaim locks the
  * reverse.
@@ -102,6 +108,7 @@ async function guardRunOwnership(
   runId: string,
   attempt: number,
   expectedGeneration: number,
+  to?: RunStatus,
 ): Promise<SupersedeCause | null> {
   const rows = await tx
     .select({
@@ -122,7 +129,15 @@ async function guardRunOwnership(
   // Cancel bumps the generation (#559b); a step started under an older one must not commit.
   if (row.cancellationGeneration !== expectedGeneration) return "terminal";
 
-  return isTerminalStatus(row.status) ? "terminal" : null;
+  if (isTerminalStatus(row.status)) return "terminal";
+
+  if (to !== undefined && !canTransition(RUN_STATUS_TRANSITIONS, row.status, to)) {
+    throw new Error(
+      `[agent] run ${runId}: RUN_STATUS_TRANSITIONS has no move ${row.status} -> ${to}`,
+    );
+  }
+
+  return null;
 }
 
 /**
@@ -135,9 +150,15 @@ async function commitGuardedRunUpdate(
   run: RunRow,
   stepId: string,
   attempt: number,
-  set: PgUpdateSetSource<typeof agentRuns>,
+  set: PgUpdateSetSource<typeof agentRuns> & { status: RunStatus },
 ): Promise<void> {
-  const cause = await guardRunOwnership(tx, run.id, attempt, run.cancellationGeneration);
+  const cause = await guardRunOwnership(
+    tx,
+    run.id,
+    attempt,
+    run.cancellationGeneration,
+    set.status,
+  );
 
   if (cause) throw new RunSupersededError(run.id, stepId, attempt, cause);
   await tx.update(agentRuns).set(set).where(eq(agentRuns.id, run.id));
@@ -420,11 +441,10 @@ export async function leaseRun(runId: string): Promise<LeaseResult> {
 
     if (!row) return { kind: "none" };
 
-    const { status } = row;
+    // A terminal or waiting row has no move to running. A signal moves waiting to runnable first.
+    const status = transitionSource(RUN_STATUS_TRANSITIONS, row.status, "running");
 
-    if (isTerminalStatus(status)) return { kind: "none" };
-
-    if (status === "waiting") return { kind: "none" }; // a signal flips it to runnable first
+    if (status === undefined) return { kind: "none" };
 
     if (status === "deferred" && row.deferredUntil && row.deferredUntil > new Date()) {
       return { kind: "none" };
@@ -586,7 +606,7 @@ export async function leaseRun(runId: string): Promise<LeaseResult> {
       });
     }
 
-    // The guards above narrow `status` to pending, runnable, running, or deferred.
+    // `transitionSource` narrowed `status` to a status with a move to running.
     const queue: LeaseQueueInfo = {
       staleMs,
       fromStatus: status,

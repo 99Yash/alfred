@@ -1,6 +1,8 @@
 import {
-  LIVE_TODO_STATUSES,
+  TODO_TRANSITIONS,
   todoAttributionSchema,
+  transition,
+  transitionSources,
   type TodoAttribution,
   type TodoCause,
 } from "@alfred/contracts";
@@ -19,6 +21,19 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbTransaction } from "@alfred/db";
 
 // ADR-0050. Each transition checks the source status, so a redelivery is a no-op.
+// `TODO_TRANSITIONS` states the moves; each write reads its source and target from it.
+
+const COMPLETE = transition(TODO_TRANSITIONS, "open", "done");
+
+const COMPLETE_SUGGESTION = transition(TODO_TRANSITIONS, "suggested", "done");
+
+const REOPEN = transition(TODO_TRANSITIONS, "done", "open");
+
+const PROMOTE = transition(TODO_TRANSITIONS, "suggested", "open");
+
+const DISMISS_FROM = transitionSources(TODO_TRANSITIONS, "dismissed");
+
+const CLEAR = transition(TODO_TRANSITIONS, "done", "cleared");
 
 /** A rail write: the user's own click, so the session is the authority (ADR-0115). */
 function byUser(cause: TodoCause): TodoAttribution {
@@ -58,12 +73,12 @@ export async function todoComplete(
   await tx
     .update(todos)
     .set({
-      status: "done",
+      status: COMPLETE.to,
       completedAt: new Date(),
       attribution: byUser("completed"),
       rowVersion: sql`${todos.rowVersion} + 1`,
     })
-    .where(and(eq(todos.id, args.id), eq(todos.userId, userId), eq(todos.status, "open")));
+    .where(and(eq(todos.id, args.id), eq(todos.userId, userId), eq(todos.status, COMPLETE.from)));
 }
 
 /** `suggested → done`. Keeps the suggestion's provenance. */
@@ -75,12 +90,18 @@ export async function todoCompleteSuggestion(
   await tx
     .update(todos)
     .set({
-      status: "done",
+      status: COMPLETE_SUGGESTION.to,
       completedAt: new Date(),
       attribution: byUser("completed"),
       rowVersion: sql`${todos.rowVersion} + 1`,
     })
-    .where(and(eq(todos.id, args.id), eq(todos.userId, userId), eq(todos.status, "suggested")));
+    .where(
+      and(
+        eq(todos.id, args.id),
+        eq(todos.userId, userId),
+        eq(todos.status, COMPLETE_SUGGESTION.from),
+      ),
+    );
 }
 
 export async function todoReopen(
@@ -91,12 +112,12 @@ export async function todoReopen(
   await tx
     .update(todos)
     .set({
-      status: "open",
+      status: REOPEN.to,
       completedAt: null,
       attribution: byUser("reopened"),
       rowVersion: sql`${todos.rowVersion} + 1`,
     })
-    .where(and(eq(todos.id, args.id), eq(todos.userId, userId), eq(todos.status, "done")));
+    .where(and(eq(todos.id, args.id), eq(todos.userId, userId), eq(todos.status, REOPEN.from)));
 }
 
 export async function todoPromote(
@@ -107,11 +128,11 @@ export async function todoPromote(
   await tx
     .update(todos)
     .set({
-      status: "open",
+      status: PROMOTE.to,
       attribution: byUser("promoted"),
       rowVersion: sql`${todos.rowVersion} + 1`,
     })
-    .where(and(eq(todos.id, args.id), eq(todos.userId, userId), eq(todos.status, "suggested")));
+    .where(and(eq(todos.id, args.id), eq(todos.userId, userId), eq(todos.status, PROMOTE.from)));
 }
 
 export async function todoDismiss(
@@ -127,11 +148,7 @@ export async function todoDismiss(
       rowVersion: sql`${todos.rowVersion} + 1`,
     })
     .where(
-      and(
-        eq(todos.id, args.id),
-        eq(todos.userId, userId),
-        inArray(todos.status, LIVE_TODO_STATUSES),
-      ),
+      and(eq(todos.id, args.id), eq(todos.userId, userId), inArray(todos.status, DISMISS_FROM)),
     );
 }
 
@@ -144,11 +161,11 @@ export async function todoClear(
   await tx
     .update(todos)
     .set({
-      status: "cleared",
+      status: CLEAR.to,
       attribution: byUser("cleared"),
       rowVersion: sql`${todos.rowVersion} + 1`,
     })
-    .where(and(eq(todos.id, args.id), eq(todos.userId, userId), eq(todos.status, "done")));
+    .where(and(eq(todos.id, args.id), eq(todos.userId, userId), eq(todos.status, CLEAR.from)));
 }
 
 export async function todoEdit(

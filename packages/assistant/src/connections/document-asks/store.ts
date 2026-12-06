@@ -1,7 +1,9 @@
 import {
   contentFormatSchema,
+  DOCUMENT_ASK_TRANSITIONS,
   documentAskEvidenceSourceSchema,
   documentAskKindSchema,
+  transition,
   type ContentFormat,
   type DocumentAskEvidenceSource,
 } from "@alfred/contracts";
@@ -13,6 +15,9 @@ import {
   type NewDocumentAsk,
 } from "@alfred/db/schemas";
 import { and, eq, exists, gte, isNotNull, sql } from "drizzle-orm";
+
+/** The one move of an ask. */
+const RESOLVE = transition(DOCUMENT_ASK_TRANSITIONS, "active", "resolved");
 
 type CreateIfAbsentInput = Pick<
   NewDocumentAsk,
@@ -176,7 +181,7 @@ export async function resolveIfActive(
   const updated = await db()
     .update(documentAsks)
     .set({
-      status: "resolved",
+      status: RESOLVE.to,
       resolvedAt: observedAt,
       resolvedCarrierMessageId: input.carrierMessageId,
       resolvedAttachmentDocumentId: input.attachmentDocumentId,
@@ -194,7 +199,7 @@ export async function resolveIfActive(
         eq(documentAsks.accountId, input.accountId),
         eq(documentAsks.threadId, input.threadId),
         eq(documentAsks.sourceMessageId, input.sourceMessageId),
-        eq(documentAsks.status, "active"),
+        eq(documentAsks.status, RESOLVE.from),
         eq(documentAsks.requestedKind, requestedKind),
       ),
     )

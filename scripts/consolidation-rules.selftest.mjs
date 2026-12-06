@@ -2006,6 +2006,68 @@ const LINE_CASES = [
     code: `  return new IORedis(url, {`,
   },
   {
+    name: "todo-write-outside-owner — a status update outside the todo writers",
+    caught: true,
+    rule: "todo-write-outside-owner",
+    file: "packages/assistant/src/triage/store.ts",
+    code: `    .update(todos)`,
+  },
+  {
+    name: "todo-write-outside-owner — a raw SQL update",
+    caught: true,
+    rule: "todo-write-outside-owner",
+    code: "  await tx.execute(sql`UPDATE todos SET status = 'dismissed' WHERE id = ${id}`);",
+  },
+  {
+    name: "todo-write-outside-owner — a read is not a write",
+    caught: false,
+    code: `    .from(todos)`,
+  },
+  {
+    name: "todo-write-outside-owner — the rail mutators own their writes",
+    caught: false,
+    file: "packages/http/src/sync/write/todos.ts",
+    code: `    .update(todos)`,
+  },
+  {
+    name: "todo-write-outside-owner — the dismissals own their writes",
+    caught: false,
+    file: "packages/assistant/src/tasks/resolve.ts",
+    code: `    .update(todos)`,
+  },
+  {
+    name: "email-send-write-outside-notify — an update outside notify",
+    caught: true,
+    rule: "email-send-write-outside-notify",
+    file: "packages/assistant/src/briefings/workflow-operations.ts",
+    code: `    .update(emailSends)`,
+  },
+  {
+    name: "email-send-write-outside-notify — an insert outside notify",
+    caught: true,
+    rule: "email-send-write-outside-notify",
+    code: `  await db().insert(emailSends).values(row);`,
+  },
+  {
+    name: "email-send-write-outside-notify — notify owns its writes",
+    caught: false,
+    file: "packages/assistant/src/delivery/notify.ts",
+    code: `    .update(emailSends)`,
+  },
+  {
+    name: "document-ask-write-outside-store — an update outside the store",
+    caught: true,
+    rule: "document-ask-write-outside-store",
+    file: "packages/assistant/src/connections/document-asks/reconcile.ts",
+    code: `    .update(documentAsks)`,
+  },
+  {
+    name: "document-ask-write-outside-store — the store owns its writes",
+    caught: false,
+    file: "packages/assistant/src/connections/document-asks/store.ts",
+    code: `    .update(documentAsks)`,
+  },
+  {
     // `email-triage-write-outside-owner` — the repoint that gmail-reconcile.ts
     // wrote inline before it moved into triage/store.ts.
     name: "email-triage-write-outside-owner — an update outside the two writers",

@@ -1,3 +1,4 @@
+import type { TransitionTable } from "@alfred/contracts";
 import { sql } from "drizzle-orm";
 import { check, index, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { createId, inList, lifecycle_dates } from "../helpers";
@@ -22,8 +23,22 @@ export const EMAIL_SEND_STATUSES = ["queued", "sent", "failed"] as const;
 export type EmailSendStatus = (typeof EMAIL_SEND_STATUSES)[number];
 
 /**
+ * The legal moves of `email_sends.status`. `notify` inserts a row as `queued`. Each write is a
+ * compare-and-set on the source statuses of its target, so `sent` is terminal:
+ * - the `notify` upsert moves queued or failed to queued, and clears the error;
+ * - `markSent` moves queued or failed to sent;
+ * - `markFailed` moves queued or failed to failed.
+ * A row is failed before its send ends only when a concurrent `notify` call failed it.
+ */
+export const EMAIL_SEND_TRANSITIONS = {
+  queued: ["queued", "sent", "failed"],
+  sent: [],
+  failed: ["queued", "sent", "failed"],
+} as const satisfies TransitionTable<EmailSendStatus>;
+
+/**
  * Outbound email log and idempotency ledger (ADR-0020).
- * Rows go `queued` -> `sent` | `failed`. The `(user_id, idempotency_key)` index makes a repeat send a no-op.
+ * `EMAIL_SEND_TRANSITIONS` states the status moves. The `(user_id, idempotency_key)` index makes a repeat send a no-op.
  *
  * Keys:
  *   `briefing:{userId}:{local day}:{slot}`
