@@ -179,7 +179,7 @@ Also, `approvalCause` applies the approval rule a second time, apart from dispat
   - the count of items;
   - the fetch time.
 
-  The model does not get the data again, only the reference (context virtualization, ADR-0087 and `docs/plans/context-working-set-considered.md`). For a follow-up, the model runs `load(handle)` in a script, or it fetches new data when the old data is too old. The fetch time lets it choose.
+  The model does not get the data again, only the reference (context virtualization, ADR-0087 and `docs/plans/archive/context-working-set-considered.md`). For a follow-up, the model runs `load(handle)` in a script, or it fetches new data when the old data is too old. The fetch time lets it choose.
 
 - The `code_run` contract states the real limits. It says that a value over the bound becomes a handle. It also says that code can filter known fields but cannot judge prose. The three "return a small result" texts are removed.
 - Each limit comes from a measurement in Alfred, not from the prior art. Cloudflare uses 6,000 tokens, and opencode and pi use 50 KB.

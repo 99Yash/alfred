@@ -81,7 +81,7 @@ type BuiltInDefinition = {
    * `http://localhost` callbacks and answers `400 invalid_redirect_uri` otherwise.
    * Judged per callback, so a local Alfred connects and a hosted one is refused up front.
    * No entry sets it today. Vercel did, and left the registry for its curated grant
-   * (`docs/plans/vercel-mcp-retirement.md`); the seam stays for the next such server.
+   * (`docs/plans/archive/vercel-mcp-retirement.md`); the seam stays for the next such server.
    */
   readonly clientRegistrationRedirects?: "loopback-only" | undefined;
   /**

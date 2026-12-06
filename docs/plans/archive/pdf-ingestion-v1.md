@@ -6,7 +6,7 @@ evidence: "#649 closed 2026-08-20; ADR-0091 and @alfred/extraction exist (#867 t
 # Grounded PDF ingestion — actualization plan for issue #649
 
 Status: researched, not started. Sources: issue #649, three seam maps of this repo (2026-08-19),
-and the primary-source library research in [docs/research/pdf-inspector.md](../research/pdf-inspector.md).
+and the primary-source library research in [docs/research/pdf-inspector.md](../../research/pdf-inspector.md).
 
 ## Verdict
 

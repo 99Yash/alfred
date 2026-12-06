@@ -8,13 +8,13 @@ evidence: "PRs A to J built; the first activation is not checked against product
 **Status:** PRs A-J built (classifier, kind fold, projection script, live
 observation capture, triage consumer override, and the scheduled re-fold sweep +
 frozen-logic gate). **First activation still pending** (manual) — see the
-[activation runbook](../reference/user-model-gmail-projection-activation.md).
+[activation runbook](../../reference/user-model-gmail-projection-activation.md).
 PR J's daily sweep only re-folds users who ALREADY have an active projection and
 auto-activates only when the classifier logic is frozen (recompute at the active
 watermark matches the active checksum); on drift it blocks for manual
 re-validation. It never performs the first activation.
 **Epic:** #218 evolving user-model spine.
-**Parent:** ADR-0067 / [multi-source-user-model-v1.md](./multi-source-user-model-v1.md).
+**Parent:** ADR-0067 / [multi-source-user-model-v1.md](../multi-source-user-model-v1.md).
 
 P1 is the first real replay over the ADR-0067 substrate. It is **not** a
 reducer-only slice. It is a full Gmail shadow build: fill Gmail history,
@@ -326,7 +326,7 @@ email body content.
 gate validation lives in
 `packages/api/test/user-model/gmail-kind-projection-gates.test.ts`; prod
 activation is documented in the
-[activation runbook](../reference/user-model-gmail-projection-activation.md).
+[activation runbook](../../reference/user-model-gmail-projection-activation.md).
 
 Add `apps/server/src/scripts/backfills/project-user-model-gmail-shadow-committed.ts`.
 

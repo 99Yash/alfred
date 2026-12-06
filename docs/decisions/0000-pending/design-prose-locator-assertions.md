@@ -14,7 +14,7 @@ A survey of the scanned surfaces found the residue that makes the check red befo
 
 - ~36 inline spans name `@alfred/api` (the dead package) or a subpath under it.
 - ~13 path spans name `packages/api` or a moved file. Three are plain stale paths:
-  - `smoke-sender-context.ts:7` points at a plan that moved to `docs/plans/triage-briefing-v2-plan.md`.
+  - `smoke-sender-context.ts:7` points at a plan that moved to `docs/plans/archive/triage-briefing-v2-plan.md`.
   - `trajectory.ts:16` points at a script that moved to `packages/ai/src/scripts/replay-diff.ts`.
   - `security-headers.ts:16` points at a Caddyfile that moved to the repo root (`Caddyfile`).
 - 8 spans name a gitignored artifact (`.env`, `dist/`). They are real but not tracked.

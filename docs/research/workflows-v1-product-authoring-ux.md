@@ -4,7 +4,7 @@ Status: researched 2026-07-22
 Scope: natural-language authoring, trigger resolution, connection readiness,
 draft/active lifecycle, testing, inferred-capability approval, and run recovery.
 This note evaluates the product direction in
-[`workflows-v1.md`](../plans/workflows-v1.md); it does not specify implementation.
+[`workflows-v1.md`](../plans/archive/workflows-v1.md); it does not specify implementation.
 
 ## Executive conclusion
 

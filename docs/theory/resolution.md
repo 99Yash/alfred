@@ -15,7 +15,7 @@ Read first: [README principles](./README.md#2-the-principles), [context-graph.md
 **The faults that started this theory.**
 
 - On 2026-11-08 the user asked chat for "alfred's issues" (prod run `run_s7yi1ymxakcj`). Alfred held 94 PR rows for the repository, but nothing could resolve the name ([memory.md §1](./memory.md#1-the-job)).
-- The first plan for name links ([memory-name-links-v1](../plans/memory-name-links-v1.md)) designed from that one example. The owner corrected it two times: "design from the general model, not from the first example" (2026-11-23, the Rosamund and "Rosie" case), and "extrapolate the edge cases to principles, do not derive the code from them" (2026-11-23 and 2026-11-24).
+- The first plan for name links ([memory-name-links-v1](../plans/archive/memory-name-links-v1.md)) designed from that one example. The owner corrected it two times: "design from the general model, not from the first example" (2026-11-23, the Rosamund and "Rosie" case), and "extrapolate the edge cases to principles, do not derive the code from them" (2026-11-23 and 2026-11-24).
 
 **The worst errors**, in order:
 
@@ -131,7 +131,7 @@ When the owner settles this page:
 - **[memory.md §4](./memory.md#4-resolve-a-name-at-the-start-of-a-turn):** it points here. The lookup reads the names of sources and config, not only name links.
 - **[memory.md §10](./memory.md#10-order-of-work):** step 2 moves after the foundations of section 13.
 - **[context-graph.md](./context-graph.md#where-alfred-is-confused-today):** confusion #5 gets a reader (section 8).
-- **[memory-name-links-v1](../plans/memory-name-links-v1.md):** superseded until this page is settled.
+- **[memory-name-links-v1](../plans/archive/memory-name-links-v1.md):** superseded until this page is settled.
 - **[ADR-0122](../decisions/ADR-0122-sources-state-facts-and-pointers-and-a-loop-carries-its-proof.md) decision 2:** a link joins two `ThingRef` keys, not two `integration_objects` rows, so one end can be in `entity_nodes`, in `integration_objects`, or in no store (option C of section 12).
 - **[journal.md §3 and §4](./journal.md#3-the-parts):** the matters of each chat become entries, and an entry keeps the user's own terms (section 12 item 3).
 

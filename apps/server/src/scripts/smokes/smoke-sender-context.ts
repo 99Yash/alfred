@@ -1,6 +1,6 @@
 /**
  * Pure fixtures for sender-context extraction (ADR-0042): the six cases in
- * `docs/plans/triage-briefing-v2-plan.md` plus parser edge cases. Exits 1 on the first failure.
+ * `docs/plans/archive/triage-briefing-v2-plan.md` plus parser edge cases. Exits 1 on the first failure.
  *
  *   $ pnpm tsx src/scripts/smokes/smoke-sender-context.ts
  */

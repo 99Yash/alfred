@@ -7,7 +7,7 @@ evidence: "Batches 1 to 6 merged: #448, #449, #450, #451, #456."
 
 **Date:** 2026-07-08
 **Scope:** whole monorepo (`packages/*`, `apps/web`)
-**Rule enforced:** [`docs/reference/code-style.md` §1](../reference/code-style.md) — _"Never hand-roll a type that already exists."_
+**Rule enforced:** [`docs/reference/code-style.md` §1](../../reference/code-style.md) — _"Never hand-roll a type that already exists."_
 **Method:** five parallel surveys (DB-row dupes, zod-parallel types, web cross-boundary, enum drift, cross-module plain shapes). Every finding below was verified by reading **both** the local shape and its source of truth — not field-name guesses.
 
 ---

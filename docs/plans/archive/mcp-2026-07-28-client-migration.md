@@ -7,7 +7,7 @@ evidence: "#607 merged; #547 closed 2026-09-05; mcp/trace.ts and the finishAuth 
 
 Status: in progress
 
-Source: [`../research/mcp-2026-07-28-client-opportunities.md`](../research/mcp-2026-07-28-client-opportunities.md)
+Source: [`../research/mcp-2026-07-28-client-opportunities.md`](../../research/mcp-2026-07-28-client-opportunities.md)
 
 ## Outcome
 

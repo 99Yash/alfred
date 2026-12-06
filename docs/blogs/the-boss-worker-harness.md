@@ -110,7 +110,7 @@ The worker is what keeps the lights on.
 
 ## Source Notes
 
-- Core docs: `decisions.md` ADR-0006, ADR-0014, ADR-0016, ADR-0026, ADR-0034, ADR-0035, ADR-0036, ADR-0040; `docs/plans/m13-plan.md`; `docs/plans/chat-latency-and-github-tools.md`.
+- Core docs: `decisions.md` ADR-0006, ADR-0014, ADR-0016, ADR-0026, ADR-0034, ADR-0035, ADR-0036, ADR-0040; `docs/plans/archive/m13-plan.md`; `docs/plans/archive/chat-latency-and-github-tools.md`.
 - Implementation paths: `packages/api/src/modules/agent/worker.ts`, `packages/api/src/modules/agent/executor.ts`, `packages/api/src/modules/agent/workflows/user-authored-brief.ts`, `packages/api/src/modules/dispatch/index.ts`, `packages/api/src/modules/scratchpad`.
 - Dev/prod investigation note: the PR-count chat run showed 8.5s total model latency inside roughly 6 minutes wall-clock before the orchestration fix, proving the bottleneck was step scheduling, not model speed.
 - Dev DB aggregate checked 2026-06-09: completed runs include 389 `email-triage`, 43 `__chat-turn__`, 28 `memory-extraction`, 12 `morning-briefing`, and 2 `smoke-boss`.

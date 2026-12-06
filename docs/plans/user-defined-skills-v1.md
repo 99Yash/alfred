@@ -10,7 +10,7 @@ evidence: "Nothing built; no chat-captured or proposed skill code."
 > **Basis:** the repository state on 2026-08-02. It builds on the lazy tool
 > surface (#405), the chat→memory capture pattern
 > ([chat-memory-capture-v1.md](./chat-memory-capture-v1.md)), the capture gate
-> (ADR-0079, [memory-capture-hardening.md](./memory-capture-hardening.md)), and
+> (ADR-0079, [memory-capture-hardening.md](./archive/memory-capture-hardening.md)), and
 > the sibling tool spec
 > ([research-source-discovery-v1.md](./research-source-discovery-v1.md)).
 

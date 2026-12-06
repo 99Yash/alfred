@@ -8,7 +8,7 @@ evidence: "Seam 1 (ingress, ADR-0097) shipped in #973, #978, #983. Epic #554 ope
 **Status:** PRD / design draft · **Date:** 2026-07-25
 **Decision record:** proposes **ADR-0089**. Widens **ADR-0087**'s scope (isolate = one rung of a ladder, not context-virtualization-only), fills in **ADR-0074** rung-(b) framing, and extends **ADR-0017/0025** (workflows), **ADR-0047** (event bus), **ADR-0043** (integration write ceiling), **ADR-0069** (high-risk approval floor), **ADR-0073** (child-completion wake join).
 **Research:** [delegated agent runner substrates](../research/delegated-agent-runner-substrates.md), [Sentry push surface & autofix](../research/sentry-push-surface-and-autofix.md), [code-mode sandbox feasibility](../research/code-mode-sandbox-feasibility.md), [compiled browser flows tightening](../research/compiled-browser-flows-v1-tightening.md), [trace → workflow generation](../research/trace-to-workflow-generation.md), [workflows v1 synthesis](../research/workflows-v1-research-synthesis.md), [integration/event lifecycle](../research/workflows-v1-integration-event-lifecycle.md).
-**Depends on:** [workflows-v1](./workflows-v1.md) (the durable spine). **Epic:** needs a GitHub issue.
+**Depends on:** [workflows-v1](./archive/workflows-v1.md) (the durable spine). **Epic:** needs a GitHub issue.
 
 ---
 

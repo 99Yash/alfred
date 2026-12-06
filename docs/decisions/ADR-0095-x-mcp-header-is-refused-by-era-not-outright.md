@@ -11,7 +11,7 @@ Three sub-decisions follow:
 2. **A pinned era is a choice between two supported profiles, not a fallback.** `MCP_PROTOCOL_PROFILES` in `protocol.ts` implements both eras in full. The pin is one field on the built-in definition (`pinLegacyProtocol`), spread into the client by `liveClientFactory` together with the ADR-0094 read-only flag.
 3. **"Which era mirrors" is a field on the profile, not a comparison at the call site.** `MCP_PROTOCOL_PROFILES[era].mirrorsParamHeaders` is the one home for the fact, so a third era must declare it and the admission rule never restates an era literal. `McpNegotiatedServer` already spreads the whole profile, so the client reads the field it was given.
 
-**Amends the first-profile rule** in `docs/plans/mcp-2026-07-28-client-migration.md`, which said to reject the keyword outright. **Does not change ADR-0094** (the read-only resource pin and the annotation condition both still apply). **Does not change ADR-0088** (`mcp.call` still stages an approval for every tool).
+**Amends the first-profile rule** in `docs/plans/archive/mcp-2026-07-28-client-migration.md`, which said to reject the keyword outright. **Does not change ADR-0094** (the read-only resource pin and the annotation condition both still apply). **Does not change ADR-0088** (`mcp.call` still stages an approval for every tool).
 
 ---
 

@@ -1,7 +1,7 @@
 # Workflows v1: research synthesis and decision map
 
 Status: researched 2026-07-22  
-Scope: pressure-test [`workflows-v1.md`](../plans/workflows-v1.md) across product
+Scope: pressure-test [`workflows-v1.md`](../plans/archive/workflows-v1.md) across product
 authoring, capability readiness, runtime semantics, integration event lifecycles,
 sync/materialization, and the later self-syncing/compiled path.
 
