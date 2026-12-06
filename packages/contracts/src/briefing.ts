@@ -432,14 +432,21 @@ const unavailableProvenanceSchema = z.discriminatedUnion("cause", [
   z.object({
     input: gatherInputSchema,
     state: z.literal("unavailable"),
-    cause: z.enum([
-      "not_connected",
-      "no_place",
-      "silent",
-      "record_incomplete",
-      "no_record",
-      "window_clipped",
-    ]),
+    cause: z.literal("no_place"),
+    reason: provenanceTextSchema,
+    /**
+     * The geocoder's label of the place that `reason` names, when Alfred geocoded a confirmed fact.
+     * Open-Meteo writes it, so it is web text and not in `reason`: the composer renders it in its
+     * untrusted element (docs/theory/untrusted-text.md). Optional, so a gather from before this
+     * field parses.
+     */
+    geocodedPlace: provenanceTextSchema.optional(),
+    recovery: noRecoverySchema,
+  }),
+  z.object({
+    input: gatherInputSchema,
+    state: z.literal("unavailable"),
+    cause: z.enum(["not_connected", "silent", "record_incomplete", "no_record", "window_clipped"]),
     reason: provenanceTextSchema,
     recovery: noRecoverySchema,
   }),

@@ -4,6 +4,7 @@
  * weekly alert email both read this, so the two surfaces reason from one set of facts.
  */
 
+import { untrustedText } from "@alfred/ai";
 import {
   assertNever,
   INTEGRATIONS,
@@ -138,7 +139,13 @@ export const BROKEN_CONNECTION_GUIDANCE = [
   "Do not write a URL, a button, or a sign-off, and do not mention the link or the email. The repair link appears after your words.",
 ].join("\n");
 
-/** The facts for one connection, as lines a model reads. */
+/**
+ * The facts for one connection, as lines a model reads: the briefing seed and the alert email
+ * prompt. The MCP server writes the last error and can demand scopes, so each is in its untrusted
+ * element (docs/theory/untrusted-text.md), with its newlines kept. Code or the owner writes the
+ * other facts: the name is a catalog label or the label that the owner typed, and each reason is a
+ * code sentence.
+ */
 export function describeBrokenConnection(connection: BrokenConnection): string {
   const lines = [`- key: ${connection.key}`, `  name: ${connection.name}`];
 
@@ -174,8 +181,8 @@ export function describeBrokenConnection(connection: BrokenConnection): string {
     `  kind: mcp (an MCP server that Alfred calls tools on)`,
     `  status: ${alert.status}`,
     `  saved sign-in opens with Alfred's current key: ${alert.credentialUnopenable ? "no" : "yes"}`,
-    `  missing scopes: ${alert.missingScopes.length > 0 ? alert.missingScopes.join(", ") : "none"}`,
-    `  last error: ${alert.lastError ?? "none recorded"}`,
+    `  missing scopes: ${alert.missingScopes.length > 0 ? untrustedText({ source: "mcp", field: "missing_scopes" }, alert.missingScopes.join(", ")) : "none"}`,
+    `  last error: ${alert.lastError === null ? "none recorded" : untrustedText({ source: "mcp", field: "last_error" }, alert.lastError)}`,
     `  last connected: ${alert.lastConnectedAt ?? "never"}`,
   );
 

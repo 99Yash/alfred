@@ -4,6 +4,7 @@
  * so the base stays cacheable.
  */
 
+import { UNTRUSTED_TEXT_RULE } from "@alfred/ai";
 import { composeAgentInstructions } from "@alfred/ai/voice";
 import type { LoopVerdict } from "@alfred/contracts";
 import { OUTSIDE_TRIAGE_VALUES } from "../read";
@@ -203,6 +204,8 @@ export function buildSystemPrompt(args: {
   return composeAgentInstructions({
     purpose: "assistant_response",
     role: BASE_PROMPT,
+    // The seed carries feed, GitHub, and MCP text in untrusted elements.
+    rules: [UNTRUSTED_TEXT_RULE],
     grounding: [args.selfIdentity, namePart.trim(), delta],
   });
 }

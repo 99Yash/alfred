@@ -4,7 +4,7 @@
  * would. The template adds the button and the link.
  */
 
-import { meteredGenerateObject, route } from "@alfred/ai";
+import { UNTRUSTED_TEXT_RULE, meteredGenerateObject, route } from "@alfred/ai";
 import { DEFAULT_VOICE_PROMPT, sanitizeVoice } from "@alfred/ai/voice";
 import { logger } from "@alfred/logging";
 import { z } from "zod";
@@ -25,6 +25,8 @@ export type DeliveryAlertCopy = z.infer<typeof alertCopySchema>;
 
 const ALERT_COPY_INSTRUCTIONS = [
   BROKEN_CONNECTION_GUIDANCE,
+  // The facts carry MCP text in untrusted elements (`describeBrokenConnection`).
+  UNTRUSTED_TEXT_RULE,
   "Write one short email. Return `headline` (it is also the subject; under 80 characters; state the cost, not `connection broken`) and `body` (one or two short paragraphs, separated by a blank line).",
   DEFAULT_VOICE_PROMPT,
 ].join("\n\n");

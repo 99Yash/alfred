@@ -1,3 +1,4 @@
+import { untrustedText, type UntrustedTextElement } from "@alfred/ai";
 import {
   OFFICIAL_WARNINGS_MAX,
   type IanaTimezone,
@@ -11,8 +12,9 @@ import { addDays, inZone, type LocalDateKey, type ZoneClock } from "@alfred/assi
 import type { UserLocation } from "../../knowledge";
 import {
   placeProvenance,
-  provenanceName,
   officialWarningsProvenance,
+  type CoverageGap,
+  type PlaceNaming,
   type Sourced,
 } from "../provenance";
 import type { FeedRead, RankedWarning } from "./feed";
@@ -51,9 +53,11 @@ export async function gatherOfficialWarnings(args: {
   now: Date;
   signal: AbortSignal;
 }): Promise<Sourced<OfficialWarningsContribution | null>> {
-  const { place, statement } = placeProvenance("official_warnings", args.located, args.timezone);
+  const placed = placeProvenance("official_warnings", args.located, args.timezone);
 
-  if (place === null) return { value: null, provenance: [statement] };
+  if (placed.place === null) return { value: null, provenance: [placed.statement] };
+
+  const { place, naming, statement } = placed;
 
   const signal = AbortSignal.any([args.signal, AbortSignal.timeout(OFFICIAL_WARNINGS_DEADLINE_MS)]);
   const zone = inZone(args.timezone);
@@ -100,7 +104,7 @@ export async function gatherOfficialWarnings(args: {
 
   const provenance = officialWarningsProvenance({
     fallback: statement,
-    coverageGap: coverageGap(place, district),
+    coverageGap: coverageGap(place, naming, district),
     failures,
   });
 
@@ -136,30 +140,47 @@ export async function gatherOfficialWarnings(args: {
  * - A place in India with no Sachet district: the geocode gave no district, or LGD does not have
  *   the district that it gave.
  *
- * Each sentence holds one name inside `provenanceName`, so it fits the provenance bound.
+ * Each sentence holds one name from `naming`, in words that code or the owner wrote, and each name
+ * is inside `provenanceName`, so it fits the provenance bound. The geocoder's label goes beside the
+ * sentence, not in it (`PlaceNaming`).
  */
-function coverageGap(place: Place, district: SachetDistrict | null): string | null {
-  const name = provenanceName(place.label);
+function coverageGap(
+  place: Place,
+  naming: PlaceNaming,
+  district: SachetDistrict | null,
+): CoverageGap | null {
+  const { name, geocodedPlace } = naming;
 
   if (place.area === undefined) {
-    return `Alfred does not know the country of ${name}, so it read only the global GDACS feed and no national feed.`;
+    return {
+      reason: `Alfred does not know the country of ${name}, so it read only the global GDACS feed and no national feed.`,
+      geocodedPlace,
+    };
   }
 
   if (sachetCovers(place.area) && district === null) {
-    return `Alfred has no NDMA Sachet district for ${name}, so it read only the global GDACS feed.`;
+    return {
+      reason: `Alfred has no NDMA Sachet district for ${name}, so it read only the global GDACS feed.`,
+      geocodedPlace,
+    };
   }
 
   return null;
 }
 
 /**
- * One warning as text: issuer, event, severity word, area, and its window in `zone`. It ends with
- * no full stop, so each reader closes the sentence. The composer seed (`officialWarningFacts`) and
- * the legacy composer (its prompt and its deterministic text) read this one form.
+ * One warning as prompt text: issuer, event, severity word, area, and its window in `zone`. It ends
+ * with no full stop, so the reader closes the sentence. The composer seed (`officialWarningFacts`)
+ * reads it. The feed writes the issuer, the event, the severity, and the area, so each one is in
+ * its untrusted element (docs/theory/untrusted-text.md). Code writes the window.
  */
 export function describeWarning(warning: OfficialWarning, zone: ZoneClock): string {
+  const feedText = (field: string, text: string): UntrustedTextElement =>
+    untrustedText({ source: "web", field: `warning_${field}` }, text);
+
   return (
-    `${warning.issuer}: ${warning.event}. Severity: ${warning.severity}. Area: ${warning.area}. ` +
+    `${feedText("issuer", warning.issuer)}: ${feedText("event", warning.event)}. ` +
+    `Severity: ${feedText("severity", warning.severity)}. Area: ${feedText("area", warning.area)}. ` +
     `From ${zone.format(new Date(warning.onset))} to ${zone.format(new Date(warning.expires))}`
   );
 }

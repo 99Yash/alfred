@@ -2,6 +2,7 @@ import {
   route,
   meteredGenerateText,
   isStepCount,
+  untrustedText,
   type ModelMessage,
   type TranscriptMessage,
 } from "@alfred/ai";
@@ -41,7 +42,7 @@ import {
 } from "./tools";
 import { provenanceAudience, officialWarningsFallback } from "../provenance";
 import { describeWarning } from "../official-warnings";
-import { describeOpenAskViolation, type OpenAskViolation } from "../open-ask-guard";
+import type { OpenAskViolation } from "../open-ask-guard";
 
 /** Daily-briefing agent. Uses the AI SDK tool loop (`generateText` + `stopWhen`) in one workflow step. */
 
@@ -276,6 +277,19 @@ const BLIND_COST = {
 } as const satisfies Record<Exclude<UnavailableCause, "no_record">, string>;
 
 /**
+ * The geocoder's label of the place that a `no_place` reason names, as a sentence, or "". Code and
+ * the owner wrote the reason. Open-Meteo wrote the label, so it is web text in its untrusted
+ * element (docs/theory/untrusted-text.md).
+ */
+function geocodedPlaceFact(entry: GatherProvenance): string {
+  if (entry.state !== "unavailable" || entry.cause !== "no_place") return "";
+
+  if (entry.geocodedPlace === undefined) return "";
+
+  return ` The geocoder matched it to ${untrustedText({ source: "web", field: "geocoded_place" }, entry.geocodedPlace)}.`;
+}
+
+/**
  * One composer fact: the tool, what Alfred knows about the read, and what it costs. Of the inputs
  * in `COMPOSER_READS`, warnings and weather state `fallback`.
  */
@@ -294,7 +308,7 @@ function composerFact(entry: GatherProvenance, read: ComposerRead): string | nul
       // `list_activity` description states, not a failure of this read.
       if (entry.cause === "no_record") return null;
 
-      return `- ${read.tool}: ${entry.reason} ${BLIND_COST[entry.cause]} ${read.hides}.`;
+      return `- ${read.tool}: ${entry.reason}${geocodedPlaceFact(entry)} ${BLIND_COST[entry.cause]} ${read.hides}.`;
     default:
       return assertNever(entry, "provenance state");
   }
@@ -410,7 +424,10 @@ function ciTargetFacts(dayShape: DayShape | undefined, timezone: IanaTimezone): 
         ? `all ${t.passed} finished check ${t.passed === 1 ? "suite" : "suites"} passed`
         : `${t.failed} of ${t.passed + t.failed} finished check suites failed`;
 
-    return `- ${t.target}, newest commit ${t.headSha.slice(0, 7)}: ${outcome}. The newest finished at ${zone.format(new Date(t.lastFinishedAt))}.`;
+    // A branch name is whatever the pusher typed, so it is GitHub text, not code text.
+    const branch = untrustedText({ source: "integration", field: "ci_branch" }, t.target);
+
+    return `- ${branch}, newest commit ${t.headSha.slice(0, 7)}: ${outcome}. The newest finished at ${zone.format(new Date(t.lastFinishedAt))}.`;
   });
 
   return (
@@ -727,13 +744,27 @@ function modelIdOfDumpStep(
   return step.response.modelId;
 }
 
+/**
+ * One finding of the guard, as the composer reads it. The object title is GitHub text, and the
+ * sentence is the composer's own draft, which it wrote after it read mail. So both are in their
+ * untrusted elements (docs/theory/untrusted-text.md). The log line uses `describeOpenAskViolation`.
+ */
+function openAskViolationFact(violation: OpenAskViolation): string {
+  const object = violation.objectTitle
+    ? `${violation.objectUrl} (${untrustedText({ source: "integration", field: "object_title" }, violation.objectTitle)})`
+    : violation.objectUrl;
+
+  return (
+    `${object} is ${violation.stateCategory}, but ${violation.field} ` +
+    `says "${violation.marker}" in: ${untrustedText({ source: "model", field: "draft_sentence" }, violation.sentence)}`
+  );
+}
+
 /** The re-prompt text built from the guard's findings. One extra compose before the guard drops sentences. */
 function openAskCorrection(violations: readonly OpenAskViolation[]): string {
   if (violations.length === 0) return "";
 
-  const lines = violations
-    .map((violation) => `- ${describeOpenAskViolation(violation)}`)
-    .join("\n");
+  const lines = violations.map((violation) => `- ${openAskViolationFact(violation)}`).join("\n");
 
   return (
     `\n\nYour previous draft was rejected. The object-state projection proves each object below is closed, ` +
