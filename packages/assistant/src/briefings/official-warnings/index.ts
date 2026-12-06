@@ -1,3 +1,4 @@
+import { untrustedText, type UntrustedTextElement } from "@alfred/ai";
 import {
   OFFICIAL_WARNINGS_MAX,
   type IanaTimezone,
@@ -153,13 +154,18 @@ function coverageGap(place: Place, district: SachetDistrict | null): string | nu
 }
 
 /**
- * One warning as text: issuer, event, severity word, area, and its window in `zone`. It ends with
- * no full stop, so each reader closes the sentence. The composer seed (`officialWarningFacts`) and
- * the legacy composer (its prompt and its deterministic text) read this one form.
+ * One warning as prompt text: issuer, event, severity word, area, and its window in `zone`. It ends
+ * with no full stop, so the reader closes the sentence. The composer seed (`officialWarningFacts`)
+ * reads it. The feed writes the issuer, the event, the severity, and the area, so each one is in
+ * its untrusted element (docs/theory/untrusted-text.md). Code writes the window.
  */
 export function describeWarning(warning: OfficialWarning, zone: ZoneClock): string {
+  const feedText = (field: string, text: string): UntrustedTextElement =>
+    untrustedText({ source: "web", field: `warning_${field}` }, text);
+
   return (
-    `${warning.issuer}: ${warning.event}. Severity: ${warning.severity}. Area: ${warning.area}. ` +
+    `${feedText("issuer", warning.issuer)}: ${feedText("event", warning.event)}. ` +
+    `Severity: ${feedText("severity", warning.severity)}. Area: ${feedText("area", warning.area)}. ` +
     `From ${zone.format(new Date(warning.onset))} to ${zone.format(new Date(warning.expires))}`
   );
 }
