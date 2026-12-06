@@ -3,7 +3,9 @@ import {
   boundForModel,
   getStringPath,
   jsonValueSchema,
+  MODEL_RESULT_MAX_BYTES,
   toDisplayText,
+  type BoundedResult,
   type JsonValue,
   type WakeCondition,
 } from "@alfred/contracts";
@@ -169,17 +171,55 @@ function asJsonValue(value: unknown): JsonValue {
 }
 
 /**
- * A child's output or error, bounded where it goes to the model (ADR-0130 decision 5). The child
- * read outside text, so its words go in an untrusted element (docs/theory/untrusted-text.md). A
- * cut result keeps its fields, so the child's `scratchKey` stays, and the runtime's note after the
- * element says what was cut and where the whole result is.
+ * The rounds that lower the JSON limit until the rendered evidence fits. The escape at most
+ * quintuples a byte (`&` to `&amp;`), and each round scales the limit by the share of the budget
+ * that the rendered copy used, so a real result fits in one or two rounds. After the last round,
+ * the value is dropped.
+ */
+const EVIDENCE_FIT_ROUNDS = 8;
+
+/**
+ * A child's output or error, bounded where it goes to the model (ADR-0130 decision 5). The bound
+ * measures JSON, but the model reads the rendered copy: the escaped element and the cut record. So
+ * the rendered copy is measured against {@link MODEL_RESULT_MAX_BYTES}, and when it is over, the
+ * JSON is bounded again to a lower limit, which gives a cut record.
  */
 function renderChildEvidence(
   field: "sub_agent_output" | "sub_agent_error",
   value: unknown,
 ): string {
   const json = asJsonValue(value);
-  const bounded = boundForModel(json);
+  let limit = MODEL_RESULT_MAX_BYTES;
+
+  for (let round = 0; round < EVIDENCE_FIT_ROUNDS; round++) {
+    const bounded = boundForModel(json, limit);
+    const rendered = renderBoundedEvidence(field, json, bounded);
+    const bytes = Buffer.byteLength(rendered);
+
+    if (bytes <= MODEL_RESULT_MAX_BYTES) return rendered;
+
+    // Scale the JSON that the model got by the share of the budget that the rendered copy used.
+    // The new limit is always smaller, so the loop ends.
+    const base = Math.min(limit, Buffer.byteLength(JSON.stringify(bounded.value)));
+
+    limit = Math.min(Math.floor((base * MODEL_RESULT_MAX_BYTES) / bytes), base - 1);
+  }
+
+  // A limit of zero drops the value, and the cut record says so.
+  return renderBoundedEvidence(field, json, boundForModel(json, 0));
+}
+
+/**
+ * One bounded child value for the model. The child read outside text, so its words go in an
+ * untrusted element (docs/theory/untrusted-text.md). A cut result keeps its fields, so the child's
+ * `scratchKey` stays, and the runtime's note after the element says what was cut and where the
+ * whole result is.
+ */
+function renderBoundedEvidence(
+  field: "sub_agent_output" | "sub_agent_error",
+  json: JsonValue,
+  bounded: BoundedResult,
+): string {
   const text = toDisplayText(bounded.value);
   const { truncation } = bounded;
   const element = untrustedText({ source: "model", field }, text);

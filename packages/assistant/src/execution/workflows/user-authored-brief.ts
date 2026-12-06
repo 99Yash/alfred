@@ -952,7 +952,9 @@ async function buildReceiptTriggerMessage(input: {
   const identity = [
     xmlTag("source", input.source),
     xmlTag("type", input.type ?? "unknown"),
-    input.rawKind ? xmlTag("raw_kind", input.rawKind) : "",
+    // The provider names the raw kind (a header and a payload action), so the prompt gets it as
+    // integration text. The routing value stays as it is.
+    input.rawKind ? untrustedText({ source: "integration", field: "raw_kind" }, input.rawKind) : "",
     xmlTag("receipt_id", input.receiptId),
   ];
 
