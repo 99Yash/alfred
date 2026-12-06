@@ -1,4 +1,4 @@
-/** Display-text folds. Not in `sanitize.ts` because nothing here is a safety guard. */
+/** Text folds for a reader. Not in `sanitize.ts`, which strips what Postgres cannot store. */
 
 /**
  * Collapse whitespace runs to one space and trim. Display text only: this may
@@ -15,8 +15,9 @@ export function collapseWhitespace(text: string): string {
  * U+FEFF. Marketing mail pads its preheader with long runs of these characters
  * and spaces. Gmail copies the padding into the snippet, so a one-line preview
  * overflows on blank text and ends in an ellipsis. A ZWJ (U+200D) after an
- * emoji stays, because it joins an emoji sequence. Display text only, like
- * `collapseWhitespace`.
+ * emoji stays, because it joins an emoji sequence. The model's copy of a mail
+ * body uses it too, so the model does not read text that the owner cannot see
+ * (#1891). The set includes the Unicode Tag characters.
  */
 export function stripInvisibleChars(text: string): string {
   return text

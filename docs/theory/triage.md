@@ -119,7 +119,7 @@ One reader of the stored mail builds the facts that the model reads, and triage,
 - The message and thread identity, and the arrival time in Yash's zone.
 - The sender: the address, the display name, the effective author that the sender context gives, and the sender's `Reply-To`.
 - The recipients, which of Yash's accounts got the mail, and whether each recipient is a known contact.
-- The subject, and the plain body text.
+- The subject, and the body text of the part that Yash sees: the HTML part as text when it exists, else the plain part. Invisible characters are removed. The text of an element that CSS hides still reaches the model (owner decision, 2026-12-06, #1891).
 - Yash's own words in the thread: his replies.
 - The device, place, and app names that the mail states. Code copies them only from labelled lines (`Device: …`, `Location: …`, `App: …`), in the mail's own words. A name stated only in a sentence stays in the body (owner decision, 2026-11-15).
 - The Gmail-native signals: the labels and the spam state.
