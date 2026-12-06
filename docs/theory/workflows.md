@@ -2,7 +2,7 @@
 
 Status: settled, 2026-11-17. The owner direction dated 2026-11-16 is from this page's first discussion; the direction dated 2026-11-14 is from the core-agent grill and the workflow-use research decisions; the owner word dated 2026-11-17 settles the two §4 mechanics.
 
-Read first: [core-agent.md](./core-agent.md) (one runner, destination on the revision), [ADR-0017](../decisions/ADR-0017-skills-workflows-skills-are-markdown-workflows.md) (trigger + brief + optional step DAG), [ADR-0025](../decisions/ADR-0025-built-in-background-workflows.md) (built-ins in the same table), [ADR-0027](../decisions/ADR-0027-workflow-trigger-dispatch-generic-workflows.md) (occurrence dispatch), [workflows-v1.md](../plans/workflows-v1.md) (draft → revision → activation), and [workflow-use-2026-11-14.md](../research/workflow-use-2026-11-14.md) (owner decisions on replay and the rewrite).
+Read first: [core-agent.md](./core-agent.md) (one runner, destination on the revision), [ADR-0017](../decisions/ADR-0017-skills-workflows-skills-are-markdown-workflows.md) (trigger + brief + optional step DAG), [ADR-0025](../decisions/ADR-0025-built-in-background-workflows.md) (built-ins in the same table), [ADR-0027](../decisions/ADR-0027-workflow-trigger-dispatch-generic-workflows.md) (occurrence dispatch), [workflows-v1.md](../plans/archive/workflows-v1.md) (draft → revision → activation), and [workflow-use-2026-11-14.md](../research/workflow-use-2026-11-14.md) (owner decisions on replay and the rewrite).
 
 ---
 

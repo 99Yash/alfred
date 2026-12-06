@@ -2,7 +2,7 @@
 
 Status: research input, nothing settled. 2026-11-14. No runtime change. Repo facts are from the working tree on `main` at `c55c1625b`. The external project was read over the web only: no clone, no install, no run.
 
-Read first: [trace-to-workflow-generation.md](./trace-to-workflow-generation.md) (the July study of the same project, at commit `fa53b3d`), [core-agent.md](../theory/core-agent.md) (the draft: one engine, determinism at the core), and [workflows-v1.md](../plans/workflows-v1.md) (the graduation ladder, just before "Implementation Seams").
+Read first: [trace-to-workflow-generation.md](./trace-to-workflow-generation.md) (the July study of the same project, at commit `fa53b3d`), [core-agent.md](../theory/core-agent.md) (the draft: one engine, determinism at the core), and [workflows-v1.md](../plans/archive/workflows-v1.md) (the graduation ladder, just before "Implementation Seams").
 
 The July page asked one question: can a trace become a reusable workflow (the Generate step)? This page asks a different one: **what does a deterministic replay tier cost and save at run time, and does it fit the spine that core-agent.md describes?** It does not repeat the July findings. It links to them.
 

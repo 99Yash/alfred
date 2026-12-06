@@ -5,15 +5,15 @@ evidence: "Phases 0 to 4 landed 2026-06-05; docs/reference/triage.md describes v
 
 # Triage v3 — implementation plan
 
-Implements **[ADR-0051](../decisions/ADR-0051-email-triage-v3-cheap-model-always-made-smart.md)** (email triage v3: cheap-model-always,
-made smart by deterministic context), which supersedes [ADR-0042](../decisions/ADR-0042-email-triage-v2-layered-pipeline-with.md)'s
+Implements **[ADR-0051](../../decisions/ADR-0051-email-triage-v3-cheap-model-always-made-smart.md)** (email triage v3: cheap-model-always,
+made smart by deterministic context), which supersedes [ADR-0042](../../decisions/ADR-0042-email-triage-v2-layered-pipeline-with.md)'s
 classifier shape. Read ADR-0051 first — this plan is the build sequence, not the rationale.
 
-Cross-references: [`../../CONTEXT.md`](../../CONTEXT.md) (glossary: _Sender prior_, _Account
+Cross-references: [`../../CONTEXT.md`](../../../CONTEXT.md) (glossary: _Sender prior_, _Account
 persona_, _Observation/inconsistency layer_, _Triage override floor_, _Thread state (triage)_,
 plus the surviving _SenderContext_, _Effective author_, _User context_),
-[`../../decisions.md`](../../decisions.md) (ADRs 0012, 0013, 0021, 0025, 0037, 0042, 0051),
-[`../reference/triage.md`](../reference/triage.md) (current pipeline — supersede in Phase 5).
+[`../../decisions.md`](../../../decisions.md) (ADRs 0012, 0013, 0021, 0025, 0037, 0042, 0051),
+[`../reference/triage.md`](../../reference/triage.md) (current pipeline — supersede in Phase 5).
 
 > **Status.** Design grilled and locked 2026-06-04/05 (resolutions folded in below).
 > ADR-0051 written. Ready to build. Two fixes already shipped this cycle:
@@ -90,7 +90,7 @@ plus the surviving _SenderContext_, _Effective author_, _User context_),
 ## 1. Why (one paragraph)
 
 The "slow tagging" complaint was a **delivery bug** — a freshly-connected account had no
-Gmail watch, so mail waited on the 5-min sweep ([ADR-0037](../decisions/ADR-0037-gmail-realtime-ingestion-via-messages-list.md)'s
+Gmail watch, so mail waited on the 5-min sweep ([ADR-0037](../../decisions/ADR-0037-gmail-realtime-ingestion-via-messages-list.md)'s
 study: 4.5s classify vs 195s ingest). Fixed. The **real** problem is quality: ADR-0042
 deliberately kept the cheap classifier _email-only_, so Alfred ignores everything it knows
 about you and your senders when tagging. Triage v3 fixes that **without** a bigger model:

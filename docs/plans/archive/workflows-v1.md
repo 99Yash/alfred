@@ -7,7 +7,7 @@ evidence: "Epic #553 and slices #555 to #561 closed; #610 and #972 merged."
 
 **Status:** PRD / researched draft · **Date:** 2026-07-22  
 **ADR:** implements the user-authored half of **ADR-0017** (workflows = `trigger + brief + optional DAG`) and **ADR-0025** (user-authored workflows alongside builtins). Reuses ADR-0027 (trigger dispatch), ADR-0040 (brief-only executor), ADR-0043 (`allowed_integrations` write ceiling), ADR-0047 (event bus), ADR-0053 (connected-tool grounding), ADR-0069 (`high`-risk always-confirm floor), and ADR-0071 #6 (result honesty). **Epic:** needs a GitHub issue.  
-**Research:** [synthesis](../research/workflows-v1-research-synthesis.md), [product/authoring UX](../research/workflows-v1-product-authoring-ux.md), [runtime semantics](../research/workflows-v1-runtime-semantics.md), [integration/event lifecycle](../research/workflows-v1-integration-event-lifecycle.md).
+**Research:** [synthesis](../../research/workflows-v1-research-synthesis.md), [product/authoring UX](../../research/workflows-v1-product-authoring-ux.md), [runtime semantics](../../research/workflows-v1-runtime-semantics.md), [integration/event lifecycle](../../research/workflows-v1-integration-event-lifecycle.md).
 
 ---
 

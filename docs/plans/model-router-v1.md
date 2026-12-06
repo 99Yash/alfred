@@ -95,7 +95,7 @@ An asynchronous attachment-enrichment worker may choose a capability-compatible 
 artifact, then persist a normalized text/image representation for chat, memory, and evidence
 retrieval. Media routing therefore lives at the enrichment boundary; it never pins or swaps the
 answering model for a thread. See
-[chat-compaction-and-overflow-v1.md](./chat-compaction-and-overflow-v1.md).
+[chat-compaction-and-overflow-v1.md](./archive/chat-compaction-and-overflow-v1.md).
 
 ---
 

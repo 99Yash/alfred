@@ -25,7 +25,7 @@ import {
  * both fold into one `owner/repo#branch#environment` target row.
  *
  * Reads go over the curated Vercel grant, not Vercel MCP: its auth server accepts
- * only loopback redirects (`docs/plans/vercel-mcp-retirement.md`). The client reads
+ * only loopback redirects (`docs/plans/archive/vercel-mcp-retirement.md`). The client reads
  * `/v10/projects` and `/v7/deployments` with the install's `team_id` as `?teamId=`.
  * Both shapes were measured from the production container on 2026-10-17 and matched (#1193).
  * A body the client's schema refuses still throws, and the throw reads as unverified here.

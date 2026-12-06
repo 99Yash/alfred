@@ -212,7 +212,7 @@ The owner's words can combine the effects, cues, followup rungs, and capsule hos
 | Semantic scope | Only a model can test the scope. | "stock, demat, e-voting, and registrar notices" |
 | Followup | The words ask for an action after the tag. | "get it fixed" |
 | Capsule | A clause needs a stored program, and Code Mode exists. | Find the open Dependabot PR for the alert. |
-| Workflow | The clause is a scheduled or event procedure (`docs/plans/workflows-v1.md`). | "Every Monday, list the open alerts." |
+| Workflow | The clause is a scheduled or event procedure (`docs/plans/archive/workflows-v1.md`). | "Every Monday, list the open alerts." |
 | Prose hint | No consumer exists. The review panel labels it "not enforced". | A calendar event from an investment sender |
 | Unmet demand | Alfred cannot do it yet. | "Check the UI in a browser." |
 

@@ -5,9 +5,9 @@ evidence: "Plan only (owner decision 2026-11-23). No code, migration, or infra c
 
 # Memory name links v1 — step 2 of ADR-0123
 
-Step 2 of [memory.md §10](../theory/memory.md#10-order-of-work): name links, and Alfred itself
-as a thing. The theory is settled in [memory.md §3](../theory/memory.md#3-the-parts) (the parts)
-and [§4](../theory/memory.md#4-resolve-a-name-at-the-start-of-a-turn) (the lookup). This plan
+Step 2 of [memory.md §10](../../theory/memory.md#10-order-of-work): name links, and Alfred itself
+as a thing. The theory is settled in [memory.md §3](../../theory/memory.md#3-the-parts) (the parts)
+and [§4](../../theory/memory.md#4-resolve-a-name-at-the-start-of-a-turn) (the lookup). This plan
 records the implementation decisions, the owner correction that shaped them, and the order of
 attack. The turn-start lookup and its resolution log are step 3 and are not here.
 

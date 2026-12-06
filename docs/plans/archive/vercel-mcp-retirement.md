@@ -11,8 +11,8 @@ schemas from the production container. A probe branch on `99Yash/olivia` went RE
 ERROR, then READY, and after each step the pull read the same deployment that the
 target row held. #1353, #1355, and #1356 fixed what the live pull then showed. The "not yet measured" lines below are the record from before that.
 
-Decides: [ADR-0093](../decisions/ADR-0093-integration-registry-one-entry-per-integration.md)
-rule 1, [ADR-0062](../decisions/ADR-0062-integration-object-state-memory-a-deterministic.md)
+Decides: [ADR-0093](../../decisions/ADR-0093-integration-registry-one-entry-per-integration.md)
+rule 1, [ADR-0062](../../decisions/ADR-0062-integration-object-state-memory-a-deterministic.md)
 #1008 and its 2026-09-23 #1193 amendment
 
 ## Outcome

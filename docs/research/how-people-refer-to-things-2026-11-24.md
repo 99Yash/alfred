@@ -1,6 +1,6 @@
 # How people refer to things when they talk to an assistant
 
-Status: Research, 2026-11-24. No runtime change. It is an input for the resolution theory of [memory.md §4](../theory/memory.md#4-resolve-a-name-at-the-start-of-a-turn) and the plan [memory-name-links-v1](../plans/memory-name-links-v1.md). It decides nothing.
+Status: Research, 2026-11-24. No runtime change. It is an input for the resolution theory of [memory.md §4](../theory/memory.md#4-resolve-a-name-at-the-start-of-a-turn) and the plan [memory-name-links-v1](../plans/archive/memory-name-links-v1.md). It decides nothing.
 
 The question: how do people refer to things, people, events, and periods of their own life when they ask a personal assistant? The goal is a list of reference kinds that comes from evidence, not from a few examples.
 

@@ -9,7 +9,7 @@ evidence: "PRs 1 to 4 merged 2026-09-03: #944, #945, #947, #948."
 > as #947, all on 2026-09-03; PR 4 (delete the transition projections) is open. Follows the
 > [inventory](./integration-registry-inventory.md). The three decisions in inventory section 9
 > are locked: the web keys on the slug; the credential provider is a registry field; Slack and
-> Linear carry a `planned` status. [ADR-0093](../decisions/ADR-0093-integration-registry-one-entry-per-integration.md)
+> Linear carry a `planned` status. [ADR-0093](../../decisions/ADR-0093-integration-registry-one-entry-per-integration.md)
 > records the decision. This plan is the build order.
 
 ## 1. The obligation

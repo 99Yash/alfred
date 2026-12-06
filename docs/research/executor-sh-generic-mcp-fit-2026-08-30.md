@@ -99,7 +99,7 @@ execution layers.
 
 The transport supports current and legacy MCP revisions and controlled trace
 context. Thus, the pending labels in
-[`docs/plans/mcp-2026-07-28-client-migration.md`](../plans/mcp-2026-07-28-client-migration.md)
+[`docs/plans/archive/mcp-2026-07-28-client-migration.md`](../plans/archive/mcp-2026-07-28-client-migration.md)
 do not all describe the present code.
 
 Alfred's designed Code Mode is separate. ADR-0087 limits it to context

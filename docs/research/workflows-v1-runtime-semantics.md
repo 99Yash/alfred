@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-22  
 **Scope:** interpreted agent loops, deterministic/compiled execution, durable recovery, revisions, retries and unknown outcomes, pause/resume/cancellation, dry-run/testing, approvals, and compile-on-maturity.  
-**Inputs reviewed:** `docs/plans/workflows-v1.md`; ADR-0006, ADR-0014, ADR-0017, ADR-0025, ADR-0027, ADR-0040, ADR-0043, ADR-0047, ADR-0053, ADR-0069, ADR-0071, ADR-0087; Alfred's current workflow schemas and executor. External claims below use only first-party documentation or owning-project source/docs.
+**Inputs reviewed:** `docs/plans/archive/workflows-v1.md`; ADR-0006, ADR-0014, ADR-0017, ADR-0025, ADR-0027, ADR-0040, ADR-0043, ADR-0047, ADR-0053, ADR-0069, ADR-0071, ADR-0087; Alfred's current workflow schemas and executor. External claims below use only first-party documentation or owning-project source/docs.
 
 ## Bottom line
 

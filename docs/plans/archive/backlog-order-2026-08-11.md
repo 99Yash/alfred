@@ -67,7 +67,7 @@ the owner of this invariant.
 After #232, finish ADR-0089 Phase 6 before starting the workflow effect work.
 
 The completion condition is the one in
-[`agent-friendly-module-structure.md`](./agent-friendly-module-structure.md):
+[`agent-friendly-module-structure.md`](../agent-friendly-module-structure.md):
 
 - `@alfred/http` contains transport adapters only;
 - `@alfred/assistant` does not import transport;

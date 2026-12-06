@@ -105,6 +105,6 @@ That is the product.
 
 ## Source Notes
 
-- Core docs: `docs/reference/triage.md`, `docs/plans/triage-v3-plan.md`, `decisions.md` ADR-0025 amendments, ADR-0042, ADR-0051.
+- Core docs: `docs/reference/triage.md`, `docs/plans/archive/triage-v3-plan.md`, `decisions.md` ADR-0025 amendments, ADR-0042, ADR-0051.
 - Implementation paths: `apps/server/src/builtins/workflows/email-triage.ts`, `packages/api/src/modules/triage/classify.ts`, `packages/api/src/modules/triage/observations.ts`, `packages/integrations/src/google/labels.ts`.
 - Dev DB aggregate checked 2026-06-09: 307 `email_triage` thread rows distributed across all ten categories; 389 completed `email-triage` runs.

@@ -18,10 +18,10 @@ Keep large tool results out of the transcript by **parking them as object handle
 This is _not_ the "do anything in the API" / composition / BYO-MCP tier the ADR-0074 title imagines. The grill established (with receipts) that those drivers are dead or unproven:
 
 - **Token cost of many tool defs** — already solved by the lazy tool surface (#405/#411/#412/#414; kernel = 8 tools, ratchet-guarded by `packages/assistant/test/tool-runtime/schema-budget.test.ts`).
-- **Multi-step composition latency** — unmeasured/speculative; the one profiled case (`docs/plans/chat-latency-and-github-tools.md`) was a DB-orchestration bug, and the real fan-out need was fixed by _curation_ (`github.search`).
+- **Multi-step composition latency** — unmeasured/speculative; the one profiled case (`docs/plans/archive/chat-latency-and-github-tools.md`) was a DB-orchestration bug, and the real fan-out need was fixed by _curation_ (`github.search`).
 - **BYO-MCP** — owner instinct, zero user demand at n=1.
 
-The **only** live justification is **context virtualization** (the L0 sketch in `docs/plans/context-working-set-considered.md`), and its evidence gate — the rung-(a) truncation thermometer — **has not fired**. So v1 is a deliberate **experiment built ahead of proven need**. If the isolate cost outruns the need, the honest off-ramp is a bounded `read_object(handle, jsonpath, page)` peek path with no isolate at all (rejected by the owner for v1, kept on record).
+The **only** live justification is **context virtualization** (the L0 sketch in `docs/plans/archive/context-working-set-considered.md`), and its evidence gate — the rung-(a) truncation thermometer — **has not fired**. So v1 is a deliberate **experiment built ahead of proven need**. If the isolate cost outruns the need, the honest off-ramp is a bounded `read_object(handle, jsonpath, page)` peek path with no isolate at all (rejected by the owner for v1, kept on record).
 
 ## Locked decisions (from the grill)
 

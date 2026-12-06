@@ -18,7 +18,7 @@ import { resolveSenderKind } from "../../src/triage/sender-kind";
 /**
  * Activation gates for the Gmail kind projection, run through the real
  * fold, activate, reader, and `resolveSenderKind` chain.
- * Gate numbers follow `docs/plans/user-model-p1-gmail-shadow.md`.
+ * Gate numbers follow `docs/plans/archive/user-model-p1-gmail-shadow.md`.
  * Gate 9 (refuse a non-`completed` run) lives in `test/contracts/user-model-writers.test.ts`.
  */
 

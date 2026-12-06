@@ -159,4 +159,4 @@ actual system/tool/transcript shape and explicit output reserve are accounted fo
 compaction manages working context only and remains separate from chat-memory extraction and
 durable user-memory projection. Historical media is normalized by a shared, capability-routed
 enrichment worker; attachment modality never swaps the sticky answering model. Full decision
-and test contract: [chat-compaction-and-overflow-v1.md](../plans/chat-compaction-and-overflow-v1.md).
+and test contract: [chat-compaction-and-overflow-v1.md](../plans/archive/chat-compaction-and-overflow-v1.md).

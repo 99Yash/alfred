@@ -103,7 +103,7 @@ example and never reusing it **lowers** accuracy (GQA 0.37 → 0.16 with 395 ind
   is the single most important structure in a parameterized workflow (`gmail.read_message({messageId})`
   where `messageId` came from `gmail.search`). A compiler fed input-only traces will parameterize
   data-flow-derived literals as user inputs. See [P0-3](#p0-3-alfreds-trajectory-normalizer-cannot-see-data-flow).
-- `docs/plans/workflows-v1.md`'s graduation ladder implies **determinism** is the prize at rung 3–4. The
+- `docs/plans/archive/workflows-v1.md`'s graduation ladder implies **determinism** is the prize at rung 3–4. The
   measured literature says the prize is **fewer turns**: ASI −15.3% steps, SkillDisCo −11.3% turns
   (ALFWorld) / −13.1% (WebArena), AWM "reduced steps." Success-rate gains are real but modest in
   absolute terms (WebArena: 32.7% → 40.4% for ASI; 23.9% → 29.1% for SkillDisCo). The PRD's evidence
