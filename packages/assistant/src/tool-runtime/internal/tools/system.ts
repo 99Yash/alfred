@@ -146,6 +146,7 @@ export const systemTools: readonly RegisteredTool[] = [
     action: "search_tools",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     availability: { surface: "kernel" },
     description:
       "Search registered tools and connected MCP catalogs by capability. The result field loaded names the registered hit that is already loaded: call it directly on your next turn. Connected catalog hits instead return name mcp.call with a ref (connectionId, remoteName); load mcp.call with system.load_tool and pass that ref's fields to invoke the remote tool. A hit named system.code_run is a read that runs inside a script: call its hostFunction there (mcp.read(ref, args) for a connected read). A runnable hit gives `route` (script or direct, with `directReason`) and `approval` (card: the call shows the user an approval card). A classified read also gives `class`: `secret` (it can return a key or a token) or `ordinary`.",
@@ -212,6 +213,7 @@ export const systemTools: readonly RegisteredTool[] = [
     action: "load_tool",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     availability: { surface: "kernel" },
     description:
       "Load one exact available tool by the qualified name returned from system.search_tools. Prefer search_tools, which already loads its best registered hit; use this for a different name, including mcp.call for a connected-catalog ref. Its schema is available on the next model turn.",
@@ -274,6 +276,7 @@ export const systemTools: readonly RegisteredTool[] = [
     action: "current_time",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     // In the kernel: a chat message carries no time, so the model looks it up (ADR-0130 amendment (f)).
     availability: { surface: "kernel" },
     description:
@@ -294,6 +297,7 @@ export const systemTools: readonly RegisteredTool[] = [
     action: "author_workflow",
     riskTier: "no_risk",
     replay: "unsafe",
+    lifetime: "thread",
     availability: { requiresLiveChat: true, callers: ["boss"] },
     description:
       "Save an inactive workflow draft and return its server-canonical activation input.",
@@ -320,6 +324,7 @@ export const systemTools: readonly RegisteredTool[] = [
     action: "recover_workflow",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     availability: { requiresLiveChat: true, callers: ["boss"] },
     description:
       "Revalidate one exact immutable workflow draft after setup and return the server-canonical activation proposal. Copy that proposal directly into system.activate_workflow; never reconstruct it.",
@@ -345,6 +350,8 @@ export const systemTools: readonly RegisteredTool[] = [
     action: "activate_workflow",
     riskTier: "high",
     replay: "unsafe",
+    // ADR-0136 decision 3: the workflow runs after the thread ends, so Full Autonomy keeps the card.
+    lifetime: "lasting",
     availability: { requiresLiveChat: true, callers: ["boss"] },
     description: "Publish the exact workflow definition in this editable approval contract.",
     discovery: {
@@ -369,6 +376,7 @@ export const systemTools: readonly RegisteredTool[] = [
     action: "read_chat_history",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     codeModeRead: "ordinary",
     description:
       "Search or fetch bounded raw evidence from chat when the conversation summary or an excerpt is insufficient. Search reads the current thread only. Fetch reads a tool outcome or an attachment representation of the current thread by its stable ID, and a message by its stable ID from any of the user's threads, for example a message id from a <recalled_chats> block or a past-chat citation.",
@@ -384,6 +392,7 @@ export const systemTools: readonly RegisteredTool[] = [
     action: "spawn_sub_agent",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     description:
       "Spawn one focused sub-agent run with an isolated brief. Reserve it for a subtask that needs its own multi-step investigation across several sources (memory + the user's accounts + the web, or a long open-ended research question). It costs a second model run, and its tool calls are no more parallel than yours. Do NOT spawn one for a bounded lookup chain you can run directly — one search plus a batch or a few fetches from a single integration (a daily GitHub summary, today's calendar, one person's recent mail) is a direct call, not a delegation. " +
       "You can keep working after the spawn. Before your final answer, Alfred waits for each sub-agent you spawned and gives you its result as a note; then you answer with it.",
@@ -424,6 +433,7 @@ export const systemTools: readonly RegisteredTool[] = [
     action: "ask_user",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     description:
       `Ask the user ${ASK_USER_LIMITS.questions.min} to ${ASK_USER_LIMITS.questions.max} questions and wait for the answers before you continue. ` +
       "Ask only when the request is ambiguous and a wrong guess would waste work; never ask for something you can look up. " +
@@ -460,6 +470,7 @@ export const systemTools: readonly RegisteredTool[] = [
     action: "read_user_context",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     codeModeRead: "ordinary",
     description:
       "Read Alfred's bounded user context: profile, facts (confirmed first; an unconfirmed fact carries a label and is weak evidence), preferences, mail history by address, and recent memory. Use for questions about people, standing instructions, preferences, or personal context.",
@@ -485,6 +496,7 @@ export const systemTools: readonly RegisteredTool[] = [
     action: "read_scratch",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     codeModeRead: "ordinary",
     description:
       "Read a value from the run scratchpad using shared.<path> or scratch.<subId>.<path>.",
@@ -505,6 +517,7 @@ export const systemTools: readonly RegisteredTool[] = [
     action: "write_scratch",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     description:
       "Write a value to the run scratchpad using shared.<path> or scratch.<subId>.<path>.",
     staging: "fast_path",
@@ -521,6 +534,7 @@ export const systemTools: readonly RegisteredTool[] = [
     action: "promote",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     description: "Copy a sub-agent scratch value into the boss-owned shared scratchpad.",
     availability: { callers: ["boss"] },
     staging: "fast_path",
@@ -556,6 +570,9 @@ export const systemTools: readonly RegisteredTool[] = [
         : "high",
     riskTierDowngradeReason: INSTRUCTION_WORDS_DOWNGRADE,
     replay: "unsafe",
+    // ADR-0136 decision 3: triage reads the instruction after the thread, so Full Autonomy keeps
+    // the card. The owner's own words still store it with no card.
+    lifetime: "lasting",
     availability: { requiresLiveChat: true },
     description:
       "Store a standing instruction the user stated in chat (ADR-0113). When `phrasing` is the " +
@@ -601,6 +618,7 @@ export const systemTools: readonly RegisteredTool[] = [
     action: "list_instructions",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     codeModeRead: "ordinary",
     description:
       "List the user's active standing instructions (each with its `factId`, `instructionId`, " +
@@ -630,6 +648,7 @@ export const systemTools: readonly RegisteredTool[] = [
     action: "forget_instruction",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     description:
       "Remove a standing instruction the user explicitly asked you to drop, by its `factId` (from " +
       "list_instructions). Non-destructive — the instruction is retired, not erased. It also " +
@@ -666,6 +685,8 @@ export const systemTools: readonly RegisteredTool[] = [
         : "high",
     riskTierDowngradeReason: INSTRUCTION_WORDS_DOWNGRADE,
     replay: "safe",
+    // As `system.remember`: the new words act after the thread.
+    lifetime: "lasting",
     description:
       "Change a schemaVersion 1 standing instruction's words or display label, by its `factId` " +
       "(from list_instructions), without changing what it targets. When `directive` is the " +
@@ -691,6 +712,7 @@ export const systemTools: readonly RegisteredTool[] = [
     action: "list_todos",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     codeModeRead: "ordinary",
     description:
       "List the user's todos (each with its `id`, `name`, `status`, `dueDate`, `sources`, and " +
@@ -718,6 +740,7 @@ export const systemTools: readonly RegisteredTool[] = [
     action: "resolve_todo",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     description:
       "Dismiss live todos, only when the user asks you to dismiss or clear them. A saved " +
       "standing instruction is not such a request: do not call this after system.remember " +
@@ -746,6 +769,7 @@ export const systemTools: readonly RegisteredTool[] = [
     // A suggestion has no outside effect (ADR-0050). The todo row is the audit.
     riskTier: "no_risk",
     replay: "unsafe",
+    lifetime: "thread",
     description:
       "Propose a todo for the user's quick rail. Inserts a 'suggested' row the user can accept or dismiss — it never acts on the user's behalf. Idempotent: if a live todo already references one of the given sources, the refs merge into it instead of duplicating. A Gmail thread the user has already answered is suppressed (status 'suppressed', reason 'user_already_replied') — the loop is closed, so do not ask the user to reply again.",
     inputSchema: suggestTodoInput,
@@ -767,6 +791,7 @@ export const systemTools: readonly RegisteredTool[] = [
     // Cost is logged under api_call_log.kind = 'web_search'.
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     codeModeRead: "ordinary",
     // Its result is text from outside Alfred, so a URL in it is a fetch_url source (ADR-0130).
     outsideText: true,
@@ -794,6 +819,7 @@ export const systemTools: readonly RegisteredTool[] = [
     // ADR-0071: text only, size-bounded, binary reported, host-guarded for SSRF.
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     codeModeRead: "ordinary",
     // Its result is text from outside Alfred, so a URL in it is a fetch_url source (ADR-0130).
     outsideText: true,
@@ -828,6 +854,7 @@ export const systemTools: readonly RegisteredTool[] = [
     artifactStream: "replace",
     riskTier: "no_risk",
     replay: "unsafe",
+    lifetime: "thread",
     description:
       "Produce a rich artifact the user reads in a side panel: a written `document` (markdown) or a deck/PDF of `pages` (HTML). Use this when the user asks you to write, draft, or build something substantial, instead of dumping it all into the chat reply. Pick the medium by how the deliverable is meant to be consumed, not by which looks more impressive: if it is read as prose — a brief, an overview, a primer, a report, notes, an explainer, a write-up — author a `document`. Reserve `pages` for deliverables that are inherently presentational or visually laid out — a slide deck or presentation to show, a pitch, a designed one-pager, a résumé, a printable PDF. When the ask is ambiguous, default to `document`: it is the right home for reading material and far cheaper to produce, so only reach for `pages` when the user actually signals slides, a deck, a presentation, or a designed/printable page. Opens the artifact; for a `document` author the opening section here (≤~1,800 words) and continue with append_artifact_section — do not attempt the whole document in one call; for `pages` follow with append_artifact_page per page. Each page is body-level HTML authored against the Alfred house shell: write only the page body, not a full standalone document. This is in-app content, not a downloadable file.",
     availability: { requiresLiveChat: true },
@@ -841,6 +868,7 @@ export const systemTools: readonly RegisteredTool[] = [
     executionLane: "artifact_mutation",
     riskTier: "no_risk",
     replay: "unsafe",
+    lifetime: "thread",
     description:
       "Append one page to a `pages` artifact created with create_artifact. Call once per page, in order. Write body-level HTML only: never emit <html>, <head>, <body>, <!doctype>, <script>, external <link>/CDN tags, page width/height, page margins, or a body background. The Alfred house shell supplies page geometry, white surface, typography, tokens, and classes at render time. Preferred classes: art-stack, art-row, art-grid-2, art-split, art-center, art-between, art-fill, art-grow, art-wrap; art-display, art-title, art-headline, art-subhead, art-body, art-caption, art-eyebrow; art-card, art-panel, art-badge, art-rule, art-accent-mark, art-dot, art-list, art-stat-value, art-stat-label, art-bar-track, art-bar-fill. For a `pdf` document (resume, report, one-pager) use the denser document vocabulary instead of the big slide type: the first content wrapper must be art-doc, then compose with art-doc-name, art-doc-role, art-doc-section, art-doc-heading, art-doc-body, art-doc-meta, art-doc-header, art-doc-contact, art-doc-lede, art-doc-entry, art-doc-cols, art-doc-chips, and art-doc-rule. PDF pages that override --art-* tokens or declare custom font, font-family, or font-size values are rejected. Keep everything inside the fixed page box; there is no scrolling. Use one idea per page, split crowded content, keep code blocks short, and use a small inline <style> only for one-off geometry (reference the design tokens, never hardcode colors). Pages appear in the sidebar as you add them.",
     availability: { requiresLiveChat: true },
@@ -855,6 +883,7 @@ export const systemTools: readonly RegisteredTool[] = [
     artifactStream: "append",
     riskTier: "no_risk",
     replay: "unsafe",
+    lifetime: "thread",
     description:
       "Append one section of markdown to a `document` created with create_artifact. Call once per section, in order — do not attempt the whole document in one call; each section renders in the sidebar as you add it. Write your own `##` headings and keep each section self-contained (close every code fence, finish every list/table) since the sidebar re-renders the accumulated document as each section arrives. Also use this to extend a document from an earlier turn.",
     availability: { requiresLiveChat: true },
@@ -869,6 +898,7 @@ export const systemTools: readonly RegisteredTool[] = [
     artifactStream: "replace",
     riskTier: "no_risk",
     replay: "unsafe",
+    lifetime: "thread",
     description:
       "Revise an existing artifact: rename it, make targeted text edits, replace a document's markdown, or replace a deck's full page list. Use this when the user asks to change content you already produced this conversation. To add a section or page at the end, use append_artifact_section or append_artifact_page instead. For a targeted change, send `edits`: exact oldString/newString pairs that save together, so you resend only what changes. Replace the full markdown or pages only for a broad rewrite. For cross-turn content replacement, work only from a reference with contentComplete=true and copy its baseContentHash; never replace content from a partial reference. Rename-only edits and `edits` need no hash.",
     availability: { requiresLiveChat: true },

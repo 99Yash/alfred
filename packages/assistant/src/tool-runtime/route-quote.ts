@@ -79,6 +79,8 @@ async function requiresApproval(
     policyMode: PolicyMode;
     riskTier: ToolRiskTier;
     facts: ReadFacts;
+    /** Full Autonomy keeps the card: a lasting effect, or an unconfirmed descriptor (ADR-0136). */
+    fullAutonomyKeepsCard: boolean;
   },
 ): Promise<boolean> {
   const { staging, policyMode, riskTier } = call;
@@ -88,7 +90,7 @@ async function requiresApproval(
   return callRequiresApproval({
     staging,
     ruleGates: gated,
-    fullAutonomy: gated && (await run.fullAutonomy()),
+    fullAutonomy: gated && !call.fullAutonomyKeepsCard && (await run.fullAutonomy()),
   });
 }
 
@@ -115,7 +117,7 @@ export async function quoteMcpToolRoute(
   run: RouteQuoteRun,
   tool: { connectionId: string; remoteName: string; catalogRevision: string },
 ): Promise<{ quote: ToolRouteQuote; riskTier: ToolRiskTier }> {
-  const { riskTier, facts, policyTarget } = await resolveMcpCallRouteFacts({
+  const { riskTier, facts, policyTarget, descriptorConfirmed } = await resolveMcpCallRouteFacts({
     userId: run.userId,
     connectionId: tool.connectionId,
     remoteName: tool.remoteName,
@@ -127,20 +129,23 @@ export async function quoteMcpToolRoute(
     policyMode: await resolvePolicyMode(run.userId, MCP_CALL_TOOL, policyTarget),
     riskTier,
     facts,
+    fullAutonomyKeepsCard: !descriptorConfirmed,
   });
 
   return { quote: quote(run, facts, approval), riskTier };
 }
 
 /**
- * The quote of one curated tool, or `null` when its tier or its policy rule comes from its input
- * (`mcp.call` with no ref). With no input, a quote for such a tool would be a guess.
+ * The quote of one curated tool, or `null` when its tier, its policy rule, or its descriptor
+ * authority comes from its input (`mcp.call` with no ref). With no input, a quote for such a tool would be a guess.
  */
 export async function quoteCuratedToolRoute(
   run: RouteQuoteRun,
   tool: RegisteredTool,
 ): Promise<ToolRouteQuote | null> {
-  if (tool.resolvesRiskTier || tool.resolvesPolicyTarget) return null;
+  if (tool.resolvesRiskTier || tool.resolvesPolicyTarget || tool.resolvesDescriptorConfirmed) {
+    return null;
+  }
 
   // The facts that dispatch reads for a call with no `resolveReadFacts`. Only `mcp.call` declares
   // one, and the guard above returns for it, because it also resolves its tier.
@@ -152,6 +157,7 @@ export async function quoteCuratedToolRoute(
     policyMode: await resolvePolicyMode(run.userId, tool.name),
     riskTier: tool.riskTier,
     facts,
+    fullAutonomyKeepsCard: tool.lifetime === "lasting",
   });
 
   return quote(run, facts, approval);

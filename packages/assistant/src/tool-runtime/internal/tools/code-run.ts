@@ -68,6 +68,7 @@ export function codeRunTool(readTools: readonly RegisteredTool[]): RegisteredToo
     action: "code_run",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     availability: { codeModeReadPath: true },
     description: codeRunDescription(readTools),
     discovery: {

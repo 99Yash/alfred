@@ -45,6 +45,7 @@ describe("a typed integration failure crosses the tool seam as a catalog code", 
         action: "get",
         riskTier: "no_risk",
         replay: "safe",
+        lifetime: "thread",
         description: "test contacts read whose refresh token is dead",
         // The fast path runs with no database. The staged path calls the same classifier.
         staging: "fast_path",

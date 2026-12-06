@@ -209,6 +209,7 @@ async function main(): Promise<void> {
       action: "append_values",
       riskTier: "high",
       replay: "unsafe",
+      lifetime: "thread",
       description: "Smoke-test Sheets append tool.",
       inputSchema: appendValuesInput,
       execute: async (input) => {

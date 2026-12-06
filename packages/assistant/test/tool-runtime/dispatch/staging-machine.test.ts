@@ -113,6 +113,7 @@ function registerDoubles(): void {
       action: "load_tool",
       riskTier: "no_risk",
       replay: "safe",
+      lifetime: "thread",
       description: "test double — counts executions",
       inputSchema: z.object({ slug: z.string(), optional: z.string().optional() }),
       execute: async (input) => {
@@ -143,6 +144,7 @@ function registerDoubles(): void {
       action: "spawn_sub_agent",
       riskTier: "no_risk",
       replay: "safe",
+      lifetime: "thread",
       description: "test double — should never execute here",
       inputSchema: z.object({}).loose(),
       execute: async () => {
@@ -158,6 +160,7 @@ function registerDoubles(): void {
       action: "fetch_url",
       riskTier: "high",
       replay: "safe",
+      lifetime: "thread",
       description: "test double — high tier, so the approval floor gates it",
       inputSchema: z.object({ url: z.string() }),
       execute: async (input) => {
@@ -179,6 +182,7 @@ function registerDoubles(): void {
       action: "append_values",
       riskTier: "medium",
       replay: "unsafe",
+      lifetime: "thread",
       description: "test double — medium, and high when it notifies people",
       inputSchema: notifyingWriteInput,
       resolveRiskTier: (input) => Promise.resolve(input.notify.length > 0 ? "high" : "medium"),
@@ -782,6 +786,7 @@ describe("dispatch staging machine (DB-free)", () => {
         action: "load_tool",
         riskTier: "no_risk",
         replay: "safe",
+        lifetime: "thread",
         description: "test double — ambiguous delivery",
         inputSchema: z.object({ slug: z.string() }),
         execute: async () => {

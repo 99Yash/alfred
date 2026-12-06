@@ -32,6 +32,8 @@ export interface McpCallRouteFacts {
   facts: ReadFacts;
   /** The rule that governs the call (`policyTargetOf`). */
   policyTarget: PolicyTarget;
+  /** See {@link mcpDescriptorConfirmed}. */
+  descriptorConfirmed: boolean;
 }
 
 /**
@@ -69,6 +71,7 @@ export async function resolveMcpCallRouteFacts(
     riskTier: effectiveMcpRiskTier(identity),
     facts: mcpReadFacts(identity),
     policyTarget: policyTargetOf(identity, input.remoteName) ?? { integration: "mcp" },
+    descriptorConfirmed: mcpDescriptorConfirmed(identity),
   };
 }
 
@@ -90,6 +93,8 @@ export interface McpCallProposalFacts {
   stale: boolean;
   /** The rule that governs the call, from the same identity. `undefined`: the tool did not resolve. */
   policyTarget: PolicyTarget | undefined;
+  /** See {@link mcpDescriptorConfirmed}. */
+  descriptorConfirmed: boolean;
 }
 
 /**
@@ -111,6 +116,7 @@ export async function resolveMcpCallProposalFacts(input: {
       readOnly: false,
       stale: false,
       policyTarget: undefined,
+      descriptorConfirmed: false,
     };
   }
 
@@ -122,7 +128,29 @@ export async function resolveMcpCallProposalFacts(input: {
     readOnly: identity.status === "resolved" && isReadOnlyMcpToolIdentity(identity),
     stale: identity.status === "unresolved" && identity.reason === "revision_stale",
     policyTarget: policyTargetOf(identity, input.remoteName),
+    descriptorConfirmed: mcpDescriptorConfirmed(identity),
   };
+}
+
+/**
+ * Whether an authority confirmed this exact descriptor (ADR-0136 decision 3): the owner's review
+ * of it, a code pin, or a read-only built-in resource with a published `readOnlyHint` (ADR-0096).
+ * A review of an earlier descriptor confirms nothing, because the server changed the tool after
+ * the owner's review. The ladder follows `effectiveMcpRiskTier`, but it asks a different
+ * question: who vouches for the descriptor, not whether the call is a read. So a review or a code
+ * pin confirms a write too, and the write keeps its `high` tier, which Full Autonomy waives. Full Autonomy does not waive a card on an unconfirmed descriptor, because
+ * the server's own text reaches the model and can steer the call.
+ */
+function mcpDescriptorConfirmed(identity: McpToolIdentityResolution): boolean {
+  if (identity.status !== "resolved") return false;
+
+  if (identity.policy !== undefined) return true;
+
+  if (identity.reviewed) return false;
+
+  if (identity.codePolicy !== undefined) return true;
+
+  return identity.readOnlyResource && identity.readOnly;
 }
 
 /**

@@ -15,7 +15,7 @@ import { pickerTriggerClass, pickerTriggerNeutralClass } from "./picker-menu-cla
 const TIP_DESCRIPTION = {
   review: "Review: Alfred asks before acting.",
   auto: "Auto: Alfred follows your rules. Risky actions still ask.",
-  full: "Full autonomy: this chat stops asking for approval.",
+  full: "Full autonomy: this chat stops asking, except for lasting changes and unchecked tools.",
 } satisfies Record<ChatApprovalMode, string>;
 
 function triggerToneClass(mode: ChatApprovalMode): string {

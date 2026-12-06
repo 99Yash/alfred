@@ -1375,10 +1375,16 @@ const stageOrResumeStage: DispatchStage<SuppressedDispatch, never> = async (supp
     policyTarget,
     riskTier,
     readFacts: ruleReadFacts,
+    fullAutonomyKeeps: await call.fullAutonomyKeeps(ctx),
   });
 
-  // Read only when a card would stage, so the normal path makes no read. Never waives a question.
-  const fullAutonomy = !arm.forcesApproval && ruleReason !== null && (await readFullAutonomy(args));
+  // Read only when a card would stage, so the normal path makes no read. Never waives a question,
+  // a lasting effect, or a call on an unconfirmed descriptor (ADR-0136 decision 3).
+  const fullAutonomy =
+    !arm.forcesApproval &&
+    ruleReason !== null &&
+    ruleReason.fullAutonomyKeeps === undefined &&
+    (await readFullAutonomy(args));
 
   // The one approval input of the route decision too (ADR-0124 amendment 2026-11-18).
   const requiresApproval = callRequiresApproval({

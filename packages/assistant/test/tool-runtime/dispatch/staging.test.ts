@@ -79,6 +79,7 @@ describe("dispatch staging (DB-backed)", { skip: SKIP }, () => {
         action: "load_tool",
         riskTier: "no_risk",
         replay: "safe",
+        lifetime: "thread",
         description: "test double — counts executions",
         inputSchema: z.object({ slug: z.string() }),
         execute: async (input) => {
@@ -106,6 +107,7 @@ describe("dispatch staging (DB-backed)", { skip: SKIP }, () => {
         action: "fetch_url",
         riskTier: "no_risk",
         replay: "safe",
+        lifetime: "thread",
         description: "test double — echoes the raw url it received + redacts on persist",
         inputSchema: z.object({ url: z.string() }),
         execute: async (input) => {
@@ -126,6 +128,7 @@ describe("dispatch staging (DB-backed)", { skip: SKIP }, () => {
         action: "spawn_sub_agent",
         riskTier: "no_risk",
         replay: "safe",
+        lifetime: "thread",
         description: "test double — should never execute in these tests",
         inputSchema: z.object({}).loose(),
         execute: async () => {

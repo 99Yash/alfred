@@ -124,6 +124,7 @@ function buildStubs(): Stubs {
           action: "search",
           riskTier: "no_risk",
           replay: "safe",
+          lifetime: "thread",
           description: "Smoke-test contacts search tool.",
           inputSchema: contactsSearchInput,
           execute: async (input) => {
@@ -137,6 +138,7 @@ function buildStubs(): Stubs {
           action: "append_values",
           riskTier: "high",
           replay: "unsafe",
+          lifetime: "thread",
           description: "Smoke-test Sheets append tool.",
           inputSchema: sheetsAppendValuesInput,
           execute: async (input) => {

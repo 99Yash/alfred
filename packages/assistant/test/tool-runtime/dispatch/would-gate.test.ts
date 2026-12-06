@@ -96,16 +96,22 @@ describe("forecastToolApproval mirrors the dispatch gate for every registered to
       assert.ok(tools.length > 0, "the registry must be populated or this asserts nothing");
 
       for (const tool of tools) {
+        const mayAsk =
+          tool.resolvesRiskTier ||
+          toolRequiresApproval(
+            await resolvePolicyMode(MIRROR_USER_ID, tool.name),
+            tool.riskTier,
+            tool.readClass,
+          );
+
+        // ADR-0136 decision 3: Full Autonomy does not waive a lasting effect.
         const expected =
           tool.staging === "question" || tool.staging === "confirm"
             ? "always"
-            : tool.resolvesRiskTier ||
-                toolRequiresApproval(
-                  await resolvePolicyMode(MIRROR_USER_ID, tool.name),
-                  tool.riskTier,
-                  tool.readClass,
-                )
-              ? "waivable"
+            : mayAsk
+              ? tool.lifetime === "lasting" && !tool.resolvesRiskTier
+                ? "always"
+                : "waivable"
               : "none";
 
         assert.equal(
@@ -117,16 +123,16 @@ describe("forecastToolApproval mirrors the dispatch gate for every registered to
     });
   }
 
-  /** A `none` here would let the concurrent batch stage a second approval card. */
+  /**
+   * A `none` here would let the concurrent batch stage a second approval card. `always`: the
+   * activation is a lasting effect, so Full Autonomy does not waive it (ADR-0136 decision 3).
+   */
   test("system.activate_workflow gates — the ADR-0069 high-tier floor outranks system autonomy", async () => {
     clearToolRegistryForTests();
     registerBuiltinTools();
     clearPolicyCacheForTests();
     _primePolicyCacheForTests(policy("autonomy"));
 
-    assert.equal(
-      await forecastToolApproval(MIRROR_USER_ID, "system.activate_workflow"),
-      "waivable",
-    );
+    assert.equal(await forecastToolApproval(MIRROR_USER_ID, "system.activate_workflow"), "always");
   });
 });

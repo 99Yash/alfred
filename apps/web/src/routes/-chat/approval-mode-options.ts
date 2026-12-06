@@ -27,7 +27,8 @@ const AUTO_OPTION: ModeOption = {
 const FULL_OPTION: ModeOption = {
   value: "full",
   label: APPROVAL_CONTROL_LABELS.fullAutonomy,
-  description: "This chat stops asking for approval. Sends, invites, and deploys run at once.",
+  description:
+    "Sends, invites, and deploys run at once. New workflows, instructions in Alfred's words, and unchecked server tools still ask.",
   Icon: ShieldOff,
 };
 

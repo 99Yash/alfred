@@ -133,6 +133,7 @@ describe("passthrough per-run ceiling (DB-backed)", { skip: SKIP }, () => {
         action: "request",
         riskTier: "no_risk",
         replay: "safe",
+        lifetime: "thread",
         availability: { passthrough: true },
         description: "test double — counts real passthrough executions",
         inputSchema: restPassthroughInput,

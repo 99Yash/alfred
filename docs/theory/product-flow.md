@@ -142,7 +142,7 @@ The target model is [`triage.md`](./triage.md) (ADR-0121, proposed). This sectio
 **Memory from chat.**
 
 - `CHAT_MEMORY_CAPTURE_ENABLED` is off by default (`env/src/server.ts:305`). When it is on, a job runs 12 minutes after the thread goes quiet. The job extracts propositions, but it writes nothing (`chat/chat-memory-capture.ts:235`, `TODO(#399)`).
-- The only chat tool that writes memory is `system.remember`, and it stores only a standing instruction about mail (ADR-0113): the user's words, a scope that triage matches by meaning, the senders the words name, and the chosen effects. The user confirms each one on a card, also under full autonomy. The other memory tools list, edit, or forget those instructions. So Alfred does not keep "I prefer morning meetings" or "I am on X this week".
+- The only chat tool that writes memory is `system.remember`, and it stores only a standing instruction about mail (ADR-0113): the user's words, a scope that triage matches by meaning, the senders the words name, and the chosen effects. When the words are the user's own, it stores at once. Else the user confirms it on a card, also under full autonomy (ADR-0136). The other memory tools list, edit, or forget those instructions. So Alfred does not keep "I prefer morning meetings" or "I am on X this week".
 
 **What chat can read** (the todo tools verified 2026-10-31 at `4b9b0d256`).
 

@@ -12,6 +12,7 @@ export const sheetsTools: readonly RegisteredTool[] = [
     action: "append_values",
     riskTier: "medium",
     replay: "unsafe",
+    lifetime: "thread",
     description: "Append rows after the last row of a table in a spreadsheet.",
     inputSchema: sheetsAppendValuesInput,
     execute: async (input, ctx) => {

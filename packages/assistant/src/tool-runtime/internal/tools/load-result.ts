@@ -58,6 +58,7 @@ export const loadResultTool: RegisteredTool = liveTool({
   action: "load_result",
   riskTier: "no_risk",
   replay: "safe",
+  lifetime: "thread",
   codeModeRead: "ordinary",
   description:
     "Read a stored result by its handle: a cut result or an earlier script value of this chat. " +

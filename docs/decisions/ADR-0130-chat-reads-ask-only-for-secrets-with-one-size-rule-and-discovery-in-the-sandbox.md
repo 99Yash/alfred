@@ -39,7 +39,7 @@ Live runs on 2026-11-19 used Haiku 5.5 with Code Mode on. Prod and dev each had 
   - Under `gated`, a confirmed `ordinary` read runs with no card. Thus it can run in a script.
   - Under `gated`, a `secret` read and a read with no class still ask.
   - Under `autonomy`, the rule does not change.
-  - Full Autonomy removes all cards for one thread. This does not change.
+  - Full Autonomy removes all cards for one thread. This does not change. (Amended by [ADR-0136](./ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md) decision 3: a `lasting` effect and a call on an unconfirmed MCP descriptor keep their cards.)
 - **Code owns the class.** Each integration declares a default:
   - An integration that stores credentials as a product feature has the default `secret`. Examples are GitHub, Railway, and Vercel. A code pin marks each of its reads `ordinary`. When a pin drifts, the read asks. That failure is safe.
   - An integration that does not store credentials as a product feature has the default `ordinary`. Examples are Gmail, Calendar, Drive, and Linear. A code override marks a read on it `secret` if necessary.
