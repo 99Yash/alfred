@@ -3,21 +3,19 @@
  * An entry binds one remote tool to one descriptor hash and grants the `low` tier, the `read`
  * effect class, and the `ordinary` read class (ADR-0130 decision 1). A changed descriptor misses
  * its entry, so the tool goes back to the `high` floor and the effectful ledger path, or for a
- * read-only endpoint to its integration's default class (fail closed). The gate also needs the
- * published `readOnlyHint`.
+ * read-only endpoint to no class, so it asks under `gated` (fail closed, ADR-0136 decision 5).
+ * The gate also needs the published `readOnlyHint`.
  * An owner review of the tool, under any hash, wins over the entry (ADR-0096 sub-decisions 1, 2).
  * The pins live in `built-in-tool-pins.ts`. `pnpm --filter @alfred/assistant mcp:policy-drift`
  * lists the drift, and `--write` refreshes the pins for a review of the diff.
  */
 
-import {
-  BUILT_IN_MCP_CATALOG,
-  INTEGRATIONS,
-  type McpEffectClass,
-  type McpRetryContract,
-  type ToolOutputKind,
-  type ToolReadClass,
-  type ToolRiskTier,
+import type {
+  McpEffectClass,
+  McpRetryContract,
+  ToolOutputKind,
+  ToolReadClass,
+  ToolRiskTier,
 } from "@alfred/contracts";
 import { builtInProviderForEndpoint } from "./built-ins";
 import { BUILT_IN_READ_TOOL_PINS, type BuiltInReadToolPins } from "./built-in-tool-pins";
@@ -82,6 +80,17 @@ export const BUILT_IN_SECRET_READS: ReadonlyMap<BuiltInProvider, readonly string
   readonly string[]
 >([["github", ["run_secret_scanning"]]]);
 
+/**
+ * The reads of a built-in that send their arguments past its server (ADR-0136 decision 5), by name
+ * under any descriptor. Such a read has no class even with a pin, so it asks under `gated`, and
+ * the drift tool never pins it. Linear's `extract_images` fetches the image URLs in the Markdown
+ * that the caller supplies, and its `get_attachment` fetches a file.
+ */
+export const BUILT_IN_EGRESS_READS: ReadonlyMap<BuiltInProvider, readonly string[]> = new Map<
+  BuiltInProvider,
+  readonly string[]
+>([["linear", ["extract_images", "get_attachment"]]]);
+
 /** The read pins of one built-in, or `undefined` when it has none. */
 export function builtInReadToolPinsOf(
   provider: BuiltInProvider,
@@ -138,10 +147,11 @@ export function codeOwnsReadClass(tool: BuiltInToolRef): boolean {
 
 /**
  * The read class of one exact descriptor of a built-in (ADR-0130 decision 1), or `undefined`
- * when no code classifies it. A name in `BUILT_IN_SECRET_READS` is `secret`. A pinned descriptor
- * is `ordinary`, because a pin is code's review of that exact descriptor. Any other descriptor
- * gets its integration's default, so a drifted GitHub pin is `secret` and asks. A user-added
- * server has no class. The class matters only for a confirmed read.
+ * when no code classifies it. A name in `BUILT_IN_SECRET_READS` is `secret`. A name in
+ * `BUILT_IN_EGRESS_READS` has no class. A pinned descriptor is `ordinary`, because a pin is
+ * code's review of that exact descriptor. Any other descriptor has no class and asks under
+ * `gated`: a new or drifted tool of a read-only endpoint waits for its pin (ADR-0136 decision 5).
+ * A user-added server has no class. The class matters only for a confirmed read.
  */
 export function builtInReadClass(tool: BuiltInToolRef): ToolReadClass | undefined {
   const provider = builtInProviderForEndpoint(tool.endpointUrl);
@@ -150,7 +160,7 @@ export function builtInReadClass(tool: BuiltInToolRef): ToolReadClass | undefine
 
   if (BUILT_IN_SECRET_READS.get(provider)?.includes(tool.remoteName)) return "secret";
 
-  if (builtInToolPolicy(tool) !== undefined) return "ordinary";
+  if (BUILT_IN_EGRESS_READS.get(provider)?.includes(tool.remoteName)) return undefined;
 
-  return INTEGRATIONS[BUILT_IN_MCP_CATALOG[provider].slug].readClassDefault ?? undefined;
+  return builtInToolPolicy(tool) === undefined ? undefined : "ordinary";
 }

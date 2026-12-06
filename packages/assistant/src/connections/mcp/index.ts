@@ -56,6 +56,7 @@ export {
 } from "./built-ins";
 
 export {
+  BUILT_IN_EGRESS_READS,
   BUILT_IN_SECRET_READS,
   builtInOutputKind,
   builtInReadClass,
@@ -72,6 +73,7 @@ export { syncGoogleWorkspaceConnections } from "./google-workspace";
 
 export {
   GITHUB_MCP_ENDPOINT_HREF,
+  LINEAR_MCP_ENDPOINT_HREF,
   RAILWAY_MCP_ENDPOINT_HREF,
   RAILWAY_MCP_STORED_ISSUER,
 } from "./constants";

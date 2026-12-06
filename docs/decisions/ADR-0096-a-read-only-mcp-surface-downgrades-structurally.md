@@ -107,3 +107,5 @@ Only `high` gates, so `low` is already approval-free and costs the user exactly 
 ## Amendment 2026-12-01 — an unpinned built-in read has no class ([ADR-0136](./ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md) decision 5, #1886)
 
 A built-in read gets its class from a code pin, not from the integration default. An unpinned descriptor has no class and asks under `gated`. The build adds pins for the read tools of each built-in server that has none, and does not pin a tool that fetches a URL from its arguments (Linear `extract_images`, `get_attachment`).
+
+Built (#1886): `builtInReadClass` returns no class for an unpinned descriptor, and the registry has no `readClassDefault`. A drifted GitHub pin now asks as an unclassified read, not as a `secret` read. `BUILT_IN_EGRESS_READS` lists the URL-fetch reads, which have no class even with a pin. The Linear pins wait for a stored Linear catalog.

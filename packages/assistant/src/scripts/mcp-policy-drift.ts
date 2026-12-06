@@ -1,9 +1,11 @@
 /**
  * Lists the drift between the code-owned read pins (`connections/mcp/built-in-tool-pins.ts`)
  * and the built-in MCP catalogs (ADR-0096 amendment, 2026-11-13). The Google Workspace catalogs
- * are read live. The GitHub catalog is the user's stored current revision, the one that the gate
- * compares (ADR-0130 decision 1). A read whose descriptor drifted waits for approval again until
- * its pin changes. A read in `BUILT_IN_SECRET_READS` is never pinned.
+ * are read live. The GitHub and Linear catalogs are the user's stored current revision, the one
+ * that the gate compares (ADR-0130 decision 1). For Linear, only the tools of its read endpoint
+ * count. A user with no Linear connection keeps the Linear pins as they are. A read whose
+ * descriptor drifted waits for approval again until its pin changes. A read in
+ * `BUILT_IN_SECRET_READS` or `BUILT_IN_EGRESS_READS` is never pinned (ADR-0136 decision 5).
  *
  * Run: pnpm --filter @alfred/assistant mcp:policy-drift [--user <userId>] [--write]
  * `--write` rewrites the pins from the tools that assert `readOnlyHint`. Review the diff before
@@ -15,8 +17,10 @@ import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
+  BUILT_IN_EGRESS_READS,
   BUILT_IN_SECRET_READS,
   GITHUB_MCP_ENDPOINT_HREF,
+  LINEAR_MCP_ENDPOINT_HREF,
   builtInReadToolPinsOf,
   descriptorHash,
   readLiveGoogleWorkspaceCatalogs,
@@ -85,16 +89,23 @@ ${blocks.join("\n")}
 }
 
 /**
- * The read hashes of the user's stored GitHub catalog: the current revision of each connection to
- * the built-in endpoint. A read-only endpoint lists only reads, but the hint still decides. Two
- * connections at different revisions are a fault, because the pins must match one catalog.
+ * The read hashes of the user's stored catalog of one built-in: the current revision of each
+ * connection to its endpoint, or `undefined` when the user has no such connection. A read-only
+ * endpoint lists only reads, but the hint still decides. With `readEndpointOnly`, only the tools
+ * that the built-in's read endpoint serves count (Linear, ADR-0130 decision 9). Two connections
+ * at different revisions are a fault, because the pins must match one catalog.
  */
-async function readStoredGitHubReads(userId: string): Promise<Record<string, string>> {
+async function readStoredReads(
+  userId: string,
+  endpointUrl: string,
+  readEndpointOnly: boolean,
+): Promise<Record<string, string> | undefined> {
   const rows = await db()
     .select({
       revisionHash: mcpCatalogRevisions.revisionHash,
       hashes: mcpCatalogRevisions.descriptorHashes,
       hints: mcpCatalogRevisions.readOnlyHints,
+      readEndpointTools: mcpCatalogRevisions.readEndpointTools,
     })
     .from(mcpConnections)
     .innerJoin(
@@ -108,20 +119,23 @@ async function readStoredGitHubReads(userId: string): Promise<Record<string, str
         eq(mcpCatalogRevisions.connectionId, mcpConnections.id),
       ),
     )
-    .where(
-      and(eq(mcpConnections.userId, userId), eq(mcpServers.endpointUrl, GITHUB_MCP_ENDPOINT_HREF)),
-    );
+    .where(and(eq(mcpConnections.userId, userId), eq(mcpServers.endpointUrl, endpointUrl)));
 
   const [row] = rows;
 
-  if (!row) throw new Error("No stored GitHub catalog: connect GitHub first");
+  if (!row) return undefined;
 
   if (rows.some((other) => other.revisionHash !== row.revisionHash)) {
-    throw new Error("The GitHub connections have different catalog revisions: refresh them first");
+    throw new Error(
+      `The connections to ${endpointUrl} have different catalog revisions: refresh them first`,
+    );
   }
 
   return Object.fromEntries(
-    Object.entries(row.hashes).filter(([name]) => row.hints[name] === true),
+    Object.entries(row.hashes).filter(
+      ([name]) =>
+        row.hints[name] === true && (!readEndpointOnly || row.readEndpointTools[name] === true),
+    ),
   );
 }
 
@@ -138,7 +152,15 @@ const catalogs: { provider: BuiltInProvider; reads: Record<string, string> }[] =
   ),
 }));
 
-catalogs.push({ provider: "github", reads: await readStoredGitHubReads(userId) });
+const githubReads = await readStoredReads(userId, GITHUB_MCP_ENDPOINT_HREF, false);
+
+if (githubReads === undefined) throw new Error("No stored GitHub catalog: connect GitHub first");
+
+catalogs.push({ provider: "github", reads: githubReads });
+
+const linearReads = await readStoredReads(userId, LINEAR_MCP_ENDPOINT_HREF, true);
+
+if (linearReads !== undefined) catalogs.push({ provider: "linear", reads: linearReads });
 
 const live = new Map<BuiltInProvider, Record<string, string>>();
 
@@ -146,10 +168,14 @@ const findings: string[] = [];
 
 for (const catalog of catalogs) {
   const { provider } = catalog;
-  const secret = BUILT_IN_SECRET_READS.get(provider) ?? [];
+
+  const neverPinned = [
+    ...(BUILT_IN_SECRET_READS.get(provider) ?? []),
+    ...(BUILT_IN_EGRESS_READS.get(provider) ?? []),
+  ];
 
   const reads = Object.fromEntries(
-    Object.entries(catalog.reads).filter(([name]) => !secret.includes(name)),
+    Object.entries(catalog.reads).filter(([name]) => !neverPinned.includes(name)),
   );
 
   live.set(provider, reads);
@@ -163,6 +189,14 @@ for (const catalog of catalogs) {
   for (const name of Object.keys(pins)) {
     if (!Object.hasOwn(reads, name)) findings.push(`gone      ${provider}.${name}`);
   }
+}
+
+// With no Linear connection, the Linear pins stay as they are: `--write` must not drop them.
+if (linearReads === undefined) {
+  console.log("Linear: no stored catalog, so its pins stay as they are.");
+  const keptLinearPins = builtInReadToolPinsOf("linear");
+
+  if (keptLinearPins !== undefined) live.set("linear", { ...keptLinearPins });
 }
 
 console.log(
