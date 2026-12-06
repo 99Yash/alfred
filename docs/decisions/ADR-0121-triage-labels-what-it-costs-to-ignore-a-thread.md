@@ -99,3 +99,13 @@ Todos (loud labels only, own prompt, behind the settings flag), memory write-bac
 - **(c) A fixed rank of evidence.** Recency and specificity change which source is right.
 - **(d) Compile each instruction into sender targets.** It lost the meaning of the stock instruction in production.
 - **(e) Escalate on low confidence.** The confidence does not measure the error.
+
+## Amendment 2026-12-06: the model reads the mail part that the owner sees
+
+Owner decision, 2026-12-06 (#1891). The sender writes both the plain part and the HTML part of a mail, and a mail client shows the HTML part. So a plain part could tell the model something that the owner never sees.
+
+- The mail facts take the body from the HTML part as text when it exists, and from the plain part only when no HTML part exists (`extractMessageContent` in `packages/integrations/src/google/gmail.ts`).
+- The HTML strip keeps the line breaks that a browser shows: a `<br>` and the end of a block start a new line.
+- The body loses its invisible characters (`stripInvisibleChars`), which include the Unicode Tag characters.
+
+Residual risk. The text of an element that CSS hides (`display:none`, `font-size:0`, white on white) still reaches the model; a DOM pass was rejected for now. A document stored before this change keeps its old `content`, because the first stored copy wins. The readers that parse `raw` (the mail facts, the footprint) use the new body at once.

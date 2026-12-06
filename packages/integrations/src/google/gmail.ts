@@ -1,5 +1,10 @@
 import { logger } from "@alfred/logging";
-import { collectLinkParts, decodeHtmlEntities, toMessage } from "@alfred/contracts";
+import {
+  collectLinkParts,
+  decodeHtmlEntities,
+  stripInvisibleChars,
+  toMessage,
+} from "@alfred/contracts";
 import { z } from "zod";
 import type { RetryPolicy } from "../shared/retry";
 import { uncheckedResponse } from "../shared/authed-json";
@@ -585,7 +590,10 @@ export interface ExtractedMessage {
   cc: string | null;
   bcc: string | null;
   date: Date | null;
-  /** Plain text, else stripped HTML (each anchor keeps its link origin), else the snippet. */
+  /**
+   * Stripped HTML (each anchor keeps its link origin), else plain text, else the snippet, with no
+   * invisible characters. The HTML part comes first because it is what the owner sees (#1891).
+   */
   body: string;
   /** Keys are lowercased. */
   headers: ReadonlyMap<string, string>;
@@ -593,16 +601,16 @@ export interface ExtractedMessage {
 
 export function extractMessageContent(message: GmailMessage): ExtractedMessage {
   const headers = headersToMap(message.payload?.headers ?? []);
-  const text = collectText(message.payload, "text/plain");
-  let body = text;
+  // The sender writes both parts, and a mail client shows the HTML part. So the model reads the
+  // HTML part too: a plain part could say something that the owner never sees (#1891).
+  const html = collectText(message.payload, "text/html");
+  let body = html ? stripHtml(html) : "";
 
-  if (!body) {
-    const html = collectText(message.payload, "text/html");
-
-    if (html) body = stripHtml(html);
-  }
+  if (!body) body = collectText(message.payload, "text/plain");
 
   if (!body) body = message.snippet ?? "";
+
+  body = stripInvisibleChars(body);
 
   const dateHeader = headers.get("date");
   const dateValue = dateHeader ? new Date(dateHeader) : null;
@@ -763,14 +771,25 @@ function anchorOrigin(attributes: string): string | null {
   return scheme && host ? `${scheme}://${host}` : null;
 }
 
+/** A tag after which a browser starts a new line. */
+const LINE_BREAK_TAG_RE =
+  /<br\b[^>]*>|<\/(?:p|div|li|tr|h[1-6]|table|blockquote|section|article|header|footer|ul|ol)\s*>/gi;
+
+/** A table cell end. A space keeps the text of two cells apart. */
+const CELL_END_TAG_RE = /<\/(?:td|th)\s*>/gi;
+
 /**
  * Naive tag strip. Good enough for ingestion. Each anchor keeps its link origin after its text
  * (`Review (https://render.com)`), unless the text already names that host: an HTML-only mail
  * otherwise loses every link target, and the stored text is what the link-domain readers
  * search (ADR-0135: the broadcast class test and the footprint corpus prefilter).
+ * A browser folds each whitespace run in the source to one space, and breaks the line at a
+ * `<br>` or at the end of a block. The strip does the same, so a minified mail keeps its lines.
+ * The text of an element that CSS hides stays (#1891).
  */
 function stripHtml(html: string): string {
   const text = html
+    .replace(/[ \t\r\n\f]+/g, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, "")
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(ANCHOR_RE, (_anchor, attributes: string, inner: string) => {
@@ -781,10 +800,13 @@ function stripHtml(html: string): string {
 
       return `${inner} (${origin})`;
     })
+    .replace(LINE_BREAK_TAG_RE, "\n")
+    .replace(CELL_END_TAG_RE, " ")
     .replace(/<[^>]+>/g, "");
 
   return decodeHtmlEntities(text)
-    .replace(/\s+\n/g, "\n")
+    .replace(/[ \t]*\n[ \t]*/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
