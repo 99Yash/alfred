@@ -1,4 +1,4 @@
-import type { StoredUserMessage, TranscriptMessage } from "@alfred/ai";
+import { untrustedText, type StoredUserMessage, type TranscriptMessage } from "@alfred/ai";
 import { escapeMarkupAttribute, escapeMarkupText, type IanaTimezone } from "@alfred/contracts";
 import { db } from "@alfred/db";
 import type { ArtifactVersion, ChatMessage } from "@alfred/db/schemas";
@@ -446,18 +446,24 @@ export function renderRecalledChats(
     // No live thread title: a rename would change the bytes of an earlier prompt. A deleted chat
     // shows the title that the recall saved, so the model can name it. The text is encoded,
     // so a past message that quotes a runtime tag cannot close this block or change a speaker.
+    // The user's own words stay outside the untrusted element; a reply is model text
+    // (docs/theory/untrusted-text.md). A model writes most titles, so a saved title is `model`
+    // text. An owner rename gets the same label, which only gives it less weight.
     const user = escapeMarkupText(chatTurnExcerpt(turn.user.content, RECALLED_USER_TURN_MAX_CHARS));
 
-    const deleted = entry.deleted
-      ? ` deleted="${escapeMarkupAttribute(entry.deleted.on)}"${entry.deleted.title === null ? "" : ` title="${escapeMarkupAttribute(entry.deleted.title)}"`}`
-      : "";
+    const deleted = entry.deleted ? ` deleted="${escapeMarkupAttribute(entry.deleted.on)}"` : "";
 
     const lines = [
       `<past_chat thread="${escapeMarkupAttribute(turn.threadId)}" sent="${escapeMarkupAttribute(entry.sentOn)}"${deleted}>`,
-      `<user message="${escapeMarkupAttribute(turn.user.id)}">${user}</user>`,
     ];
 
-    const reply = escapeMarkupText(chatTurnExcerpt(turn.reply.content, RECALLED_REPLY_MAX_CHARS));
+    if (entry.deleted && entry.deleted.title !== null) {
+      lines.push(untrustedText({ source: "model", field: "thread_title" }, entry.deleted.title));
+    }
+
+    lines.push(`<user message="${escapeMarkupAttribute(turn.user.id)}">${user}</user>`);
+
+    const reply = chatTurnExcerpt(turn.reply.content, RECALLED_REPLY_MAX_CHARS);
 
     if (reply.length > 0) {
       const model = turn.reply.models.length > 0 ? turn.reply.models.join(", ") : "not recorded";
@@ -468,7 +474,7 @@ export function renderRecalledChats(
           : ` status="${escapeMarkupAttribute(turn.reply.status)}"`;
 
       lines.push(
-        `<alfred message="${escapeMarkupAttribute(turn.reply.id)}" model="${escapeMarkupAttribute(model)}"${status}>${reply}</alfred>`,
+        `<alfred message="${escapeMarkupAttribute(turn.reply.id)}" model="${escapeMarkupAttribute(model)}"${status}>${untrustedText({ source: "model", field: "assistant_message" }, reply)}</alfred>`,
       );
     }
 

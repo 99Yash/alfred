@@ -1,4 +1,11 @@
-import { meteredGenerateObject, route } from "@alfred/ai";
+import {
+  UNTRUSTED_TEXT_RULE,
+  meteredGenerateObject,
+  route,
+  untrustedText,
+  type UntrustedSource,
+  type UntrustedTextElement,
+} from "@alfred/ai";
 import { collapseWhitespace, humanizeToolName } from "@alfred/contracts";
 import { logger } from "@alfred/logging";
 import { z } from "zod";
@@ -53,18 +60,36 @@ const JUDGE_SYSTEM_PROMPT = [
   "If the reply implies a failed action was done, the note says plainly that it was not done.",
   "For an unconfirmed action, the note never says that it did not happen or that nothing changed. It says that it may have gone through and that the user should check it before trying again.",
   "No tool names, no error codes, no apology, no dashes. For other verdicts, note is an empty string.",
+  "",
+  UNTRUSTED_TEXT_RULE,
 ].join("\n");
 
-function preview(text: string | undefined): string {
+/**
+ * A tool input is model text, and a tool error can carry provider or MCP text, so each goes in an
+ * untrusted element (docs/theory/untrusted-text.md). Null when the preview is empty.
+ */
+function preview(
+  origin: { source: UntrustedSource; field: string },
+  text: string | undefined,
+): UntrustedTextElement | null {
   const flat = collapseWhitespace(text ?? "");
 
-  return flat.length > PREVIEW_CHARS ? `${flat.slice(0, PREVIEW_CHARS)}…` : flat;
+  if (!flat) return null;
+
+  return untrustedText(
+    origin,
+    flat.length > PREVIEW_CHARS ? `${flat.slice(0, PREVIEW_CHARS)}…` : flat,
+  );
 }
 
-function replyExcerpt(reply: string): string {
-  if (reply.length <= REPLY_HEAD_CHARS + REPLY_TAIL_CHARS) return reply;
+/** The reply is model text, so it goes in an untrusted element. */
+function replyExcerpt(reply: string): UntrustedTextElement {
+  const excerpt =
+    reply.length <= REPLY_HEAD_CHARS + REPLY_TAIL_CHARS
+      ? reply
+      : `${reply.slice(0, REPLY_HEAD_CHARS)}\n[…]\n${reply.slice(-REPLY_TAIL_CHARS)}`;
 
-  return `${reply.slice(0, REPLY_HEAD_CHARS)}\n[…]\n${reply.slice(-REPLY_TAIL_CHARS)}`;
+  return untrustedText({ source: "model", field: "assistant_message" }, excerpt);
 }
 
 /**
@@ -83,8 +108,8 @@ export async function judgeFailedWriteReport(args: {
       const lines = [`- ${humanizeToolName(call.toolName)}`];
 
       if (call.effectUnconfirmed) lines.push("  effect: unconfirmed");
-      const input = preview(call.argsPreview);
-      const error = preview(call.resultPreview);
+      const input = preview({ source: "model", field: "tool_input" }, call.argsPreview);
+      const error = preview({ source: "tool", field: "tool_error" }, call.resultPreview);
 
       if (input) lines.push(`  input: ${input}`);
 

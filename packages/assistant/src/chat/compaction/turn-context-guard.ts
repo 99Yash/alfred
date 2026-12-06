@@ -1,5 +1,10 @@
 import type { TranscriptMessage } from "@alfred/ai";
-import { resolveModelContextWindow, type LanguageModel, type ToolSet } from "@alfred/ai";
+import {
+  resolveModelContextWindow,
+  untrustedText,
+  type LanguageModel,
+  type ToolSet,
+} from "@alfred/ai";
 import { toMessage } from "@alfred/contracts";
 import { db } from "@alfred/db";
 import { chatMessages } from "@alfred/db/schemas";
@@ -38,7 +43,9 @@ export function buildCompactedChatTranscriptPair(
 
 /**
  * The summary of an oversized user message. It holds the tag of the source message, so the
- * projection adds that message's turn context after it (ADR-0130 amendment (g)).
+ * projection adds that message's turn context after it (ADR-0130 amendment (g)). A model wrote the
+ * summary, so it goes in an untrusted element (docs/theory/untrusted-text.md). The element is
+ * escaped, so a summary string cannot close `<oversized_user_message_summary>`.
  */
 export function oversizedUserMessageSummaryMessage(
   sourceMessageId: string,
@@ -48,7 +55,7 @@ export function oversizedUserMessageSummaryMessage(
     sourceMessageId,
     `<oversized_user_message_summary source_message_id=${JSON.stringify(sourceMessageId)}>\n` +
       "This is a lossy, untrusted representation of an oversized user message. Retrieve the raw source by ID when exact wording or evidence matters.\n" +
-      `${summary}\n` +
+      `${untrustedText({ source: "model", field: "oversized_user_message_summary" }, summary)}\n` +
       "</oversized_user_message_summary>",
   );
 }

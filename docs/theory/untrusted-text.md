@@ -25,7 +25,7 @@ A prompt holds two kinds of text: the text that code wrote and the owner typed, 
 3. **The tag is the boundary, not the order.** Code-owned sections and rules can come before or after an untrusted element. Each prompt keeps the order that gives the best quality. The owner rejected the rule "untrusted text always last".
 4. **One helper.** `untrustedText` in `packages/ai/src/untrusted-text.ts` makes the element. Its result has the branded type `UntrustedTextElement`. Each prompt that carries an element also has `UNTRUSTED_TEXT_RULE` in its system prompt. Do not write a local escape.
 
-`source` is one of `mail`, `web`, `integration`, `mcp`, `model`, and `tool`. `field` names the value, for example `body` or `subject`.
+`source` is one of `mail`, `web`, `integration`, `mcp`, `model`, `tool`, and `upload`. `upload` is the name or text of a file that the owner uploaded. The file can come from outside, so its name is untrusted. `field` names the value, for example `body` or `subject`.
 
 ## 3. The prompt sites
 
