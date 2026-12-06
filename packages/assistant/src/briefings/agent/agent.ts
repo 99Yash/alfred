@@ -277,6 +277,19 @@ const BLIND_COST = {
 } as const satisfies Record<Exclude<UnavailableCause, "no_record">, string>;
 
 /**
+ * The geocoder's label of the place that a `no_place` reason names, as a sentence, or "". Code and
+ * the owner wrote the reason. Open-Meteo wrote the label, so it is web text in its untrusted
+ * element (docs/theory/untrusted-text.md).
+ */
+function geocodedPlaceFact(entry: GatherProvenance): string {
+  if (entry.state !== "unavailable" || entry.cause !== "no_place") return "";
+
+  if (entry.geocodedPlace === undefined) return "";
+
+  return ` The geocoder matched it to ${untrustedText({ source: "web", field: "geocoded_place" }, entry.geocodedPlace)}.`;
+}
+
+/**
  * One composer fact: the tool, what Alfred knows about the read, and what it costs. Of the inputs
  * in `COMPOSER_READS`, warnings and weather state `fallback`.
  */
@@ -295,7 +308,7 @@ function composerFact(entry: GatherProvenance, read: ComposerRead): string | nul
       // `list_activity` description states, not a failure of this read.
       if (entry.cause === "no_record") return null;
 
-      return `- ${read.tool}: ${entry.reason} ${BLIND_COST[entry.cause]} ${read.hides}.`;
+      return `- ${read.tool}: ${entry.reason}${geocodedPlaceFact(entry)} ${BLIND_COST[entry.cause]} ${read.hides}.`;
     default:
       return assertNever(entry, "provenance state");
   }

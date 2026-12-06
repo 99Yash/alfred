@@ -666,6 +666,27 @@ export function officialWarningsFallback(
   );
 }
 
+/**
+ * How a provenance statement names the user's place, with the author of each part kept apart
+ * (docs/theory/untrusted-text.md).
+ *
+ * - `name`: words that code or the owner wrote, for the sentence: the `location` preference label,
+ *   the confirmed fact in quotes, or the default city of the zone.
+ * - `geocodedPlace`: the geocoder's label of a confirmed fact, or `null`. Open-Meteo writes it, so
+ *   it is web text. It stays out of the sentence, and the composer renders it in its untrusted
+ *   element.
+ */
+export interface PlaceNaming {
+  readonly name: string;
+  readonly geocodedPlace: string | null;
+}
+
+/** The sentence that says that Alfred read only GDACS for the user's place (`coverageGap`). */
+export interface CoverageGap {
+  readonly reason: string;
+  readonly geocodedPlace: string | null;
+}
+
 /** The inputs that read the user's place. */
 export type PlaceInput = Extract<GatherInput, "weather" | "official_warnings">;
 
@@ -685,6 +706,8 @@ const FALLBACK_SUBJECT = {
  *   does not put a default city in place of the user's place.
  * - `none`: `no_place`. Alfred has no place, and the zone has no default city.
  * - `timezone_default`: `fallback` with recovery `none`. No surface can set the city yet.
+ *
+ * `naming` is how a later statement about the read place names it (`PlaceNaming`).
  */
 export function placeProvenance(
   input: PlaceInput,
@@ -692,15 +715,32 @@ export function placeProvenance(
   timezone: IanaTimezone,
 ):
   | { readonly place: null; readonly statement: GatherProvenance }
-  | { readonly place: Place; readonly statement: FallbackProvenance | null } {
+  | {
+      readonly place: Place;
+      readonly naming: PlaceNaming;
+      readonly statement: FallbackProvenance | null;
+    } {
   switch (located.basis) {
     case "preference":
+      return {
+        place: located.place,
+        naming: { name: provenanceName(located.place.label), geocodedPlace: null },
+        statement: null,
+      };
     case "home_fact":
     case "location_fact":
-      return { place: located.place, statement: null };
+      return {
+        place: located.place,
+        naming: {
+          name: `the confirmed ${STATED_PLACE_NAME[located.stated.key]} "${provenanceName(located.stated.text)}"`,
+          geocodedPlace: provenanceName(located.place.label),
+        },
+        statement: null,
+      };
     case "timezone_default":
       return {
         place: located.place,
+        naming: { name: provenanceName(located.place.label), geocodedPlace: null },
         statement: {
           input,
           state: "fallback",
@@ -757,7 +797,7 @@ export function placeProvenance(
  */
 export function officialWarningsProvenance(args: {
   fallback: FallbackProvenance | null;
-  coverageGap: string | null;
+  coverageGap: CoverageGap | null;
   failures: readonly string[];
 }): StatedProvenance {
   const { fallback, coverageGap, failures } = args;
@@ -770,7 +810,10 @@ export function officialWarningsProvenance(args: {
       input: "official_warnings",
       state: "unavailable",
       cause: "no_place",
-      reason: provenanceText(coverageGap),
+      reason: provenanceText(coverageGap.reason),
+      ...(coverageGap.geocodedPlace === null
+        ? {}
+        : { geocodedPlace: provenanceText(coverageGap.geocodedPlace) }),
       recovery: { kind: "none" },
     });
   }
@@ -807,7 +850,7 @@ function noUserPlaceSentence(unplaced: StatedPlace | null): string {
 const PROVENANCE_NAME_MAX = 100;
 
 /** A name for a provenance sentence, inside `PROVENANCE_NAME_MAX`. */
-export function provenanceName(name: string): string {
+function provenanceName(name: string): string {
   return clip(name, PROVENANCE_NAME_MAX);
 }
 

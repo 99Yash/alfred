@@ -12,8 +12,9 @@ import { addDays, inZone, type LocalDateKey, type ZoneClock } from "@alfred/assi
 import type { UserLocation } from "../../knowledge";
 import {
   placeProvenance,
-  provenanceName,
   officialWarningsProvenance,
+  type CoverageGap,
+  type PlaceNaming,
   type Sourced,
 } from "../provenance";
 import type { FeedRead, RankedWarning } from "./feed";
@@ -52,9 +53,11 @@ export async function gatherOfficialWarnings(args: {
   now: Date;
   signal: AbortSignal;
 }): Promise<Sourced<OfficialWarningsContribution | null>> {
-  const { place, statement } = placeProvenance("official_warnings", args.located, args.timezone);
+  const placed = placeProvenance("official_warnings", args.located, args.timezone);
 
-  if (place === null) return { value: null, provenance: [statement] };
+  if (placed.place === null) return { value: null, provenance: [placed.statement] };
+
+  const { place, naming, statement } = placed;
 
   const signal = AbortSignal.any([args.signal, AbortSignal.timeout(OFFICIAL_WARNINGS_DEADLINE_MS)]);
   const zone = inZone(args.timezone);
@@ -101,7 +104,7 @@ export async function gatherOfficialWarnings(args: {
 
   const provenance = officialWarningsProvenance({
     fallback: statement,
-    coverageGap: coverageGap(place, district),
+    coverageGap: coverageGap(place, naming, district),
     failures,
   });
 
@@ -137,17 +140,29 @@ export async function gatherOfficialWarnings(args: {
  * - A place in India with no Sachet district: the geocode gave no district, or LGD does not have
  *   the district that it gave.
  *
- * Each sentence holds one name inside `provenanceName`, so it fits the provenance bound.
+ * Each sentence holds one name from `naming`, in words that code or the owner wrote, and each name
+ * is inside `provenanceName`, so it fits the provenance bound. The geocoder's label goes beside the
+ * sentence, not in it (`PlaceNaming`).
  */
-function coverageGap(place: Place, district: SachetDistrict | null): string | null {
-  const name = provenanceName(place.label);
+function coverageGap(
+  place: Place,
+  naming: PlaceNaming,
+  district: SachetDistrict | null,
+): CoverageGap | null {
+  const { name, geocodedPlace } = naming;
 
   if (place.area === undefined) {
-    return `Alfred does not know the country of ${name}, so it read only the global GDACS feed and no national feed.`;
+    return {
+      reason: `Alfred does not know the country of ${name}, so it read only the global GDACS feed and no national feed.`,
+      geocodedPlace,
+    };
   }
 
   if (sachetCovers(place.area) && district === null) {
-    return `Alfred has no NDMA Sachet district for ${name}, so it read only the global GDACS feed.`;
+    return {
+      reason: `Alfred has no NDMA Sachet district for ${name}, so it read only the global GDACS feed.`,
+      geocodedPlace,
+    };
   }
 
   return null;
