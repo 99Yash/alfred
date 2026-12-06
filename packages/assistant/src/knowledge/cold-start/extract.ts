@@ -1,4 +1,4 @@
-import { route, meteredGenerateObject } from "@alfred/ai";
+import { UNTRUSTED_TEXT_RULE, route, meteredGenerateObject, untrustedText } from "@alfred/ai";
 import { confidenceSchema } from "@alfred/contracts";
 import { z } from "zod";
 import type { ColdStartSignals } from "./signals";
@@ -46,6 +46,8 @@ export interface ExtractColdStartFactsArgs {
 
 const SYSTEM_PROMPT = `You convert free-form web research into structured facts about a single person for their personal AI assistant.
 
+${UNTRUSTED_TEXT_RULE}
+
 Rules:
 1. Be CONSERVATIVE. The research may have hedged ("tentative", "could not confirm") — respect those qualifiers and drop the proposal when the evidence is thin. False facts erode user trust.
 2. Cite evidence in 'rationale' — quote or paraphrase the specific clause from the research that grounds the fact.
@@ -75,7 +77,9 @@ Output a JSON object: { "proposals": [{ "key": "...", "value": "...", "confidenc
 function buildUserPrompt(args: ExtractColdStartFactsArgs): string {
   const lines: string[] = [];
   lines.push(`Subject:`);
-  lines.push(`- Name: ${args.signals.name}`);
+  lines.push(
+    `- Name: ${untrustedText({ source: "integration", field: "user_name" }, args.signals.name)}`,
+  );
 
   // Domain only: the rules forbid the local-part as a fact.
   if (args.signals.emailDomain) {
@@ -84,14 +88,18 @@ function buildUserPrompt(args: ExtractColdStartFactsArgs): string {
 
   lines.push("");
   lines.push(`=== Research output ===`);
-  lines.push(args.research.content);
+  // A model wrote the research from web text.
+  lines.push(untrustedText({ source: "model", field: "research" }, args.research.content));
 
   if (args.research.citations.length > 0) {
     lines.push("");
     lines.push(`=== Citations ===`);
-    args.research.citations.forEach((url, i) => {
-      lines.push(`[${i + 1}] ${url}`);
-    });
+    lines.push(
+      untrustedText(
+        { source: "web", field: "citations" },
+        args.research.citations.map((url, i) => `[${i + 1}] ${url}`).join("\n"),
+      ),
+    );
   }
 
   return lines.join("\n");

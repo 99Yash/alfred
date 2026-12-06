@@ -20,7 +20,7 @@ describe("buildThreadTranscript", () => {
 
     assert.equal(
       buildThreadTranscript(turns),
-      "User: who is dvd?\nAlfred: Venkata Deepankar Duvvuru.",
+      'User: who is dvd?\nAlfred: <untrusted source="model" field="assistant_message">Venkata Deepankar Duvvuru.</untrusted>',
     );
   });
 
@@ -31,7 +31,10 @@ describe("buildThreadTranscript", () => {
       { role: "user", content: "" },
     ];
 
-    assert.equal(buildThreadTranscript(turns), "Alfred: hi");
+    assert.equal(
+      buildThreadTranscript(turns),
+      'Alfred: <untrusted source="model" field="assistant_message">hi</untrusted>',
+    );
   });
 
   test("keeps the LATEST turns when over budget and marks truncation", () => {
@@ -51,7 +54,8 @@ describe("buildThreadTranscript", () => {
   test("caps a single oversized newest turn instead of sending the whole blob", () => {
     const out = buildThreadTranscript([{ role: "user", content: "x".repeat(100) }], 20);
     assert.match(out, /\[…earlier turns truncated\]/);
-    assert.equal(out.endsWith("x".repeat(20)), true);
+    // The content is cut before it is rendered, so the role label stays and the line fits.
+    assert.equal(out.endsWith(`User: ${"x".repeat(14)}`), true);
     assert.ok(out.length < 60);
   });
 

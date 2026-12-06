@@ -47,6 +47,8 @@ export { refoldActiveGmailKindProjection } from "./refold";
 
 export { type ThreadTurn, buildThreadTranscript, extractPropositionsFromThread } from "./extractor";
 
+export { documentText } from "./extraction";
+
 /**
  * ── recall · contextFor · applyCorrection ───────────────────────────────────
  * These groupings are documentary; nothing stops a "recall" export from writing.

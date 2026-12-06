@@ -1,4 +1,10 @@
-import { route, isStepCount, meteredGenerateText } from "@alfred/ai";
+import {
+  UNTRUSTED_TEXT_RULE,
+  route,
+  isStepCount,
+  meteredGenerateText,
+  untrustedText,
+} from "@alfred/ai";
 import type { ColdStartSignals } from "./signals";
 import { buildColdStartWebTool } from "./web-tool";
 
@@ -44,13 +50,19 @@ Then write a SHORT identity anchor (≤150 words) that downstream research will 
 Ground rules:
 - Public sources only. Do not report contact details (home address, personal phone, email address, exact birthdate) — not even the email you were given.
 - A consumer email domain (gmail.com, outlook.com, …) is NOT the person's employer — never treat it as a company.
-- No preamble or meta-commentary. Output only the anchor.`;
+- No preamble or meta-commentary. Output only the anchor.
+
+${UNTRUSTED_TEXT_RULE}`;
 
 function buildPrompt(signals: ColdStartSignals): string {
   const lines: string[] = [];
   lines.push(`Resolve the identity of this person:`);
-  lines.push(`- Name: ${signals.name}`);
-  lines.push(`- Primary email: ${signals.email}`);
+  lines.push(
+    `- Name: ${untrustedText({ source: "integration", field: "user_name" }, signals.name)}`,
+  );
+  lines.push(
+    `- Primary email: ${untrustedText({ source: "integration", field: "primary_email" }, signals.email)}`,
+  );
 
   if (signals.emailDomain) {
     lines.push(
@@ -63,7 +75,9 @@ function buildPrompt(signals: ColdStartSignals): string {
   }
 
   if (signals.integrations.google) {
-    lines.push(`- Connected Google account: ${signals.integrations.google.accountEmail}`);
+    lines.push(
+      `- Connected Google account: ${untrustedText({ source: "integration", field: "google_account" }, signals.integrations.google.accountEmail)}`,
+    );
   }
 
   return lines.join("\n");

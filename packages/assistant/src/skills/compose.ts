@@ -1,5 +1,6 @@
-import { route, meteredGenerateText } from "@alfred/ai";
+import { UNTRUSTED_TEXT_RULE, route, meteredGenerateText, untrustedText } from "@alfred/ai";
 import { toDisplayText } from "@alfred/contracts";
+import { documentText } from "@alfred/assistant/knowledge";
 import type { SkillDocumentationContext } from "./skill-documentation-context";
 
 /**
@@ -29,28 +30,46 @@ Rules:
 4. Length: ~250–800 words. Long enough to capture the patterns the evidence reveals; short enough that an LLM mounts it as a system prompt without dominating the context budget.
 5. If the retrieved evidence is too thin to add anything load-bearing, return the existing body unchanged. It is OK for v2 to be a near-copy of v1.
 
-Output ONLY the markdown body. No preamble, no commentary, no fenced code block wrapper.`;
+Output ONLY the markdown body. No preamble, no commentary, no fenced code block wrapper.
 
+${UNTRUSTED_TEXT_RULE}`;
+
+/**
+ * Code writes the headers, the slug, and the hit metadata. The rest is untrusted text
+ * (docs/theory/untrusted-text.md): the account identity, the v1 body and name that the distill
+ * model wrote, memory, and document text.
+ */
 function buildUserPrompt(ctx: SkillDocumentationContext): string {
   const lines: string[] = [];
   lines.push(`# User`);
-  lines.push(`- Name: ${ctx.user.name}`);
-  lines.push(`- Email: ${ctx.user.email}`);
+  lines.push(
+    `- Name: ${untrustedText({ source: "integration", field: "user_name" }, ctx.user.name)}`,
+  );
+  lines.push(
+    `- Email: ${untrustedText({ source: "integration", field: "user_email" }, ctx.user.email)}`,
+  );
   lines.push("");
-  lines.push(`# Skill: ${ctx.skill.name} (${ctx.skill.slug})`);
+  lines.push(
+    `# Skill: ${untrustedText({ source: "model", field: "skill_name" }, ctx.skill.name)} (${ctx.skill.slug})`,
+  );
   lines.push("");
   lines.push(`## Current body (v1, distilled — preserve its directives)`);
-  lines.push(ctx.skill.currentBody);
+  lines.push(untrustedText({ source: "model", field: "skill_body" }, ctx.skill.currentBody));
   lines.push("");
   lines.push(`## Confirmed user facts`);
 
   if (ctx.facts.length === 0) {
     lines.push(`(none)`);
   } else {
-    for (const f of ctx.facts.slice(0, 60)) {
-      const v = toDisplayText(f.value);
-      lines.push(`- ${f.key}: ${v}`);
-    }
+    lines.push(
+      untrustedText(
+        { source: "model", field: "memory_facts" },
+        ctx.facts
+          .slice(0, 60)
+          .map((f) => `- ${f.key}: ${toDisplayText(f.value)}`)
+          .join("\n"),
+      ),
+    );
   }
 
   lines.push("");
@@ -62,10 +81,11 @@ function buildUserPrompt(ctx: SkillDocumentationContext): string {
     ctx.documentHits.forEach((h, i) => {
       // Typed `Date | null`, but run state is JSON, so on resume it is an ISO string.
       const stamp = h.authoredAt ? new Date(h.authoredAt).toISOString().slice(0, 10) : "n/a";
+      const title = h.title === null ? "(untitled)" : documentText(h.source, "title", h.title);
       lines.push(
-        `- [${i + 1}] source=${h.source} title=${h.title ?? "(untitled)"} date=${stamp} sim=${h.similarity.toFixed(2)}`,
+        `- [${i + 1}] source=${h.source} title=${title} date=${stamp} sim=${h.similarity.toFixed(2)}`,
       );
-      lines.push(`  ${h.preview}`);
+      lines.push(`  ${documentText(h.source, "preview", h.preview)}`);
     });
   }
 
@@ -77,7 +97,7 @@ function buildUserPrompt(ctx: SkillDocumentationContext): string {
   } else {
     ctx.memoryHits.forEach((h, i) => {
       lines.push(`- [${i + 1}] kind=${h.kind} sim=${h.similarity.toFixed(2)}`);
-      lines.push(`  ${h.preview}`);
+      lines.push(`  ${untrustedText({ source: "model", field: "memory_chunk" }, h.preview)}`);
     });
   }
 
