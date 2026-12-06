@@ -57,6 +57,8 @@ status: accepted
 
 **`<user_directives>` is the load-bearing slot.** Without it, mid-run policy changes ("just trust gmail for the rest of this conversation") evaporate after the next compaction and the boss starts re-asking for approval. ADR-0034's forward-compat `set_action_policy` tool will eventually persist these to `user_action_policies` properly; until then, the handoff carries the directive forward within the run. The distinction between `<user_directives>` (pragmatic — what the user wants) and `<decisions>` (epistemic — what's true) matters because the boss reasons differently about each: directives bound behavior, decisions bound belief.
 
+**Handoff limits.** Code checks the opening and closing tags and the presence of the required sections before it gives the handoff system role. The compactor uses the [untrusted text rules](../theory/untrusted-text.md#4-residual-risk) as a partial mitigation. It relies on the model to identify the owner’s words in mixed messages and carry them across compactions. The action policy controls dispatch. [#138](https://github.com/99Yash/alfred/issues/138) tracks the handoff content check.
+
 **Executor flow.**
 
 ```

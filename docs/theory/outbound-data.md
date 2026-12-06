@@ -1,0 +1,49 @@
+# Data that leaves Alfred
+
+Status: settled by the owner, 2026-12-06. Issue: [#1963](https://github.com/99Yash/alfred/issues/1963).
+
+Read first: [README.md §1](./README.md#1-the-vision) (the privacy boundary, as built) and [untrusted-text.md](./untrusted-text.md).
+
+---
+
+## 1. The job
+
+Alfred must send data outside to do its work. A personal agent that sends nothing cannot help. Each destination gets only the data that its job needs.
+
+**The worst error:** a private fact goes to a destination that does not need it. An example is the reason for a search in a search query.
+
+## 2. The destinations
+
+Facts found on 2026-12-06:
+
+| Destination                                                                          | What it gets                   | Who keeps it, and for how long                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Model provider (Anthropic, OpenAI, Google Gemini), through the Cloudflare AI Gateway | The full context of the call   | The gateway uses Unified Billing (no provider keys) and logs the full request and response bodies. The Logs view allows no range over 7 days. Google AI Studio keeps prompts and output 55 days for abuse monitoring. The terms of Anthropic and OpenAI are not checked. |
+| Search engine (Google Search, through Gemini grounding in `knowledge/web-search.ts`) | Only the subject of the search | Google keeps the grounded prompt, context, and output 30 days. Nobody can turn this off. No Google source states terms for the search queries that Gemini makes from the prompt.                                                                                         |
+
+## 3. The rules
+
+1. **Retention.** The owner accepts that an outside holder keeps data up to 30 days. A holder that keeps data longer is an open item (§5).
+2. **A model provider gets the context.** It needs the context to do the job.
+3. **A search engine gets only the subject.** The subject is a public person, company, product, event, or URL. The query never holds the owner's reason for the search or private context: mail text, plans, amounts, or private dates.
+   - A person's name stays allowed, because the person is often the subject.
+   - In cold start, the owner's name, public handles, and work email domain are allowed. The owner's email address is not.
+4. **Code refuses an email address or a phone number in a query.** The refusal has a fix hint, and the model writes the query again. Code does not remove the value silently, because then the model cannot know that the query changed. The owner rejected the silent removal.
+5. **The subject rule is guidance in the tool contract that the caller reads.** The model that calls `web_search` writes the query. The Gemini prompt in `runWebSearch` comes too late, because the query has already left Alfred there.
+
+An untrusted element on the query does not help. The query is the task of the Gemini call, so the rule in [untrusted-text.md](./untrusted-text.md) does not apply to it.
+
+## 4. Evidence
+
+Production on 2026-12-06 had 33 `web_search` calls in all:
+
+- 25 from cold-start research on 2026-09-06. Cold start does not store its queries.
+- 8 from chat, from 2026-09-14 to 2026-10-25. None came after that date.
+
+The 7 different chat queries held only the owner's public GitHub data and a public incident. All 7 pass rule 3.
+
+## 5. Residual risk and open items
+
+- **Rule 3 is guidance.** A model can still put a private fact in a query. Code catches only email addresses and phone numbers.
+- **Outside text can steer a query.** An instruction in a mail or a web page can ask the model to search for a private fact. The untrusted element lowers that chance, but it does not stop it.
+- **Google AI Studio keeps every Gemini call 55 days**, which is more than rule 1 allows. The gateway setting "Provider Zero Data Retention" is off. Nobody checked how it changes the models and routes. It cannot cover grounding.

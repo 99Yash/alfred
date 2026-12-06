@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0066 — Triage user-model: the category becomes significance-weighted (reverses ADR-0059); envelope + user-role + standing-instruction signals make the cheap model see who the user is
 
 **Decision.** Rebuild triage classification around a **user-model**. The classifier today reasons about _what a mail says_, blind to **who the user is**, **whether the mail is even theirs to act on**, and **how much the sender/stakes matter to them** — so it over-tags (#210/#218). The load-bearing move: **the category becomes significance-weighted.** Routine / cold-sender / broadcast actionable noise → `fyi`; `urgent`/`action_needed`/`awaiting_reply` are reserved for items that carry a **real stake** or come from a **significant / role-relevant** source. The category is no longer a taxonomically-honest description of the mail; it is a **useful, significance-weighted signal for the user** — the right trade for a single-user personal assistant.

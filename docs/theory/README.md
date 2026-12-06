@@ -16,6 +16,8 @@ Read this page before you design a change, add a prompt rule, a floor, a table, 
 | [core-agent.md](./core-agent.md)             | The settled theory of the core agent: one runner, its destination, the push, and the voice. |
 | [workflows.md](./workflows.md)               | The settled theory of the workflow class: defaults, implicit, and user-authored as metadata on one row. |
 | [harness.md](./harness.md)                   | Settled by owner review, 2026-12-02 (open items in its §12): what every run sees by default, remembers across runs, may change, and when it starts. |
+| [untrusted-text.md](./untrusted-text.md)     | Settled by the owner, 2026-12-05: how outside text goes in a prompt (one escaped `<untrusted>` element), and the prompt sites that still need it. |
+| [outbound-data.md](./outbound-data.md)       | Settled by the owner, 2026-12-06: what leaves Alfred, to which destination, and for how long. A search engine gets only the subject of a search. |
 | [evidence-map.md](./evidence-map.md)         | The accepted theory of the evidence map: which stores exist, how far back each reaches, what each answers. |
 | [stores.md](./stores.md)                     | Closed on 2026-12-03; superseded by memory.md §2 and §6.4 (Record, State, and the two times). History only. |
 | [product-direction.md](./product-direction.md) | The owner's plan compared with Dimension and with the built code.          |
@@ -34,7 +36,7 @@ The owner's words, 2026-11-10, in short:
 - Many teams build personal agents, and some do it well. Alfred must find the areas where it is behind and improve them.
 - One product at a time, made good. Work on other projects waits.
 
-**The privacy boundary, as built.** The data stays in the owner's own deployment (Postgres and the workers). The model providers and the AI gateway see the content of each model call. "No untrusted assistant company holds the mail" is true. "No third party sees any mail" is not true.
+**The privacy boundary, as built.** The data stays in the owner's own deployment (Postgres and the workers). The model providers and the AI gateway see the content of each model call. "No untrusted assistant company holds the mail" is true. "No third party sees any mail" is not true. [outbound-data.md](./outbound-data.md) states what each destination may get.
 
 **What "good" looks like.** An example from another product (Muse, 2026-11-02). The user asked the agent to compare MacBooks. Later, two unrelated mails arrived: Apple said that an iCloud account signed in on a MacBook Air, and Wise said that a card was added to Apple Pay on that MacBook. The agent joined the two mails to the open decision from chat. It asked: "Was that you? If it was, I'll close the whole Air-versus-mini thread." Alfred cannot do this today. [memory.md](./memory.md) is the theory for it.
 

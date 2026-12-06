@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0017 — Skills + workflows: skills are markdown, workflows are trigger + brief + optional step DAG
 **Decision.**
 
