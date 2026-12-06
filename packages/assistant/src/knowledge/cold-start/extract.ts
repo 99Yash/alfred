@@ -12,7 +12,7 @@ const EXTRACT_TIMEOUT_MS = 120_000;
  * `rationale` allows 2000 chars because the model quotes sources at length.
  */
 
-export const coldStartProposalSchema = z.object({
+const proposalFields = {
   /**
    * Canonical snake_case key (#330). Cold-start keys: `full_name`, `bio_summary`,
    * `employer`, `job_title`, `team`, `location`, `home_city`, `home_country`,
@@ -23,18 +23,40 @@ export const coldStartProposalSchema = z.object({
   value: z.string().min(1).max(2_000),
   confidence: confidenceSchema,
   rationale: z.string().min(1).max(2_000),
+};
+
+/** One proposal, with the stored URLs of the pages that state it. */
+export const coldStartProposalSchema = z.object({
+  ...proposalFields,
   /**
-   * The URLs from the run's citation list that state this claim, copied exactly. Code keeps only
-   * the URLs that are in that list (see {@link supportingPages}); a claim with none writes no row.
+   * The URLs from the run's citation list that state this claim, as stored. Code keeps only the
+   * URLs that are in that list (see {@link supportingPages}); a claim with none writes no row.
    */
   sourceUrls: z.array(z.string().min(1).max(2_000)).max(5),
 });
 
 export type ColdStartProposal = z.infer<typeof coldStartProposalSchema>;
 
+/**
+ * The schema the model fills. A claim names its pages by their numbers in the Citations list, and
+ * code maps each number to the stored URL. The prompt shows a URL escaped, so `&` reads `&amp;`,
+ * and a copied URL would not match the stored one.
+ */
 export const extractColdStartResultSchema = z.object({
-  proposals: z.array(coldStartProposalSchema).max(20),
+  proposals: z
+    .array(
+      z.object({
+        ...proposalFields,
+        sourceCitations: z
+          .array(z.number().int())
+          .max(5)
+          .describe("The numbers of the Citations entries whose page states this claim."),
+      }),
+    )
+    .max(20),
 });
+
+type ColdStartModelOutput = z.infer<typeof extractColdStartResultSchema>;
 
 export interface ExtractColdStartFactsArgs {
   signals: ColdStartSignals;
@@ -51,7 +73,7 @@ ${UNTRUSTED_TEXT_RULE}
 Rules:
 1. Be CONSERVATIVE. The research may have hedged ("tentative", "could not confirm") — respect those qualifiers and drop the proposal when the evidence is thin. False facts erode user trust.
 2. Cite evidence in 'rationale' — quote or paraphrase the specific clause from the research that grounds the fact.
-   In 'sourceUrls', copy exactly the URL(s) from the Citations list whose page states this fact. Use only URLs from that list. If no listed URL states the fact, do not emit the proposal.
+   In 'sourceCitations', give the number of each Citations entry whose page states this fact: 2 for "[2] https://…". Use only numbers from that list. If no listed page states the fact, do not emit the proposal.
 3. Use snake_case keys. Pick from this short canonical list when applicable; do not invent ad-hoc keys for things outside it:
    Identity:  'full_name', 'bio_summary' (one short paragraph, ≤500 chars)
    Work:      'employer', 'job_title', 'team', 'location',
@@ -72,7 +94,7 @@ Rules:
 6. 'value' must always be a single string. For paragraph-shaped keys ('bio_summary', 'family_summary', 'notable_relations'), keep it under 500 chars and self-contained — no inline citation markers, since the rationale carries those.
 7. If research couldn't confirm anyone matching the subject (or matched the wrong person), return an empty proposals array.
 
-Output a JSON object: { "proposals": [{ "key": "...", "value": "...", "confidence": 0.0–1.0, "rationale": "...", "sourceUrls": ["..."] }, ...] }`;
+Output a JSON object: { "proposals": [{ "key": "...", "value": "...", "confidence": 0.0–1.0, "rationale": "...", "sourceCitations": [1] }, ...] }`;
 
 function buildUserPrompt(args: ExtractColdStartFactsArgs): string {
   const lines: string[] = [];
@@ -106,10 +128,11 @@ function buildUserPrompt(args: ExtractColdStartFactsArgs): string {
 }
 
 /**
- * The pages that support one claim (memory.md §5): each URL that the model named and that is in
- * the run's citation list. The list is the run's own record of the pages it read, so a URL that the
- * model wrote and the run never fetched is dropped. Citations are compared as stored (the merge
- * dedupes exact strings), after a trim. Empty means no evidence, so the claim writes no row.
+ * The pages that support one claim (memory.md §5): each URL that the claim cites and that is in
+ * the run's citation list. The list is the run's own record of the pages it read. A run saved
+ * before citation numbers holds URLs that the model wrote, so a URL that the run never fetched is
+ * dropped. Citations are compared as stored (the merge dedupes exact strings), after a trim. Empty
+ * means no evidence, so the claim writes no row.
  */
 export function supportingPages(
   sourceUrls: readonly string[],
@@ -120,11 +143,25 @@ export function supportingPages(
   return [...new Set(sourceUrls.map((url) => url.trim()))].filter((url) => known.has(url));
 }
 
+/**
+ * The stored URLs for the citation numbers that a claim named. The prompt numbers the list from 1.
+ * A number outside the list is dropped.
+ */
+function citedUrls(numbers: readonly number[], citations: readonly string[]): string[] {
+  const urls = numbers.flatMap((n) => {
+    const url = Number.isInteger(n) ? citations[n - 1] : undefined;
+
+    return url === undefined ? [] : [url];
+  });
+
+  return [...new Set(urls)];
+}
+
 /** The proposals, with the model that answered (the claim producer, ADR-0123). */
 export async function extractColdStartFacts(
   args: ExtractColdStartFactsArgs,
 ): Promise<{ proposals: ColdStartProposal[]; model: string }> {
-  const result = await meteredGenerateObject<z.infer<typeof extractColdStartResultSchema>>(
+  const result = await meteredGenerateObject<ColdStartModelOutput>(
     {
       model: route("cheap").model(),
       instructions: SYSTEM_PROMPT,
@@ -146,5 +183,10 @@ export async function extractColdStartFacts(
     },
   );
 
-  return { proposals: result.output.proposals, model: result.finalStep.response.modelId };
+  const proposals = result.output.proposals.map(({ sourceCitations, ...proposal }) => ({
+    ...proposal,
+    sourceUrls: citedUrls(sourceCitations, args.research.citations),
+  }));
+
+  return { proposals, model: result.finalStep.response.modelId };
 }

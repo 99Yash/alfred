@@ -30,7 +30,7 @@ const EXTRACT_TIMEOUT_MS = 120_000;
 export interface ExtractThreadArgs {
   userId: string;
   threadId: string;
-  /** The rendered transcript, e.g. from {@link buildThreadTranscript}. Capped again before the call. */
+  /** The rendered transcript, e.g. from {@link renderThreadTranscript}. Capped again before the call. */
   transcript: string;
   /** Forwarded to the metering log and Langfuse trace. */
   runId?: string;
@@ -94,66 +94,94 @@ function renderTurn(role: ChatMessageRole, body: string): string {
   return `${ROLE_LABELS[role]}: ${text}`;
 }
 
-/** The newest turn alone is over budget: keep the tail of its content, so the whole line fits. */
-function renderTurnTail(turn: { role: ChatMessageRole; body: string }, maxChars: number): string {
-  let keep = maxChars;
+/**
+ * The newest turn alone is over budget: keep the longest tail of its content whose rendered line
+ * fits. The escape can make the line longer than the content, so the search measures the line.
+ */
+function tailThatFits(turn: ThreadTurn, maxChars: number): ThreadTurn {
+  const { role, content } = turn;
 
-  for (;;) {
-    const line = renderTurn(turn.role, keep > 0 ? turn.body.slice(-keep) : "");
-    const over = line.length - maxChars;
+  const fits = (keep: number) =>
+    renderTurn(role, content.slice(content.length - keep)).length <= maxChars;
 
-    if (over <= 0 || keep <= 0) return line;
-    keep -= over;
+  // The rendered length grows with each kept character, so a binary search finds the longest tail.
+  let low = 0;
+  let high = content.length;
+
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+
+    if (fits(mid)) low = mid;
+    else high = mid - 1;
   }
+
+  return { role, content: content.slice(content.length - low) };
+}
+
+/** The turns that fit a budget, oldest first. `truncated` is true when a turn or a part was cut. */
+export interface ThreadTranscript {
+  turns: ThreadTurn[];
+  truncated: boolean;
 }
 
 /**
- * Render `Role: content` lines, dropping the oldest turns when over budget. Each turn is cut
- * before it is rendered, so no cut opens or closes an untrusted element.
+ * The newest turns whose rendered lines fit `maxChars`, dropping the oldest turns first. Each turn
+ * is cut before it is rendered, so no cut opens or closes an untrusted element.
  */
-export function buildThreadTranscript(
+export function selectThreadTurns(
   transcript: ThreadTurn[],
   maxChars: number = MAX_TRANSCRIPT_CHARS,
-): string {
+): ThreadTranscript {
   const turns = transcript
-    .map((t) => ({ role: t.role, body: t.content.trim() }))
-    .filter((t) => t.body.length > 0)
-    .map((t) => ({ ...t, line: renderTurn(t.role, t.body) }));
+    .map((t) => ({ role: t.role, content: t.content.trim() }))
+    .filter((t) => t.content.length > 0);
 
   // Walk back from the newest turn, so the oldest turns drop first.
-  const kept: string[] = [];
+  const kept: ThreadTurn[] = [];
   let used = 0;
   let truncated = false;
 
   for (const turn of turns.toReversed()) {
-    const { line } = turn;
+    const length = renderTurn(turn.role, turn.content).length;
 
-    if (line.length > maxChars && kept.length === 0) {
-      kept.push(renderTurnTail(turn, maxChars));
+    if (length > maxChars && kept.length === 0) {
+      kept.push(tailThatFits(turn, maxChars));
       truncated = true;
       break;
     }
 
     // +1 for the joining newline between turns.
-    const cost = line.length + (kept.length > 0 ? 1 : 0);
+    const cost = length + (kept.length > 0 ? 1 : 0);
 
     if (used + cost > maxChars && kept.length > 0) {
       truncated = true;
       break;
     }
 
-    kept.push(line);
+    kept.push(turn);
     used += cost;
   }
 
-  kept.reverse();
+  return { turns: kept.toReversed(), truncated };
+}
+
+/** The `Role: content` lines of {@link selectThreadTurns}, after the marker when it cut a turn. */
+export function renderThreadTranscript({ turns, truncated }: ThreadTranscript): string {
   const marker = truncated ? TRUNCATED_MARKER : "";
 
-  return `${marker}${kept.join("\n")}`;
+  return `${marker}${turns.map((t) => renderTurn(t.role, t.content)).join("\n")}`;
+}
+
+/** Render `Role: content` lines, dropping the oldest turns when over budget. */
+export function buildThreadTranscript(
+  transcript: ThreadTurn[],
+  maxChars: number = MAX_TRANSCRIPT_CHARS,
+): string {
+  return renderThreadTranscript(selectThreadTurns(transcript, maxChars));
 }
 
 /**
- * A transcript from {@link buildThreadTranscript} fits with its marker, so this cap never cuts
+ * A transcript from {@link renderThreadTranscript} fits with its marker, so this cap never cuts
  * one of its untrusted elements. Another string over the cap loses its start.
  */
 function capRenderedTranscript(

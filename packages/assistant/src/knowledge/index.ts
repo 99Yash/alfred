@@ -45,7 +45,14 @@ export { userModelReader, type ActiveEntityProfile } from "./reader";
 
 export { refoldActiveGmailKindProjection } from "./refold";
 
-export { type ThreadTurn, buildThreadTranscript, extractPropositionsFromThread } from "./extractor";
+export {
+  type ThreadTranscript,
+  type ThreadTurn,
+  buildThreadTranscript,
+  extractPropositionsFromThread,
+  renderThreadTranscript,
+  selectThreadTurns,
+} from "./extractor";
 
 export { documentText } from "./extraction";
 
