@@ -1,3 +1,4 @@
+import { UNTRUSTED_TEXT_RULE, untrustedText } from "@alfred/ai";
 import { escapeMarkupText } from "@alfred/contracts";
 import { z } from "zod";
 import { JUDGMENT_REASON_MAX_CHARS, type HarnessPrompt } from "./gather";
@@ -30,6 +31,7 @@ const CHANGE_GATE_INSTRUCTIONS = [
     "- A change can matter to one brief and not to another. Judge only against this brief.",
     "- Write the reason first, then the verdict.",
   ].join("\n"),
+  UNTRUSTED_TEXT_RULE,
 ].join("\n\n");
 
 /** The gate call. The caller runs it on Haiku at `high` with this schema. */
@@ -42,8 +44,8 @@ export function buildChangeGatePrompt(args: {
     instructions: CHANGE_GATE_INSTRUCTIONS,
     prompt: [
       `<brief>${escapeMarkupText(args.brief)}</brief>`,
-      `<previous_result>\n${escapeMarkupText(args.previous)}\n</previous_result>`,
-      `<current_result>\n${escapeMarkupText(args.current)}\n</current_result>`,
+      untrustedText({ source: "tool", field: "previous_result" }, args.previous),
+      untrustedText({ source: "tool", field: "current_result" }, args.current),
     ].join("\n\n"),
   };
 }

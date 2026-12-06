@@ -1,12 +1,16 @@
 import {
   AlfredAgent,
+  UNTRUSTED_TEXT_RULE,
   resolveEffectiveInputWindowTokens,
   route,
   toModelMessages,
+  untrustedText,
   type TranscriptMessage,
+  type UntrustedSource,
 } from "@alfred/ai";
 import {
   compactionThresholdTokens,
+  escapeMarkupText,
   isInboundEventSource,
   isNonEmptyString,
   jsonObjectSchema,
@@ -212,6 +216,7 @@ export function buildBriefBossSystemPrompt(
   return composeAgentInstructions({
     purpose: "assistant_response",
     role: BOSS_SYSTEM_PROMPT_BASE,
+    rules: [UNTRUSTED_TEXT_RULE],
     grounding: [`The current date is ${grounding}.`, selfIdentity, connectedSummary],
   });
 }
@@ -903,6 +908,7 @@ async function buildTriggerEventMessage(
 
   const typed = parseDocumentMetadata(doc);
   const metadataSubset = typed.source === "gmail" ? pickTriggerMetadata(typed.metadata) : {};
+  const textSource = triggerTextSource(doc.source);
 
   return {
     role: "user",
@@ -913,12 +919,12 @@ async function buildTriggerEventMessage(
       xmlTag("document_id", doc.id),
       xmlTag("provider_id", doc.sourceId),
       doc.sourceThreadId ? xmlTag("thread_id", doc.sourceThreadId) : "",
-      doc.title ? xmlTag("title", doc.title) : "",
+      doc.title ? untrustedText({ source: textSource, field: "title" }, doc.title) : "",
       doc.authoredAt ? xmlTag("authored_at", doc.authoredAt.toISOString()) : "",
-      doc.url ? xmlTag("url", doc.url) : "",
+      doc.url ? untrustedText({ source: "integration", field: "url" }, doc.url) : "",
       reason ? xmlTag("reason", reason) : "",
-      xmlTag("metadata", JSON.stringify(metadataSubset)),
-      ...triggerEventExcerptTags(doc.content),
+      untrustedText({ source: textSource, field: "metadata" }, JSON.stringify(metadataSubset)),
+      ...triggerEventExcerptTags(textSource, doc.content),
       "</trigger_event>",
     ]
       .filter(Boolean)
@@ -946,7 +952,9 @@ async function buildReceiptTriggerMessage(input: {
   const identity = [
     xmlTag("source", input.source),
     xmlTag("type", input.type ?? "unknown"),
-    input.rawKind ? xmlTag("raw_kind", input.rawKind) : "",
+    // The provider names the raw kind (a header and a payload action), so the prompt gets it as
+    // integration text. The routing value stays as it is.
+    input.rawKind ? untrustedText({ source: "integration", field: "raw_kind" }, input.rawKind) : "",
     xmlTag("receipt_id", input.receiptId),
   ];
 
@@ -964,16 +972,18 @@ async function buildReceiptTriggerMessage(input: {
     };
   }
 
+  const textSource = triggerTextSource(input.source);
+
   return {
     role: "user",
     content: [
       "<trigger_event>",
       ...identity,
-      doc.title ? xmlTag("title", doc.title) : "",
+      doc.title ? untrustedText({ source: textSource, field: "title" }, doc.title) : "",
       doc.authoredAt ? xmlTag("authored_at", doc.authoredAt.toISOString()) : "",
-      doc.url ? xmlTag("url", doc.url) : "",
-      doc.summary ? xmlTag("summary", doc.summary) : "",
-      ...triggerEventExcerptTags(doc.content),
+      doc.url ? untrustedText({ source: "integration", field: "url" }, doc.url) : "",
+      doc.summary ? untrustedText({ source: textSource, field: "summary" }, doc.summary) : "",
+      ...triggerEventExcerptTags(textSource, doc.content),
       "</trigger_event>",
     ]
       .filter(Boolean)
@@ -981,10 +991,18 @@ async function buildReceiptTriggerMessage(input: {
   };
 }
 
-function triggerEventExcerptTags(content: string): string[] {
+function triggerEventExcerptTags(source: UntrustedSource, content: string): string[] {
   const excerpt = content.slice(0, TRIGGER_EVENT_EXCERPT_CHARS);
 
-  return [xmlTag("truncated", String(content.length > excerpt.length)), xmlTag("excerpt", excerpt)];
+  return [
+    xmlTag("truncated", String(content.length > excerpt.length)),
+    untrustedText({ source, field: "excerpt" }, excerpt),
+  ];
+}
+
+/** Gmail text is mail; every other trigger source is an integration (docs/theory/untrusted-text.md). */
+function triggerTextSource(source: string): UntrustedSource {
+  return source === "gmail" ? "mail" : "integration";
 }
 
 /** The Gmail trigger keys `<trigger_event>` keeps; others are dropped. `JSON.stringify` omits an absent key. */
@@ -1000,15 +1018,7 @@ function pickTriggerMetadata({
   return { from, to, cc, labelIds, snippet, historyId, sizeEstimate };
 }
 
+/** A value that code wrote: a source, a type, an ID, a time. Outside text goes in `untrustedText`. */
 function xmlTag(name: string, value: string): string {
-  return `<${name}>${escapeXml(value)}</${name}>`;
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&apos;");
+  return `<${name}>${escapeMarkupText(value)}</${name}>`;
 }
