@@ -1,4 +1,10 @@
-import { route, isStepCount, meteredGenerateText } from "@alfred/ai";
+import {
+  UNTRUSTED_TEXT_RULE,
+  route,
+  isStepCount,
+  meteredGenerateText,
+  untrustedText,
+} from "@alfred/ai";
 import type { IdentityAnchor } from "./seed";
 import type { ColdStartSignals } from "./signals";
 import { buildColdStartWebTool } from "./web-tool";
@@ -67,7 +73,9 @@ How to work:
 - Be CONSERVATIVE. False facts erode trust more than gaps do. If the anchor says no confident match, or your searches turn up nothing you can attribute to this exact person, say "nothing publicly found for this facet" and stop — do not pad with low-confidence guesses about people who merely share the name.
 - Public sources only. Never report contact details (home address, personal phone, email address, exact birthdate).
 
-Output (~500 words max): dense prose findings for your facet, with inline source attributions. No preamble, no restating these instructions, no meta-commentary about how you searched. Lead with the strongest, best-attested findings.`;
+Output (~500 words max): dense prose findings for your facet, with inline source attributions. No preamble, no restating these instructions, no meta-commentary about how you searched. Lead with the strongest, best-attested findings.
+
+${UNTRUSTED_TEXT_RULE}`;
 
 function buildPrompt(args: {
   signals: ColdStartSignals;
@@ -76,13 +84,15 @@ function buildPrompt(args: {
 }): string {
   const lines: string[] = [];
   lines.push(`Subject:`);
-  lines.push(`- Name: ${args.signals.name}`);
+  lines.push(
+    `- Name: ${untrustedText({ source: "integration", field: "user_name" }, args.signals.name)}`,
+  );
 
   // Domain only: the local-part adds nothing to research and must not reach the persisted finding.
   if (args.signals.emailDomain) lines.push(`- Email domain: ${args.signals.emailDomain}`);
   lines.push("");
   lines.push(`Identity anchor (from the resolution step — treat as ground truth):`);
-  lines.push(args.anchor.anchor);
+  lines.push(untrustedText({ source: "model", field: "identity_anchor" }, args.anchor.anchor));
   lines.push("");
   lines.push(`Your facet — ${args.aspect.label}:`);
   lines.push(args.aspect.brief);

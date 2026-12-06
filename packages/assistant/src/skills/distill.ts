@@ -1,4 +1,4 @@
-import { route, meteredGenerateObject } from "@alfred/ai";
+import { UNTRUSTED_TEXT_RULE, route, meteredGenerateObject, untrustedText } from "@alfred/ai";
 import { toDisplayText } from "@alfred/contracts";
 import { z } from "zod";
 import type { SkillLearnContext } from "./context";
@@ -35,13 +35,23 @@ Rules:
 3. The 'suggestedName' is a short, human-readable title (≤80 chars). Lowercase nouns, no trailing period. Examples: "remote engineering jobs", "weekly newsletter to investors", "expense receipts".
 4. If the prompt is too vague to produce a meaningful body, emit a body that asks the user to be more specific (don't fabricate).
 
-Output strictly the JSON shape: { "suggestedName": "...", "body": "..." }`;
+Output strictly the JSON shape: { "suggestedName": "...", "body": "..." }
 
+${UNTRUSTED_TEXT_RULE}`;
+
+/**
+ * The owner typed the skill prompt, so it stays as it is. The account identity and the memory
+ * facts are untrusted text (docs/theory/untrusted-text.md). Code writes the slugs.
+ */
 function buildUserPrompt(args: { context: SkillLearnContext; prompt: string }): string {
   const lines: string[] = [];
   lines.push(`# User`);
-  lines.push(`- Name: ${args.context.user.name}`);
-  lines.push(`- Email: ${args.context.user.email}`);
+  lines.push(
+    `- Name: ${untrustedText({ source: "integration", field: "user_name" }, args.context.user.name)}`,
+  );
+  lines.push(
+    `- Email: ${untrustedText({ source: "integration", field: "user_email" }, args.context.user.email)}`,
+  );
   lines.push("");
   lines.push(`# Connected integrations`);
 
@@ -66,10 +76,12 @@ function buildUserPrompt(args: { context: SkillLearnContext; prompt: string }): 
   if (args.context.facts.length === 0) {
     lines.push(`(empty)`);
   } else {
-    for (const f of args.context.facts) {
-      const v = toDisplayText(f.value);
-      lines.push(`- ${f.key}: ${v}`);
-    }
+    lines.push(
+      untrustedText(
+        { source: "model", field: "memory_facts" },
+        args.context.facts.map((f) => `- ${f.key}: ${toDisplayText(f.value)}`).join("\n"),
+      ),
+    );
   }
 
   lines.push("");

@@ -1,4 +1,4 @@
-import { route, meteredGenerateText } from "@alfred/ai";
+import { UNTRUSTED_TEXT_RULE, route, meteredGenerateText, untrustedText } from "@alfred/ai";
 import type { AspectFinding } from "./aspects";
 import type { IdentityAnchor } from "./seed";
 import { NO_PUBLIC_PROFILE_LINE } from "./no-profile";
@@ -35,6 +35,8 @@ export interface SynthesizeColdStartArgs {
 
 const SYSTEM_PROMPT = `You synthesize parallel web-research findings into one tight profile of a single person for their personal AI assistant. The findings came from focused sub-agents researching the person's own public footprint at their request.
 
+${UNTRUSTED_TEXT_RULE}
+
 Rules:
 1. Be CONSERVATIVE and faithful. Carry over only claims the findings actually attest. Respect every hedge ("tentative", "could not confirm") — when the findings doubt something, your summary must too. Drop anything a sub-agent reported as not found.
 2. Telegraphic, ~300 words MAX. Dense factual clauses, not flowing prose. No preamble, no executive summary, no meta-commentary about the research process. If a whole topic turned up nothing, omit it rather than writing "nothing was found about X".
@@ -47,18 +49,21 @@ ${NO_PUBLIC_PROFILE_LINE}`;
 function buildPrompt(args: SynthesizeColdStartArgs): string {
   const lines: string[] = [];
   lines.push(`Subject:`);
-  lines.push(`- Name: ${args.signals.name}`);
+  lines.push(
+    `- Name: ${untrustedText({ source: "integration", field: "user_name" }, args.signals.name)}`,
+  );
 
   // No full email: this output is persisted as a memory chunk.
   if (args.signals.emailDomain) lines.push(`- Email domain: ${args.signals.emailDomain}`);
   lines.push("");
   lines.push(`=== Identity anchor ===`);
-  lines.push(args.anchor.anchor);
+  lines.push(untrustedText({ source: "model", field: "identity_anchor" }, args.anchor.anchor));
 
+  // A sub-agent wrote each finding from web text. The label is code's.
   for (const a of args.aspects) {
     lines.push("");
     lines.push(`=== ${a.label} ===`);
-    lines.push(a.finding);
+    lines.push(untrustedText({ source: "model", field: "aspect_finding" }, a.finding));
   }
 
   return lines.join("\n");

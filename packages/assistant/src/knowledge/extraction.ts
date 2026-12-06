@@ -1,5 +1,12 @@
-import { route, meteredGenerateObject } from "@alfred/ai";
-import { confidenceSchema } from "@alfred/contracts";
+import {
+  UNTRUSTED_TEXT_RULE,
+  route,
+  meteredGenerateObject,
+  untrustedText,
+  type UntrustedSource,
+  type UntrustedTextElement,
+} from "@alfred/ai";
+import { confidenceSchema, type DocumentSource } from "@alfred/contracts";
 import type { Document } from "@alfred/db/schemas";
 import { modelFactValueSchema } from "@alfred/sync";
 import { z } from "zod";
@@ -63,28 +70,59 @@ Rules:
 7. Confidence: 0.95+ for facts directly stated and authored by the user themselves; 0.7–0.9 for clearly implied; below 0.7 means SKIP — do not emit.
 8. Do NOT infer facts about other people unless the document directly establishes the user's relationship to them.
 
-Output a JSON object: { "proposals": [{ "key": "...", "value": ..., "confidence": 0.0–1.0, "rationale": "..." }, ...] }`;
+Output a JSON object: { "proposals": [{ "key": "...", "value": ..., "confidence": 0.0–1.0, "rationale": "..." }, ...] }
 
-function userPrompt(args: ExtractDocumentArgs): string {
+${UNTRUSTED_TEXT_RULE}`;
+
+/** Where the text of each document source came from. A full record, so a new source must choose. */
+const DOCUMENT_TEXT_SOURCES = {
+  gmail: "mail",
+  gmail_attachment: "mail",
+  github: "integration",
+} satisfies Record<DocumentSource, UntrustedSource>;
+
+/** A document's text in its untrusted element (docs/theory/untrusted-text.md). */
+export function documentText(
+  source: DocumentSource,
+  field: string,
+  text: string,
+): UntrustedTextElement {
+  return untrustedText({ source: DOCUMENT_TEXT_SOURCES[source], field }, text);
+}
+
+interface ExtractionPromptInput {
+  source: DocumentSource;
+  title: UntrustedTextElement | null;
+  authoredAt: Date | null;
+  /** Memory facts are text that a model wrote, so the list is one untrusted element. */
+  existingFacts: UntrustedTextElement | null;
+  content: UntrustedTextElement;
+}
+
+function userPrompt(args: ExtractionPromptInput): string {
   const lines: string[] = [];
-  lines.push(`Source: ${args.document.source}`);
+  lines.push(`Source: ${args.source}`);
 
-  if (args.document.title) lines.push(`Title: ${args.document.title}`);
+  if (args.title) lines.push(`Title: ${args.title}`);
 
-  if (args.document.authoredAt) lines.push(`Authored: ${args.document.authoredAt.toISOString()}`);
+  if (args.authoredAt) lines.push(`Authored: ${args.authoredAt.toISOString()}`);
   lines.push("");
 
-  if (args.existingFacts && args.existingFacts.length > 0) {
+  if (args.existingFacts) {
     lines.push("Already-known facts (do not re-propose these):");
-
-    for (const f of args.existingFacts.slice(0, 30)) {
-      lines.push(`  - ${f.key} = ${JSON.stringify(f.value)}`);
-    }
-
+    lines.push(args.existingFacts);
     lines.push("");
   }
 
   lines.push("=== Document content ===");
+  lines.push(args.content);
+
+  return lines.join("\n");
+}
+
+function extractionPromptInput(args: ExtractDocumentArgs): ExtractionPromptInput {
+  const { source, title, authoredAt } = args.document;
+  const facts = args.existingFacts?.slice(0, 30) ?? [];
 
   // About 12k chars keeps the token budget bounded.
   const content =
@@ -92,9 +130,19 @@ function userPrompt(args: ExtractDocumentArgs): string {
       ? args.document.content.slice(0, 12_000) + "\n[…truncated]"
       : args.document.content;
 
-  lines.push(content);
-
-  return lines.join("\n");
+  return {
+    source,
+    title: title ? documentText(source, "title", title) : null,
+    authoredAt,
+    existingFacts:
+      facts.length > 0
+        ? untrustedText(
+            { source: "model", field: "memory_facts" },
+            facts.map((f) => `- ${f.key} = ${JSON.stringify(f.value)}`).join("\n"),
+          )
+        : null,
+    content: documentText(source, "content", content),
+  };
 }
 
 /**
@@ -108,7 +156,7 @@ export async function extractFactsFromDocument(
     {
       model: route("cheap").model(),
       instructions: SYSTEM_PROMPT,
-      prompt: userPrompt(args),
+      prompt: userPrompt(extractionPromptInput(args)),
       schema: extractionResultSchema,
       temperature: 0,
       maxOutputTokens: 2_000,

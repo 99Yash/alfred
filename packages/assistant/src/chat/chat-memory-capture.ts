@@ -7,6 +7,9 @@ import type { Workflow } from "@alfred/assistant/execution";
 import {
   buildThreadTranscript,
   extractPropositionsFromThread,
+  renderThreadTranscript,
+  selectThreadTurns,
+  type ThreadTranscript,
   type ThreadTurn,
 } from "@alfred/assistant/knowledge";
 import {
@@ -24,6 +27,13 @@ const threadTurnSchema = z.object({
   content: z.string(),
 });
 
+const threadTranscriptSchema = z.object({
+  turns: z.array(threadTurnSchema),
+  truncated: z.boolean(),
+}) satisfies z.ZodType<ThreadTranscript>;
+
+const EMPTY_TRANSCRIPT: ThreadTranscript = { turns: [], truncated: false };
+
 const stateSchema = z.object({
   mode: z.enum(["auto", "manual"]),
   threadId: z.string().min(1),
@@ -32,6 +42,15 @@ const stateSchema = z.object({
   manualTranscript: z.array(threadTurnSchema).optional(),
   /** Manual mode: skips the model. */
   manualPropositions: z.array(chatPropositionSchema).optional(),
+  /**
+   * The turns that fit the budget. `extract` renders them at the model call, so a resumed run
+   * gets the current render. A run saved before #1949 has no turns, so `extract` loads them again.
+   */
+  transcript: threadTranscriptSchema.optional(),
+  /**
+   * The rendered turns, for a server from before #1949 that resumes this run in a deploy overlap.
+   * This code does not read it. It goes when this workflow goes (ADR-0137).
+   */
   transcriptText: z.string(),
   turnCount: z.number().int().nonnegative(),
   propositions: z.array(chatPropositionSchema),
@@ -88,13 +107,17 @@ export const chatMemoryCaptureWorkflow: Workflow<
       id: "load-transcript",
       async run(ctx) {
         if (ctx.state.mode === "manual" && ctx.state.manualTranscript) {
-          const transcript = ctx.state.manualTranscript;
-          const transcriptText = buildThreadTranscript(transcript);
-          await ctx.log(`load-transcript (manual): ${transcript.length} turn(s)`);
+          const turns = ctx.state.manualTranscript;
+          await ctx.log(`load-transcript (manual): ${turns.length} turn(s)`);
 
           return {
             kind: "next",
-            state: { ...ctx.state, transcriptText, turnCount: transcript.length },
+            state: {
+              ...ctx.state,
+              transcript: selectThreadTurns(turns),
+              transcriptText: buildThreadTranscript(turns),
+              turnCount: turns.length,
+            },
             nextStep: "extract",
           };
         }
@@ -111,7 +134,7 @@ export const chatMemoryCaptureWorkflow: Workflow<
 
           return {
             kind: "next",
-            state: { ...ctx.state, transcriptText: "", turnCount: 0 },
+            state: { ...ctx.state, transcript: EMPTY_TRANSCRIPT, transcriptText: "", turnCount: 0 },
             nextStep: "extract",
           };
         }
@@ -136,7 +159,7 @@ export const chatMemoryCaptureWorkflow: Workflow<
 
           return {
             kind: "next",
-            state: { ...ctx.state, transcriptText: "", turnCount: 0 },
+            state: { ...ctx.state, transcript: EMPTY_TRANSCRIPT, transcriptText: "", turnCount: 0 },
             nextStep: "extract",
           };
         }
@@ -160,14 +183,17 @@ export const chatMemoryCaptureWorkflow: Workflow<
           )
           .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
 
-        const transcript: ThreadTurn[] = rows.map((r) => ({ role: r.role, content: r.content }));
-        const transcriptText = buildThreadTranscript(transcript);
-
-        await ctx.log(`load-transcript: ${transcript.length} turn(s)`);
+        const turns: ThreadTurn[] = rows.map((r) => ({ role: r.role, content: r.content }));
+        await ctx.log(`load-transcript: ${turns.length} turn(s)`);
 
         return {
           kind: "next",
-          state: { ...ctx.state, transcriptText, turnCount: transcript.length },
+          state: {
+            ...ctx.state,
+            transcript: selectThreadTurns(turns),
+            transcriptText: buildThreadTranscript(turns),
+            turnCount: turns.length,
+          },
           nextStep: "extract",
         };
       },
@@ -186,7 +212,17 @@ export const chatMemoryCaptureWorkflow: Workflow<
           };
         }
 
-        if (ctx.state.transcriptText.trim().length === 0) {
+        // A run saved before #1949 has only text rendered then, with assistant turns outside an
+        // untrusted element. Load the turns again from the capture anchor.
+        if (!ctx.state.transcript) {
+          await ctx.log("extract: no saved turns; load the transcript again");
+
+          return { kind: "next", state: ctx.state, nextStep: "load-transcript" };
+        }
+
+        const transcriptText = renderThreadTranscript(ctx.state.transcript);
+
+        if (transcriptText.trim().length === 0) {
           return { kind: "next", state: { ...ctx.state, propositions: [] }, nextStep: "finalize" };
         }
 
@@ -194,7 +230,7 @@ export const chatMemoryCaptureWorkflow: Workflow<
           const propositions = await extractPropositionsFromThread({
             userId: ctx.userId,
             threadId: ctx.state.threadId,
-            transcript: ctx.state.transcriptText,
+            transcript: transcriptText,
             runId: ctx.runId,
             stepId: "extract",
             idempotencyKey: `${ctx.idempotencyKey}:${ctx.state.threadId}`,

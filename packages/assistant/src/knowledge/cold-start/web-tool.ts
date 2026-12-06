@@ -1,4 +1,4 @@
-import { tool, type ToolSet } from "@alfred/ai";
+import { tool, untrustedText, type ToolSet } from "@alfred/ai";
 import { z } from "zod";
 import { runWebSearch } from "../web-search";
 
@@ -49,7 +49,11 @@ export function buildColdStartWebTool(args: {
         }
       }
 
-      return { answer, citations: cites };
+      // Web text, so the result is one untrusted element with the JSON inside it.
+      return untrustedText(
+        { source: "web", field: "web_search_result" },
+        JSON.stringify({ answer, citations: cites }),
+      );
     },
   });
 
