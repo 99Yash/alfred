@@ -8,7 +8,7 @@ import {
 } from "@alfred/ai";
 import { sanitizeVoice } from "@alfred/ai/voice";
 import {
-  escapeMarkupText,
+  decodeHtmlEntities,
   type ReplyDraftGatheredObject,
   type ReplyGatheredObjectKind,
 } from "@alfred/contracts";
@@ -151,9 +151,15 @@ function reviewPrompt(reply: UntrustedTextElement, sources: readonly PromptSourc
   return ["The reply to audit:", reply, "", sourcesSection(sources)].join("\n");
 }
 
-/** The model reads a fact escaped, so a quote can hold `&lt;` where the fact holds `<`. */
+/**
+ * The model reads a fact escaped, so a quote can hold `&lt;` where the fact holds `<`. The decoded
+ * quote must occur in the fact itself, so the escape cannot add text: `amp` does not match `&`.
+ * The decoded quote must also be nonblank, so `&nbsp;` cannot match each space.
+ */
 function factHoldsQuote(fact: string, quote: string): boolean {
-  return fact.includes(quote) || escapeMarkupText(fact).includes(quote);
+  const decoded = decodeHtmlEntities(quote);
+
+  return fact.includes(quote) || (decoded.trim() !== "" && fact.includes(decoded));
 }
 
 /** Only body prose is model-owned. Routing, subject, and sources are code-owned. */
