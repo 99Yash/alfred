@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0002 — Package manager and runtime: pnpm + Node
 
 **Decision.** pnpm workspaces + Node runtime, mirroring milkpod's scaffolding.

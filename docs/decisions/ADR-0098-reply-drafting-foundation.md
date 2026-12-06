@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0098 — Reply drafting is a gate-first module behind a default-OFF flag, fed by a triage event it never imports
 
 > **Amended 2026-11-15 (owner): Alfred makes Gmail drafts only and never sends mail.

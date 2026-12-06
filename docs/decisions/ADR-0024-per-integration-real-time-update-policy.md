@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0024 — Per-integration real-time update policy
 
 **Decision.** Webhooks-where-available as primary; polling-as-fallback. Polling cadence per-integration based on freshness sensitivity. Hybrid policy because webhook delivery is occasionally lossy and some providers don't support push at all.

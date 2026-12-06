@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0020 — Notifications: email only at v1
 
 **Decision.** External notifications go through email only (Resend). Morning briefing _is_ an email — the medium, not just an alert about it. Push, Slack DM, SMS, and other channels are deferred to a future ADR; the data shape leaves them open.
