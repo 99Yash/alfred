@@ -4,6 +4,8 @@ import type { ChatProposition } from "@alfred/contracts";
 import {
   buildThreadTranscript,
   extractPropositionsFromThread,
+  renderThreadTranscript,
+  selectThreadTurns,
   SYSTEM_PROMPT,
   type GenerateObject,
   type ThreadTurn,
@@ -62,6 +64,73 @@ describe("buildThreadTranscript", () => {
   test("no truncation marker when the whole thread fits", () => {
     const out = buildThreadTranscript([{ role: "user", content: "short" }], 10_000);
     assert.equal(out, "User: short");
+  });
+});
+
+describe("selectThreadTurns", () => {
+  /** The rendered line of one turn, with no truncation marker. */
+  const lineOf = (turn: ThreadTurn) => renderThreadTranscript({ turns: [turn], truncated: false });
+
+  /** The characters that an assistant line adds around its content. */
+  const assistantFrame = lineOf({ role: "assistant", content: "a" }).length - 1;
+
+  test("an escaped newest turn keeps the longest tail whose rendered line fits", () => {
+    const budget = 200;
+
+    const { turns, truncated } = selectThreadTurns(
+      [{ role: "assistant", content: "<".repeat(1_000) }],
+      budget,
+    );
+
+    assert.equal(truncated, true);
+    assert.equal(turns.length, 1);
+    const [turn] = turns;
+    assert.ok(turn);
+    // Each `<` renders as the four characters `&lt;`.
+    assert.equal(turn.content, "<".repeat(Math.floor((budget - assistantFrame) / 4)));
+    const line = lineOf(turn);
+    assert.ok(line.length <= budget);
+    assert.ok(line.length > budget - 4);
+    assert.match(line, />(&lt;)+<\/untrusted>$/);
+  });
+
+  test("a plain newest turn keeps the tail that fills the budget", () => {
+    const budget = 200;
+    const content = `${"a".repeat(500)}${"b".repeat(500)}`;
+    const { turns, truncated } = selectThreadTurns([{ role: "assistant", content }], budget);
+
+    assert.equal(truncated, true);
+    assert.deepEqual(turns, [
+      { role: "assistant", content: content.slice(content.length - (budget - assistantFrame)) },
+    ]);
+  });
+
+  test("an oversized newest turn drops all earlier turns", () => {
+    const { turns } = selectThreadTurns(
+      [
+        { role: "user", content: "OLDER" },
+        { role: "assistant", content: "<".repeat(1_000) },
+      ],
+      200,
+    );
+
+    assert.deepEqual(
+      turns.map((t) => t.role),
+      ["assistant"],
+    );
+  });
+
+  test("an oversized earlier turn drops whole and is not cut", () => {
+    const { turns, truncated } = selectThreadTurns(
+      [
+        { role: "assistant", content: "<".repeat(1_000) },
+        { role: "user", content: "NEWEST" },
+      ],
+      200,
+    );
+
+    assert.equal(truncated, true);
+    assert.deepEqual(turns, [{ role: "user", content: "NEWEST" }]);
   });
 });
 

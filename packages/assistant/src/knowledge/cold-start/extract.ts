@@ -147,7 +147,7 @@ export function supportingPages(
  * The stored URLs for the citation numbers that a claim named. The prompt numbers the list from 1.
  * A number outside the list is dropped.
  */
-function citedUrls(numbers: readonly number[], citations: readonly string[]): string[] {
+export function citedUrls(numbers: readonly number[], citations: readonly string[]): string[] {
   const urls = numbers.flatMap((n) => {
     const url = Number.isInteger(n) ? citations[n - 1] : undefined;
 
