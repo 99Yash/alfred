@@ -52,3 +52,25 @@ Supersedes: [ADR-0123](./ADR-0123-a-claim-row-is-the-authority-and-cites-its-evi
 - The cited-write eval grades the thread worker before it ships.
 - The nightly pass on Sol runs the same eval, with cases for omission, and the back-test on the owner's history, before it ships. The boundaries are in memory.md section 5.2 and the [boundaries note](../research/2026-12-03-nightly-pass-sol-boundaries.md). The smallest useful eval costs about $3 to $6. A probe reached Sol through the gateway on 2026-12-03.
 - The A56 trail is a security fixture: no remark makes a sign-in look safe.
+
+## Amendment 2026-12-06: a statement keeps one id across the versions of its Note
+
+Owner decision, 2026-12-06. The Consequences above say that a confirmation binds to one statement in one version. They do not say how a reader finds the same statement in the next version. The change cap, idle retirement, the confirmed mark, a reply to an older briefing, and the omission boundary of the nightly pass each need that link.
+
+- Code makes an id for a statement at its first write. The id holds across versions.
+- A writer gives a disposition for each statement of the version that it read: kept, reworded, superseded, retired, or rejected. Code refuses a version that drops an id with no disposition.
+- A rewording keeps the id and the mark. A changed value is a new statement with a new id that supersedes the old one. A confirmation never moves to a new value. Code refuses a changed number or date under the same id of a statement that the user said or confirmed.
+- The Note stays the unit of storage, one row for each version. The statements are structured parts of the version. Claim rows do not come back (alternative (a) stays rejected).
+
+Rejected: the position of a statement in its version, and a hash of its text. Detail and an example: [memory.md §3.2](../theory/memory.md#32-the-parts-of-a-note).
+
+## Amendment 2026-12-06: one vocabulary of references, with a typed subset for each use
+
+Agent decision under principle 6. The owner accepted it on 2026-12-06. Code has four reference shapes today: `claimEvidenceSchema`, `attributionAuthorityRefSchema` (ADR-0115), `contextObjectRefSchema` (ADR-0101), and free strings on a briefing section. ADR-0132 and the amendment above add two more uses.
+
+- One vocabulary of item kinds lives in `@alfred/contracts`. Each kind has one name, one id shape, and one parser.
+- Evidence, authority, a thing, a card source, and a shown item are typed subsets of it.
+- The evidence subset has no kind for a Note statement or an Alfred output. So the compiler keeps decision 3's rule that a Note is never evidence.
+- A shown item (a briefing item or a remark) stores its typed references, for the owner's audit and for reply binding. The composer writes the words. It follows the user's Instructions about wording.
+
+Rejected: one flat union for every use. Evidence, a shown item, and an authority allow different kinds. Detail: [memory.md §4.1](../theory/memory.md#41-what-a-statement-cites).
