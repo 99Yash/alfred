@@ -156,7 +156,7 @@ function reviewPrompt(reply: UntrustedTextElement, sources: readonly PromptSourc
  * quote must occur in the fact itself, so the escape cannot add text: `amp` does not match `&`.
  * The decoded quote must also be nonblank, so `&nbsp;` cannot match each space.
  */
-function factHoldsQuote(fact: string, quote: string): boolean {
+export function factHoldsQuote(fact: string, quote: string): boolean {
   const decoded = decodeHtmlEntities(quote);
 
   return fact.includes(quote) || (decoded.trim() !== "" && fact.includes(decoded));
