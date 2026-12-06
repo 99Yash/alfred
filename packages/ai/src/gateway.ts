@@ -33,11 +33,15 @@ function gatewayBaseUrl(cfg: GatewayConfig, providerSegment: string): string {
  * `cf-aig-skip-cache` keeps every model call off the gateway response cache, whatever the
  * dashboard says. The cache key is the exact body, so a retry of an empty or malformed
  * answer would replay that same answer.
+ * `cf-aig-collect-log-payload: false` keeps the request and response bodies out of the gateway
+ * logs, and keeps the metadata (model, tokens, cost, status). The gateway logs have no age limit,
+ * so a stored body could stay past the 30-day limit for an outside holder (outbound-data.md).
  */
 function gatewayHeaders(token: string) {
   return {
     "cf-aig-authorization": `Bearer ${token}`,
     "cf-aig-skip-cache": "true",
+    "cf-aig-collect-log-payload": "false",
   } satisfies Record<string, string>;
 }
 
