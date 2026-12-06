@@ -1,3 +1,4 @@
+import { UNTRUSTED_TEXT_RULE, untrustedText } from "@alfred/ai";
 import { escapeMarkupAttribute, escapeMarkupText, type WorkflowTrigger } from "@alfred/contracts";
 import { z } from "zod";
 import { renderRunMemory, type RunMemory } from "./run-memory";
@@ -46,7 +47,7 @@ export const JUDGMENT_REASON_MAX_CHARS = 400;
 export interface GatherJob {
   kind: WorkflowTrigger["kind"];
   brief: string;
-  /** The trigger event as one short line, for an event run. */
+  /** The trigger event as one short line, for an event run. It can quote outside text. */
   event?: string;
 }
 
@@ -94,16 +95,35 @@ const GATHER_SELECTION_INSTRUCTIONS = [
     "- Copy the quote exactly from the item's text. Code checks it, and an item with a changed quote is dropped.",
     "- When nothing applies, return an empty list. An empty list is a correct answer.",
   ].join("\n"),
+  UNTRUSTED_TEXT_RULE,
 ].join("\n\n");
 
+/**
+ * An item's words in a prompt. The owner's words stay plain. Each other author's words are
+ * untrusted (docs/theory/untrusted-text.md): Alfred's came from a model, and a source's or a third
+ * party's came from an integration.
+ */
+export function itemText(
+  item: Pick<RecallItem, "authorTier">,
+  field: string,
+  text: string,
+): string {
+  if (item.authorTier === "owner") return escapeMarkupText(text);
+
+  return untrustedText(
+    { source: item.authorTier === "alfred" ? "model" : "integration", field },
+    text,
+  );
+}
+
 function renderRecallItem(item: RecallItem): string {
-  return `<item id="${escapeMarkupAttribute(item.id)}" kind="${item.kind}" author="${item.authorTier}" source="${escapeMarkupAttribute(item.source)}" date="${escapeMarkupAttribute(item.date)}">${escapeMarkupText(item.text)}</item>`;
+  return `<item id="${escapeMarkupAttribute(item.id)}" kind="${item.kind}" author="${item.authorTier}" source="${escapeMarkupAttribute(item.source)}" date="${escapeMarkupAttribute(item.date)}">${itemText(item, "text", item.text)}</item>`;
 }
 
 function renderJob(job: GatherJob): string {
   const lines = [`<job kind="${job.kind}">`, `<brief>${escapeMarkupText(job.brief)}</brief>`];
 
-  if (job.event) lines.push(`<event>${escapeMarkupText(job.event)}</event>`);
+  if (job.event) lines.push(untrustedText({ source: "integration", field: "event" }, job.event));
   lines.push("</job>");
 
   return lines.join("\n");
@@ -201,12 +221,13 @@ const PACK_PREAMBLE =
 function renderPackItem(item: PackItem): string {
   const required = item.required ? ' required="true"' : "";
 
-  return `<item id="${escapeMarkupAttribute(item.id)}" kind="${item.kind}" author="${item.authorTier}" source="${escapeMarkupAttribute(item.source)}" date="${escapeMarkupAttribute(item.date)}"${required}>${escapeMarkupText(item.quote)}</item>`;
+  return `<item id="${escapeMarkupAttribute(item.id)}" kind="${item.kind}" author="${item.authorTier}" source="${escapeMarkupAttribute(item.source)}" date="${escapeMarkupAttribute(item.date)}"${required}>${itemText(item, "quote", item.quote)}</item>`;
 }
 
 /**
  * The `<gather_pack>` block that the run reads before its first step (section 3.1, item 2). It
  * holds the selected items and the run's own memory (section 3.5). Undefined when both are empty.
+ * It carries untrusted elements, so the run's system prompt needs `UNTRUSTED_TEXT_RULE`.
  */
 export function renderGatherPack(args: {
   items: readonly PackItem[];

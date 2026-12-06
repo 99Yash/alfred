@@ -1,4 +1,5 @@
-import { escapeMarkupAttribute, escapeMarkupText } from "@alfred/contracts";
+import { untrustedText } from "@alfred/ai";
+import { escapeMarkupAttribute } from "@alfred/contracts";
 
 /**
  * Run memory (docs/theory/harness.md section 3.5): what earlier runs of one workflow delivered or
@@ -13,7 +14,10 @@ export interface SeenItem {
   key: string;
   /** `YYYY-MM-DD`, the local day of the run that delivered it. */
   deliveredOn: string;
-  /** What the run said about the item, in one line. A later run compares the source with it. */
+  /**
+   * What the run said about the item, in one line. A later run compares the source with it. A
+   * model wrote it after it read the source, so it goes in an untrusted element.
+   */
   said: string;
 }
 
@@ -30,7 +34,7 @@ export function renderRunMemory(memory: RunMemory): string | undefined {
 
   const seen = memory.seen.map(
     (item) =>
-      `<seen key="${escapeMarkupAttribute(item.key)}" delivered="${escapeMarkupAttribute(item.deliveredOn)}">${escapeMarkupText(item.said)}</seen>`,
+      `<seen key="${escapeMarkupAttribute(item.key)}" delivered="${escapeMarkupAttribute(item.deliveredOn)}">${untrustedText({ source: "model", field: "said" }, item.said)}</seen>`,
   );
 
   return ["<run_memory>", RUN_MEMORY_RULE, ...seen, "</run_memory>"].join("\n");

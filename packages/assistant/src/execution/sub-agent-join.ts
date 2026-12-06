@@ -8,7 +8,7 @@ import {
   type WakeCondition,
 } from "@alfred/contracts";
 
-import type { TranscriptMessage } from "@alfred/ai";
+import { untrustedText, type TranscriptMessage } from "@alfred/ai";
 
 import { scheduleSubAgentJoinWakeJob } from "./sub-agent-join-wake-queue";
 import { subAgentDoneSignalName } from "./sub-agent-metadata";
@@ -110,7 +110,10 @@ export interface ChildResultNote {
   childRunId: string;
   /** The runtime's text: the outcome and what the parent must do with it. */
   instruction: string;
-  /** The child's output or error, bounded by decision 5, or `null` when it has none. */
+  /**
+   * The child's output or error, bounded by decision 5, in its untrusted element, then the
+   * runtime's cut record when it was cut. `null` when it has none.
+   */
   evidence: string | null;
 }
 
@@ -166,17 +169,22 @@ function asJsonValue(value: unknown): JsonValue {
 }
 
 /**
- * A child's output or error, bounded where it goes to the model (ADR-0130 decision 5). A cut
- * result keeps its fields, so the child's `scratchKey` stays, and the note says what was cut and
- * where the whole result is.
+ * A child's output or error, bounded where it goes to the model (ADR-0130 decision 5). The child
+ * read outside text, so its words go in an untrusted element (docs/theory/untrusted-text.md). A
+ * cut result keeps its fields, so the child's `scratchKey` stays, and the runtime's note after the
+ * element says what was cut and where the whole result is.
  */
-function renderChildEvidence(value: unknown): string {
+function renderChildEvidence(
+  field: "sub_agent_output" | "sub_agent_error",
+  value: unknown,
+): string {
   const json = asJsonValue(value);
   const bounded = boundForModel(json);
   const text = toDisplayText(bounded.value);
   const { truncation } = bounded;
+  const element = untrustedText({ source: "model", field }, text);
 
-  if (!truncation) return text;
+  if (!truncation) return element;
 
   const scratchKey = getStringPath(json, "scratchKey");
 
@@ -191,7 +199,7 @@ function renderChildEvidence(value: unknown): string {
     ...(truncation.moreCuts ? { moreCuts: truncation.moreCuts } : {}),
   };
 
-  return `${text}\n[This result was cut to fit: ${JSON.stringify(record)}.${whole}]`;
+  return `${element}\n[This result was cut to fit: ${JSON.stringify(record)}.${whole}]`;
 }
 
 /** The runtime's text and the child's evidence for one resolved child. */
@@ -223,7 +231,7 @@ function childResultNote(childRunId: string, outcome: ChildRunOutcome): ChildRes
         return {
           childRunId,
           instruction: `A sub-agent you spawned (childRunId ${childRunId}) finished — it completed. ${follow} ${evidenceRule}`,
-          evidence: renderChildEvidence(outcome.output),
+          evidence: renderChildEvidence("sub_agent_output", outcome.output),
         };
       }
 
@@ -231,7 +239,7 @@ function childResultNote(childRunId: string, outcome: ChildRunOutcome): ChildRes
         return {
           childRunId,
           instruction: `A sub-agent you spawned (childRunId ${childRunId}) finished — it failed. ${follow} ${evidenceRule}`,
-          evidence: renderChildEvidence(outcome.error),
+          evidence: renderChildEvidence("sub_agent_error", outcome.error),
         };
       }
 
@@ -247,20 +255,11 @@ function childResultNote(childRunId: string, outcome: ChildRunOutcome): ChildRes
   }
 }
 
-const EVIDENCE_TAG = "sub_agent_result";
-
-/**
- * The child's text inside its block. A closing tag in the text cannot end the block early, so the
- * runtime's instruction and the child's evidence stay apart.
- */
-function escapeEvidence(text: string): string {
-  return text.replaceAll(`</${EVIDENCE_TAG}`, `<\\/${EVIDENCE_TAG}`);
-}
-
 /**
  * Add each finished child to the transcript as one runtime note. The runtime's instruction comes
  * first. The child's evidence follows in its own `<sub_agent_result>` block, so the model can tell
- * the runtime's words from the child's (ADR-0130 amendment (i)).
+ * the runtime's words from the child's (ADR-0130 amendment (i)). The untrusted element escapes the
+ * child's text, so no text in it can close the block.
  */
 export function appendChildResultNotes(
   transcript: readonly TranscriptMessage[],
@@ -271,7 +270,7 @@ export function appendChildResultNotes(
       const block =
         note.evidence === null
           ? ""
-          : `\n<${EVIDENCE_TAG} childRunId="${note.childRunId}">\n${escapeEvidence(note.evidence)}\n</${EVIDENCE_TAG}>`;
+          : `\n<sub_agent_result childRunId="${note.childRunId}">\n${note.evidence}\n</sub_agent_result>`;
 
       return appendSystemNote(acc, `${note.instruction}${block}`);
     },

@@ -1,6 +1,7 @@
-import { escapeMarkupAttribute, escapeMarkupText } from "@alfred/contracts";
+import { UNTRUSTED_TEXT_RULE, untrustedText } from "@alfred/ai";
+import { escapeMarkupAttribute } from "@alfred/contracts";
 import { z } from "zod";
-import { JUDGMENT_REASON_MAX_CHARS, type HarnessPrompt, type PackItem } from "./gather";
+import { JUDGMENT_REASON_MAX_CHARS, itemText, type HarnessPrompt, type PackItem } from "./gather";
 
 /**
  * The completeness check (docs/theory/harness.md section 1, case 3; section 3.7, "Omission").
@@ -37,6 +38,7 @@ const COMPLETENESS_INSTRUCTIONS = [
     "- Check only the required items. Do not grade the style or anything else.",
     "- List each missing item with its id. When the report states every item, return an empty list.",
   ].join("\n"),
+  UNTRUSTED_TEXT_RULE,
 ].join("\n\n");
 
 /** The check call. Only the required items go to the checker. */
@@ -48,14 +50,15 @@ export function buildCompletenessCheckPrompt(args: {
     .filter((item) => item.required)
     .map(
       (item) =>
-        `<required id="${escapeMarkupAttribute(item.id)}">${escapeMarkupText(item.quote)}</required>`,
+        `<required id="${escapeMarkupAttribute(item.id)}">${itemText(item, "quote", item.quote)}</required>`,
     );
 
   return {
     instructions: COMPLETENESS_INSTRUCTIONS,
     prompt: [
       `<required_items>\n${required.join("\n")}\n</required_items>`,
-      `<report>\n${escapeMarkupText(args.report)}\n</report>`,
+      // A model wrote the report after it read outside text.
+      untrustedText({ source: "model", field: "report" }, args.report),
     ].join("\n\n"),
   };
 }
