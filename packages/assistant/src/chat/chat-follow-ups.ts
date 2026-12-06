@@ -1,4 +1,4 @@
-import { route, meteredGenerateObject } from "@alfred/ai";
+import { UNTRUSTED_TEXT_RULE, route, meteredGenerateObject, untrustedText } from "@alfred/ai";
 import { sanitizeVoice } from "@alfred/ai/voice";
 import {
   CHAT_FOLLOW_UP_LIMIT,
@@ -22,6 +22,8 @@ const FOLLOW_UPS_SYSTEM_PROMPT = [
   "Each must be a different next step. Do not repeat or rephrase the user's last message.",
   "No numbering, no quotes, no emoji, no dashes.",
   "Return an empty list when the reply closes the topic or needs no next step.",
+  "",
+  UNTRUSTED_TEXT_RULE,
 ].join("\n");
 
 // Loose on purpose: each entry is checked alone after cleaning, so one bad entry drops alone.
@@ -61,7 +63,8 @@ export async function maybeGenerateFollowUps(args: {
         instructions: FOLLOW_UPS_SYSTEM_PROMPT,
         prompt: [
           userText.length > 0 ? `User: ${userText.slice(0, 2_000)}` : null,
-          `Alfred: ${assistantText.slice(0, 4_000)}`,
+          // The reply is model text (docs/theory/untrusted-text.md).
+          `Alfred: ${untrustedText({ source: "model", field: "assistant_message" }, assistantText.slice(0, 4_000))}`,
         ]
           .filter((line): line is string => line !== null)
           .join("\n\n"),

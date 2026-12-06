@@ -1,4 +1,4 @@
-import { route, meteredGenerateText } from "@alfred/ai";
+import { UNTRUSTED_TEXT_RULE, route, meteredGenerateText, untrustedText } from "@alfred/ai";
 import { collapseWhitespace } from "@alfred/contracts";
 import { db } from "@alfred/db";
 import { chatAttachments, chatMessages, chatThreadIsLive, chatThreads } from "@alfred/db/schemas";
@@ -15,6 +15,8 @@ const TITLE_SYSTEM_PROMPT = [
   "Given the opening exchange, reply with a 2–6 word title naming the topic.",
   "Use Title Case. No surrounding quotes, no trailing punctuation, no emoji.",
   "Reply with the title only — nothing else.",
+  "",
+  UNTRUSTED_TEXT_RULE,
 ].join("\n");
 
 /** Title the thread from its first exchange, once. Replaces the placeholder. Never throws. */
@@ -84,8 +86,11 @@ export async function maybeGenerateThreadTitle(args: {
               .join(", ")}]`
           : null;
 
+    // The reply is model text, so it goes in an untrusted element (docs/theory/untrusted-text.md).
     const assistantLine =
-      assistantText.trim().length > 0 ? `Alfred: ${assistantText.slice(0, 1_000)}` : null;
+      assistantText.trim().length > 0
+        ? `Alfred: ${untrustedText({ source: "model", field: "assistant_message" }, assistantText.slice(0, 1_000))}`
+        : null;
 
     if (!userLine && !assistantLine) return;
 
