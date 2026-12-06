@@ -1,6 +1,6 @@
 # Untrusted text in a prompt
 
-Status: settled by the owner, 2026-12-05. Issues: [#1890](https://github.com/99Yash/alfred/issues/1890) (triage), [#138](https://github.com/99Yash/alfred/issues/138) (run compactor).
+Status: settled by the owner, 2026-12-05. Rules 5 and 6 settled by the owner, 2026-12-06. Issues: [#1890](https://github.com/99Yash/alfred/issues/1890) (triage), [#138](https://github.com/99Yash/alfred/issues/138) (run compactor).
 
 Read first: [README.md §2](./README.md#2-the-principles) (principle 4: code owns only guarantees, and security is one of them).
 
@@ -21,9 +21,15 @@ A prompt holds two kinds of text: the text that code wrote and the owner typed, 
    - Mail, also the owner's sent mail, because it can quote other mail.
    - Integration payloads, web text, and MCP text.
    - Text that a model wrote after it read outside text: a summary, a research note, an assistant turn, a memory fact.
-2. **The form.** Untrusted text goes in an `<untrusted source="…" field="…">` element. In it, `&`, `<`, and `>` are escaped, so no text can close the element. The form is deterministic, so replay diffs and evals stay stable. The owner rejected a random boundary per call and JSON-encoded fields.
+2. **The form.** Untrusted text goes in an `<untrusted source="…" field="…">` element. In it, `&`, `<`, and `>` are escaped, so no text can close the element. The form is deterministic, so replay diffs and evals stay stable. The owner rejected a random boundary per call and JSON-encoded fields in a prompt string.
 3. **The tag is the boundary, not the order.** Code-owned sections and rules can come before or after an untrusted element. Each prompt keeps the order that gives the best quality. The owner rejected the rule "untrusted text always last".
 4. **One helper.** `untrustedText` in `packages/ai/src/untrusted-text.ts` makes the element. Its result has the branded type `UntrustedTextElement`. Each prompt that carries an element also has `UNTRUSTED_TEXT_RULE` in its system prompt. Do not write a local escape.
+5. **An ID that the provider assigns is a handle, not text.** Examples are a Gmail message ID, a thread ID, and a GitHub node ID. The sender of a mail cannot choose such an ID, and the model needs it to call a tool. It stays in a plain escaped tag. A free-form value, such as an event kind, is text and goes in an element.
+6. **A tool result has its own boundary.**
+   - A live tool result stays JSON in its tool-result message, with no `<untrusted>` element in it. The provider API marks the message as a tool result, so text in it cannot become a user message or a system section. The JSON escape stops a value from closing its string or adding a field. The tool name gives the source.
+   - When code copies a tool result into a prompt string, the copy goes in an element. Examples are the run compactor, the conversation summary, the sub-agent note, and the failed-write judge.
+   - A tool result keeps code guidance and outside text in separate fields. For example, an MCP error stays in its own field, and a fix hint goes in another field.
+   - `UNTRUSTED_TEXT_RULE` says that a tool result is outside data. Thus each prompt that has the rule also covers its tool results.
 
 `source` is one of `mail`, `web`, `integration`, `mcp`, `model`, `tool`, and `upload`. `upload` is the name or text of a file that the owner uploaded. The file can come from outside, so its name is untrusted. `field` names the value, for example `body` or `subject`.
 
@@ -53,5 +59,6 @@ Four sites escape outside text with their own code: `<trigger_event>` (`executio
 ## 4. Residual risk
 
 - **The element is a signal, not a wall.** A model can still follow text inside an element. The element removes the forged-section shortcut. It does not remove prompt injection in general. The guarantees that must never fail stay in code: the approval card, the action policy, and the floors.
+- **A live tool result depends on the message boundary and the rule.** A mail body in a tool result can still carry an instruction, the same as in an element. No gate checks that a tool result keeps code guidance and outside text in separate fields. A review must check it.
 - **The brand checks fields at a typed boundary.** In triage, the compiler rejects a raw subject or body. The lint rule `no-brand-mint-outside-owner` fails a type guard or a `z.custom` mint of `UntrustedTextElement` outside its owner file. Casts and other raw string paths still need review.
 - **The compactor still depends on model judgment.** Code escapes the transcript and checks the output's opening and closing tags and the presence of the required handoff sections. It then gives the handoff system role. A user or system message can include attachment text, a trigger event, a sub-agent result, or an earlier summary. The model decides which words came from the owner and can repeat a directive from an earlier summary. The handoff has no code check for directive authorship or approval. The action policy still controls dispatch.
