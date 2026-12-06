@@ -126,6 +126,18 @@ A **Note** is a prose page about one subject. Each statement in it cites items i
 
 A statement is in words, with no fixed field for its shape. A shift-work week is one statement, not a schema (owner, 2026-11-15).
 
+**The identity of a statement** (owner, 2026-12-06). A statement keeps one id across the versions of its Note. A confirmation, a rejection, a use, a briefing item, and a reply bind to that id. The prose of a Note is a view of its statements.
+
+1. Code makes the id at the first write of the statement.
+2. A writer gives a disposition for each statement of the version that it read: kept, reworded, superseded by a new statement, retired with a reason, or rejected. Code refuses a version that drops an id with no disposition. This is also boundary 3 of the nightly pass (section 5.2).
+3. A rewording keeps the id and the mark. A changed value is a new statement with a new id and a link to the statement that it supersedes. The new statement gets its own mark, so a confirmation never moves to a new value.
+4. Code refuses a change to a number or a date under the same id of a statement that the user said or confirmed. This uses the same check as the quote anchor (section 4.1).
+5. The Note stays the unit of storage: one row for each version. The statements are structured parts of the version, not rows of their own.
+
+Example. Version 3 of the Acme billing Note holds `st_7f2`: "Priya took over billing from Sam on 5 Jan [mail]", concluded. The user says in chat "it's the 12th". Version 4 keeps `st_7f2` as superseded and adds `st_9a1`: "The handoff date is 12 Jan [chat message]", the user said it, superseding `st_7f2`. A briefing that showed version 3 points to `st_7f2`, so a later reply to it still finds its statement.
+
+Rejected: the position of a statement in its version (no link to the next version, so each rule needs a text diff), and a hash of the text (a rewording loses the confirmation).
+
 **The version.** Each edit makes a new version with its producer: the writer, the deployed commit, and the model. A new value supersedes the old one. Alfred never erases the history (owner, 2026-11-29). On Railway, the deployed commit comes from `RAILWAY_GIT_COMMIT_SHA`, or from `ALFRED_DEPLOYED_COMMIT_SHA` on an Alchemy deploy (ADR-0128).
 
 ### 3.3 The rules
@@ -176,6 +188,20 @@ Code checks what it can check. The model judges the rest:
 | The quote of a chat citation occurs in the cited message. Each number and date in a `user_said` statement occurs in its quotes. | Code |
 | The cited item is older than the Note version that cites it. | Code |
 | The thread, read whole, supports the statement. | Model |
+
+**The reference shape** (agent decision under principle 6; owner accepted, 2026-12-06). One vocabulary of item kinds lives in `@alfred/contracts`. Each kind has one name, one id shape, and one parser. Each use of a reference is a typed subset of that vocabulary:
+
+| Subset | What it may hold | Today |
+| --- | --- | --- |
+| Evidence (a citation) | Items in the record and the state only: a chat message, a mail, an activity row, an object-state fact, a page snapshot, a user edit | `claimEvidenceSchema` |
+| Authority (ADR-0115) | A user message, an Instruction, an approval, a policy code | `attributionAuthorityRefSchema` |
+| A thing | A key from the context graph (the `ThingRef` of ADR-0122) | `contextObjectRefSchema` |
+| A card source (ADR-0132) | What a proposal shows to explain itself | Not built |
+| A shown item | What a briefing item or a remark pointed to, including a Note statement by its note, statement id, and version (section 3.2) | Free strings on a briefing section |
+
+- The evidence subset has no kind for a Note statement and no kind for an Alfred output. So the type itself keeps rule 4 of section 3.3: a Note is never evidence.
+- A shown item stores its typed references, so the owner can audit what Alfred pointed to and what a reply binds to.
+- The references fix what an item points to, not its words. The composer writes its own words, and it follows any Instruction of the user about tone or length (core-agent.md §5).
 
 **A deleted chat stays citable.** A delete is a soft delete. Alfred never purges a deleted chat for now (owner, 2026-11-24). So a citation never points to nothing.
 
@@ -246,7 +272,7 @@ A statement that the user said is the authority for its own time, not forever. "
 - **The model.** GPT-6.2 Sol (`gpt-6.2-sol`) at `high` (owner choice, 2026-12-03). It is also the escalation target of the harness ([harness.md §3.7](./harness.md#37-escalation)). The research compared it with GLM 5.4 and Claude Opus 5.5 ([the model note](../research/2026-12-03-nightly-pass-model.md)). The owner chose not to pay for a three-model eval. Sol omits key facts more often than other models, so code boundaries hold that risk ([the boundaries note](../research/2026-12-03-nightly-pass-sol-boundaries.md)). The first boundaries, in build order:
   1. **Closed-set citations.** Each call gets local ids for its input items, and a strict schema accepts only those ids. Code maps each id to a row. A Note and an Alfred output have no id, so they cannot be cited.
   2. **One run is all or nothing,** and it is safe to run again. Each Note version carries its producer. A bad night writes nothing, and one bad producer can be reverted.
-  3. **A disposition for each input item and a status for each asked matter,** with one repair call for the gaps. Code sees a silent skip. A wrong dismissal stays a model judgment.
+  3. **A disposition for each input item, for each statement of a Note that it changes (section 3.2), and a status for each asked matter,** with one repair call for the gaps. Code sees a silent skip. A wrong dismissal stays a model judgment.
   4. **Links are records.** The rules for a security notice and the cap on the P.S. are code rules on those records.
   5. **A support check for each statement** by Haiku 5.5, which fails closed. This boundary is weak: models of different families often make the same error.
   - The route sends `high` and `store: false` explicitly. The API default is `medium`. A probe on 2026-12-03 reached Sol through the gateway, so the 401 of 2026-11-18 is gone.
@@ -443,11 +469,11 @@ Until a UI exists, a script prints the weekly report and the review sample.
 
 | Part | Theory | Code | The gap today |
 | --- | --- | --- | --- |
-| Notes: subjects, header, cited statements, versions | Settled | Not built | `user_facts` holds claim rows with `author`, `evidence`, and `producer` (migration 0184). No Note store exists. A demo `notes` table exists and holds nothing. |
+| Notes: subjects, header, cited statements with stable ids, versions | Settled | Not built | `user_facts` holds claim rows with `author`, `evidence`, and `producer` (migration 0184). No Note store exists. A demo `notes` table exists and holds nothing. |
 | Instructions in their own table | Settled | Built (2026-12-05) | Migration 0190 copied the rows with their ids. Migration 0191 deleted the `user_facts` copies, and a CHECK keeps the key out of `user_facts`. Every reader goes through `knowledge/standing-instructions.ts` and `knowledge/instructions-in-words.ts`. The memory page shows one entry for each Instruction, in the user's words and with its mailbox. Its forget retires every row of that Instruction. Edit stays in chat. |
 | The evidence rule for a chat thread | Settled | Not built | The ADR-0130 amendment check finds an Instruction's words in a user turn. No check reads a thread for a statement. |
 | The thread worker | Settled | Not built | The old chat extractor runs when its flag is on, and it discards its output (`chat/chat-memory-capture.ts`). The flag is off in prod. |
-| The nightly pass | Settled (GPT-6.2 Sol at `high`) | Not built | Code Mode (ADR-0124) is built. The pass is not built (#535). A probe reached Sol through the gateway on 2026-12-03. |
+| The nightly pass | Settled (GPT-6.2 Sol at `high`) | Not built | Code Mode (ADR-0124) is built. The pass is not built, and no issue tracks it. A probe reached Sol through the gateway on 2026-12-03. |
 | The default context: the user Note and the ranked list | Settled | Not built | `read_user_context` returns `feature.*` flags as preferences (`knowledge/user-context.ts`). |
 | The name lookup | Settled | Not built | Object state reads exact ids only. `selfIdentityGrounding` gives Alfred's hosts and repository (#1926). |
 | Past chats and their recall | Settled | Built | Recall has no similarity floor (`chat/turn-context.ts`). Evals set it. |
