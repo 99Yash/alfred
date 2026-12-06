@@ -243,6 +243,7 @@ async function applyForegroundContextGuard({
       oversized = await compactTranscript({
         prior: storedCompactionPrefix(storedReplayTail, 1),
         inFlightTail: [],
+        chatMessageIdOf,
         attribution: {
           userId,
           runId,
@@ -368,6 +369,7 @@ async function applyWithinRunContextGuard({
         compactTranscript({
           prior,
           inFlightTail,
+          chatMessageIdOf,
           attribution: {
             userId,
             runId,

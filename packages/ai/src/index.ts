@@ -112,5 +112,5 @@ export {
   UNTRUSTED_TEXT_RULE,
   untrustedText,
   type UntrustedSource,
-  type UntrustedText,
+  type UntrustedTextElement,
 } from "./untrusted-text";

@@ -5,7 +5,7 @@ import {
   untrustedText,
   type LanguageModel,
   type MeteredGenerateObjectArgs,
-  type UntrustedText,
+  type UntrustedTextElement,
 } from "@alfred/ai";
 import {
   TODO_DECISION_OUTCOMES,
@@ -167,8 +167,8 @@ export interface StandingClassifyAudit {
 /**
  * The system prompt is the theory page (`docs/theory/triage.md`) in prompt form: the job, the
  * labels, precedence, the echoes, and the evidence principles. A past error becomes an eval
- * case, never a new prompt rule. The standing instructions arrive in the user prompt in
- * Yash's words, with their dates. The triage profile joins in slice 4d.
+ * case, never a new prompt rule. The standing instructions arrive with their dates.
+ * The triage profile joins in slice 4d.
  */
 export const SYSTEM_PROMPT = `You triage Yash's email. For each email, decide what it costs Yash to ignore it, and answer with one label. Triage does nothing else. Yash reads the labels in the inbox list and never filters by them, so a loud label must be correct, and a quiet label must not attract the eye.
 
@@ -223,7 +223,7 @@ The evidence lines in the block below:
 - Thread state and the recent messages show what the thread still needs. Classify the whole thread; the newest message rewrites the one label.
 - The researched line about Yash is Alfred's own web research, not his words and not this mail. It is the weakest signal. It never decides a category on its own and never outranks the mail body.
 
-Yash's standing instructions arrive in the block in his own words, each with its date, oldest first. Weigh them as evidence.
+Yash's standing instructions arrive with their dates, oldest first. The wording may come from Yash or from a card he approved. Weigh the instructions as evidence.
 
 Answer with exactly one label, a confidence, and a rationale. The confidence: 0.9 or above for an unambiguous mail, 0.7 to 0.9 when the category is clear with some overlap, 0.5 to 0.7 for an educated guess, and below 0.5 only when no label fits well. The rationale is one or two sentences grounded in concrete cues: quote the subject or body, and name the decisive evidence line. Never invent contact history, ownership, or relationship strength: call a sender known, strong, two-way, or cold only when the evidence lines say it.`;
 
@@ -294,7 +294,7 @@ function renderObservations(obs: Observations): string {
   if (obs.userContext) {
     lines.push(
       // A model's synthesis of web pages: an agent claim that the user never confirmed (ADR-0123).
-      `What Alfred researched about the user (recorded ${obs.userContext.recordedAt.toISOString()}; ${UNCONFIRMED_CLAIM_LABEL}): ${untrustedText({ source: "web", field: "alfred_research" }, clipUserContextLine(obs.userContext.text))}`,
+      `What Alfred researched about the user (recorded ${obs.userContext.recordedAt.toISOString()}; ${UNCONFIRMED_CLAIM_LABEL}): ${untrustedText({ source: "model", field: "alfred_research" }, clipUserContextLine(obs.userContext.text))}`,
       `  ${USER_CONTEXT_HANDLING_RULE}`,
     );
   }
@@ -316,7 +316,7 @@ function renderObservations(obs: Observations): string {
 }
 
 /** Mail text in its untrusted element (docs/theory/untrusted-text.md). */
-function mailText(field: string, text: string): UntrustedText {
+function mailText(field: string, text: string): UntrustedTextElement {
   return untrustedText({ source: "mail", field }, text);
 }
 
@@ -324,7 +324,11 @@ function mailText(field: string, text: string): UntrustedText {
  * `Name <addr>`, or the bare address, in one untrusted element: the sender writes both. The From,
  * To, and Cc lines share it.
  */
-function mailboxText(field: string, address: string, displayName: string | null): UntrustedText {
+function mailboxText(
+  field: string,
+  address: string,
+  displayName: string | null,
+): UntrustedTextElement {
   return mailText(field, displayName ? `${displayName} <${address}>` : address);
 }
 
@@ -346,7 +350,7 @@ function recipientLine(
  * The mail-facts lines a triage prompt shows, each only when present. It shows neither the
  * authentication results nor the user's own replies (slice 3 decides those).
  */
-export function triageEmailHeaderLines(facts: MailFacts): string[] {
+export function triageEmailHeaderLines(facts: MailHeaderFacts): string[] {
   const { arrivedAt, sender, stated } = facts;
   const shown = new Set<string>();
 
@@ -371,7 +375,11 @@ export function triageEmailHeaderLines(facts: MailFacts): string[] {
     ...(facts.replyTo ? [`Reply-To: ${mailText("reply_to", facts.replyTo)}`] : []),
     ...recipientLine("To", facts.to, withHistory),
     ...recipientLine("Cc", facts.cc, withHistory),
-    ...(facts.receivedBy ? [`Received by: your account ${facts.receivedBy}`] : []),
+    ...(facts.receivedBy
+      ? [
+          `Received by: your account ${untrustedText({ source: "integration", field: "received_by" }, facts.receivedBy)}`,
+        ]
+      : []),
     // `Date`, because the prompt rules name "the email's Date". It carries the year.
     ...(facts.arrivedAt
       ? [`Date: ${facts.arrivedAt.local} (${facts.arrivedAt.weekday}, ${facts.arrivedAt.timezone})`]
@@ -389,7 +397,18 @@ export function triageEmailHeaderLines(facts: MailFacts): string[] {
   ];
 }
 
-function userPrompt(args: ClassifyEmailArgs, instructionSection: string | null): string {
+type MailHeaderFacts = Omit<MailFacts, "subject" | "body">;
+
+interface TriagePromptInput {
+  identity: ClassifyEmailArgs["identity"];
+  observations: Observations;
+  mailFacts: MailHeaderFacts;
+  subject: UntrustedTextElement | null;
+  body: UntrustedTextElement;
+  instructionSection: string | null;
+}
+
+function userPrompt(args: TriagePromptInput): Parameters<RunPass>[0] {
   const lines: string[] = [];
 
   // The parse is code-owned. The body actor's name and handle are read from the mail.
@@ -414,8 +433,9 @@ function userPrompt(args: ClassifyEmailArgs, instructionSection: string | null):
   const idEmail = args.identity?.email?.trim();
 
   if (idName || idEmail) {
+    const identity = [idName, idEmail && `<${idEmail}>`].filter(Boolean).join(" ");
     lines.push(
-      `=== You (the user being triaged) ===\n${[idName, idEmail && `<${idEmail}>`].filter(Boolean).join(" ")}`,
+      `=== You (the user being triaged) ===\n${untrustedText({ source: "integration", field: "user_identity" }, identity)}`,
     );
     lines.push("");
   }
@@ -423,8 +443,8 @@ function userPrompt(args: ClassifyEmailArgs, instructionSection: string | null):
   lines.push(renderObservations(args.observations));
   lines.push("");
 
-  if (instructionSection) {
-    lines.push(instructionSection);
+  if (args.instructionSection) {
+    lines.push(args.instructionSection);
     lines.push("");
   }
 
@@ -432,11 +452,10 @@ function userPrompt(args: ClassifyEmailArgs, instructionSection: string | null):
   lines.push("");
 
   lines.push("=== Subject — context, not proof of user ownership ===");
-  const subject = args.mailFacts.subject?.trim();
-  lines.push(subject ? mailText("subject", subject) : "(no subject)");
+  lines.push(args.subject ?? "(no subject)");
   lines.push("");
   lines.push("=== Body ===");
-  lines.push(mailText("body", args.mailFacts.body));
+  lines.push(args.body);
 
   lines.push("");
   lines.push("=== Earlier thread context — use this to decide loop state and ownership ===");
@@ -445,7 +464,10 @@ function userPrompt(args: ClassifyEmailArgs, instructionSection: string | null):
     "Final loop-state check: if the earlier context shows an unanswered user-owned assignment or ask, you MUST keep action or reply. A passive current message cannot demote that open loop.",
   );
 
-  return lines.join("\n");
+  return {
+    system: `${SYSTEM_PROMPT}\n\n${UNTRUSTED_TEXT_RULE}\n\n${selfIdentityGrounding()}`,
+    prompt: lines.join("\n"),
+  };
 }
 
 /** Lowercased subject + body + snippet for the floor predicates. */
@@ -461,14 +483,6 @@ function floorSignalText(document: ClassifyEmailArgs["document"]): string {
   return parts.join("\n").toLowerCase();
 }
 
-/**
- * The theory prompt plus Alfred's own identity from env. Without it, "<our hostname> was
- * granted access" reads as an unknown third party.
- */
-function classifySystemPrompt(): string {
-  return `${SYSTEM_PROMPT}\n\n${UNTRUSTED_TEXT_RULE}\n\n${selfIdentityGrounding()}`;
-}
-
 export interface ClassifyEmailResult {
   /** The effective result: the model verdict after the floors. */
   classification: TriageClassification;
@@ -479,8 +493,7 @@ export interface ClassifyEmailResult {
 }
 
 /** Shown before each instruction line. One line, so a value cannot forge a `===` section. */
-const INSTRUCTION_SECTION_HEADER =
-  "=== Yash's standing instructions (his own words, oldest first) ===";
+const INSTRUCTION_SECTION_HEADER = "=== Yash's standing instructions (oldest first) ===";
 
 const UTC = parseIanaTimezone("UTC");
 
@@ -530,10 +543,19 @@ export async function classifyEmail(args: ClassifyEmailArgs): Promise<ClassifyEm
   const signalText = floorSignalText(args.document);
   const instructions = instructionSection(args);
 
-  const served = await runPass({
-    system: classifySystemPrompt(),
-    prompt: userPrompt(args, instructions.section),
-  });
+  const { subject, body, ...mailFacts } = args.mailFacts;
+  const trimmedSubject = subject?.trim();
+
+  const served = await runPass(
+    userPrompt({
+      identity: args.identity,
+      observations: args.observations,
+      mailFacts,
+      subject: trimmedSubject ? mailText("subject", trimmedSubject) : null,
+      body: mailText("body", body),
+      instructionSection: instructions.section,
+    }),
+  );
 
   const firstPass = served.classification;
   const floors = applyFloors(firstPass, { signalText });

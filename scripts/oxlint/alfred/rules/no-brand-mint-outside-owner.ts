@@ -77,7 +77,7 @@ const BRANDS: ReadonlyMap<string, string> = new Map([
   ["ReceiptProjection", "packages/assistant/src/connections/ingestion/receipt-document.ts"],
   ["RedactedToolInput", "packages/ai/src/metering/langfuse.ts"],
   ["SealedCredentialSecret", "packages/db/src/credential-envelope.ts"],
-  ["UntrustedText", "packages/ai/src/untrusted-text.ts"],
+  ["UntrustedTextElement", "packages/ai/src/untrusted-text.ts"],
 ]);
 
 type TypeDeclaration = ESTree.TSTypeAliasDeclaration | ESTree.TSInterfaceDeclaration;

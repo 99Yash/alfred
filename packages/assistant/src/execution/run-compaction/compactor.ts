@@ -1,5 +1,5 @@
 import type { TranscriptMessage } from "@alfred/ai";
-import { escapeMarkupText } from "@alfred/contracts";
+import { escapeMarkupAttribute, escapeMarkupText } from "@alfred/contracts";
 import {
   meteredGenerateText,
   requestFitsContextWindow,
@@ -25,6 +25,8 @@ const compactorFallbackModel: LanguageModel = route("compactorFallback").model()
 export interface CompactTranscriptArgs {
   prior: TranscriptMessage[];
   inFlightTail: TranscriptMessage[];
+  /** Chat supplies the row ID stored in its transcript tag. */
+  chatMessageIdOf?: (message: TranscriptMessage) => string | undefined;
   /** The compactor sets `role` and `kind` itself, so a caller cannot misfile the spend. */
   attribution: Omit<AttributedCall, "role" | "kind">;
   abortSignal?: AbortSignal | undefined;
@@ -51,7 +53,7 @@ export async function compactTranscript(
   args: CompactTranscriptArgs,
 ): Promise<CompactTranscriptResult> {
   const { prior, inFlightTail, attribution } = args;
-  const payload = transcriptPayload(prior);
+  const payload = transcriptPayload(prior, args.chatMessageIdOf);
   const model = await selectCompactorModel(Math.ceil(payload.length / CHARS_PER_TOKEN));
 
   const result = await meteredGenerateText(
@@ -91,7 +93,10 @@ export async function compactTranscript(
  * result go inside it, because a model or a tool wrote them from outside text
  * (docs/theory/untrusted-text.md). The size estimate reads this text, so the escape is counted.
  */
-function transcriptPayload(prior: readonly TranscriptMessage[]): string {
+function transcriptPayload(
+  prior: readonly TranscriptMessage[],
+  chatMessageIdOf: CompactTranscriptArgs["chatMessageIdOf"],
+): string {
   const elements = prior.map((message) => {
     const content = JSON.stringify(message.content);
 
@@ -105,7 +110,14 @@ function transcriptPayload(prior: readonly TranscriptMessage[]): string {
             content,
           );
 
-    return `<message role="${message.role}">${body}</message>`;
+    const chatMessageId = chatMessageIdOf?.(message);
+
+    const id =
+      chatMessageId === undefined
+        ? ""
+        : ` chat_message_id="${escapeMarkupAttribute(chatMessageId)}"`;
+
+    return `<message role="${message.role}"${id}>${body}</message>`;
   });
 
   return `Compact this Alfred transcript. It has one <message> element per message, oldest first. Each element holds the message content as JSON. Preserve IDs and tool outcomes exactly where the system prompt requires them.\n\n${elements.join("\n")}`;

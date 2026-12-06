@@ -7,15 +7,14 @@ import { escapeMarkupAttribute, escapeMarkupText } from "@alfred/contracts";
  */
 export type UntrustedSource = "mail" | "web" | "integration" | "mcp" | "model" | "tool";
 
-declare const untrustedTextBrand: unique symbol;
+declare const untrustedTextElementBrand: unique symbol;
 
 /**
  * Outside text inside its `<untrusted>` element, escaped by {@link untrustedText}. A plain
  * `string` does not type-check where this type is required. `no-brand-mint-outside-owner` fails a
- * type guard or a `z.custom` mint in another file. A cast still mints it, and no gate stops a
- * prompt that pushes a raw string, so review owns each new prompt site.
+ * type guard or a `z.custom` mint in another file.
  */
-export type UntrustedText = string & { readonly [untrustedTextBrand]: true };
+export type UntrustedTextElement = string & { readonly [untrustedTextElementBrand]: true };
 
 /**
  * Put outside text in a prompt (docs/theory/untrusted-text.md). Untrusted text is all text that
@@ -25,13 +24,13 @@ export type UntrustedText = string & { readonly [untrustedTextBrand]: true };
 export function untrustedText(
   origin: { source: UntrustedSource; field: string },
   text: string,
-): UntrustedText {
+): UntrustedTextElement {
   const field = escapeMarkupAttribute(origin.field);
   const element = `<untrusted source="${origin.source}" field="${field}">${escapeMarkupText(text)}</untrusted>`;
 
   // SAFETY: the element is escaped, which is what the brand names.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the brand's mint, after the escape
-  return element as UntrustedText;
+  return element as UntrustedTextElement;
 }
 
 /** The system-prompt rule for every prompt that carries an {@link untrustedText} element. */
