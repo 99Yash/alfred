@@ -54,7 +54,7 @@ A search on 2026-12-05 at `3854cc271` found 14 prompt sites that put outside tex
 | Skill distill               | `packages/assistant/src/skills/distill.ts`                                                             | Done: [#1962](https://github.com/99Yash/alfred/pull/1962). |
 | Web search query            | `packages/assistant/src/knowledge/web-search.ts`                                                       | No prompt change: the query is the task of the call. The data that leaves is in [outbound-data.md](./outbound-data.md) ([#1963](https://github.com/99Yash/alfred/issues/1963)). |
 
-Four sites escaped outside text with their own code: `<trigger_event>` (`execution/workflows/user-authored-brief.ts`), `<recalled_chats>` (`chat/turn-context.ts`), `<sub_agent_result>` (`execution/sub-agent-join.ts`), and the harness prompts (`harness/*.ts`). All four now use the helper ([#1960](https://github.com/99Yash/alfred/pull/1960) and [#1961](https://github.com/99Yash/alfred/pull/1961)). Each old tag stays where an ADR or a prompt names it, and the element goes inside it.
+Four sites escaped outside text with their own code: `<trigger_event>` (`execution/workflows/user-authored-brief.ts`), `<recalled_chats>` (`chat/turn-context.ts`), `<sub_agent_result>` (`execution/sub-agent-join.ts`), and the harness prompts (`harness/*.ts`). All four now use the helper ([#1960](https://github.com/99Yash/alfred/pull/1960) and [#1961](https://github.com/99Yash/alfred/pull/1961)). Each old tag stays where an ADR or a prompt names it, and the element goes inside it. The oversized-message summary (`chat/compaction/turn-context-guard.ts`) also uses the helper since [#1960](https://github.com/99Yash/alfred/pull/1960).
 
 ## 4. Residual risk
 
