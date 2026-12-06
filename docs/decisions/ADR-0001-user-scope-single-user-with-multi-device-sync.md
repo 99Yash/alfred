@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0001 — User scope: single user with multi-device sync
 
 **Decision.** Alfred is single-user (just me) but supports multi-device sync via Replicache. Auth still gates access.

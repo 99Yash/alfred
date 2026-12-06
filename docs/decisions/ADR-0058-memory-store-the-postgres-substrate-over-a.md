@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0058 — Memory store: the Postgres substrate over a graph DB; build the memory intelligence, don't buy the store
 
 **Decision.** Alfred's long-term memory **stays on the existing Postgres substrate** (`user_facts`, `entities` + `entity_relations`, `memory_chunks` pgvector, `style_profiles`, `person_profiles`), and the recurring **memory intelligence** (extraction, entity resolution, contradiction handling, lifecycle) is **built as logic over that substrate** rather than delegated to a memory service (Mem0, Zep/Graphiti, Letta). We adopt a graph **model** (`entities`/`entity_relations`) but **not a graph engine** (Neo4j/FalkorDB). This is the build-vs-buy decision that ADR-0056/0057 assumed but never stated explicitly; it closes the question for future readers and pins the revisit trigger.

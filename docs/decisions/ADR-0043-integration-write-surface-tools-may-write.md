@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0043 — Integration write surface: tools may write, authorization is the user action policy
 
 **Decision.** Integrations may expose **write tools** (send mail, create/modify calendar events, create Drive files, edit a doc, etc.). Authorization for any write is the composition of three layers we already have, evaluated in order:

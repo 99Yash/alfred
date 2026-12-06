@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0049 — In-app briefing surface: paragraph-first day view, day-keyed routes, resolver relocated to `@alfred/contracts`
 
 **Decision.** Build the in-app briefing surface ADR-0048 §decision-7 calls the "canonical, scrollable record" — the half of the split surface that exists in the data pipeline (the `briefings` entity is Replicache-synced via `ENTITY_FETCHERS.BRIEFING`; `IDB_KEY.BRIEFING` is wired) but has **no consuming route**. Two routes on the **App grammar** (every current real route's convention): `/briefings` (reverse-chronological timeline) + `/briefings/$date` (day detail). The page components live in `apps/web/src/routes/-preview-briefings/` and are re-exported by thin `briefings.tsx` / `briefings.$date.tsx` route files — the same pattern `workflows.$workflow.tsx` uses; "preview" is just where current page components live, not a throwaway mock. The component is wired to real Replicache data from the start (a `useBriefings()` prefix-scan + `useBriefing()` per-day hook pair mirroring `use-workflows.ts`); read-only, no client mutators (the workflow is the sole writer).

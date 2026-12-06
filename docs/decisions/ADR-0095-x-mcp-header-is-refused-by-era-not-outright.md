@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0095 — Alfred refuses `x-mcp-header` in the era that ACTS on it, and pins the legacy protocol era for a built-in whose catalog declares it
 
 **Decision.** `x-mcp-header` in a tool's input schema is refused when the NEGOTIATED protocol era mirrors it into a `Mcp-Param-*` request header, and admitted when the negotiated era ignores it. A built-in provider may pin the legacy era (`2025-11-25`) for exactly this reason. GitHub's built-in pins it.

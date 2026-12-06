@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0093 — One integration registry in `@alfred/contracts`: the slug is the only key, the credential provider is a field, `planned` is a status
 
 **Decision.** Every fact that is _about one integration_ lives in one record, `INTEGRATIONS` in `packages/contracts/src/integrations.ts`, keyed by `IntegrationSlug` and `satisfies Record<IntegrationSlug, IntegrationEntry>`. Every other table keyed by an integration is a projection of that record, an exhaustive sibling keyed by a union the record derives, or a web asset keyed by a brand key the record owns. There is no fourth kind.

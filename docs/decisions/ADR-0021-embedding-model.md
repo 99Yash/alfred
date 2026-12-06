@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0021 — Embedding model
 
 **Decision.** Voyage family as primary, Gemini text-embedding-005 as fallback (credential-gated).

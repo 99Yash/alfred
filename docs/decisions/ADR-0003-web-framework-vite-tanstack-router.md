@@ -1,3 +1,6 @@
+---
+status: accepted
+---
 # ADR-0003 — Web framework: Vite + TanStack Router
 
 **Decision.** Pure SPA with Vite + TanStack Router for `apps/web`.
