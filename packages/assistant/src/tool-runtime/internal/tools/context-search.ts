@@ -17,6 +17,7 @@ export const contextSearchTools: readonly RegisteredTool[] = [
     action: "search_context",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     codeModeRead: "ordinary",
     staging: "fast_path",
     // Kernel: the chat prompt names it as the first pass, so it must exist on turn one.

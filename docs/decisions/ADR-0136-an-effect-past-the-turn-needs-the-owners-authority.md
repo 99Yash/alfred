@@ -3,7 +3,7 @@ status: accepted
 ---
 # ADR-0136 — An effect that outlives the turn or carries data out needs the owner's authority
 
-**Status.** Accepted; not built. Owner decision, 2026-12-01. Amendment 2026-12-05: the owner approves a workflow's high-risk tools on its activation card. The owner accepted the agent's recommendation on each of the five `Decide:` issues of the 2026-11-22 security audit: #1888, #1893, #1892, #1885, and #1886. The owner asked for a robust build, not a fast one.
+**Status.** Accepted. Decision 3 built (#1892); the others are not built. Owner decision, 2026-12-01. Amendment 2026-12-05: the owner approves a workflow's high-risk tools on its activation card. Amendment 2026-12-06: how the registry declares decision 3, and which tools it covers. The owner accepted the agent's recommendation on each of the five `Decide:` issues of the 2026-11-22 security audit: #1888, #1893, #1892, #1885, and #1886. The owner asked for a robust build, not a fast one.
 
 Amends: [ADR-0017](./ADR-0017-skills-workflows-skills-are-markdown-workflows.md) (who may change a live skill body), [ADR-0040](./ADR-0040-m13-phase-4-brief-only-execution-ping-pong.md) decision 5 (`system.*` is autonomous), [ADR-0069](./ADR-0069-high-risktier-tools-always-confirm-a-hard.md) amendment 2026-10-24 (Full Autonomy), [ADR-0076](./ADR-0076-system-fetch-url-is-an-autonomous-arbitrary-url.md) alternative (c) (a fetch cap), [ADR-0096](./ADR-0096-a-read-only-mcp-surface-downgrades-structurally.md) (built-in read classes), and [ADR-0130](./ADR-0130-chat-reads-ask-only-for-secrets-with-one-size-rule-and-discovery-in-the-sandbox.md) decisions 1, 2, and 3 and amendment (a). Uses: [ADR-0132](./ADR-0132-a-follow-up-is-a-proposal-that-carries-its-action.md) (a proposal carries its action).
 
@@ -36,6 +36,8 @@ Reason: principle 5. Only what the user did is evidence. Retrieved mail can hold
 
 ### 3. Full Autonomy waives a card only for an effect that ends with the thread (#1892)
 
+The amendment of 2026-12-06 replaces the mechanism below: a `lifetime` field, not the `confirm` arm and the effect group.
+
 - `system.activate_workflow` moves to the `confirm` staging arm. Full Autonomy cannot waive it.
 - The rule is general, not a per-tool exception: a tool whose effect outlives the thread keeps its card under Full Autonomy. The registry declares this with the effect group of decision 2.
 - Under Full Autonomy, an `mcp.call` on a descriptor that no authority confirmed (no owner review, no code pin, no read-only resource) still asks.
@@ -64,11 +66,11 @@ Limit: the cap reduces the bandwidth of the channel. It does not close it.
 
 ## Order of work
 
-1. Decision 3 (`activate_workflow` on the `confirm` arm, and the MCP case). It is small, and it closes a lasting-autonomy path.
+1. Decision 3 (the `lifetime` field, and the MCP case; amendment 2026-12-06). Built (#1892).
 2. Decision 5, one built-in server at a time: the pins first, then the removal of the default for that server.
 3. Decision 4 (the counter on the run).
 4. Decision 1 (pending skill revisions and the accept step on the skills page).
-5. Decision 2 (effect groups, the revision capability list, the migration proposals, and the proposal after third-party content). It is the largest. It shares the effect group with decision 3.
+5. Decision 2 (effect groups, the revision capability list, the migration proposals, and the proposal after third-party content). It is the largest. Decision 3 does not use its effect group (amendment 2026-12-06).
 
 Each slice states its worst error and its eval or gate before it builds (principle 1, [ADR-0133](./ADR-0133-evals-carry-the-product-direction-langfuse.md)).
 
@@ -88,6 +90,18 @@ Owner decision, 2026-12-05 ([harness.md](../theory/harness.md) decision 23). A b
 - **Writes do not change.** After third-party content, a write is still a proposal.
 
 The rejection of trust in `readOnlyHint` alone (ADR-0130, 2026-11-13) stays. The owner's approval on the card is the authority, not the hint.
+
+## Amendment 2026-12-06: each tool declares its lifetime, and a standing instruction keeps its card
+
+Owner decisions, 2026-12-06, at the build of decision 3 (#1892). They replace the mechanism of decision 3. The rule does not change.
+
+- **The registry declares a lifetime, not the effect group of decision 2.** Each tool states `lifetime: "thread" | "lasting"` (`ToolLifetime` in `tool-runtime/internal/registry.ts`). The field has no default, so the compiler makes a new tool choose. The `outward` group of decision 2 also holds `fetch_url` and the todo writes, whose effects end with the thread. So the group cannot carry this rule. Decision 2 adds its group later.
+- **A `lasting` effect gives standing behavior after the thread.** Three tools are `lasting`: `system.activate_workflow`, `system.remember`, and `system.edit_instruction`. Triage reads a standing instruction after the thread. A sent mail, an invite, and a deploy are `thread`: nothing acts again after the thread, so Full Autonomy still waives their cards.
+- **The owner's own words still store an instruction with no card** (ADR-0130 decision 2, amended 2026-11-23). Only the `high` branch asks, and Full Autonomy no longer waives that card.
+- **`system.activate_workflow` stays on the `staged` arm.** Its `high` tier and its `lasting` lifetime give the card. The `confirm` arm would also ask for an instruction in the owner's own words, so one arm cannot serve all three tools.
+- **The MCP case uses the same gate.** `mcp.call` declares `resolveDescriptorConfirmed`. An owner review of the exact descriptor, a code pin, or a read-only built-in resource with `readOnlyHint` confirms a descriptor. A review of an earlier descriptor confirms nothing.
+- **The stored reason says why Full Autonomy keeps the card** (`fullAutonomyKeeps`: `lasting_effect` or `unconfirmed_descriptor`). The settings of such a card do not list Full Autonomy, so the model and the web do not offer a control that does not remove it.
+- **A `lasting` tool must be able to ask.** `registerTool` refuses a `lasting` tool that can never stage a card.
 
 ## Alternatives rejected
 

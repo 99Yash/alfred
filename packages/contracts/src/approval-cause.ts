@@ -57,7 +57,7 @@ export type ApprovalSetting =
 
 /**
  * Why the call waits:
- * - `high_risk`: the tier is `high`. Only Full Autonomy removes the card.
+ * - `high_risk`: the tier is `high`. Only Full Autonomy removes the card, and not always (ADR-0136).
  * - `may_write`: the mode asks first, and Alfred cannot confirm that the call only reads.
  * - `secret_read`: the mode asks first, and the read can return a secret.
  * - `unclassified_read`: the mode asks first, and no code and no owner review classify the read.
@@ -79,21 +79,41 @@ const APPROVAL_MODE_SOURCES = [
 ] as const satisfies readonly ApprovalModeSource[];
 
 /**
+ * Why Full Autonomy keeps a card (ADR-0136 decision 3):
+ * - `lasting_effect`: the effect gives standing behavior after the thread, such as a workflow that
+ *   runs later or a standing instruction that triage reads.
+ * - `unconfirmed_descriptor`: no authority confirmed the MCP descriptor that the model read (no
+ *   owner review of this exact descriptor, no code pin, and no read-only built-in resource).
+ */
+export const FULL_AUTONOMY_KEEP_REASONS = ["lasting_effect", "unconfirmed_descriptor"] as const;
+
+export type FullAutonomyKeepReason = (typeof FULL_AUTONOMY_KEEP_REASONS)[number];
+
+const fullAutonomyKeepsSchema = z.enum(FULL_AUTONOMY_KEEP_REASONS).optional();
+
+/**
  * The reason why one call waited, as dispatch decided it. The staging row keeps it.
  * - A `high` call names only the tool: no policy setting removes its card.
  * - Any other call names the integration whose rule governs it (the provider of a built-in
  *   `mcp.call`), and the setting that supplied the mode.
  * - `serverTool`: the server tool of an `mcp.call` whose descriptor dispatch resolved. Absent for
  *   any other call, and on a row from before the rule on one server tool.
+ * - `fullAutonomyKeeps`: Full Autonomy does not remove this card, and why. Absent: Full Autonomy
+ *   removes it, also on a row from before ADR-0136.
  */
 export const approvalReasonSchema = z.discriminatedUnion("cause", [
-  z.object({ cause: z.literal("high_risk"), toolName: toolNameSchema }),
+  z.object({
+    cause: z.literal("high_risk"),
+    toolName: toolNameSchema,
+    fullAutonomyKeeps: fullAutonomyKeepsSchema,
+  }),
   z.object({
     cause: z.enum(APPROVAL_CAUSE_KINDS).exclude(["high_risk"]),
     toolName: toolNameSchema,
     integration: z.enum(INTEGRATION_SLUGS),
     source: z.enum(APPROVAL_MODE_SOURCES),
     serverTool: mcpServerToolRefSchema.optional(),
+    fullAutonomyKeeps: fullAutonomyKeepsSchema,
   }),
 ]);
 
@@ -108,6 +128,7 @@ export interface ApprovalPolicyView {
  * The settings that remove a card with this reason under current policy (ADR-0130 amendment (c)),
  * narrowest first. Each surface calls it when it shows the settings, so a list is never out of
  * date. `onThread`: the call ran in a chat thread, so Full Autonomy for the thread applies.
+ * - Full Autonomy is not listed when the reason says that it keeps the card (ADR-0136).
  * - A `high` card lists only Full Autonomy.
  * - "Always allow" applies only to the tool's own integration (`resolvePolicyDecision`).
  * - On an MCP server, "Always allow" is the rule on the one server tool (`serverTool`). One rule
@@ -122,7 +143,8 @@ export function approvalSettings(
   policy: ApprovalPolicyView,
   onThread: boolean,
 ): ApprovalSetting[] {
-  const fullAutonomy: ApprovalSetting[] = onThread ? [{ kind: "full_autonomy" }] : [];
+  const fullAutonomy: ApprovalSetting[] =
+    onThread && reason.fullAutonomyKeeps === undefined ? [{ kind: "full_autonomy" }] : [];
 
   if (reason.cause === "high_risk") return fullAutonomy;
 

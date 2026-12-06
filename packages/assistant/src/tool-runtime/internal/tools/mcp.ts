@@ -245,6 +245,7 @@ export const mcpTools: readonly RegisteredTool[] = [
     // An outbound call to an external server always confirms (ADR-0069).
     riskTier: "high",
     replay: "safe",
+    lifetime: "thread",
     description:
       "Invoke a tool on a connected MCP server. Supply the `connectionId` and `remoteName` of the ref returned by system.search_tools or mcp.list_tools, plus `arguments` matching the tool schema. Use mcp.inspect_tool if you need the full schema. The call is validated against the server's exact schema and routed through Alfred's approval + durable-execution boundary; a write that may have been delivered but not confirmed comes back as `status:\"unknown\"` and MUST NOT be repeated — check its state instead.",
     discovery: {
@@ -264,6 +265,10 @@ export const mcpTools: readonly RegisteredTool[] = [
     // descriptor (#541, ADR-0096 amendment), or a read-only resource plus the hint (ADR-0096).
     // Reads the persisted catalog at the bound revision only. Any doubt stays high.
     resolveRiskTier: async (input, ctx) => (await proposalFacts(input, ctx.userId)).riskTier,
+    // ADR-0136 decision 3: Full Autonomy does not waive a card on a descriptor that no review,
+    // code pin, or read-only resource confirmed.
+    resolveDescriptorConfirmed: async (input, ctx) =>
+      (await proposalFacts(input, ctx.userId)).descriptorConfirmed,
     // A built-in follows its provider's rule, so the GitHub Auto/Gated setting governs GitHub reads.
     // A user-added server has no provider and keeps the `mcp` rule. A resolved tool also names its
     // server tool, whose own rule beats the integration mode at this descriptor (ADR-0130 (c)).
@@ -405,6 +410,7 @@ export const mcpTools: readonly RegisteredTool[] = [
     action: "list_tools",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     codeModeRead: "ordinary",
     description:
       'Search the tools in all connected MCP catalogs. Returns compact hits with an exact `ref`, namespace, and connection identity. `query` matches tool names, titles, and descriptions: every word must match, and a word that names the connection ("railway" for Railway) is skipped. Scope with `namespace` or `connectionId`; continue with `cursor`. Use mcp.inspect_tool to inspect a full descriptor. Each hit gives `route`: `script` runs in a script as mcp.read(ref, args), and `direct` runs only as a direct mcp.call, with `directReason`. `approval: "card"` means the call shows the user an approval card. This is a local read.',
@@ -448,6 +454,7 @@ export const mcpTools: readonly RegisteredTool[] = [
     action: "inspect_tool",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     codeModeRead: "ordinary",
     description:
       "Inspect one connected MCP tool by the ref returned by mcp.list_tools or system.search_tools. Pass only `ref`. The result gives `route` and `approval`, as mcp.list_tools does.",

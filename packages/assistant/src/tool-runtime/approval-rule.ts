@@ -21,6 +21,7 @@ import {
   type ApprovalModeSource,
   type ApprovalReason,
   type ApprovalSetting,
+  type FullAutonomyKeepReason,
   type IntegrationSlug,
   type PolicyMode,
   type ToolName,
@@ -89,6 +90,8 @@ export interface ApprovalRuleFacts {
   riskTier: ToolRiskTier;
   /** The read facts of the call. Dispatch reads them under `gated` below `high`, else `undefined`. */
   readFacts: Pick<ReadFacts, "read" | "readClass"> | undefined;
+  /** Why Full Autonomy keeps the card, else `undefined` (`BoundToolCall.fullAutonomyKeeps`). */
+  fullAutonomyKeeps: FullAutonomyKeepReason | undefined;
 }
 
 /**
@@ -101,7 +104,10 @@ export function approvalReasonOf(facts: ApprovalRuleFacts): ApprovalReason | nul
 
   if (!toolRequiresApproval(facts.policy.mode, facts.riskTier, readClass)) return null;
 
-  if (facts.riskTier === "high") return { cause: "high_risk", toolName: facts.toolName };
+  const keeps =
+    facts.fullAutonomyKeeps === undefined ? {} : { fullAutonomyKeeps: facts.fullAutonomyKeeps };
+
+  if (facts.riskTier === "high") return { cause: "high_risk", toolName: facts.toolName, ...keeps };
 
   // Below `high`, only `gated` gates. A `gated` decision names a setting: `system.*` is `autonomy`.
   if (facts.policy.mode !== "gated") return null;
@@ -114,6 +120,7 @@ export function approvalReasonOf(facts: ApprovalRuleFacts): ApprovalReason | nul
     ...(facts.policyTarget.serverTool === undefined
       ? {}
       : { serverTool: facts.policyTarget.serverTool }),
+    ...keeps,
   };
 }
 
@@ -178,6 +185,11 @@ export interface ApprovalCauseFact {
   source?: ApprovalModeSource;
   /** The remote tool of a call on an MCP server, when dispatch resolved its descriptor. */
   remoteTool?: string;
+  /**
+   * Full Autonomy does not remove this card, and why (ADR-0136 decision 3): the effect acts after
+   * the thread, or no authority confirmed the server's tool.
+   */
+  fullAutonomyKeeps?: FullAutonomyKeepReason;
   /** Absent when no setting removes the card, for example a `high` card outside a chat. */
   fix?: Omit<Extract<Fix, { kind: "change_setting" }>, "settings"> & {
     settings: ApprovalSettingFact[];
@@ -196,6 +208,9 @@ export function approvalCauseFact(cause: ApprovalCause): ApprovalCauseFact {
     ...(reason.cause !== "high_risk" && reason.serverTool !== undefined
       ? { remoteTool: reason.serverTool.remoteName }
       : {}),
+    ...(reason.fullAutonomyKeeps === undefined
+      ? {}
+      : { fullAutonomyKeeps: reason.fullAutonomyKeeps }),
     ...(cause.settings.length === 0
       ? {}
       : { fix: { kind: "change_setting", settings: cause.settings.map(approvalSettingFact) } }),
@@ -204,7 +219,10 @@ export function approvalCauseFact(cause: ApprovalCause): ApprovalCauseFact {
 
 const LABELS = APPROVAL_CONTROL_LABELS;
 
-/** A policy setting does not remove a `high` card (`toolRequiresApproval`). Full Autonomy does. */
+/**
+ * A policy setting does not remove a `high` card (`toolRequiresApproval`). Full Autonomy does,
+ * unless the reason says that it keeps the card (ADR-0136).
+ */
 const BELOW_HIGH_CAUSES = APPROVAL_CAUSE_KINDS.filter((kind) => kind !== "high_risk");
 
 /** The approval policy section of an integration page. Only a catalog slug has a page. */
@@ -309,7 +327,10 @@ export function isDeclaredScriptRead(toolName: ToolName): boolean {
  * How a fresh dispatch of `toolName` would meet the approval gate. A scheduling hint, not a gate.
  * - `none`: no card.
  * - `waivable`: a card that chat full autonomy waives (policy, tier, or a dynamic tier).
- * - `always`: a card that nothing waives (the `confirm` and `question` arms).
+ * - `always`: a card that nothing waives (the `confirm` and `question` arms, and a `lasting` tool
+ *   with a fixed tier that asks, ADR-0136). A `lasting` tool with a dynamic tier and an `mcp.call`
+ *   on an unconfirmed descriptor forecast `waivable`: with no input the forecast cannot tell, and
+ *   dispatch defers such a call to the serial lane.
  */
 export type ApprovalForecast = "none" | "waivable" | "always";
 
@@ -333,9 +354,15 @@ export async function forecastToolApproval(
   if (STAGING_ARM[tool.staging]?.forcesApproval) return "always";
 
   // No validated input here, so assume a dynamic tier may gate.
-  if (tool.resolvesRiskTier) return "waivable";
+  const mayAsk =
+    tool.resolvesRiskTier || toolRequiresApproval(policyMode, tool.riskTier, tool.readClass);
 
-  return toolRequiresApproval(policyMode, tool.riskTier, tool.readClass) ? "waivable" : "none";
+  if (!mayAsk) return "none";
+
+  // Full Autonomy does not waive a lasting effect (ADR-0136 decision 3). A dynamic tier forecasts
+  // `waivable`, so a call in the owner's own words stays in the free group, and dispatch defers a
+  // call that would stage a card.
+  return tool.lifetime === "lasting" && !tool.resolvesRiskTier ? "always" : "waivable";
 }
 
 /**

@@ -15,6 +15,7 @@ const vercelRequest = liveTool({
   action: "request",
   riskTier: "no_risk",
   replay: "safe",
+  lifetime: "thread",
   description: "Raw read-only Vercel request.",
   availability: { passthrough: true },
   inputSchema: z.object({ document: z.string() }),

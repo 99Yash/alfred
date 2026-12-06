@@ -39,6 +39,7 @@ function probeTool(action: "read_scratch" | "write_scratch") {
     action,
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     description: `Registry door probe for ${action}.`,
     inputSchema: z.object({}),
     execute: async () => ({ ok: true }),

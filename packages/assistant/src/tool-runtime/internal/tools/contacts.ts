@@ -35,6 +35,7 @@ export const contactsTools: readonly RegisteredTool[] = [
     action: "search",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     codeModeRead: "ordinary",
     // Its result is text from outside Alfred, so a URL in it is a fetch_url source (ADR-0130).
     outsideText: true,
@@ -106,6 +107,7 @@ export const contactsTools: readonly RegisteredTool[] = [
     action: "list",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     codeModeRead: "ordinary",
     // Its result is text from outside Alfred, so a URL in it is a fetch_url source (ADR-0130).
     outsideText: true,
@@ -139,6 +141,7 @@ export const contactsTools: readonly RegisteredTool[] = [
     action: "get",
     riskTier: "low",
     replay: "safe",
+    lifetime: "thread",
     codeModeRead: "ordinary",
     // Its result is text from outside Alfred, so a URL in it is a fetch_url source (ADR-0130).
     outsideText: true,

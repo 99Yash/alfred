@@ -23,6 +23,7 @@ import type {
   ToolAvailabilityResult,
   ToolReadClass,
   ToolRiskTier,
+  FullAutonomyKeepReason,
 } from "@alfred/contracts";
 import {
   ASK_USER_TOOL,
@@ -53,6 +54,7 @@ import {
   QUESTION_TOOL_PROBE_INPUT,
   questionToolInput,
 } from "../question-contract";
+import { STAGING_ARM } from "./dispatch/staging-arm";
 import { deriveToolDiscovery, type ResolvedDiscovery } from "./metadata-defaults";
 import { passthroughEvidence, passthroughSpanFacts } from "./tools/passthrough/telemetry";
 import {
@@ -115,6 +117,18 @@ export type ToolStagingPolicy = "staged" | "fast_path" | "question" | "confirm";
  * Not `riskTier` and not `staging`: neither of them tracks whether a repeat is harmless.
  */
 export type ToolReplay = "safe" | "unsafe";
+
+/**
+ * How long the effect of a call acts (ADR-0136 decision 3). Full Autonomy is a choice for one
+ * thread, so it waives a card only for an effect that ends with the thread.
+ * - `"thread"`: the effect needs no further authority after the thread. A read, a todo, an
+ *   artifact, and a sent mail are each `thread`: the mail is sent, and nothing acts again.
+ * - `"lasting"`: the effect gives standing behavior after the thread: a workflow that runs later,
+ *   or a standing instruction that triage reads. Full Autonomy does not waive its card.
+ * Not `riskTier` and not `staging`: a `high` mail send is `thread`, and a `lasting` instruction
+ * in the owner's own words has no card.
+ */
+export type ToolLifetime = "thread" | "lasting";
 
 /** One live chat turn: its thread, and the assistant message the turn streams into (ADR-0073). */
 export const chatTurnAddressSchema = z
@@ -387,6 +401,17 @@ export interface ToolArgsCommon<
   staging?: ToolStagingPolicy;
   /** No default: every tool states it. `fast_path`, `join`, and `question` must be `"safe"`. */
   replay: ToolReplay;
+  /** No default: every tool states it. A `lasting` tool must be able to ask. See {@link ToolLifetime}. */
+  lifetime: ToolLifetime;
+  /**
+   * Whether an authority confirmed the descriptor that the model read for this call: an owner
+   * review of the exact descriptor, a code pin, or a read-only built-in resource (ADR-0136
+   * decision 3). Absent: code wrote the tool, so code confirms it. Full Autonomy does not waive a
+   * card on an unconfirmed descriptor, because the server's own text can steer the call. Only
+   * `mcp.call` runs a descriptor that code did not write, so `liveTool` requires the hook on it and
+   * refuses it on any other tool. Must be side-effect free.
+   */
+  resolveDescriptorConfirmed?: (input: z.infer<S>, ctx: ToolExecuteContext) => Promise<boolean>;
   /**
    * A host function of `system.code_run` (ADR-0124). Alfred's declaration that the tool only
    * reads and that its output is structured data, the two route facts of the amendment of
@@ -573,6 +598,11 @@ export interface BoundToolCall {
   /** See {@link ToolArgsCommon.resolvePolicyTarget}. The tool's integration when it declares none. */
   policyTarget: (ctx: ToolExecuteContext) => Promise<PolicyTarget>;
   /**
+   * Why Full Autonomy keeps the card of this call, else `undefined` (ADR-0136 decision 3): the
+   * tool's {@link ToolLifetime}, then {@link ToolArgsCommon.resolveDescriptorConfirmed}.
+   */
+  fullAutonomyKeeps: (ctx: ToolExecuteContext) => Promise<FullAutonomyKeepReason | undefined>;
+  /**
    * See {@link LiveToolArgs.redactInput}. The input itself when the tool declares no redactor.
    * The only value the trace sinks (`ToolSpanInput`, `DispatchRejectionInput`) take.
    */
@@ -601,6 +631,10 @@ export interface RegisteredTool {
   staging: ToolStagingPolicy;
   /** See {@link ToolReplay}. */
   replay: ToolReplay;
+  /** See {@link ToolLifetime}. */
+  lifetime: ToolLifetime;
+  /** Whether the tool declares {@link ToolArgsCommon.resolveDescriptorConfirmed}. Only `mcp.call` does. */
+  resolvesDescriptorConfirmed: boolean;
   /** See {@link ToolArgsCommon.codeModeRead}. */
   codeModeRead: boolean;
   /** The class of a `codeModeRead` tool, else `undefined`. See {@link ToolArgsCommon.codeModeRead}. */
@@ -963,6 +997,7 @@ export function liveTool<
     refuseProposal,
     resolveReadFacts,
     bindServerFields,
+    resolveDescriptorConfirmed,
   } = args;
 
   if (resolveReadFacts && args.codeModeRead !== undefined) {
@@ -979,6 +1014,15 @@ export function liveTool<
     !args.readEvidence
   ) {
     throw new Error(`[tools] '${name}' is a script read, so it must declare readEvidence`);
+  }
+
+  // ADR-0136 decision 3: the absent hook means "code confirms the descriptor", so only the one
+  // tool that runs an outside descriptor may declare it, and that tool must.
+  if ((name === MCP_CALL_TOOL_NAME) !== (resolveDescriptorConfirmed !== undefined)) {
+    throw new Error(
+      `[tools] '${name}' ${resolveDescriptorConfirmed ? "declares" : "lacks"} resolveDescriptorConfirmed — ` +
+        `only '${MCP_CALL_TOOL_NAME}' runs a descriptor that code did not write`,
+    );
   }
 
   // The model must not write a server field, so the schema it sees must leave the fields out.
@@ -1008,6 +1052,8 @@ export function liveTool<
     resolvesPolicyTarget: resolvePolicyTarget !== undefined,
     staging: args.staging ?? "staged",
     replay: args.replay,
+    lifetime: args.lifetime,
+    resolvesDescriptorConfirmed: resolveDescriptorConfirmed !== undefined,
     codeModeRead: args.codeModeRead !== undefined,
     readClass: args.codeModeRead,
     outsideText: args.outsideText === true,
@@ -1098,6 +1144,15 @@ export function liveTool<
             resolvePolicyTarget
               ? resolvePolicyTarget(input, ctx)
               : { integration: tool.integration },
+          fullAutonomyKeeps: async (ctx) => {
+            if (tool.lifetime === "lasting") return "lasting_effect";
+
+            if (resolveDescriptorConfirmed && !(await resolveDescriptorConfirmed(input, ctx))) {
+              return "unconfirmed_descriptor";
+            }
+
+            return undefined;
+          },
           redactedInput: () => markRedacted(redactInput ? redactInput(input) : input),
           execute: async (ctx) => {
             if (args.availability?.requiresLiveChat !== true) {
@@ -1216,6 +1271,27 @@ export function registerTool(tool: RegisteredTool): void {
       `[tools] '${tool.name}' sets policyGateWaiver but does not declare staging='fast_path' — ` +
         "nothing waives its approval gate, so the waiver is misleading",
     );
+  }
+
+  // ADR-0136 decision 3: a lasting effect needs the owner's authority, so it must reach a card.
+  // `system.*` resolves to autonomy, so only the `high` tier, a dynamic tier, or a forcing arm asks.
+  if (tool.lifetime === "lasting") {
+    const forced = STAGING_ARM[tool.staging]?.forcesApproval === true;
+
+    const canAsk =
+      tool.staging !== "fast_path" &&
+      (tool.integration !== "system" ||
+        tool.riskTier === "high" ||
+        tool.resolvesRiskTier ||
+        forced);
+
+    if (!canAsk) {
+      throw new Error(
+        `[tools] '${tool.name}' declares lifetime='lasting' but never asks ` +
+          `(staging='${tool.staging}', riskTier='${tool.riskTier}') — a lasting effect needs ` +
+          "the owner's authority, so it must be able to stage a card",
+      );
+    }
   }
 
   // ADR-0113. The card is the confirmation, so a person on a live thread must see it.

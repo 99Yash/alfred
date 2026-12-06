@@ -28,6 +28,7 @@ export const vercelTools: readonly RegisteredTool[] = [
     action: "list_projects",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     codeModeRead: "ordinary",
     // Its result is text from outside Alfred, so a URL in it is a fetch_url source (ADR-0130).
     outsideText: true,
@@ -45,6 +46,7 @@ export const vercelTools: readonly RegisteredTool[] = [
     action: "list_deployments",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     codeModeRead: "ordinary",
     // Its result is text from outside Alfred, so a URL in it is a fetch_url source (ADR-0130).
     outsideText: true,
@@ -65,6 +67,7 @@ export const vercelTools: readonly RegisteredTool[] = [
     action: "redeploy",
     riskTier: "high",
     replay: "unsafe",
+    lifetime: "thread",
     description:
       "Redeploy an existing Vercel deployment. Pass the deployment uid and the project name; target defaults to the original deployment's target.",
     inputSchema: vercelRedeployInput,
@@ -80,6 +83,7 @@ export const vercelTools: readonly RegisteredTool[] = [
     action: "request",
     riskTier: "no_risk",
     replay: "safe",
+    lifetime: "thread",
     // A GET can return environment variable data, which gives access (ADR-0130 decision 1).
     codeModeRead: "secret",
     // Its result is text from outside Alfred, so a URL in it is a fetch_url source (ADR-0130).
