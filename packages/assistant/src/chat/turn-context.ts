@@ -447,17 +447,21 @@ export function renderRecalledChats(
     // shows the title that the recall saved, so the model can name it. The text is encoded,
     // so a past message that quotes a runtime tag cannot close this block or change a speaker.
     // The user's own words stay outside the untrusted element; a reply is model text
-    // (docs/theory/untrusted-text.md).
+    // (docs/theory/untrusted-text.md). A model writes most titles, so a saved title is `model`
+    // text. An owner rename gets the same label, which only gives it less weight.
     const user = escapeMarkupText(chatTurnExcerpt(turn.user.content, RECALLED_USER_TURN_MAX_CHARS));
 
-    const deleted = entry.deleted
-      ? ` deleted="${escapeMarkupAttribute(entry.deleted.on)}"${entry.deleted.title === null ? "" : ` title="${escapeMarkupAttribute(entry.deleted.title)}"`}`
-      : "";
+    const deleted = entry.deleted ? ` deleted="${escapeMarkupAttribute(entry.deleted.on)}"` : "";
 
     const lines = [
       `<past_chat thread="${escapeMarkupAttribute(turn.threadId)}" sent="${escapeMarkupAttribute(entry.sentOn)}"${deleted}>`,
-      `<user message="${escapeMarkupAttribute(turn.user.id)}">${user}</user>`,
     ];
+
+    if (entry.deleted && entry.deleted.title !== null) {
+      lines.push(untrustedText({ source: "model", field: "thread_title" }, entry.deleted.title));
+    }
+
+    lines.push(`<user message="${escapeMarkupAttribute(turn.user.id)}">${user}</user>`);
 
     const reply = chatTurnExcerpt(turn.reply.content, RECALLED_REPLY_MAX_CHARS);
 

@@ -77,12 +77,14 @@ export async function maybeGenerateThreadTitle(args: {
             .limit(3)
         : [];
 
+    // A file name can come from outside, so each name goes in its own untrusted element
+    // (docs/theory/untrusted-text.md).
     const userLine =
       userText.length > 0
         ? `User: ${userText.slice(0, 1_000)}`
         : attachmentNames.length > 0
           ? `User: [Attached image${attachmentNames.length === 1 ? "" : "s"}: ${attachmentNames
-              .map((a) => a.name)
+              .map((a) => untrustedText({ source: "upload", field: "file_name" }, a.name))
               .join(", ")}]`
           : null;
 

@@ -3,9 +3,10 @@ import { escapeMarkupAttribute, escapeMarkupText } from "@alfred/contracts";
 /**
  * Where untrusted text came from. `model` is text that a model wrote after it read outside text:
  * a summary, a research note, an assistant turn, a memory fact. `tool` is a tool result, which can
- * carry text from any of the others.
+ * carry text from any of the others. `upload` is the name or text of a file that the owner uploaded:
+ * the file can come from outside.
  */
-export type UntrustedSource = "mail" | "web" | "integration" | "mcp" | "model" | "tool";
+export type UntrustedSource = "mail" | "web" | "integration" | "mcp" | "model" | "tool" | "upload";
 
 declare const untrustedTextElementBrand: unique symbol;
 
