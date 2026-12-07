@@ -3,7 +3,7 @@ status: accepted
 ---
 # ADR-0136 — An effect that outlives the turn or carries data out needs the owner's authority
 
-**Status.** Accepted. Decision 3 built (#1892); the others are not built. Owner decision, 2026-12-01. Amendment 2026-12-05: the owner approves a workflow's high-risk tools on its activation card. Amendment 2026-12-06: how the registry declares decision 3, and which tools it covers. The owner accepted the agent's recommendation on each of the five `Decide:` issues of the 2026-11-22 security audit: #1888, #1893, #1892, #1885, and #1886. The owner asked for a robust build, not a fast one.
+**Status.** Accepted. Decision 3 built (#1892). Decision 5 partly built: an unpinned built-in read has no class (#1886); the pins and the egress field are not built. The others are not built. Owner decision, 2026-12-01. Amendment 2026-12-05: the owner approves a workflow's high-risk tools on its activation card. Amendment 2026-12-06: how the registry declares decision 3, and which tools it covers. The owner accepted the agent's recommendation on each of the five `Decide:` issues of the 2026-11-22 security audit: #1888, #1893, #1892, #1885, and #1886. The owner asked for a robust build, not a fast one.
 
 Amends: [ADR-0017](./ADR-0017-skills-workflows-skills-are-markdown-workflows.md) (who may change a live skill body), [ADR-0040](./ADR-0040-m13-phase-4-brief-only-execution-ping-pong.md) decision 5 (`system.*` is autonomous), [ADR-0069](./ADR-0069-high-risktier-tools-always-confirm-a-hard.md) amendment 2026-10-24 (Full Autonomy), [ADR-0076](./ADR-0076-system-fetch-url-is-an-autonomous-arbitrary-url.md) alternative (c) (a fetch cap), [ADR-0096](./ADR-0096-a-read-only-mcp-surface-downgrades-structurally.md) (built-in read classes), and [ADR-0130](./ADR-0130-chat-reads-ask-only-for-secrets-with-one-size-rule-and-discovery-in-the-sandbox.md) decisions 1, 2, and 3 and amendment (a). Uses: [ADR-0132](./ADR-0132-a-follow-up-is-a-proposal-that-carries-its-action.md) (a proposal carries its action).
 
@@ -68,6 +68,11 @@ Limit: the cap reduces the bandwidth of the channel. It does not close it.
 
 1. Decision 3 (the `lifetime` field, and the MCP case; amendment 2026-12-06). Built (#1892).
 2. Decision 5, one built-in server at a time: the pins first, then the removal of the default for that server.
+   - Built (#1886): the default is gone for every built-in at once, because the change asks for no new card in production. A default reached only a read-only endpoint with no pin. GitHub's default was `secret`, so its unpinned reads already asked. Linear has no connection in production. `BUILT_IN_EGRESS_READS` holds Linear `extract_images` and `get_attachment`, and the drift tool never pins them.
+   - A Linear pin binds the read route. `builtInPinnable` is the one rule for the gate and the drift tool. It refuses a name in `BUILT_IN_SECRET_READS` or `BUILT_IN_EGRESS_READS`, and for Linear a tool that the revision does not route to `/mcp/readonly`.
+   - The drift tool keeps the Linear pins when the read side dropped. It reports the fault and does not mark the pins gone, because an outage is not a removal (ADR-0130 amendment (h), decision 2).
+   - The trade-off of the first connect: the default goes before the Linear pins land. When the owner first connects Linear, each Linear read under `gated` shows a card until a deploy carries the pins from that catalog. This change accepts these cards. The other order would need a stored Linear catalog, and production has no Linear connection.
+   - Not built: the Linear pins (the drift tool writes them from the first stored Linear catalog), the pins of the other built-in servers, and the egress field on the owner's review.
 3. Decision 4 (the counter on the run).
 4. Decision 1 (pending skill revisions and the accept step on the skills page).
 5. Decision 2 (effect groups, the revision capability list, the migration proposals, and the proposal after third-party content). It is the largest. Decision 3 does not use its effect group (amendment 2026-12-06).

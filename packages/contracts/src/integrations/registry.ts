@@ -25,13 +25,6 @@ interface EntryBase {
   readonly displayName: string;
   /** The tool name is `${slug}.${action}`. */
   readonly actions: readonly string[];
-  /**
-   * The class of a confirmed read on this integration's MCP server when code pins no class for
-   * it (ADR-0130 decision 1). `secret` when the product stores credentials as a feature, so a
-   * code pin marks each of its other reads `ordinary`. `ordinary` when it does not. `null`: no
-   * default, so a read with no pin has no class and asks under `gated`.
-   */
-  readonly readClassDefault: ToolReadClass | null;
 }
 
 /** Alfred's own tools (`system`) and the MCP projection (`mcp`, ADR-0018). */
@@ -127,7 +120,6 @@ export const INTEGRATIONS = {
   system: {
     kind: "internal",
     displayName: "Alfred",
-    readClassDefault: null,
     actions: [
       "search_tools",
       "load_tool",
@@ -166,14 +158,12 @@ export const INTEGRATIONS = {
   mcp: {
     kind: "internal",
     displayName: "MCP",
-    readClassDefault: null,
     actions: ["call", "list_tools", "inspect_tool"],
   },
   gmail: {
     kind: "provider",
     status: "live",
     displayName: "Gmail",
-    readClassDefault: "ordinary",
     brand: "gmail",
     sourceRoutes: ["ingest"],
     credential: {
@@ -195,7 +185,6 @@ export const INTEGRATIONS = {
     kind: "provider",
     status: "live",
     displayName: "Calendar",
-    readClassDefault: "ordinary",
     brand: "google_calendar",
     // No ingest and no Context Search source yet. ADR-0118 plans ingest (past) and live (future).
     sourceRoutes: ["tools_only"],
@@ -216,7 +205,6 @@ export const INTEGRATIONS = {
     kind: "provider",
     status: "live",
     displayName: "Drive",
-    readClassDefault: "ordinary",
     brand: "google_drive",
     // The Drive Context Search source reads files at query time (ADR-0104).
     sourceRoutes: ["live"],
@@ -237,7 +225,6 @@ export const INTEGRATIONS = {
     kind: "provider",
     status: "live",
     displayName: "Docs",
-    readClassDefault: "ordinary",
     brand: "google_docs",
     sourceRoutes: ["tools_only"],
     credential: {
@@ -257,7 +244,6 @@ export const INTEGRATIONS = {
     kind: "provider",
     status: "live",
     displayName: "Sheets",
-    readClassDefault: "ordinary",
     brand: "google_sheets",
     sourceRoutes: ["tools_only"],
     credential: {
@@ -277,7 +263,6 @@ export const INTEGRATIONS = {
     kind: "provider",
     status: "live",
     displayName: "Slides",
-    readClassDefault: "ordinary",
     brand: "google_slides",
     sourceRoutes: ["tools_only"],
     credential: {
@@ -297,7 +282,6 @@ export const INTEGRATIONS = {
     kind: "provider",
     status: "live",
     displayName: "Contacts",
-    readClassDefault: "ordinary",
     brand: "google_contacts",
     sourceRoutes: ["tools_only"],
     credential: {
@@ -315,7 +299,6 @@ export const INTEGRATIONS = {
     kind: "provider",
     status: "planned",
     displayName: "Slack",
-    readClassDefault: "ordinary",
     brand: "slack",
     sourceRoutes: ["tools_only"],
     actions: [],
@@ -324,7 +307,6 @@ export const INTEGRATIONS = {
     kind: "provider",
     status: "planned",
     displayName: "Linear",
-    readClassDefault: "ordinary",
     brand: "linear",
     sourceRoutes: ["tools_only"],
     actions: [],
@@ -333,7 +315,6 @@ export const INTEGRATIONS = {
     kind: "provider",
     status: "live",
     displayName: "GitHub",
-    readClassDefault: "secret",
     brand: "github",
     sourceRoutes: ["ingest"],
     credential: { shape: "github_app" },
@@ -348,7 +329,6 @@ export const INTEGRATIONS = {
     kind: "provider",
     status: "live",
     displayName: "Vercel",
-    readClassDefault: "secret",
     brand: "vercel",
     // Deployments arrive as a GitHub `repository_dispatch` push (#1167) and a pull (#1193).
     sourceRoutes: ["ingest"],
@@ -364,7 +344,6 @@ export const INTEGRATIONS = {
     kind: "provider",
     status: "planned",
     displayName: "Sentry",
-    readClassDefault: "secret",
     brand: "sentry",
     sourceRoutes: ["tools_only"],
     actions: [],
@@ -373,7 +352,6 @@ export const INTEGRATIONS = {
     kind: "provider",
     status: "planned",
     displayName: "Notion",
-    readClassDefault: "ordinary",
     brand: "notion",
     sourceRoutes: ["tools_only"],
     actions: [],
@@ -382,7 +360,6 @@ export const INTEGRATIONS = {
     kind: "provider",
     status: "planned",
     displayName: "Railway",
-    readClassDefault: "secret",
     brand: "railway",
     sourceRoutes: ["tools_only"],
     actions: [],
@@ -391,7 +368,6 @@ export const INTEGRATIONS = {
     kind: "provider",
     status: "planned",
     displayName: "Polylane",
-    readClassDefault: null,
     brand: "polylane",
     sourceRoutes: ["tools_only"],
     actions: [],
@@ -400,7 +376,6 @@ export const INTEGRATIONS = {
     kind: "provider",
     status: "planned",
     displayName: "ClickUp",
-    readClassDefault: "ordinary",
     brand: "clickup",
     sourceRoutes: ["tools_only"],
     actions: [],
@@ -408,7 +383,6 @@ export const INTEGRATIONS = {
   imessage: {
     kind: "channel",
     displayName: "iMessage",
-    readClassDefault: null,
     sourceRoutes: ["tools_only"],
     actions: [],
   },

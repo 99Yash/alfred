@@ -1,9 +1,12 @@
 /**
  * Lists the drift between the code-owned read pins (`connections/mcp/built-in-tool-pins.ts`)
  * and the built-in MCP catalogs (ADR-0096 amendment, 2026-11-13). The Google Workspace catalogs
- * are read live. The GitHub catalog is the user's stored current revision, the one that the gate
- * compares (ADR-0130 decision 1). A read whose descriptor drifted waits for approval again until
- * its pin changes. A read in `BUILT_IN_SECRET_READS` is never pinned.
+ * are read live. The GitHub and Linear catalogs are the user's stored current revision, the one
+ * that the gate compares (ADR-0130 decision 1). `builtInPinnable` decides which tools count, so
+ * the drift tool and the gate share one rule (ADR-0136 decision 5): for Linear, only the tools that
+ * the revision routes to its read endpoint. A read whose descriptor drifted waits for approval
+ * again until its pin changes. Linear keeps its pins as they are when the user has no Linear
+ * connection, or when its read side dropped (ADR-0130 decision 9): an outage is not a removal.
  *
  * Run: pnpm --filter @alfred/assistant mcp:policy-drift [--user <userId>] [--write]
  * `--write` rewrites the pins from the tools that assert `readOnlyHint`. Review the diff before
@@ -11,12 +14,15 @@
  * Exit 1 when a pin drifted, a pin has no live read, or a live read has no pin.
  */
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
-  BUILT_IN_SECRET_READS,
   GITHUB_MCP_ENDPOINT_HREF,
+  LINEAR_MCP_ENDPOINT_HREF,
+  builtInEndpointHref,
+  builtInPinnable,
+  builtInReadOnlyResourceTool,
   builtInReadToolPinsOf,
   descriptorHash,
   readLiveGoogleWorkspaceCatalogs,
@@ -33,6 +39,11 @@ import { and, eq } from "drizzle-orm";
 
 const PINS_FILE = fileURLToPath(
   new URL("../connections/mcp/built-in-tool-pins.ts", import.meta.url),
+);
+
+/** The candidate file. It replaces `PINS_FILE` only after the formatter parses it. */
+const NEXT_PINS_FILE = fileURLToPath(
+  new URL("../connections/mcp/built-in-tool-pins.next.ts", import.meta.url),
 );
 
 const { values } = parseArgs({
@@ -60,7 +71,8 @@ function renderPins(live: ReadonlyMap<BuiltInProvider, Record<string, string>>):
   const blocks = [...live].map(([provider, pins]) => {
     const lines = Object.entries(pins)
       .toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-      .map(([name, hash]) => `    ${name}: ${JSON.stringify(hash)},`);
+      // A string key: an MCP tool name can hold `.` and `-`, which a bare key cannot.
+      .map(([name, hash]) => `    ${JSON.stringify(name)}: ${JSON.stringify(hash)},`);
 
     return `  ${provider}: {\n${lines.join("\n")}\n  },`;
   });
@@ -85,16 +97,53 @@ ${blocks.join("\n")}
 }
 
 /**
- * The read hashes of the user's stored GitHub catalog: the current revision of each connection to
- * the built-in endpoint. A read-only endpoint lists only reads, but the hint still decides. Two
- * connections at different revisions are a fault, because the pins must match one catalog.
+ * One built-in catalog as the drift tool reads it. `none`: the user has no connection to it.
+ * `read_side_dropped`: the current catalog has no read side (ADR-0130 decision 9), so it cannot
+ * show which reads exist. `listed`: the pinnable reads, name to descriptor hash.
  */
-async function readStoredGitHubReads(userId: string): Promise<Record<string, string>> {
+type StoredReads =
+  | { readonly status: "none" }
+  | { readonly status: "read_side_dropped"; readonly fault: string }
+  | { readonly status: "listed"; readonly reads: Record<string, string> };
+
+/** The reads that code may pin, by `builtInPinnable` and the published `readOnlyHint`. */
+function pinnableReads(
+  endpointUrl: string,
+  tools: readonly {
+    name: string;
+    hash: string;
+    readOnlyHint: boolean;
+    servedByReadEndpoint: boolean;
+  }[],
+): Record<string, string> {
+  return Object.fromEntries(
+    tools
+      .filter(
+        (tool) =>
+          tool.readOnlyHint &&
+          builtInPinnable({
+            endpointUrl,
+            remoteName: tool.name,
+            readOnlyResource: builtInReadOnlyResourceTool(endpointUrl, tool.servedByReadEndpoint),
+          }),
+      )
+      .map((tool) => [tool.name, tool.hash]),
+  );
+}
+
+/**
+ * The user's stored catalog of one built-in: the current revision of each connection to its
+ * endpoint. A read-only endpoint lists only reads, but the hint still decides. Two connections at
+ * different revisions are a fault, because the pins must match one catalog.
+ */
+async function readStoredReads(userId: string, endpointUrl: string): Promise<StoredReads> {
   const rows = await db()
     .select({
       revisionHash: mcpCatalogRevisions.revisionHash,
       hashes: mcpCatalogRevisions.descriptorHashes,
       hints: mcpCatalogRevisions.readOnlyHints,
+      readEndpointTools: mcpCatalogRevisions.readEndpointTools,
+      readEndpointFault: mcpConnections.readEndpointFault,
     })
     .from(mcpConnections)
     .innerJoin(
@@ -108,21 +157,35 @@ async function readStoredGitHubReads(userId: string): Promise<Record<string, str
         eq(mcpCatalogRevisions.connectionId, mcpConnections.id),
       ),
     )
-    .where(
-      and(eq(mcpConnections.userId, userId), eq(mcpServers.endpointUrl, GITHUB_MCP_ENDPOINT_HREF)),
-    );
+    .where(and(eq(mcpConnections.userId, userId), eq(mcpServers.endpointUrl, endpointUrl)));
 
   const [row] = rows;
 
-  if (!row) throw new Error("No stored GitHub catalog: connect GitHub first");
+  if (!row) return { status: "none" };
 
   if (rows.some((other) => other.revisionHash !== row.revisionHash)) {
-    throw new Error("The GitHub connections have different catalog revisions: refresh them first");
+    throw new Error(
+      `The connections to ${endpointUrl} have different catalog revisions: refresh them first`,
+    );
   }
 
-  return Object.fromEntries(
-    Object.entries(row.hashes).filter(([name]) => row.hints[name] === true),
-  );
+  // The fault belongs to the current catalog, which every row shares by now.
+  const fault = rows.find((other) => other.readEndpointFault !== null)?.readEndpointFault;
+
+  if (fault !== undefined && fault !== null) return { status: "read_side_dropped", fault };
+
+  return {
+    status: "listed",
+    reads: pinnableReads(
+      endpointUrl,
+      Object.entries(row.hashes).map(([name, hash]) => ({
+        name,
+        hash,
+        readOnlyHint: row.hints[name] === true,
+        servedByReadEndpoint: row.readEndpointTools[name] === true,
+      })),
+    ),
+  };
 }
 
 const userId = await resolveUserId();
@@ -131,27 +194,39 @@ const catalogs: { provider: BuiltInProvider; reads: Record<string, string> }[] =
   await readLiveGoogleWorkspaceCatalogs(userId)
 ).map(({ provider, tools }) => ({
   provider,
-  reads: Object.fromEntries(
-    tools
-      .filter((tool) => tool.annotations?.readOnlyHint === true)
-      .map((tool) => [tool.name, descriptorHash(tool)]),
+  reads: pinnableReads(
+    builtInEndpointHref(provider),
+    tools.map((tool) => ({
+      name: tool.name,
+      hash: descriptorHash(tool),
+      readOnlyHint: tool.annotations?.readOnlyHint === true,
+      servedByReadEndpoint: false,
+    })),
   ),
 }));
 
-catalogs.push({ provider: "github", reads: await readStoredGitHubReads(userId) });
+const github = await readStoredReads(userId, GITHUB_MCP_ENDPOINT_HREF);
+
+if (github.status !== "listed") {
+  throw new Error(
+    github.status === "none"
+      ? "No stored GitHub catalog: connect GitHub first"
+      : `GitHub has a read-side fault: ${github.fault}`,
+  );
+}
+
+catalogs.push({ provider: "github", reads: github.reads });
+
+const linear = await readStoredReads(userId, LINEAR_MCP_ENDPOINT_HREF);
+
+if (linear.status === "listed") catalogs.push({ provider: "linear", reads: linear.reads });
 
 const live = new Map<BuiltInProvider, Record<string, string>>();
 
 const findings: string[] = [];
 
 for (const catalog of catalogs) {
-  const { provider } = catalog;
-  const secret = BUILT_IN_SECRET_READS.get(provider) ?? [];
-
-  const reads = Object.fromEntries(
-    Object.entries(catalog.reads).filter(([name]) => !secret.includes(name)),
-  );
-
+  const { provider, reads } = catalog;
   live.set(provider, reads);
   const pins = builtInReadToolPinsOf(provider) ?? {};
 
@@ -165,6 +240,18 @@ for (const catalog of catalogs) {
   }
 }
 
+// With no Linear catalog to read, the Linear pins stay as they are: `--write` must not drop them.
+// A dropped read side is a finding, because the drift tool cannot check the Linear pins.
+if (linear.status !== "listed") {
+  if (linear.status === "none")
+    console.log("Linear: no stored catalog, so its pins stay as they are.");
+  else findings.push(`unchecked linear: the read side dropped (${linear.fault}), so its pins stay`);
+
+  const keptLinearPins = builtInReadToolPinsOf("linear");
+
+  if (keptLinearPins !== undefined) live.set("linear", { ...keptLinearPins });
+}
+
 console.log(
   `Live read tools: ${[...live.values()].reduce((n, r) => n + Object.keys(r).length, 0)}`,
 );
@@ -172,8 +259,15 @@ console.log(
 console.log(findings.length === 0 ? "No drift." : findings.join("\n"));
 
 if (values.write) {
-  writeFileSync(PINS_FILE, renderPins(live));
-  execFileSync("pnpm", ["exec", "oxfmt", PINS_FILE], { stdio: "inherit" });
+  // The formatter parses the candidate first, so a bad render never replaces the pins file.
+  try {
+    writeFileSync(NEXT_PINS_FILE, renderPins(live));
+    execFileSync("pnpm", ["exec", "oxfmt", NEXT_PINS_FILE], { stdio: "inherit" });
+    renameSync(NEXT_PINS_FILE, PINS_FILE);
+  } finally {
+    rmSync(NEXT_PINS_FILE, { force: true });
+  }
+
   console.log(`Wrote ${PINS_FILE}. Review the diff before you commit.`);
 }
 
