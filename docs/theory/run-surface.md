@@ -1,6 +1,6 @@
 # The run surface: one API for our code and for the model
 
-Status: partly settled by the owner, 2026-12-07. Section 2 holds the owner decisions. Section 9 holds the open items.
+Status: partly settled by the owner, 2026-12-07. Section 2 holds the owner decisions. Section 11 holds the open items.
 
 Read first: [harness.md](./harness.md) (what every run stands on, and Effect layers in §6), [workflows.md](./workflows.md) (one workflow class; a chat turn is not a workflow, §7), [core-agent.md](./core-agent.md) (one runner), [ADR-0124](../decisions/ADR-0124-code-mode-is-the-chat-read-path.md) (Code Mode reads), [ADR-0116](../decisions/ADR-0116-code-mode-writes-are-host-calls-under-adr-0115-attribution.md) (Code Mode writes), and [ADR-0136](../decisions/ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md) (authority for an effect past the turn).
 
@@ -24,6 +24,8 @@ Read first: [harness.md](./harness.md) (what every run stands on, and Effect lay
 3. **A large catalog is searched from inside Code Mode.** The index does not list every tool. The program searches the catalog of a connection, then calls the typed path that it found.
 4. **Code Mode can write, under the existing authority** (this confirms ADR-0116). In a workflow, a write goes ahead when the revision approved it. The activation card asks the owner to approve these tools before the first run (harness.md decision 23). In chat, a write follows the owner's policy and the approval rules that exist.
 5. **An account is named by its address, not by a label.** For example, `integrations.gmail.account("owner@example.com")`. A label is one more thing for the user to maintain.
+6. **Every question about the user's life starts with the name lookup of [memory.md §6.2](./memory.md#62-the-name-lookup-at-the-start-of-a-turn).** A thing in the API answers two questions: what it is (`kind`) and who owns its state (`owner`). The model uses these facts to decide which candidate fits the question (section 6).
+7. **A rerank orders the candidates for the question** (section 7). It is the Voyage rerank of ADR-0021, on top of the stable order of ADR-0101. The lower candidates are not dropped. They go into the subtext of the pack, and the model opens one on demand.
 
 ## 3. The shape
 
@@ -46,7 +48,7 @@ await integrations.linear.listIssues({ state: "open" });
 await integrations.gmail.account("owner@example.com").search({ q: "invoice" });
 ```
 
-The names of the `alfred` nouns in this example are a draft (section 9).
+The names of the `alfred` nouns in this example are a draft (section 11).
 
 **A run definition uses the same objects:**
 
@@ -75,13 +77,65 @@ export const morningBriefing = workflow({
 - **More than one account:** the path needs `.account(address)`. The type of `account` is the union of the connected addresses, so a wrong address or a missing account is a type error. A workflow revision can name its account, and then the short path uses that account.
 - The address comes from the provider. The user sets nothing.
 
-## 6. Type safety
+## 6. Things, and how a question finds them
+
+The context graph has nine words ([context-graph.md](./context-graph.md)). The API keeps three: **thing**, **link**, and **state** (a field of a thing).
+
+| Word of the context graph | In the API |
+| --- | --- |
+| Referent | A thing with `owner: "none"` |
+| Loop | A query: `alfred.things.list({ open: true })` |
+| Work item | A todo: `alfred.todos` |
+| Identity, name | `keys` on a thing; the name lookup is `alfred.things.match` |
+| Projection | Not in the API. Code makes it |
+
+**A thing answers two questions in its type:**
+
+- **What is it?** `kind`. An integration declares the kinds that it owns in its registry entry, for example `github` declares `pull_request` and `repository`. These kinds are typed. A thing that no source owns gets a kind from an open list with defaults: `person`, `organization`, `group`, `place`, `product`, or `other: <name>` ([memory.md §3.3](./memory.md#33-the-rules) rule 9). The writer always sets the kind. This settles item 5 of "Where Alfred is confused today" in context-graph.md.
+- **Who owns its state?** `owner`. `provider` means that a source owns the state and the thing has a lifecycle, and only a provider fact sets the state. `none` means that the thing has no lifecycle, and what Alfred knows about it is in its Note.
+
+```ts
+type Thing =
+  | { ref: ThingRef; kind: ProviderKind; owner: "provider"; state: StateOf<kind>; keys: Key[] }
+  | { ref: ThingRef; kind: OpenKind; owner: "none"; note?: NoteRef; keys: Key[] };
+```
+
+**A ref that a person can read:** `source:kind:identity`, for example `github:pull_request:99Yash/alfred#1977`, `mail:person:priya@acme.com`, or `user:person:"my son Alfred"`. One thing can have many keys. `get` resolves any key to the one thing and returns all of its keys.
+
+**The calls**, in the order of the name lookup:
+
+```ts
+alfred.things.match("alfred");          // step 1, code: every candidate of every kind, with its keys
+alfred.things.kinds();                  // step 2: one line for each source and kind, with a count and the last sync
+alfred.things.list({ kind: "deployment" }); // a set, across every source
+alfred.things.get(ref);                 // one thing, with its state when a provider owns it
+alfred.links.of(ref, { kind, at });     // relationships, with their history
+```
+
+**Three examples.**
+
+- "What's the update on Alfred?" from the owner. `match` finds the repository `99Yash/alfred` from the owner's login, and Alfred itself from the runtime config. They are one thing, so the model reads its activity.
+- The same question from another user. `match` finds a repository and `user:person:"Alfred"` from the Note about the user's son. Both fit "what's the update on", so Alfred asks which one. "Is Alfred green?" fits only the repository. No rule names a kind or a user.
+- "What's the status of all my deployments?" No name matches. `kinds()` shows the deployment kinds of each connected source. The model lists them, and the reply states the coverage, for example "Netlify is not connected".
+
+## 7. The pack: rerank, foreground, and subtext
+
+1. **Recall (code).** The name match, vector search, and full-text search, joined with RRF and ordered by `rankEvidenceCards` (ADR-0101). The order is stable.
+2. **Rerank.** Voyage `rerank-2.5-lite` (ADR-0021) reads the whole user message and the top candidates: kind, keys, Note title, and recent activity. It finds the candidates that fit the question, not only the name. Voyage is already the embedding provider, so no new destination gets data ([outbound-data.md](./outbound-data.md)). The run record logs the rerank scores, so a trace can explain the order.
+3. **Two tiers.** The foreground holds the top candidates with full facts. The subtext holds one line for each lower candidate: what it is, why it matched, and its ref. The model opens a subtext line with `get(ref)` only when the question needs it.
+4. **The model decides the fit.** The rerank decides only the order and the tier. A weak match goes into the subtext. Code never drops it without a trace (principle 4).
+
+The name lookup, Instruction recall ([harness.md §4.1](./harness.md#41-recall-for-instructions)), and search return this one pack shape.
+
+How a reply in chat uses a subtext item is a rule of the voice, not of retrieval: see the aside in [core-agent.md §5](./core-agent.md#5-the-voice).
+
+## 8. Type safety
 
 - **Built-in tools:** the types come from the tool's Zod schema at compile time. This is true for our code and for the model's index.
 - **MCP tools:** a catalog arrives at run time, so code makes the types at the start of the run from the JSON Schema of each tool. The model sees them as TypeScript in the index. Dispatch parses each input against the same schema. Our compiled code cannot know the catalog of a server that the user connects later. So our code reaches an MCP tool only through a typed path that a revision pins, or through the model.
 - **Search, then a typed call** (decision 3). The program searches the catalog, and the result gives the typed path and its input type.
 
-## 7. What the model owns, and what code owns
+## 9. What the model owns, and what code owns
 
 | Question | Owner |
 | --- | --- |
@@ -91,8 +145,10 @@ export const morningBriefing = workflow({
 | That every call goes through dispatch, with its approval rule | Code |
 | That an input matches its schema | Code (types and the parse at dispatch) |
 | Which account a short path uses | Code (the only account, or the revision's account) |
+| Which candidate fits the question | Model |
+| The order and the tier of the candidates | Code (recall, `rankEvidenceCards`, and the rerank) |
 
-## 8. Theory state and code state
+## 10. Theory state and code state
 
 | Part | Theory | Code | The gap today |
 | --- | --- | --- | --- |
@@ -101,9 +157,11 @@ export const morningBriefing = workflow({
 | Writes in Code Mode | Settled (decision 4; ADR-0116) | Not built | Code Mode reads only. A write is a direct tool call |
 | Accounts by address | Settled (decision 5) | Partly | MCP accounts are `mcp_connections` rows, addressed by `connectionId` |
 | One surface for all run kinds | Settled (decision 1) | Not built | The briefing has its own tool set with no registry and no dispatch (`briefings/agent/tools.ts`). An authored workflow has no Code Mode |
+| Things: `kind`, `owner`, and the four calls | Settled (decision 6) | Not built | `entity_nodes` has no kind column. Object state reads exact ids only |
+| Rerank, foreground, and subtext | Settled (decision 7) | Not built | ADR-0021 names the Voyage rerank, but no code calls it. `rankEvidenceCards` is built (ADR-0101) |
 | Capability = path, through Effect layers | Settled (harness.md §6) | Not built | Effect is used only in the MCP manager and `infra/` |
 
-## 9. Not settled
+## 11. Not settled
 
 - **The names of the `alfred` nouns** and their methods (section 3 is a draft).
 - **How `alfred.gather()` and the selection pass of a background run look as calls.**

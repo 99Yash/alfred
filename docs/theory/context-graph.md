@@ -81,7 +81,7 @@ These facts are verified at the commit above.
 2. **The one link table from a work object to a thing points at the old store.** The schema-only `integration_object_relations` stub referenced `entities`, not `entity_nodes`, and no code wrote it; migration 0171 dropped it. ADR-0122's projection work creates the table with its FK at `integration_objects`.
 3. **No store holds the user's work except `todos`.** A meeting-notes action item, a commitment in chat, and a PR that the user is writing have no shared record.
 4. **The user-model projection keeps every run, and holds only a kind.** Correction of 2026-11-15: the projection has been active since 2026-10-30. It keeps 434 runs (133,175 `entity_profiles` rows), with 0 edges, and only the triage sender kind reads it. ADR-0127 deletes it.
-5. **A node has no kind.** `entity_nodes` has no kind column. The kind was in `entity_profiles`, which ADR-0127 drops. Open: what gives a node its kind (a claim, or a column that the writer sets). No reader needs it yet.
+5. **A node has no kind.** `entity_nodes` has no kind column. The kind was in `entity_profiles`, which ADR-0127 drops. Settled (owner, 2026-12-07): the writer sets the kind, and the ref carries it ([run-surface.md §6](./run-surface.md#6-things-and-how-a-question-finds-them)).
 
 ## Is a graph database necessary?
 
