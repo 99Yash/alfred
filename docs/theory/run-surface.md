@@ -1,6 +1,6 @@
 # The run surface: one API for our code and for the model
 
-Status: partly settled by the owner, 2026-12-07. Section 2 holds the owner decisions. Section 11 holds the open items.
+Status: settled by the owner, 2026-12-07. Section 2 holds the owner decisions. Section 11 has no open item.
 
 Read first: [harness.md](./harness.md) (what every run stands on, and Effect layers in §6), [workflows.md](./workflows.md) (one workflow class; a chat turn is not a workflow, §7), [core-agent.md](./core-agent.md) (one runner), [ADR-0124](../decisions/ADR-0124-code-mode-is-the-chat-read-path.md) (Code Mode reads), [ADR-0116](../decisions/ADR-0116-code-mode-writes-are-host-calls-under-adr-0115-attribution.md) (Code Mode writes), and [ADR-0136](../decisions/ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md) (authority for an effect past the turn).
 
@@ -37,13 +37,15 @@ Read first: [harness.md](./harness.md) (what every run stands on, and Effect lay
 11. **Each noun uses the same read verbs, and each result has the same parts.** `find(q)` is a ranked search that returns the pack of section 7. `get(ref)` reads one item. `list(filter)` is an exact filter, newest first. `since(cursor)` returns what is new. A noun has only the verbs that fit it. Each result has `ref`, `source`, `author`, and `happenedAt`. The author is the owner, a source, a third party, or Alfred.
 12. **A proposal is a method of a write path, not a noun.** Each write path has `.propose(input, { reason, sources })`. The input keeps the type of its path, so the compiler checks it. This replaces the tool `system.propose_followup` of ADR-0132, and the decisions of that ADR stay. The user's proposals are read with `outputs.list({ kind: "proposal" })`.
 13. **In a background run, each write requires `{ reason, sources }`.** The Effect layer of the run gives this type. In chat, the argument is optional, because the user's request is the reason. A write that becomes `proposed` (rule 3) has the reason for its card, and an executed write has the reason in the run record and the effect ledger (ADR-0115).
+14. **The selection is a part of `gather()`, and the harness owns it** (harness.md decision 12). There is no `select` path, so a program cannot skip the selection or change its order. In a background run, each `gather()` call selects: the call before the loop and each call inside it. Code checks each quote against its source. In chat, the model of the turn selects. The selection uses the model of the run: Haiku 5.5 by default, and Sol in the nightly pass. The recall log keeps what each call found and what it selected (harness.md §4.1).
+15. **`gather(focus?)` takes an optional focus.** With no argument, the harness calls it before the loop, and it returns the day block and the pack (decision 8). Inside the loop, the focus is a ref or text, and the call returns only the pack. Code builds the query from a ref with the same query builder as for a trigger event: the text of the item and the things that it names. Each call counts against the budget of the run. `gather` searches all sources under one budget. `find` searches one noun.
 
 ## 3. The shape
 
 The tree has two roots. `alfred` holds what Alfred owns. `integrations` holds the services outside Alfred. A built-in tool and an MCP tool have the same shape.
 
 ```ts
-alfred.gather()                                   // the day block (with the day shape) and the cited pack
+alfred.gather(focus?)                             // no focus: the day block (with the day shape) and the pack; a ref or text: the pack
 
 // What came in, and what code made from it
 alfred.record.find / get / list / since           // { source }: mail, past chats, webhook documents, web pages
@@ -241,5 +243,4 @@ How a reply in chat uses a subtext item is a rule of the voice, not of retrieval
 
 The order of work is in [harness.md §11](./harness.md#11-order-of-work). Step 3 there builds this surface.
 
-- **How the selection pass of a background run looks as a call** (harness.md decision 12).
-- **The input of a second `gather()` call from inside the loop.** The nightly pass calls Gather again for each candidate (harness.md §4), so that call needs a focus.
+No item of this page is open. The selection pass and the focus of `gather()` are settled (decisions 14 and 15).
