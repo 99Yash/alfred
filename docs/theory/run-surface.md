@@ -167,7 +167,8 @@ How a reply in chat uses a subtext item is a rule of the voice, not of retrieval
 
 ## 11. Not settled
 
+The order of work is in [harness.md §11](./harness.md#11-order-of-work). Step 3 there builds this surface.
+
 - **The names of the other `alfred` nouns** and their methods (section 3 is a draft). `gather` and `record` are settled.
 - **How the selection pass of a background run looks as a call** (harness.md decision 12).
 - **The input of a second `gather()` call from inside the loop.** The nightly pass calls Gather again for each candidate (harness.md §4), so that call needs a focus.
-- **The order of work**, and how it joins harness.md §11 step 3 (the harness module).
