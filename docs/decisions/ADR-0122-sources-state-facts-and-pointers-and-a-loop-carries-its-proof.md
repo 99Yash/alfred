@@ -132,6 +132,7 @@ Why:
 - **A fact family is one thing.** It dedups against its head on the native state and the provider time. A repeated read of the same state writes no new fact. The check log (decision 5) records that the read confirmed the state.
 - **A fact is also activity.** ADR-0118 decision 1 says that a change of category is an activity row. That row is the fact that changed the category. One row has two readers. It is not two rows.
 - **A link between two things is part of a fact.** The projection writes it to `integration_object_relations`, which no code writes today. That table then joins two `integration_objects` rows, not the old `entities` table.
+  > Amended 2026-12-07 (owner decision). The link goes to one `links` table, with the links from Note statements. Each row cites its fact and has a valid time ([memory.md §6.2](../theory/memory.md#62-the-name-lookup-at-the-start-of-a-turn)).
 
 The migration writes one fact for each existing version of each `integration_objects` row, with `via: "migrated"`. Then a replay must give the same rows.
 

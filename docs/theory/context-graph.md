@@ -22,7 +22,7 @@ Last verified: 2026-10-21 at `fd13e6427`.
 
 **Loop.** A thing that a pointer from any source holds open and that nothing has closed. A loop is not a separate record. A cheap model judges the verdict against the ask, and each closure cites a fact from the source that owns the thing, or the user's own word (ADR-0122 decision 3c, which supersedes the ADR-0120 definition). A matter from chat with no thing is a matter Note, not a loop ([memory.md](./memory.md), ADR-0122 decision 3d).
 
-**Link.** A relation between two things, for example "this PR belongs to this repository" or "this person owns this task". No table today: ADR-0127 drops the empty `entity_edges`, and a link table comes back when a link has a writer (for example the user's claim "Priya works at X"). ADR-0122 (proposed) puts a link between two `integration_objects` rows in a `integration_object_relations` table, and a fact writes it. The table is not built today (migration 0171 dropped the empty schema-only stub); the projection work creates it when it lands.
+**Link.** A relation between two things, for example "this PR belongs to this repository" or "this person owns this task". Table: `links` (owner, 2026-12-07; not built). It is one projection with two sources: a Note statement ("Priya works at X") and a provider fact ("this PR belongs to this repository"). Each row has a valid time, so a link keeps its history. It replaces the `integration_object_relations` table of ADR-0122. The design is in [memory.md §6.2](./memory.md#62-the-name-lookup-at-the-start-of-a-turn). ADR-0127 drops the empty `entity_edges`.
 
 **Work item.** Something that the user must do or wants to watch. It has a status, and it points to the things that it is about. Today the only work item is a todo. Table: `todos`.
 
@@ -54,7 +54,7 @@ Alfred has one user, but that user works in an organization with other employees
 
 **Person.** A colleague, a customer, or any other human. Node kind `person`. A person can have a **role**, for example "engineering lead".
 
-The links between them already exist as edge types (`ENTITY_EDGE_TYPES`, `packages/contracts/src/user-model.ts:1017`): `works_at`, `in_org`, `member_of`, `reports_to`, and `frequent_collaborator`. Only `works_at` has a writer, the edge fold `packages/assistant/src/knowledge/gmail-edge-fold.ts`, and production has 0 edges (2026-11-15). No production code reads edges. ADR-0127 deletes the fold and the table. A role or a team is a claim from the user or from evidence ([memory.md](./memory.md)) until a link table has a writer.
+The links between them already exist as edge types (`ENTITY_EDGE_TYPES`, `packages/contracts/src/user-model.ts:1017`): `works_at`, `in_org`, `member_of`, `reports_to`, and `frequent_collaborator`. Only `works_at` has a writer, the edge fold `packages/assistant/src/knowledge/gmail-edge-fold.ts`, and production has 0 edges (2026-11-15). No production code reads edges. ADR-0127 deletes the fold and the table. A role or a team is a Note statement, and its link goes into the `links` table ([memory.md §6.2](./memory.md#62-the-name-lookup-at-the-start-of-a-turn)).
 
 **What Alfred does with a colleague's work.** Alfred knows who the colleague is, their team and role, and which things they work on. The briefing can use this as team context. Alfred tracks a colleague's work as a work item only when the user asks for it in a standing instruction. Alfred always tracks the user's own work.
 

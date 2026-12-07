@@ -335,6 +335,19 @@ An **Instruction** is a rule from the user to Alfred, about what to do or not do
 
 **Links between things** (owner, 2026-11-24, resolution.md option C). A link joins two keys, and a reader resolves each key to its row. The key is the `ThingRef` of ADR-0122 decision 3c. A key with no row is an open thing. It needs no minted node, and a row that arrives later matches with no backfill.
 
+**The link index** (owner, 2026-12-07). One `links` table holds each link between two things, with its history. Alfred has no graph database (context-graph.md).
+
+```
+links(from_key, to_key, kind, valid_from, valid_to, source)
+```
+
+- **It is a projection.** Code can delete it and build it again from its sources. It is never evidence (section 3.3 rule 4). A reader that needs the evidence follows `source`.
+- **It has two sources.** A Note statement gives a link as a structured part of the statement: two keys and a kind. The row cites the stable id of the statement (section 3.2). A provider fact gives a link such as "this PR belongs to this repository" (ADR-0122 decision 2). The row cites the fact.
+- **`kind` is an open list with a wildcard** (section 3.3 rule 9): `works_at`, `reports_to`, `member_of`, `family`, or `other: landlord`.
+- **The history stays.** When a statement is superseded or retired, its row gets a `valid_to`. The new statement gets a new row. "Who was my manager in March?" is a query on valid time (rule 5).
+- **A hierarchy is a recursive query** in Postgres, for example the user → `works_at` a company → `member_of` a team → the people in it.
+- **The user's world is not one tree.** One person can be a colleague and a friend, and a family has no order of rank. The links give the structure. The order of importance is closeness to the user, and the people store gives closeness from evidence (ADR-0127).
+
 **A thing with no key from a source** (owner direction, 2026-11-24). "My son Alfred" has no address and no row. The user's words give the first key, scoped to the user. Cold-start research is the first source for the people around the user until a better one exists. Later evidence, for example a mail address, is linked to that key with both evidences. Cold start needs a revamp (owner, 2026-11-24).
 
 ### 6.3 Past chats
@@ -477,6 +490,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 | The default context: the user Note and the ranked list | Settled | Not built | `read_user_context` returns `feature.*` flags as preferences (`knowledge/user-context.ts`). |
 | The name lookup | Settled | Not built | Object state reads exact ids only. `selfIdentityGrounding` gives Alfred's hosts and repository (#1926). |
 | Past chats and their recall | Settled | Built | Recall has no similarity floor (`chat/turn-context.ts`). Evals set it. |
+| The link index | Settled (2026-12-07) | Not built | No `links` table. ADR-0127 drops the empty `entity_edges`. No writer gives a link today. |
 | Remarks, lookouts, and the P.S. | Settled | Not built | Chat cannot read briefings today. |
 | The deletes | Settled | Not built | ADR-0127 is not built. `entity_profiles` had about 296,000 rows on 2026-12-03. |
 | The use log, the review script, the back-test | Settled | Not built | |
@@ -500,7 +514,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 
 1. This page and ADR-0137.
 2. The `instructions` table. Move the standing instructions, and give every reader one door to them. Built on 2026-12-05.
-3. The `notes` table, after the demo table and the `/notes` page go. Seed the first Notes from the rows that the user said or confirmed.
+3. The `notes` table, after the demo table and the `/notes` page go. Seed the first Notes from the rows that the user said or confirmed. The `links` table (section 6.2) comes with it, because its rows cite Note statements.
 4. The readers: the user Note in the cached prompt, the ranked list, the name lookup, and Code Mode search over Notes.
 5. The thread worker on Haiku 5.5, with the cited-write eval as its gate.
 6. The nightly pass on GPT-6.2 Sol, with the boundaries of section 5.2, the back-test, the omission cases, and the A56 fixture as gates.
