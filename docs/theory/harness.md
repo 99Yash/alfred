@@ -105,7 +105,7 @@ Owner decisions, 2026-12-07:
 
 Every run gets three things, in this order:
 
-1. **The day block**, put into the prompt: today's briefing, open items (todos and open asks), the connected integrations and their health, the time, and the time zone. It is small and has a fixed size. Dimension's chat prompt carried the same block and told the model to use it "as if you just know it". The last three briefings are in the day block, each marked as Alfred's output (decision 24). Older briefings come from recall when they apply.
+1. **The day block**, put into the prompt: today's briefing, open items (todos and open asks), the connected integrations and their health, the day shape (how busy the day was, what shipped, and the CI results of each branch), the time, and the time zone. The day shape was the briefing tool `get_day_shape` (run-surface.md decision 10). It is small and has a fixed size. Dimension's chat prompt carried the same block and told the model to use it "as if you just know it". The last three briefings are in the day block, each marked as Alfred's output (decision 24). Older briefings come from recall when they apply.
 2. **The gather pack.** It is made by a gather step that the harness always runs before the loop (section 4). It holds the Instructions that apply to this run, the relevant Notes, the relevant earlier episodes, and the run's own memory (section 3.5), each with its source.
 3. **Search during the run.** The run can read and search, through Code Mode (ADR-0124), every store on the [evidence map](./evidence-map.md): mail, the activity record, object state, Notes, past chats, briefings, todos, and workflow history.
 
@@ -121,6 +121,8 @@ Every run gets three things, in this order:
 | Outbound web | `web_search`, `fetch_url` | Yes | Only if the revision lists it. A built-in revision lists it (decision 22) |
 | Delegation | `spawn_sub_agent` | Yes | Not until the measurement of section 7 |
 | Questions and authoring | `ask_user`, `author_workflow`, `activate_workflow`, `recover_workflow` | Yes | No. A question becomes a proposal in the run's view (ADR-0099, ADR-0132) |
+
+The table uses the tool names of today. [run-surface.md §3](./run-surface.md#3-the-shape) maps each tool to its path in the run surface.
 
 Code Mode reads. A write is one typed call through dispatch, so each write has a tool-call row with its run and step.
 
@@ -394,7 +396,7 @@ Each new primitive is checked against these workflows:
 
 1. **The eval cases of section 1 are written** (2026-12-02, decision 20). Next: the owner's redacted traces for case 5, checked against all sources of each briefing. The change-gate case needs a week of real poll results, so it is finished when the first watch runs (step 10).
 2. **Typed-failures PR 2 is partly built** (2026-12-05, ADR-0138). On a direct call, a dead refresh token or a missing scope inside a native Google tool reaches the model as a catalog code, and the chat offers the repair on the same turn. Open: the repair target, the repair through Code Mode, and the per-source Contacts permission. A refusal is a value with its catalog code (run-surface.md §4 rule 4).
-3. **The run surface on Effect** (run-surface.md §3 and §4): the two roots, one dispatch, and one Effect layer for each capability. The `system.*` reads and the briefing tools move onto the `alfred` nouns, for example `record`, `instructions`, and `run`. Behavior does not change. Each later reader is a noun on this surface, not one more `system.*` tool. The briefing gets its Code Mode reads in this step (ADR-0122 decision 4). Before this step, the owner settles the names of the other `alfred` nouns (run-surface.md §11).
+3. **The run surface on Effect** (run-surface.md §3 and §4): the two roots, one dispatch, and one Effect layer for each capability. The `system.*` reads and the briefing tools move onto the `alfred` nouns, for example `record`, `instructions`, and `run`. Behavior does not change. Each later reader is a noun on this surface, not one more `system.*` tool. The briefing gets its Code Mode reads in this step (ADR-0122 decision 4). The names of the nouns and their verbs are settled (run-surface.md decisions 10 to 13).
 4. **The stores of the context graph and memory.** Things get `kind` and `owner` (run-surface.md §6). The `notes` table gets stable statement ids. It comes after the demo table and the `/notes` page go, and its first rows come from what the user said or confirmed. The `links` table comes with it (memory.md §6.2). The stores come before the readers, because the name lookup matches the names in Note headers, and each link cites a Note statement.
 5. **The readers**: `alfred.things` (`match`, `kinds`, `list`, `get`), `alfred.notes`, `alfred.links.of`, and the user Note in the cached prompt (memory.md §13 step 4).
 6. **The workflow mechanics, run memory, and the run record.** Built-in runs get revision ids, and the runner puts the destination on the revision (workflows.md §9). The briefing and memory-extraction ticks move onto the generic dispatch. Each built-in revision lists the full set of capabilities that a background run can have (decision 22). Run memory and the run record come with a budget and a dry run.

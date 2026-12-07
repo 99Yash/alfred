@@ -14,6 +14,8 @@ Amends: [ADR-0034](./ADR-0034-human-in-the-loop-approval-taxonomy-action.md) (a 
 - **Four theory pages expect a parked ask, and none is built.** Loop closing (ADR-0121: at most 5 asks each day, in the briefing and the next chat), the memory check job ([memory.md](../theory/memory.md): "a pending question that the next chat or the review surface shows"), the push ([core-agent.md §4](../theory/core-agent.md#4-the-push)), and the journal. One mechanism must serve all of them. A store for each workflow would give four question stores (principle 3).
 - **An approval card cannot say why.** The `action_stagings` row has no reason in the model's words and no link to the mail, thread, or instruction behind it. The card shows the policy cause ("Gmail is set to ask first") and the run's task text. The approval email shows the tool and its input. No page shows a workflow run's transcript. So the user cannot decide from the card.
 
+**Note, 2026-12-07 (owner, [run-surface.md](../theory/run-surface.md) decisions 12 and 13).** The tool `system.propose_followup` becomes the method `.propose(input, { reason, sources })` on each write path, for example `alfred.todos.dismiss.propose(...)`. The input keeps the type of its path, and a tool name in a string goes away. In a background run, each write also takes `{ reason, sources }`, so a write that becomes a proposal has its reason. The decisions below stay.
+
 ## Decisions
 
 1. **A follow-up that needs the user's yes is a proposal.** A workflow never runs a follow-up action alone. Examples: close these todos, mark this loop done, supersede this claim. In a live chat, the model still asks an open question with `system.ask_user`. It calls a tool directly when the user asked for that action.
