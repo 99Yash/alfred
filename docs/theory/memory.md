@@ -399,6 +399,18 @@ Each row in the record and the state carries two times, each with one meaning (s
 - **Where.** In the briefing and in the next chat. Each remark is a stored record, so a reply in chat binds to it. A remark counts as content, so a quiet morning with a remark still gets its briefing.
 - **Conversational follow-up is wanted** (owner, 2026-11-29). A relevant question inside chat can be content. The push stays limited to asks, results, and confirmations ([core-agent.md §4](./core-agent.md#4-the-push)).
 
+**The remark record** (owner, 2026-12-06). A remark is the one record of what Alfred tells the user outside the user's own request. The thread worker or the nightly pass writes it before any surface shows it.
+
+- It holds its kind, its references (the shown-item subset of section 4.1), and a status: pending, shown, delivered, answered, or lapsed.
+- A remark never acts. When it carries a yes or no action, it points to an ADR-0132 proposal in `action_stagings`, and the proposal holds the action. A P.S. ask points to a proposal to confirm a statement. A notice that the nightly pass superseded a statement that the user said (section 4.2) points to a proposal to revert it.
+- **Delivered comes only from the send result of the surface,** never from the compose step. A briefing remark is delivered when the briefing is sent and its mail is accepted. Opens are not tracked. A chat remark is delivered when a completed reply holds it. After a suppressed or failed send, the remark stays pending, and the next pass judges it again. This extends the rule of `surfacedDocumentIds` on the briefing row to each remark.
+- **A delivered remark that gets no answer does not come back,** unless material new evidence arrives. Silence is not confirmation.
+- A reply binds to the remark, and through its references to the exact statement and version that the user saw (section 3.2).
+- The composer writes the words. The record holds only what the remark pointed to and whether it reached the user.
+- Ordinary briefing content (loops, activity, mail) gets no remark. Its typed references stay on the briefing section.
+
+Rejected: references only on the briefing and on chat messages (the daily cap, the wait for the next pass, and the guaranteed notice would each read two surfaces), and remarks in `action_stagings` (a plain remark has no action, and ADR-0132 keeps suggestions apart from policy asks).
+
 **The P.S. to confirm memory.** The briefing can end with a P.S. that asks the user to confirm what Alfred learned.
 
 - At most 1 or 2 items.
@@ -416,7 +428,7 @@ Each row in the record and the state carries two times, each with one meaning (s
 
 **The user's reply.** The thread worker handles it.
 
-- **Yes.** The statement gets the mark "concluded, confirmed by the user", and it cites the new item, the remark, and the reply. The worker ends or rewrites the lookout.
+- **Yes.** The statement gets the mark "concluded, confirmed by the user", and it cites the new item and the reply. The remark is an Alfred output, so it is never a citation (section 3.3, rule 4). The reply binds to it as context. The worker ends or rewrites the lookout.
 - **No.** The Note records that the link is wrong. Alfred does not make that link again.
 - **No, to a remark on a security notice.** This is an alarm, not only a wrong link. In the same turn, chat says plainly that another person may have access, and it helps the user secure the account (owner, 2026-11-14). Neither answer changes the triage label.
 - **"Forget that".** Alfred removes the statement or the matter from what runs read. The exact meaning of forgetting is open (section 12).
