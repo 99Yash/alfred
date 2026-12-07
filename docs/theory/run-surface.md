@@ -26,6 +26,8 @@ Read first: [harness.md](./harness.md) (what every run stands on, and Effect lay
 5. **An account is named by its address, not by a label.** For example, `integrations.gmail.account("owner@example.com")`. A label is one more thing for the user to maintain.
 6. **Every question about the user's life starts with the name lookup of [memory.md §6.2](./memory.md#62-the-name-lookup-at-the-start-of-a-turn).** A thing in the API answers two questions: what it is (`kind`) and who owns its state (`owner`). The model uses these facts to decide which candidate fits the question (section 6).
 7. **A rerank orders the candidates for the question** (section 7). It is the Voyage rerank of ADR-0021, on top of the stable order of ADR-0101. The lower candidates are not dropped. They go into the subtext of the pack, and the model opens one on demand.
+8. **`alfred.gather()` returns the day block and the cited pack** (harness.md §4), as section 3 shows. Before the loop, the run's job is its input, so the call has no argument.
+9. **One `record` noun holds what came in, with a `source` filter.** Mail, past chats, and webhook documents are one noun: `alfred.record.find(q, { source: "gmail" })`. There is no noun for each kind, such as `mail` or `chats`. A new integration needs no new noun. This follows the rule that activity does not depend on its source.
 
 ## 3. The shape
 
@@ -34,6 +36,7 @@ The tree has two roots. `alfred` holds what Alfred owns. `integrations` holds th
 ```ts
 // What Alfred owns
 await alfred.gather();                                   // the day block and the cited pack (harness.md §4)
+await alfred.record.find("invoice", { source: "gmail" }); // mail, past chats, webhook documents
 await alfred.instructions.find("briefing length");
 await alfred.notes.find("Acme billing");                 // then alfred.notes.get(id)
 await alfred.things.resolve("alfred");                   // the name lookup (memory.md §6.2)
@@ -48,7 +51,7 @@ await integrations.linear.listIssues({ state: "open" });
 await integrations.gmail.account("owner@example.com").search({ q: "invoice" });
 ```
 
-The names of the `alfred` nouns in this example are a draft (section 11).
+`gather` and `record` are settled (decisions 8 and 9). The names of the other `alfred` nouns are a draft (section 11).
 
 **A run definition uses the same objects:**
 
@@ -159,10 +162,13 @@ How a reply in chat uses a subtext item is a rule of the voice, not of retrieval
 | One surface for all run kinds | Settled (decision 1) | Not built | The briefing has its own tool set with no registry and no dispatch (`briefings/agent/tools.ts`). An authored workflow has no Code Mode |
 | Things: `kind`, `owner`, and the four calls | Settled (decision 6) | Not built | `entity_nodes` has no kind column. Object state reads exact ids only |
 | Rerank, foreground, and subtext | Settled (decision 7) | Not built | ADR-0021 names the Voyage rerank, but no code calls it. `rankEvidenceCards` is built (ADR-0101) |
+| One `record` noun for what came in | Settled (decision 9) | Not built | Three tools: `system.search_context`, `system.corpus_search`, and `system.read_chat_history` (`tool-runtime/`) |
 | Capability = path, through Effect layers | Settled (harness.md §6) | Not built | Effect is used only in the MCP manager and `infra/` |
 
 ## 11. Not settled
 
-- **The names of the `alfred` nouns** and their methods (section 3 is a draft).
-- **How `alfred.gather()` and the selection pass of a background run look as calls.**
-- **The order of work**, and how it joins harness.md §11 step 3 (the harness module).
+The order of work is in [harness.md §11](./harness.md#11-order-of-work). Step 3 there builds this surface.
+
+- **The names of the other `alfred` nouns** and their methods (section 3 is a draft). `gather` and `record` are settled.
+- **How the selection pass of a background run looks as a call** (harness.md decision 12).
+- **The input of a second `gather()` call from inside the loop.** The nightly pass calls Gather again for each candidate (harness.md §4), so that call needs a focus.

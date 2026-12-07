@@ -97,6 +97,7 @@ Owner decisions, 2026-12-07:
 
 25. **Recall finds the Instructions for a run, and no run gets every Instruction.** The count of Instructions is small, but one Instruction can be long, so their tokens can be many. Decision 3 stays. Recall leans to high recall, because a missed Instruction is worst error 4 and an extra candidate costs only tokens in the selection. Section 4.1 has the design.
 26. **Each Instruction has two texts: the user's words and Alfred's reading.** The reading is one sentence that the model writes at save, in the shape "what it is; when it applies". The index searches both texts, and a run sees both. The user's words win when the two disagree, and then the model reads the source thread. No separate title. Section 4.1 and [memory.md §5.3](./memory.md#53-instructions) have the detail ([research](../research/2026-12-07-memory-entry-shape-and-retrieval.md)).
+27. **The order of work follows the dependencies, not the fastest path.** A step comes after each step whose data or shape it reads. One list in section 11 holds the order for the harness, the run surface, workflows, and memory.
 
 ## 3. The harness
 
@@ -389,16 +390,24 @@ Each new primitive is checked against these workflows:
 
 ## 11. Order of work
 
-1. **The eval cases of section 1 are written** (2026-12-02, decision 20). Next: the owner's redacted traces for case 5, checked against all sources of each briefing. The change-gate case needs a week of real poll results, so it is finished when the first watch runs (step 5).
-2. **Typed-failures PR 2 is partly built** (2026-12-05, ADR-0138). On a direct call, a dead refresh token or a missing scope inside a native Google tool reaches the model as a catalog code, and the chat offers the repair on the same turn. Open: the repair target, the repair through Code Mode, and the per-source Contacts permission.
-3. **The harness module (Effect)**: the Context layer (the day block, Gather, search over Notes and the activity record) for every run kind. Built-in runs get revision ids, and the briefing and memory-extraction ticks move onto the generic dispatch (workflows.md section 4). Each built-in revision lists the full set of capabilities that a background run can have (decision 22).
-4. **Run memory and the run record**, with a budget and a dry run.
-5. **The trigger family**: the transition event from the object-state store, typed conditions, the evaluated `filter`, schedule presets, watch a read, and the "only if" gate. Then the per-run chat-like view.
-6. **Proposals** (ADR-0132, #1853) and the ADR-0136 capability lists.
-7. **The test cases**, in the order of section 8. Then the onboarding drafts (decision 9).
-8. **Later:** the voice document from sent mail, the dev write path (bot identity, runner, branch-only push), case objects, and permission composition with layers.
+**The order follows the dependencies, not the fastest path** (decision 27). A step comes after each step whose data or shape it reads. This list joins [run-surface.md](./run-surface.md), [workflows.md §9](./workflows.md#9-order-of-work), and [memory.md §13](./memory.md#13-order-of-work).
 
-The measurements of section 7 run alongside steps 3 to 5.
+1. **The eval cases of section 1 are written** (2026-12-02, decision 20). Next: the owner's redacted traces for case 5, checked against all sources of each briefing. The change-gate case needs a week of real poll results, so it is finished when the first watch runs (step 10).
+2. **Typed-failures PR 2 is partly built** (2026-12-05, ADR-0138). On a direct call, a dead refresh token or a missing scope inside a native Google tool reaches the model as a catalog code, and the chat offers the repair on the same turn. Open: the repair target, the repair through Code Mode, and the per-source Contacts permission. A refusal is a value with its catalog code (run-surface.md §4 rule 4).
+3. **The run surface on Effect** (run-surface.md §3 and §4): the two roots, one dispatch, and one Effect layer for each capability. The `system.*` reads and the briefing tools move onto the `alfred` nouns, for example `record`, `instructions`, and `run`. Behavior does not change. Each later reader is a noun on this surface, not one more `system.*` tool. The briefing gets its Code Mode reads in this step (ADR-0122 decision 4). Before this step, the owner settles the names of the other `alfred` nouns (run-surface.md §11).
+4. **The stores of the context graph and memory.** Things get `kind` and `owner` (run-surface.md §6). The `notes` table gets stable statement ids. It comes after the demo table and the `/notes` page go, and its first rows come from what the user said or confirmed. The `links` table comes with it (memory.md §6.2). The stores come before the readers, because the name lookup matches the names in Note headers, and each link cites a Note statement.
+5. **The readers**: `alfred.things` (`match`, `kinds`, `list`, `get`), `alfred.notes`, `alfred.links.of`, and the user Note in the cached prompt (memory.md §13 step 4).
+6. **The workflow mechanics, run memory, and the run record.** Built-in runs get revision ids, and the runner puts the destination on the revision (workflows.md §9). The briefing and memory-extraction ticks move onto the generic dispatch. Each built-in revision lists the full set of capabilities that a background run can have (decision 22). Run memory and the run record come with a budget and a dry run.
+7. **Gather** (section 4), built one time with all of its sources. Its recall reads the name lookup, Notes, Instructions, the record, and run memory, so it comes after steps 4 to 6. It has the author tier, the citation check, the rerank, and the foreground and subtext of the pack (run-surface.md §7). The reply-drafting gather moves onto it. Before this step, the owner settles two items of run-surface.md §11: the call shape of the selection pass, and the focus input of a call from inside the loop.
+8. **The memory writers** (memory.md §13 steps 5 and 6): the thread worker, then the nightly pass. The nightly pass is a workflow on this harness, and it calls Gather for each candidate.
+9. **Typed MCP paths, catalog search, and accounts by address** (run-surface.md decisions 2, 3, and 5). They need only step 3. They come before step 10, because "watch a read" and a Code Mode write call an integration path.
+10. **The trigger family**: the transition event from the object-state store, typed conditions, the evaluated `filter`, schedule presets, watch a read, and the "only if" gate. Then the per-run chat-like view.
+11. **Proposals** (ADR-0132, #1853) and the ADR-0136 capability lists. **Then writes in Code Mode** (run-surface.md decision 4). A background write returns `proposed`, so proposals come first.
+12. **The test cases**, in the order of section 8. Then the onboarding drafts (decision 9).
+13. **Remarks, lookouts, and the P.S.** (memory.md §13 step 7). **Then the deletes** (memory.md §13 step 8). The deletes come last.
+14. **Later:** the voice document from sent mail, the dev write path (bot identity, runner, branch-only push), case objects, and permission composition with layers.
+
+The measurements of section 7 run alongside steps 3 to 7.
 
 ## 12. Not settled
 

@@ -92,7 +92,7 @@ Owner direction, 2026-11-16: the owner reads the theory of the software, not the
 
 ## 9. Order of work
 
-The owner made workflows and the harness the first focus on 2026-12-02. What every run stands on — default context, the gather, run memory, refusals, and the trigger family (schedules, typed conditions, the state-change event) — is in [harness.md](./harness.md). The order follows core-agent.md §8 and harness.md §11:
+The owner made workflows and the harness the first focus on 2026-12-02. What every run stands on — default context, the gather, run memory, refusals, and the trigger family (schedules, typed conditions, the state-change event) — is in [harness.md](./harness.md). The order follows core-agent.md §8 and harness.md §11. The joined order of work, with the run surface and memory, is in [harness.md §11](./harness.md#11-order-of-work) (decision 27, 2026-12-07):
 
 1. **Code Mode (#535)** — the read path; built (ADR-0124, default on).
 2. **The runner** — with the destination on the revision.

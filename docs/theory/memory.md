@@ -527,6 +527,8 @@ Until a UI exists, a script prints the weekly report and the review sample.
 
 ## 13. Order of work
 
+The joined order of work, with the harness and the run surface, is in [harness.md §11](./harness.md#11-order-of-work) (2026-12-07). The steps below keep their order inside it.
+
 **An asked transaction proves the loop first** (owner, 2026-11-30). The first slice of the writers is one matter that the user asked Alfred to watch: a refund or an order. Later evidence joins it. A passed date or silence does not close it. Positive credit or delivery evidence closes it. A retry and a concurrent capture make one matter. A user stop fences a late run. The A56 trail is its security fixture. Item-opened matters, wide link search, and remarks come after this slice works.
 
 1. This page and ADR-0137.
