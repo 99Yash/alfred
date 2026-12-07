@@ -285,6 +285,10 @@ A statement that the user said is the authority for its own time, not forever. "
 An **Instruction** is a rule from the user to Alfred, about what to do or not do.
 
 - The user is the authority. Alfred never infers an Instruction, never rewrites it, and never asks for a confirmation of it.
+- **Two texts** (owner, 2026-12-07; [harness.md](./harness.md) decision 26). The user's words stay as the user wrote them, with a link to the source message. **Alfred's reading** is one sentence that the model writes at save, from the full thread, in the shape "what it is; when it applies". It resolves words such as "that" or "him", which need the thread. It is a separate field (`directive`), marked as Alfred's, so it is not a rewrite.
+  - The chat reply at save states the reading, so the user can correct it in the same turn. A correction makes a new revision. The user's words never change.
+  - The index searches both texts, and a run sees both (harness.md §4.1).
+  - **The user's words win.** When the reading and the words disagree, the model reads the source thread through the evidence link before it acts.
 - It lives in its own table, `instructions` (built 2026-12-05, migration 0190). The revision counter of ADR-0113 moved with it.
 - The move had two releases. Migration 0190 copied the rows and kept the `user_facts` rows, because the server of the last release read them until the new server was healthy. Migration 0191 copied the rows that the last release wrote, deleted the `user_facts` rows, and added a CHECK that refuses the key.
 - It can have effects that code enforces, as the standing instructions have now (ADR-0106, ADR-0121).
@@ -334,6 +338,20 @@ An **Instruction** is a rule from the user to Alfred, about what to do or not do
 | A question | It asks with the candidates, as outcomes. |
 
 **Links between things** (owner, 2026-11-24, resolution.md option C). A link joins two keys, and a reader resolves each key to its row. The key is the `ThingRef` of ADR-0122 decision 3c. A key with no row is an open thing. It needs no minted node, and a row that arrives later matches with no backfill.
+
+**The link index** (owner, 2026-12-07). One `links` table holds each link between two things, with its history. Alfred has no graph database (context-graph.md).
+
+```
+links(from_key, to_key, kind, valid_from, valid_to, source)
+```
+
+- **It is a projection.** Code can delete it and build it again from its sources. It is never evidence (section 3.3 rule 4). A reader that needs the evidence follows `source`.
+- **It has two sources.** A Note statement gives a link as a structured part of the statement: two keys and a kind. The row cites the stable id of the statement (section 3.2). A provider fact gives a link such as "this PR belongs to this repository" (ADR-0122 decision 2). The row cites the fact.
+- **`kind` is an open list with a wildcard** (section 3.3 rule 9): `works_at`, `reports_to`, `member_of`, `family`, or `other: landlord`.
+- **The history stays.** When a statement is superseded or retired, its row gets a `valid_to`. The new statement gets a new row. "Who was my manager in March?" is a query on valid time (rule 5).
+- **Two times, as in section 6.4.** `valid_from` and `valid_to` say when the link was true. The record time is the `created_at` of the `lifecycle_dates` helper (owner, 2026-12-07). A rebuild resets `created_at`, so the received time of the source stays the authority for "what is new".
+- **A hierarchy is a recursive query** in Postgres, for example the user → `works_at` a company → `member_of` a team → the people in it.
+- **The user's world is not one tree.** One person can be a colleague and a friend, and a family has no order of rank. The links give the structure. The order of importance is closeness to the user, and the people store gives closeness from evidence (ADR-0127).
 
 **A thing with no key from a source** (owner direction, 2026-11-24). "My son Alfred" has no address and no row. The user's words give the first key, scoped to the user. Cold-start research is the first source for the people around the user until a better one exists. Later evidence, for example a mail address, is linked to that key with both evidences. Cold start needs a revamp (owner, 2026-11-24).
 
@@ -477,6 +495,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 | The default context: the user Note and the ranked list | Settled | Not built | `read_user_context` returns `feature.*` flags as preferences (`knowledge/user-context.ts`). |
 | The name lookup | Settled | Not built | Object state reads exact ids only. `selfIdentityGrounding` gives Alfred's hosts and repository (#1926). |
 | Past chats and their recall | Settled | Built | Recall has no similarity floor (`chat/turn-context.ts`). Evals set it. |
+| The link index | Settled (2026-12-07) | Not built | No `links` table. ADR-0127 drops the empty `entity_edges`. No writer gives a link today. |
 | Remarks, lookouts, and the P.S. | Settled | Not built | Chat cannot read briefings today. |
 | The deletes | Settled | Not built | ADR-0127 is not built. `entity_profiles` had about 296,000 rows on 2026-12-03. |
 | The use log, the review script, the back-test | Settled | Not built | |
@@ -500,7 +519,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 
 1. This page and ADR-0137.
 2. The `instructions` table. Move the standing instructions, and give every reader one door to them. Built on 2026-12-05.
-3. The `notes` table, after the demo table and the `/notes` page go. Seed the first Notes from the rows that the user said or confirmed.
+3. The `notes` table, after the demo table and the `/notes` page go. Seed the first Notes from the rows that the user said or confirmed. The `links` table (section 6.2) comes with it, because its rows cite Note statements.
 4. The readers: the user Note in the cached prompt, the ranked list, the name lookup, and Code Mode search over Notes.
 5. The thread worker on Haiku 5.5, with the cited-write eval as its gate.
 6. The nightly pass on GPT-6.2 Sol, with the boundaries of section 5.2, the back-test, the omission cases, and the A56 fixture as gates.
