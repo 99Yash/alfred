@@ -69,6 +69,9 @@ Limit: the cap reduces the bandwidth of the channel. It does not close it.
 1. Decision 3 (the `lifetime` field, and the MCP case; amendment 2026-12-06). Built (#1892).
 2. Decision 5, one built-in server at a time: the pins first, then the removal of the default for that server.
    - Built (#1886): the default is gone for every built-in at once, because the change asks for no new card in production. A default reached only a read-only endpoint with no pin. GitHub's default was `secret`, so its unpinned reads already asked. Linear has no connection in production. `BUILT_IN_EGRESS_READS` holds Linear `extract_images` and `get_attachment`, and the drift tool never pins them.
+   - A Linear pin binds the read route. `builtInPinnable` is the one rule for the gate and the drift tool. It refuses a name in `BUILT_IN_SECRET_READS` or `BUILT_IN_EGRESS_READS`, and for Linear a tool that the revision does not route to `/mcp/readonly`.
+   - The drift tool keeps the Linear pins when the read side dropped. It reports the fault and does not mark the pins gone, because an outage is not a removal (ADR-0130 amendment (h), decision 2).
+   - The trade-off of the first connect: the default goes before the Linear pins land. When the owner first connects Linear, each Linear read under `gated` shows a card until a deploy carries the pins from that catalog. This change accepts these cards. The other order would need a stored Linear catalog, and production has no Linear connection.
    - Not built: the Linear pins (the drift tool writes them from the first stored Linear catalog), the pins of the other built-in servers, and the egress field on the owner's review.
 3. Decision 4 (the counter on the run).
 4. Decision 1 (pending skill revisions and the accept step on the skills page).

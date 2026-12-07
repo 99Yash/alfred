@@ -17,7 +17,7 @@ import type {
   ToolReadClass,
   ToolRiskTier,
 } from "@alfred/contracts";
-import { builtInProviderForEndpoint } from "./built-ins";
+import { builtInHasReadEndpoint, builtInProviderForEndpoint } from "./built-ins";
 import { BUILT_IN_READ_TOOL_PINS, type BuiltInReadToolPins } from "./built-in-tool-pins";
 import type { BuiltInProvider } from "./built-ins";
 
@@ -100,12 +100,34 @@ export function builtInReadToolPinsOf(
   return pins[provider];
 }
 
-/** The entry for one exact descriptor of a built-in, or `undefined` for any doubt. */
+/**
+ * Whether code may pin one tool of a built-in, under any descriptor (ADR-0136 decision 5). The
+ * gate and the drift tool both ask this, so a new restriction reaches both. A name in
+ * `BUILT_IN_SECRET_READS` or `BUILT_IN_EGRESS_READS` is never pinned. A built-in with a read
+ * endpoint pins only a tool that its revision routes to that endpoint (Linear, ADR-0130 decision
+ * 9): a read that has no card and no owner review always lands on the read-only resource.
+ */
+export function builtInPinnable(tool: Omit<BuiltInToolRef, "descriptorHash">): boolean {
+  const provider = builtInProviderForEndpoint(tool.endpointUrl);
+
+  if (provider === undefined) return false;
+
+  if (BUILT_IN_SECRET_READS.get(provider)?.includes(tool.remoteName)) return false;
+
+  if (BUILT_IN_EGRESS_READS.get(provider)?.includes(tool.remoteName)) return false;
+
+  return !builtInHasReadEndpoint(tool.endpointUrl) || tool.readOnlyResource;
+}
+
+/**
+ * The entry for one exact descriptor of a built-in, or `undefined` for any doubt. A tool that
+ * code may not pin has no entry, even when a stale pin names it.
+ */
 export function builtInToolPolicy(tool: BuiltInToolRef): BuiltInToolPolicy | undefined {
   const { remoteName, descriptorHash } = tool;
   const provider = builtInProviderForEndpoint(tool.endpointUrl);
 
-  if (provider === undefined) return undefined;
+  if (provider === undefined || !builtInPinnable(tool)) return undefined;
   const pins = builtInReadToolPinsOf(provider);
 
   // `Object.hasOwn`: a remote name like `__proto__` must not read the prototype.
@@ -147,11 +169,11 @@ export function codeOwnsReadClass(tool: BuiltInToolRef): boolean {
 
 /**
  * The read class of one exact descriptor of a built-in (ADR-0130 decision 1), or `undefined`
- * when no code classifies it. A name in `BUILT_IN_SECRET_READS` is `secret`. A name in
- * `BUILT_IN_EGRESS_READS` has no class. A pinned descriptor is `ordinary`, because a pin is
- * code's review of that exact descriptor. Any other descriptor has no class and asks under
- * `gated`: a new or drifted tool of a read-only endpoint waits for its pin (ADR-0136 decision 5).
- * A user-added server has no class. The class matters only for a confirmed read.
+ * when no code classifies it. A name in `BUILT_IN_SECRET_READS` is `secret`. A pinned descriptor
+ * is `ordinary`, because a pin is code's review of that exact descriptor (`builtInToolPolicy`).
+ * Any other descriptor has no class and asks under `gated`: an egress read, a tool off the read
+ * route, and a new or drifted tool that waits for its pin (ADR-0136 decision 5). A user-added
+ * server has no class. The class matters only for a confirmed read.
  */
 export function builtInReadClass(tool: BuiltInToolRef): ToolReadClass | undefined {
   const provider = builtInProviderForEndpoint(tool.endpointUrl);
@@ -159,8 +181,6 @@ export function builtInReadClass(tool: BuiltInToolRef): ToolReadClass | undefine
   if (provider === undefined) return undefined;
 
   if (BUILT_IN_SECRET_READS.get(provider)?.includes(tool.remoteName)) return "secret";
-
-  if (BUILT_IN_EGRESS_READS.get(provider)?.includes(tool.remoteName)) return undefined;
 
   return builtInToolPolicy(tool) === undefined ? undefined : "ordinary";
 }

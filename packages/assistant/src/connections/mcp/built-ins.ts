@@ -308,6 +308,14 @@ export function builtInReadOnlyResourceTool(
   );
 }
 
+/**
+ * True for a built-in whose reads come from a separate read endpoint, so the revision records the
+ * route of each tool (Linear, ADR-0130 decision 9). False for a user-added server.
+ */
+export function builtInHasReadEndpoint(endpointUrl: string): boolean {
+  return lookupBuiltInHref(endpointUrl)?.readEndpointHref !== undefined;
+}
+
 /** True for a built-in that borrows the Google credential's token (ADR-0126). */
 export function builtInBorrowsGoogleCredential(endpointUrl: string): boolean {
   return lookupBuiltInHref(endpointUrl)?.auth === "google_credential";

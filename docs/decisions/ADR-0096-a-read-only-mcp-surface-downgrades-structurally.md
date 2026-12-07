@@ -101,7 +101,7 @@ Only `high` gates, so `low` is already approval-free and costs the user exactly 
 ## Amendment 2026-11-19 — a `low` read is not approval-free by itself ([ADR-0130](./ADR-0130-chat-reads-ask-only-for-secrets-with-one-size-rule-and-discovery-in-the-sandbox.md) decision 1)
 
 - The section "Why `low` and not `no_risk`" said that `low` was approval-free. That was false under `gated`. The text now carries a correction.
-- Under `gated`, a structural or pinned read runs with no card only when its class is `ordinary`. A pin marks one exact descriptor `ordinary`. A read with no pin gets its integration's default class. GitHub's default is `secret`, so a drifted GitHub pin asks.
+- Under `gated`, a structural or pinned read runs with no card only when its class is `ordinary`. A pin marks one exact descriptor `ordinary`. A read with no pin gets its integration's default class. GitHub's default is `secret`, so a drifted GitHub pin asks. (Superseded by the amendment of 2026-12-01: no integration has a default, and a read with no pin has no class.)
 - GitHub reads now have pins in `built-in-tool-pins.ts`. `run_secret_scanning` has no pin and is in `BUILT_IN_SECRET_READS`, so it always asks under `gated`.
 
 ## Amendment 2026-12-01 — an unpinned built-in read has no class ([ADR-0136](./ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md) decision 5, #1886)
@@ -109,3 +109,5 @@ Only `high` gates, so `low` is already approval-free and costs the user exactly 
 A built-in read gets its class from a code pin, not from the integration default. An unpinned descriptor has no class and asks under `gated`. The build adds pins for the read tools of each built-in server that has none, and does not pin a tool that fetches a URL from its arguments (Linear `extract_images`, `get_attachment`).
 
 Built (#1886): `builtInReadClass` returns no class for an unpinned descriptor, and the registry has no `readClassDefault`. A drifted GitHub pin now asks as an unclassified read, not as a `secret` read. `BUILT_IN_EGRESS_READS` lists the URL-fetch reads, which have no class even with a pin. The Linear pins wait for a stored Linear catalog.
+
+`builtInPinnable` is the one rule for which tools code may pin. The gate and the drift tool both call it. A Linear pin binds only a tool that its revision routes to `/mcp/readonly`. Thus, if the read side drops and `/mcp` gives the same descriptor, the pin grants nothing, and the read asks (ADR-0130 decision 9). The scope: the change applies only where code owns the class. A read that code does not confirm, for example a Linear tool on `/mcp`, still takes its class from an exact owner review (ADR-0130 amendment (a)).

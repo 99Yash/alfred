@@ -59,6 +59,7 @@ export {
   BUILT_IN_EGRESS_READS,
   BUILT_IN_SECRET_READS,
   builtInOutputKind,
+  builtInPinnable,
   builtInReadClass,
   builtInReadToolPinsOf,
   builtInToolPolicy,

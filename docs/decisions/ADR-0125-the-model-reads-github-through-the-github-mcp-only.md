@@ -51,4 +51,4 @@ Amends ADR-0052, ADR-0068, ADR-0071, and ADR-0074. Builds on ADR-0093 (amendment
 
 ## Amendment 2026-11-19 — Gated asks only for a GitHub secret read ([ADR-0130](./ADR-0130-chat-reads-ask-only-for-secrets-with-one-size-rule-and-discovery-in-the-sandbox.md) decision 1)
 
-Decision 2 said that with Gated, a GitHub read shows a card. Now, with Gated, a pinned GitHub read is `ordinary` and runs with no card. GitHub's default class is `secret`, so an unpinned or drifted read and `run_secret_scanning` still show a card.
+Decision 2 said that with Gated, a GitHub read shows a card. Now, with Gated, a pinned GitHub read is `ordinary` and runs with no card. GitHub's default class is `secret`, so an unpinned or drifted read and `run_secret_scanning` still show a card. (ADR-0136 decision 5 removed the default. An unpinned or drifted read now has no class, so it still shows a card.)

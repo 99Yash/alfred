@@ -40,7 +40,7 @@ Live runs on 2026-11-19 used Haiku 5.5 with Code Mode on. Prod and dev each had 
   - Under `gated`, a `secret` read and a read with no class still ask.
   - Under `autonomy`, the rule does not change.
   - Full Autonomy removes all cards for one thread. This does not change. (Amended by [ADR-0136](./ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md) decision 3: a `lasting` effect and a call on an unconfirmed MCP descriptor keep their cards.)
-- **Code owns the class.** Each integration declares a default:
+- **Code owns the class.** Each integration declares a default: (Superseded by [ADR-0136](./ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md) decision 5. No integration has a default. A built-in read takes its class from a code pin, and a read with no pin has no class. The curated reads and the owner's review do not change.)
   - An integration that stores credentials as a product feature has the default `secret`. Examples are GitHub, Railway, and Vercel. A code pin marks each of its reads `ordinary`. When a pin drifts, the read asks. That failure is safe.
   - An integration that does not store credentials as a product feature has the default `ordinary`. Examples are Gmail, Calendar, Drive, and Linear. A code override marks a read on it `secret` if necessary.
   - Each curated read has a field for the class. The compiler requires the field.
@@ -294,7 +294,7 @@ This amendment replaces the rules **Storage** and **Place** of amendment (d). Th
   - Probe `/mcp/readonly` with a grant that has only `read`.
   - If the probe passes, Linear reads use that endpoint and get structural read authority. Writes stay on the main endpoint.
   - The model sees one Linear connection. The host sends each call to the correct endpoint by its effect (owner: yes).
-  - Linear has the default class `ordinary` (decision 1).
+  - Linear has the default class `ordinary` (decision 1). (Superseded by ADR-0136 decision 5: Linear has no default. A Linear read gets `ordinary` from a code pin that binds the read route.)
   - The probe also runs one Linear read in a script, end to end. A second gate can stop a read that has read authority. For example, a read with no output kind fails with `undeclared_output`. The probe must show that no gate refuses the read.
 - **Rejected options.**
   - A code pin for each Linear read. Linear changed four read tools in 26 days, so each change would show a card until the next deploy.
@@ -412,7 +412,7 @@ Owner decision, from the review of #1897. Decision 2 saved `system.remember` at 
 
 ## Amendment 2026-12-01 ([ADR-0136](./ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md)): egress reads, and the Full Autonomy exception
 
-- **Decision 1.** A built-in read takes its class from a pin, not from the integration default. An unpinned read asks (#1886).
+- **Decision 1.** A built-in read takes its class from a pin, not from the integration default. An unpinned read asks (#1886). This reverses the rejection of Linear pins in decision 9. A Linear pin binds only a tool that the revision routes to `/mcp/readonly`, so the route rule of amendment (h) holds for a pin too.
 - **Decision 2.** `system.activate_workflow` keeps its card also under Full Autonomy. It moves to the `confirm` arm (#1892).
 - **Decision 3.** The premise "writes are the other path out" is corrected. A read that sends its arguments to a third party is an egress read. The owner's review form for an added server records egress, and an egress read asks under `gated`. `system.fetch_url` gets a cap per run and no repeat (#1885).
 - **Amendment (a).** Its residual risk now names the second direction: the model's arguments go to the server.
