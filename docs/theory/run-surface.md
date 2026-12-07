@@ -28,30 +28,100 @@ Read first: [harness.md](./harness.md) (what every run stands on, and Effect lay
 7. **A rerank orders the candidates for the question** (section 7). It is the Voyage rerank of ADR-0021, on top of the stable order of ADR-0101. The lower candidates are not dropped. They go into the subtext of the pack, and the model opens one on demand.
 8. **`alfred.gather()` returns the day block and the cited pack** (harness.md §4), as section 3 shows. Before the loop, the run's job is its input, so the call has no argument.
 9. **One `record` noun holds what came in, with a `source` filter.** Mail, past chats, and webhook documents are one noun: `alfred.record.find(q, { source: "gmail" })`. There is no noun for each kind, such as `mail` or `chats`. A new integration needs no new noun. This follows the rule that activity does not depend on its source.
+10. **The `alfred` nouns follow the layers and the capabilities, not the tables or the tools** (section 3). There is one noun for each layer of memory.md and for each kind of work. Paths split where capabilities split:
+    - All reads of Alfred's own outputs are one noun, `outputs`, with a `kind` filter. Each result has the author Alfred, so it is never the only citation (memory.md §3.3 rule 4).
+    - A write that only some runs may use has its own path: `artifacts`, `remarks.write`, and `notes.write`.
+    - The controls of this run are one noun, `run`: its memory, scratch, time, questions, sub-agents, and stored results.
+    - The name lookup is `things.match`, not `resolve`. Code finds the candidates, and the model decides which one fits (memory.md §6.2).
+    - The web is an integration, `integrations.web`. The people store is a `list` on `things`. The day shape goes into the day block (harness.md §3.1).
+11. **Each noun uses the same read verbs, and each result has the same parts.** `find(q)` is a ranked search that returns the pack of section 7. `get(ref)` reads one item. `list(filter)` is an exact filter, newest first. `since(cursor)` returns what is new. A noun has only the verbs that fit it. Each result has `ref`, `source`, `author`, and `happenedAt`. The author is the owner, a source, a third party, or Alfred.
+12. **A proposal is a method of a write path, not a noun.** Each write path has `.propose(input, { reason, sources })`. The input keeps the type of its path, so the compiler checks it. This replaces the tool `system.propose_followup` of ADR-0132, and the decisions of that ADR stay. The user's proposals are read with `outputs.list({ kind: "proposal" })`.
+13. **In a background run, each write requires `{ reason, sources }`.** The Effect layer of the run gives this type. In chat, the argument is optional, because the user's request is the reason. A write that becomes `proposed` (rule 3) has the reason for its card, and an executed write has the reason in the run record and the effect ledger (ADR-0115).
 
 ## 3. The shape
 
 The tree has two roots. `alfred` holds what Alfred owns. `integrations` holds the services outside Alfred. A built-in tool and an MCP tool have the same shape.
 
 ```ts
-// What Alfred owns
-await alfred.gather();                                   // the day block and the cited pack (harness.md §4)
-await alfred.record.find("invoice", { source: "gmail" }); // mail, past chats, webhook documents
-await alfred.instructions.find("briefing length");
-await alfred.notes.find("Acme billing");                 // then alfred.notes.get(id)
-await alfred.things.resolve("alfred");                   // the name lookup (memory.md §6.2)
-await alfred.links.of(person, { kind: "works_at", at: "2026-03-01" });
-await alfred.activity.since(cursor);
-await alfred.runMemory.get("seen");
+alfred.gather()                                   // the day block (with the day shape) and the cited pack
+
+// What came in, and what code made from it
+alfred.record.find / get / list / since           // { source }: mail, past chats, webhook documents, web pages
+alfred.activity.list / since                      // the activity record
+
+// The context graph
+alfred.things.match / kinds / list / get          // the people store: list({ kind: "person", by: "closeness" })
+alfred.links.of                                   // read only: a link is a projection
+
+// Memory
+alfred.notes.find / get / list                    // a matter: list({ kind: "matter" })
+alfred.notes.write                                // memory workflows only
+alfred.instructions.find / list
+alfred.instructions.save / edit / retire          // chat only
+
+// Work, workflows, and Alfred's own output
+alfred.todos.list / suggest / dismiss
+alfred.workflows.list / get
+alfred.workflows.draft / recheck / activate       // chat only
+alfred.outputs.find / get / list                  // { kind }: briefing, remark, label, run, proposal, artifact
+alfred.artifacts.create / append / update
+alfred.remarks.write                              // memory workflows only
+
+// This run
+alfred.run.memory / scratch / now / ask / agents / result   // ask: chat only
 
 // The services outside Alfred
-await integrations.vercel.listDeployments({ project: "alfred" });
-const found = await integrations.linear.search("open issues assigned to me");
-await integrations.linear.listIssues({ state: "open" });
-await integrations.gmail.account("owner@example.com").search({ q: "invoice" });
+integrations.web.search / fetch
+integrations.<service>.<typedPath>                // for example integrations.linear.listIssues
+integrations.gmail.account("owner@example.com").search({ q: "invoice" })
 ```
 
-`gather` and `record` are settled (decisions 8 and 9). The names of the other `alfred` nouns are a draft (section 11).
+Each write path also has `.propose` (decision 12). In a background run, each write takes `{ reason, sources }` (decision 13):
+
+```ts
+await alfred.todos.dismiss.propose(
+  ["todo_12", "todo_14"],
+  { reason: "Both PRs merged yesterday.", sources: [pr1, pr2] },
+); // → { outcome: "proposed", ref }
+
+const doc = await alfred.artifacts.create({ medium: "document", title });
+await alfred.artifacts.append(doc, { section: "## Costs\n..." }); // a document takes only a section
+```
+
+Which run gets which path follows [harness.md §3.1](./harness.md#31-context-read-only-on-by-default).
+
+**From the tools of today to the paths:**
+
+| Tool today | Path | Why the name changes |
+| --- | --- | --- |
+| `system.search_context`, `system.corpus_search`, `system.read_chat_history` | `record.find` | Decision 9 |
+| `system.read_user_context` | None. The user Note is in the cached prompt, and `notes.get` reads more | memory.md §13 step 4 |
+| `system.list_instructions`, `edit_instruction` | `instructions.list`, `instructions.edit` | |
+| `system.remember` | `instructions.save` | It stores only an Instruction. A fact that the user states goes into a Note |
+| `system.forget_instruction` | `instructions.retire` | It retires the row. The meaning of forgetting is open (memory.md §12) |
+| `system.list_todos`, `suggest_todo` | `todos.list`, `todos.suggest` | |
+| `system.resolve_todo` | `todos.dismiss` | It only dismisses |
+| `system.create_artifact`, `update_artifact` | `artifacts.create`, `artifacts.update` | |
+| `system.append_artifact_section`, `append_artifact_page` | `artifacts.append` | The handle carries its medium, so one verb is type-safe |
+| `system.author_workflow` | `workflows.draft` | It saves a draft. Its input is the `workflow({...})` object of our code |
+| `system.recover_workflow` | `workflows.recheck` | It only checks a draft again |
+| `system.activate_workflow` | `workflows.activate` | |
+| `system.read_scratch`, `write_scratch`, `promote` | `run.scratch.read`, `write`, `promote` | |
+| `system.current_time` | `run.now` | |
+| `system.ask_user` | `run.ask` | |
+| `system.spawn_sub_agent`, `await_sub_agent` | `run.agents.spawn`, `run.agents.wait` | |
+| `system.load_result` | `run.result` | |
+| `system.web_search`, `fetch_url` | `integrations.web.search`, `integrations.web.fetch` | The web is outside Alfred |
+| `system.search_tools`, `load_tool`, `code_run` | None. The Code Mode index and the catalog search (decision 3) do this work | |
+| `system.propose_followup` (ADR-0132, not built) | `.propose` on each write path | Decision 12 |
+| Briefing: `list_emails_since`, `read_email` | `record.list({ source: "gmail", since })`, `record.get` | |
+| Briefing: `list_prior_briefings` | `outputs.list({ kind: "briefing" })` | |
+| Briefing: `list_loops` | `things.list({ open: true })` | Section 6 |
+| Briefing: `list_activity` | `activity.list({ since, until })` | |
+| Briefing: `get_day_shape` | None. The day shape is in the day block | |
+| Briefing: `list_calendar_events`, `list_weather`, `list_official_warnings` | `integrations.calendar`, `integrations.weather` | |
+| Briefing: `dump_briefing` | None. The run returns its result, and `deliver: to.briefing` sends it | |
+| Briefing: `list_action_items`, `list_meeting_preps` | Deleted. Both return `[]` today | |
 
 **A run definition uses the same objects:**
 
@@ -59,7 +129,7 @@ await integrations.gmail.account("owner@example.com").search({ q: "invoice" });
 export const morningBriefing = workflow({
   trigger: schedule.daily({ at: "deliveryHour" }),
   brief: briefingBrief,               // prose, or a code spine such as triage
-  can: [alfred.reads, integrations.reads, web],
+  can: [alfred.reads, integrations.reads, integrations.web],
   deliver: to.briefing,               // fixed at save (core-agent.md §3)
   budget: { usd: 0.25, steps: 8 },
 });
@@ -71,7 +141,7 @@ export const morningBriefing = workflow({
 
 1. **A capability is a path in the tree.** When a run does not get a capability, its path does not exist in that run. Our code does not compile with it (Effect layers, harness.md §6). The model does not see it in the index, and dispatch refuses it.
 2. **Every call goes through dispatch.** A read or a write in Code Mode is one tool-call row, with the same approval rules and the same budget as a direct call.
-3. **A write returns its outcome as a value:** `executed`, `proposed`, or `refused`. A background run with no authority for a write gets `proposed`, and the proposal goes to the run's view (ADR-0132).
+3. **A write returns its outcome as a value:** `executed`, `proposed`, or `refused`. A background run with no authority for a write gets `proposed`, and the proposal goes to the run's view (ADR-0132). The proposal carries the `reason` and `sources` of the call (decision 13). A run that wants the user's yes first calls `.propose` (decision 12).
 4. **A refusal is a value, not an exception.** It carries its catalog code and its fix (harness.md §3.4, ADR-0138), for example `{ refused: "needs_reauth", fix: "reconnect" }`. The program can act on it.
 
 ## 5. Accounts
@@ -163,12 +233,13 @@ How a reply in chat uses a subtext item is a rule of the voice, not of retrieval
 | Things: `kind`, `owner`, and the four calls | Settled (decision 6) | Not built | `entity_nodes` has no kind column. Object state reads exact ids only |
 | Rerank, foreground, and subtext | Settled (decision 7) | Not built | ADR-0021 names the Voyage rerank, but no code calls it. `rankEvidenceCards` is built (ADR-0101) |
 | One `record` noun for what came in | Settled (decision 9) | Not built | Three tools: `system.search_context`, `system.corpus_search`, and `system.read_chat_history` (`tool-runtime/`) |
+| The `alfred` nouns and the shared verbs | Settled (decisions 10 and 11) | Not built | About 30 `system.*` tools and 12 briefing tools (section 3 maps them) |
+| `.propose` on each write, and the reason on a background write | Settled (decisions 12 and 13) | Not built | ADR-0132 is not built. A write has no reason today |
 | Capability = path, through Effect layers | Settled (harness.md §6) | Not built | Effect is used only in the MCP manager and `infra/` |
 
 ## 11. Not settled
 
 The order of work is in [harness.md §11](./harness.md#11-order-of-work). Step 3 there builds this surface.
 
-- **The names of the other `alfred` nouns** and their methods (section 3 is a draft). `gather` and `record` are settled.
 - **How the selection pass of a background run looks as a call** (harness.md decision 12).
 - **The input of a second `gather()` call from inside the loop.** The nightly pass calls Gather again for each candidate (harness.md §4), so that call needs a focus.
