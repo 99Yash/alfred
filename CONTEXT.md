@@ -447,7 +447,7 @@ _Avoid_: extraction, dreaming, check job, pre-briefing pass, reconciliation swee
 **Lookout.** The part of a matter that says, in the model's words, what would move the matter forward. The nightly pass matches new mail and activity against the open lookouts. A lookout lives 90 days from the last mention or hit. An item-opened lookout that the user never mentioned lives 30 days. An asked lookout goes first under the cap, and Alfred asks before it ends.
 _Avoid_: cue (ADR-0113 uses it for a hard fact that code reads), watch, trigger, standing query
 
-**Remark.** A short sentence or question in which Alfred connects a new item to a past talk. It quotes both, and it never acts. It is a stored record that the next chat reads. At most 3 each day.
+**Remark.** A short sentence or question in which Alfred connects a new item to a past talk. It quotes both, and it never acts. It is the one stored record of what Alfred told the user, and it counts as delivered only when its surface sent it. A yes or no action lives in its proposal. At most 3 each day.
 _Avoid_: nudge, insight, notification
 
 **P.S.** The end of a briefing that asks the user to confirm at most one or two statements that Alfred concluded, each with its source. Silence is not confirmation.

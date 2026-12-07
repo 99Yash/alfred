@@ -74,3 +74,15 @@ Agent decision under principle 6. The owner accepted it on 2026-12-06. Code has 
 - A shown item (a briefing item or a remark) stores its typed references, for the owner's audit and for reply binding. The composer writes the words. It follows the user's Instructions about wording.
 
 Rejected: one flat union for every use. Evidence, a shown item, and an authority allow different kinds. Detail: [memory.md §4.1](../theory/memory.md#41-what-a-statement-cites).
+
+## Amendment 2026-12-06: a remark is the one record of what Alfred told the user
+
+Owner decision, 2026-12-06. The daily cap of remarks, the wait for the next pass, the notice of a superseded statement, and reply binding each need one record of what Alfred showed. The briefing row records this for mail only (`surfacedDocumentIds`).
+
+- A remark is that record. It holds its kind, its shown-item references, and a status: pending, shown, delivered, answered, or lapsed.
+- A remark never acts. A P.S. ask and a supersede notice point to an ADR-0132 proposal that holds the action (confirm, or revert).
+- Delivered comes only from the send result of the surface. A sent and accepted briefing mail counts; opens are not tracked. A suppressed or failed send leaves the remark pending.
+- A delivered remark with no answer does not come back, unless material new evidence arrives.
+- Ordinary briefing content gets no remark. Its typed references stay on the section.
+
+Rejected: references only on the briefing and on chat messages, and remarks in `action_stagings`. Detail: [memory.md §7](../theory/memory.md#7-speak-remarks-and-the-ps).
