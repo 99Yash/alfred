@@ -349,6 +349,7 @@ links(from_key, to_key, kind, valid_from, valid_to, source)
 - **It has two sources.** A Note statement gives a link as a structured part of the statement: two keys and a kind. The row cites the stable id of the statement (section 3.2). A provider fact gives a link such as "this PR belongs to this repository" (ADR-0122 decision 2). The row cites the fact.
 - **`kind` is an open list with a wildcard** (section 3.3 rule 9): `works_at`, `reports_to`, `member_of`, `family`, or `other: landlord`.
 - **The history stays.** When a statement is superseded or retired, its row gets a `valid_to`. The new statement gets a new row. "Who was my manager in March?" is a query on valid time (rule 5).
+- **Two times, as in section 6.4.** `valid_from` and `valid_to` say when the link was true. The record time is the `created_at` of the `lifecycle_dates` helper (owner, 2026-12-07). A rebuild resets `created_at`, so the received time of the source stays the authority for "what is new".
 - **A hierarchy is a recursive query** in Postgres, for example the user → `works_at` a company → `member_of` a team → the people in it.
 - **The user's world is not one tree.** One person can be a colleague and a friend, and a family has no order of rank. The links give the structure. The order of importance is closeness to the user, and the people store gives closeness from evidence (ADR-0127).
 
