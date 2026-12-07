@@ -1,6 +1,6 @@
 import {
   eventDeliveryAccounts,
-  holdsAnyScope,
+  holdsScopes,
   parseGmailIngestionState,
   type ConnectedAccount,
   type LoadableIntegrationSlug,
@@ -198,7 +198,7 @@ export async function readGmailMailSight(args: {
   const out = new Map<string, GmailMailSight>();
 
   for (const row of rows) {
-    const gmailGrant = spec.shape !== "google_oauth" || holdsAnyScope(row.scopes, spec.anyOfScopes);
+    const gmailGrant = spec.shape !== "google_oauth" || holdsScopes(row.scopes, spec.readScopes);
 
     if (!gmailGrant && row.cursorId === null) continue;
 

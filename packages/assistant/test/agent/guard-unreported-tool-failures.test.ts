@@ -404,7 +404,7 @@ describe("guardUnreportedToolFailures", () => {
             toolName: "vercel.redeploy",
             status: "failed",
             nonExecution: true,
-            connectNudge: { integration: "gmail", action: "connect" },
+            connectNudges: [{ integration: "gmail", action: "connect" }],
             segmentIndex: 0,
           },
         ],
@@ -417,7 +417,7 @@ describe("guardUnreportedToolFailures", () => {
         toolName: "vercel.redeploy",
         status: "failed",
         nonExecution: true,
-        connectNudge: { integration: "gmail", action: "connect" },
+        connectNudges: [{ integration: "gmail", action: "connect" }],
         segmentIndex: 0,
       },
     ]);

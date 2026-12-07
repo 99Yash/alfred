@@ -42,14 +42,18 @@ export interface ChatMessageToolCall {
   sanitized?: boolean | undefined;
   /** The narration segment this call follows. Absent reads as 0. */
   segmentIndex?: number | undefined;
-  /** The call was refused before it ran. A stored refusal always has a `connectNudge`. */
+  /**
+   * The call was refused before it ran. A refusal has a `connectNudges` entry, except a reconnect
+   * refusal from before ADR-0138's amendment: migration 0192 removed its offer.
+   */
   nonExecution?: boolean | undefined;
   /**
-   * Set when a connection-health check bounced the call, or when the call failed with a connect or
-   * reconnect fix, so a reload offers the repair again. A newer build can store a slug this enum
-   * lacks. Only `syncedChatToolCallSchema` checks it.
+   * Set when a connection-health check bounced the call, when the call failed with a connect or
+   * reconnect fix, or when the reads of a script failed so (ADR-0138), so a reload offers the
+   * repairs again. A newer build can store a slug this enum lacks. Only `syncedChatToolCallSchema`
+   * checks it.
    */
-  connectNudge?: ChatConnectNudge | undefined;
+  connectNudges?: ChatConnectNudge[] | undefined;
   /**
    * Set only after a card: why it asked (ADR-0130 amendment (c)). The web derives the settings
    * that remove such a card from current policy. The turn log (`toolCallLogSchema`) and

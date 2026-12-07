@@ -1,4 +1,10 @@
-import { assertNever, holdsAnyScope, type AccountPersona } from "@alfred/contracts";
+import {
+  assertNever,
+  missingScopes,
+  type AccountPersona,
+  type GoogleScope,
+  type ScopeRule,
+} from "@alfred/contracts";
 import { db } from "@alfred/db";
 import { credentialVault } from "@alfred/db/credential-vault";
 import { integrationCredentials, type IntegrationCredential } from "@alfred/db/schemas";
@@ -154,44 +160,57 @@ export async function getFreshAccessToken(credentialId: string): Promise<string>
   );
 }
 
+/** The account of a row that a reconnect must repair (ADR-0138 amendment 2026-12-07). */
+export type GoogleRepairAccount = Pick<CredentialRow, "accountId" | "accountLabel">;
+
 /**
  * Why an owned token read gave no token. Each state has its own repair, so the caller must not
  * fold them into one: `absent` (no such row of this user, or no refresh token) is a connect,
- * `needs_reauth` is a reconnect, and `missing_scope` is a reconnect that grants the scope.
+ * `needs_reauth` is a reconnect of `account`, and `missing_scope` is a reconnect of `account`
+ * that grants `missing`.
  */
 export type OwnedAccessToken =
   | { kind: "token"; accessToken: string }
   | { kind: "absent" }
-  | { kind: "needs_reauth" }
-  | { kind: "missing_scope" };
+  | { kind: "needs_reauth"; account: GoogleRepairAccount }
+  | { kind: "missing_scope"; account: GoogleRepairAccount; missing: GoogleScope[] };
 
 /**
- * The token of one of this user's active Google rows that holds a scope from `anyOfScopes`, read
- * once. Throws `GoogleReauthRequiredError` when Google refuses the refresh, or when another worker
- * marked the row `needs_reauth` after this read.
+ * The token of one of this user's active Google rows that satisfies `rule`, read once. A refresh
+ * that Google refuses, or that finds the row already `needs_reauth` (another worker was refused
+ * first), reads as `needs_reauth`: the same fact, with the same repair.
  * @internal Package-private: the user-bound Google client's token resolver is the only caller.
  */
 export async function getOwnedFreshAccessToken(args: {
   userId: string;
   credentialId: string;
-  anyOfScopes: readonly string[];
+  rule: ScopeRule<GoogleScope>;
 }): Promise<OwnedAccessToken> {
   const current = await loadCredential(args.credentialId, { ownerId: args.userId });
 
   if (current === null) return { kind: "absent" };
+  const account = { accountId: current.accountId, accountLabel: current.accountLabel };
 
   switch (current.status) {
     case "needs_reauth":
-      return { kind: "needs_reauth" };
+      return { kind: "needs_reauth", account };
     case "active":
       break;
     default:
       return assertNever(current.status, "credential status");
   }
 
-  if (!holdsAnyScope(current.scopes, args.anyOfScopes)) return { kind: "missing_scope" };
+  const missing = missingScopes(current.scopes, args.rule);
 
-  return { kind: "token", accessToken: await freshAccessToken(current) };
+  if (missing.length > 0) return { kind: "missing_scope", account, missing };
+
+  try {
+    return { kind: "token", accessToken: await freshAccessToken(current) };
+  } catch (err) {
+    if (err instanceof GoogleReauthRequiredError) return { kind: "needs_reauth", account };
+
+    throw err;
+  }
 }
 
 /**

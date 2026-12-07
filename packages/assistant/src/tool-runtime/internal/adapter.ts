@@ -9,7 +9,7 @@ import type {
   WakeCondition,
 } from "@alfred/contracts";
 
-import type { PublicAppError } from "@alfred/contracts/app-errors";
+import type { CredentialRepair, PublicAppError } from "@alfred/contracts/app-errors";
 import type { ApprovalForecast } from "../approval-rule";
 import type { ToolCallDispatchArgs } from "../index";
 import type { RegisteredTool, ToolEffects } from "./registry";
@@ -126,6 +126,8 @@ export type ToolCallDispatchResult =
        * model-facing envelope stays the same; the connect nudge reads it.
        */
       unavailability?: ToolUnavailabilityCode;
+      /** The row that a `needs_reauth` refusal repairs (ADR-0138 amendment 2026-12-07). */
+      repair?: CredentialRepair;
     }
   | { kind: "feature_disabled"; result: FeatureDisabledToolResult };
 

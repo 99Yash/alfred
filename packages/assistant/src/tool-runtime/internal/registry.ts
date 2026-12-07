@@ -8,12 +8,14 @@ import type { PolicyTarget } from "@alfred/assistant/action-policies";
 import type { ApprovalCause } from "../approval-rule";
 import type {
   ActionSlug,
+  ChatConnectNudge,
   HostCallOutcome,
   HostReadRefusal,
   IanaTimezone,
   IntegrationAvailabilitySnapshot,
   IntegrationSlug,
   JsonValue,
+  LoadableIntegrationSlug,
   PassthroughResult,
   ResultTruncation,
   ReadEvidence,
@@ -26,13 +28,24 @@ import type {
   FullAutonomyKeepReason,
 } from "@alfred/contracts";
 import {
+  accountRepair,
+  type AppErrorCode,
+  type CredentialRepair,
+} from "@alfred/contracts/app-errors";
+import {
   ASK_USER_TOOL,
+  chatConnectNudgesSchema,
+  credentialProviderOf,
+  credentialSatisfies,
+  INTEGRATIONS,
+  missingScopes,
   buildToolName,
   CODE_RUN_TOOL,
   builtInMCPProvidersAdmittedBy,
   INTEGRATION_ACTIONS,
   INTEGRATION_DISPLAY_NAMES,
   integrationFromToolName,
+  isLiveProviderSlug,
   isLoadableIntegrationSlug,
   isSupportedPassthroughSlug,
   isRetiredToolName,
@@ -229,6 +242,10 @@ export type HostReadOutcome =
       refusal: Exclude<HostReadRefusal, "needs_approval" | "rejected">;
       message: string;
       call: HostReadCall | undefined;
+      /** The catalog code of a read that failed. The guest's error carries it. */
+      code?: AppErrorCode | undefined;
+      /** The repairs of a read that failed or was refused for a connection. */
+      connectNudges?: readonly ChatConnectNudge[] | undefined;
     }
   | {
       kind: "refused";
@@ -273,6 +290,12 @@ export interface HostCallEntry {
    * it.
    */
   approvalCause?: ApprovalCause | undefined;
+  /**
+   * Set only on a read that failed for a connection: the repairs that the chat offers. The
+   * `code_run` result carries them, so a script that catches the failure does not hide the offer
+   * (ADR-0138 amendment 2026-12-07, decision 2). The saved record does not keep them.
+   */
+  connectNudges?: readonly ChatConnectNudge[] | undefined;
 }
 
 /** How a host call settled. The ledger adds the index, the path, and the duration. */
@@ -344,6 +367,12 @@ export const toolEffectsSchema = z.object({
   evidence: readEvidenceSchema.optional(),
   /** The web pages of a `system.code_run` script, for the chat sources strip. */
   scriptSources: scriptSourcesSchema.optional(),
+  /**
+   * The repairs of the reads of a `system.code_run` script that failed for a connection, from the
+   * host ledger, so a script that catches the failure does not hide the offer (ADR-0138 amendment
+   * 2026-12-07, decision 2). An offer that no longer parses is dropped, not the effects.
+   */
+  connectNudges: chatConnectNudgesSchema.optional(),
 });
 
 export type ToolEffects = Readonly<z.infer<typeof toolEffectsSchema>>;
@@ -795,7 +824,14 @@ function evaluateSnapshotGates(
     const health = snapshot.integrations.get(tool.integration)?.health;
 
     if (health === "needs_reauth") {
-      return { available: false, code: "needs_reauth", reason: `${name} needs to be reconnected.` };
+      const repair = floorRepair(snapshot, tool.integration);
+
+      return {
+        available: false,
+        code: "needs_reauth",
+        reason: `${name} needs to be reconnected.`,
+        ...(repair ? { repair } : {}),
+      };
     }
 
     if (health !== "active") {
@@ -804,6 +840,34 @@ function evaluateSnapshotGates(
   }
 
   return { available: true };
+}
+
+/**
+ * The row that a `needs_reauth` refusal repairs: the oldest row that fails the connected rule. A
+ * dead sign-in is a reauth. A Google row that lacks a scope names the scopes. A GitHub row with
+ * no installation is a reauth too: a reconnect installs the App (ADR-0138 amendment 2026-12-07).
+ */
+function floorRepair(
+  snapshot: IntegrationAvailabilitySnapshot,
+  integration: LoadableIntegrationSlug,
+): CredentialRepair | undefined {
+  // An MCP-backed slug has no credential row here: its repair is its connection.
+  if (!isLiveProviderSlug(integration)) return undefined;
+  const provider = credentialProviderOf(integration);
+  const spec = INTEGRATIONS[integration].credential;
+  const row = snapshot.providers.get(provider)?.find((each) => !credentialSatisfies(spec, each));
+
+  if (row === undefined) return undefined;
+
+  const missing =
+    row.status === "active" && spec.shape === "google_oauth"
+      ? missingScopes(row.scopes, spec.readScopes)
+      : [];
+
+  return accountRepair(
+    { provider, accountId: row.accountId, accountLabel: row.accountLabel },
+    missing.length > 0 ? { kind: "scopes", scopes: missing } : { kind: "reauth" },
+  );
 }
 
 /** One policy for discovery, preload, workflow readiness, and dispatch. */

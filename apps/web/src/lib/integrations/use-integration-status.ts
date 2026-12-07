@@ -27,7 +27,7 @@ export interface ResolvedIntegration extends IntegrationPage {
 export const INTEGRATION_STATUS_QUERY_KEY = ["integrations", "status"] as const;
 
 /** The server's join of registry, credentials, and connected rule (ADR-0093). Until it succeeds, nothing reads as connected. */
-function useIntegrationStatus() {
+export function useIntegrationStatus() {
   return useQuery<IntegrationStatus>({
     queryKey: INTEGRATION_STATUS_QUERY_KEY,
     queryFn: async () => {

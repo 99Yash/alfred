@@ -35,7 +35,7 @@ import {
   workflowBlockedSchema,
   migrateTriageCategory,
   approvalReasonSchema,
-  chatConnectNudgeSchema,
+  chatConnectNudgesSchema,
   scriptSourcesSchema,
   type IntegrationRule,
   type IntegrationRules,
@@ -373,14 +373,14 @@ export const syncedChatToolCallSchema = z.object({
   sanitized: z.boolean().optional(),
   /** The narration segment this call follows. Defaulted so older rows still parse. */
   segmentIndex: z.number().default(0),
-  /** The call was refused before it ran. Persisted only beside a `connectNudge`. */
+  /** The call was refused before it ran. Persisted only beside a `connectNudges` entry. */
   nonExecution: z.boolean().optional(),
   /**
-   * Set on a connection-health bounce, or on a call that failed with a connect or reconnect fix,
-   * so a reload can offer the repair again. `null` means an unreadable nudge. The `catch` stops
-   * it from dropping the whole message.
+   * Set on a connection-health bounce, on a call that failed with a connect or reconnect fix, or on
+   * a script whose reads failed so (ADR-0138), so a reload can offer the repairs again. An
+   * unreadable offer drops alone. The `catch` stops a bad list from dropping the whole message.
    */
-  connectNudge: chatConnectNudgeSchema.nullable().optional().catch(null),
+  connectNudges: chatConnectNudgesSchema.optional().catch(undefined),
   /**
    * Set only after a card: why it asked (ADR-0130 amendment (c)). `null` means an unreadable
    * reason. The `catch` stops it from dropping the whole message.

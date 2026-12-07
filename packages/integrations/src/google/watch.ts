@@ -5,7 +5,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { parseGoogleCredentialMetadata, type GmailWatchState } from "./credential-metadata";
 import { getFreshAccessToken } from "./credentials";
 import { gmailMailboxFor, type GmailMailbox } from "./mailbox";
-import { holdsAnyScope, INTEGRATIONS, withDefaults } from "@alfred/contracts";
+import { holdsScopes, INTEGRATIONS, withDefaults } from "@alfred/contracts";
 import { gmailMailboxWritesEnabled } from "@alfred/env/server";
 
 /**
@@ -169,7 +169,7 @@ export async function findGmailAccountsNeedingWatch(before: Date): Promise<Gmail
   const out: GmailWatchCandidate[] = [];
 
   for (const row of rows) {
-    if (row.status !== "active" || !holdsAnyScope(row.scopes, gmail.anyOfScopes)) continue;
+    if (row.status !== "active" || !holdsScopes(row.scopes, gmail.readScopes)) continue;
     const watch = readGmailWatchState(row.metadata);
     const parsed = watch ? new Date(watch.expiresAt) : null;
     // An expiry that does not parse is null, and the account stays a candidate for reinstall.

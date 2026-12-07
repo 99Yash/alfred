@@ -23,6 +23,7 @@ import {
 import { syncGoogleWorkspaceConnections } from "@alfred/assistant/connections/mcp";
 import { authMacro } from "../middleware/auth";
 import { readOnboarding, requireOnboarded } from "../middleware/onboarding";
+import { returnToQuery, returnToState } from "./return-to";
 
 /**
  * Google connect. `state` is HMAC-signed `(userId, nonce)`. The CSRF defense is the
@@ -91,11 +92,14 @@ export const googleIntegrationRoutes = new Elysia({
         const state = await handshake.begin({
           userId: user.id,
           ...(workflowRecovery ? { workflowRecovery } : {}),
+          ...returnToState(query.returnTo),
         });
 
+        // A repair offer names its account, so consent cannot repair another one (ADR-0138).
         const url = buildAuthorizeUrl({
           state,
           scopes: scopesForFeatures(features),
+          loginHint: query.loginHint,
         });
 
         set.status = 302;
@@ -108,6 +112,8 @@ export const googleIntegrationRoutes = new Elysia({
           features: t.Optional(t.String({ maxLength: 200 })),
           workflowId: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
           revisionId: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
+          loginHint: t.Optional(t.String({ minLength: 1, maxLength: 320 })),
+          ...returnToQuery,
         }),
       },
     ),
@@ -148,7 +154,7 @@ export const googleIntegrationRoutes = new Elysia({
       }
 
       // `complete` consumes the nonce, so a captured `state` is single-use.
-      const { userId, workflowRecovery } = await handshake.complete(query.state);
+      const { userId, workflowRecovery, returnTo } = await handshake.complete(query.state);
       const tokens = await exchangeCode(query.code);
 
       const { credentialId } = await upsertGoogleCredentialConnection({
@@ -197,6 +203,8 @@ export const googleIntegrationRoutes = new Elysia({
           workflowId: workflowRecovery.workflowId,
           revisionId: workflowRecovery.revisionId,
         });
+      } else if (!stillOnboarding && returnTo !== undefined) {
+        target = returnTo;
       }
 
       set.status = 302;

@@ -1,12 +1,13 @@
 ---
 status: in-progress
-evidence: "PR 1 (the catalog) merged as #941. PR 2 (the classifier) partly built, ADR-0138; the repair target, Code Mode, and the Contacts source permission are open. PRs 3 to 5 not built; FAILURE_PRESENTATION is still in message-bubble.tsx."
+evidence: "PR 1 (the catalog) merged as #941. PR 2 (the classifier) built, ADR-0138; its repair contract was settled and built in the amendment of 2026-12-07. PRs 3 to 5 not built; FAILURE_PRESENTATION is still in message-bubble.tsx."
 ---
 
 # Typed failures v1 — one catalog, one classifier per seam, a structured fix
 
 > **Status.** PR 1 (the catalog) built on branch `feat/typed-failures-catalog`, 2026-09-02.
-> PR 2 (the classifier) partly built 2026-12-05 with a smaller scope ([ADR-0138](../decisions/ADR-0138-the-tool-seam-maps-a-typed-integration-failure-to-a-catalog-code.md)).
+> PR 2 (the classifier) built 2026-12-05 with a smaller scope ([ADR-0138](../decisions/ADR-0138-the-tool-seam-maps-a-typed-integration-failure-to-a-catalog-code.md)).
+> Its repair contract (the target, Code Mode, and Contacts) is in the ADR-0138 amendment of 2026-12-07.
 > PRs 3 to 5 are not started. Deviations from section 7 are listed at the end of section 7.
 > Note: the parse site this plan calls `extractStoredError` is now
 > `publicAppErrorFromStored` in `@alfred/contracts/app-errors` (the one-line forward is deleted).
@@ -25,7 +26,7 @@ structural method in [structural-review.md](../reference/structural-review.md).
 Code: `packages/contracts/src/app-errors/index.ts` (the registry),
 `packages/contracts/src/api-errors.ts` (HTTP codes), `packages/assistant/src/tool-runtime/internal/dispatch/index.ts`
 (`toPublicAppError` at the catch sites), `packages/assistant/src/tool-runtime/internal/result-routing.ts`
-(`connectNudgeFromDispatch`), `packages/assistant/src/chat/chat-failure-kind.ts`
+(`connectNudgesFromDispatch`), `packages/assistant/src/chat/chat-failure-kind.ts`
 (`classifyChatFailure`), `apps/web/src/routes/-chat/message-bubble.tsx` (`FAILURE_PRESENTATION`).
 
 ---
@@ -103,8 +104,8 @@ Counterexample as a sequence:
 1. The health floor sees an `active` Google credential and admits `gmail.search`.
 2. The tool calls `getFreshAccessToken`. The refresh token is dead.
 3. `credentials.ts` flips the row to `needs_reauth` and rethrows `GoogleReauthRequiredError`.
-4. `toPublicAppError` maps it to `tool_execution_failed`. No `connectNudge` derives,
-   because `connectNudgeFromDispatch` reads only the floor's `unavailability` code.
+4. `toPublicAppError` maps it to `tool_execution_failed`. No `connectNudges` entry derives,
+   because `connectNudgesFromDispatch` reads only the floor's `unavailability` code.
 5. The model tells the user "try again". The user retries. Now the floor refuses with
    `needs_reauth` and the nudge appears.
 
@@ -254,7 +255,7 @@ not merge, because an HTTP status is not a property of a tool failure.
 
 ### 3.4 Consumers: derive, do not restate
 
-- `connectNudgeFromDispatch` reads `fix` from a `failed` result as well as from the floor's
+- `connectNudgesFromDispatch` reads `fix` from a `failed` result as well as from the floor's
   `unavailability` code. Two sources, one payload. The sequence in section 2 now
   produces the nudge on the first turn.
 - `FAILURE_PRESENTATION` keeps the first-person copy for `ChatErrorKind`, but its
@@ -325,11 +326,11 @@ new `fix` field in the result. Tier 4 producer test lands here.
 **PR 2 — the classifier.** Add `_tag` to the five untagged classes. Replace
 `toPublicAppError` with `classifyToolFailure`. Add the mid-call reauth test: a fake tool
 throws `GoogleReauthRequiredError` through `dispatchToolCall`; assert the persisted code is
-`reauth_required`, and assert `completedToolCall(...).connectNudge` is `reconnect`. Add
+`reauth_required`, and assert `completedToolCall(...).connectNudges` is `reconnect`. Add
 the tool-body throw hint to `scripts/consolidation-rules.mjs`. Write the ADR.
 
 **PR 3 — the web.** Delete `FAILURE_PRESENTATION.retry`; derive the button from `fix`.
-Let `connectNudgeFromDispatch` read `fix`. Show `why` in the tool card's expanded state
+Let `connectNudgesFromDispatch` read `fix`. Show `why` in the tool card's expanded state
 for the developer view only.
 
 **PR 4 — compaction.** Add `CompactionError extends TaggedError<"Compaction">` with a
@@ -373,9 +374,10 @@ Google MCP servers, so the native Google tools are the three contacts tools and
   contracts for the `upstream_rejected_input` map.
 - The catalog gets `connection_required`, `reauth_required`, and `scope_required`, each with the
   integration of the tool that failed.
-- `connectNudgeFromDispatch` reads `fix` from a `failed` result here, not in PR 3. The stored
+- `connectNudgesFromDispatch` reads `fix` from a `failed` result here, not in PR 3. The stored
   tool call and the synced schema carry `nonExecution`, so a reload keeps the card of a call
-  that ran. This covers a direct call only. A read inside `system.code_run` carries no repair.
+  that ran. This covered a direct call only. The ADR-0138 amendment of 2026-12-07 adds the
+  offer for a read inside `system.code_run`, from the ledger of the run.
 - The Google token read returns each credential state, so `reauth_required` and
   `connection_required` do not collapse into `scope_required`.
 - The floor's `missing_scope` is still never produced. `scope_required` is the execution code

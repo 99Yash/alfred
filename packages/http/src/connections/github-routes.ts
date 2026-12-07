@@ -30,6 +30,7 @@ import {
 } from "@alfred/assistant/connections/mcp";
 import { authMacro } from "../middleware/auth";
 import { readOnboarding, requireOnboarded } from "../middleware/onboarding";
+import { returnToQuery, returnToState, webUrl } from "./return-to";
 
 /**
  * GitHub App connect (ADR-0052). With `request_oauth_on_install`, one install
@@ -148,6 +149,8 @@ export function callbackTarget(input: {
   readonly stillOnboarding: boolean;
   readonly accountLogin: string;
   readonly grantOutcome: GithubAppGrantOutcome | null;
+  /** The web path the connect route was given, such as the chat thread of a repair offer. */
+  readonly returnTo?: string | undefined;
 }): string {
   const env = serverEnv();
   const connectedParam = `github_connected=${encodeURIComponent(input.accountLogin)}`;
@@ -155,6 +158,11 @@ export function callbackTarget(input: {
 
   if (input.stillOnboarding) {
     return `${env.CORS_ORIGIN}/onboarding?step=2&${connectedParam}${grantParam}`;
+  }
+
+  // A failed MCP grant goes to the integrations page, which shows it.
+  if (input.grantOutcome?.outcome === "connected" && input.returnTo !== undefined) {
+    return webUrl(input.returnTo);
   }
 
   if (input.grantOutcome !== null) {
@@ -177,14 +185,21 @@ export const githubIntegrationRoutes = new Elysia({
   .use(requireOnboarded)
   // No `requireOnboarded`: onboarding step 2 links here.
   .guard({ auth: true }, (app) =>
-    app.get("/connect", async ({ user, set }) => {
-      const state = await handshake.begin({ userId: user.id });
+    app.get(
+      "/connect",
+      async ({ user, query, set }) => {
+        const state = await handshake.begin({
+          userId: user.id,
+          ...returnToState(query.returnTo),
+        });
 
-      set.status = 302;
-      set.headers["Location"] = await connectUrl(user.id, state);
+        set.status = 302;
+        set.headers["Location"] = await connectUrl(user.id, state);
 
-      return null;
-    }),
+        return null;
+      },
+      { query: t.Object(returnToQuery) },
+    ),
   )
   .guard({ auth: true, requireOnboarded: true }, (app) =>
     app.delete(
@@ -223,7 +238,7 @@ export const githubIntegrationRoutes = new Elysia({
       }
 
       // Consume the nonce first, so a refusal also spends the state.
-      const { userId } = await handshake.complete(query.state);
+      const { userId, returnTo } = await handshake.complete(query.state);
 
       // The user refused the authorization (`access_denied`). The web app shows the error.
       if (query.error) {
@@ -276,7 +291,9 @@ export const githubIntegrationRoutes = new Elysia({
           // the user's own account: install it. That screen comes back with both.
           if (!found) {
             set.status = 302;
-            set.headers["Location"] = buildInstallUrl(await handshake.begin({ userId }));
+            set.headers["Location"] = buildInstallUrl(
+              await handshake.begin({ userId, ...(returnTo === undefined ? {} : { returnTo }) }),
+            );
 
             return null;
           }
@@ -327,6 +344,7 @@ export const githubIntegrationRoutes = new Elysia({
         stillOnboarding: userRow?.onboardedAt === null,
         accountLogin,
         grantOutcome,
+        returnTo,
       });
 
       // For tests; the browser follows the redirect.

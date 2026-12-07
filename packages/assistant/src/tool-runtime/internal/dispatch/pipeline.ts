@@ -82,6 +82,7 @@ import {
   publicAppError,
   publicAppErrorFromStored,
   type AppErrorCode,
+  type CredentialRepair,
 } from "@alfred/contracts/app-errors";
 import { logger, safeErrorDiagnostic } from "@alfred/logging";
 import { mcpResultHasBinaryContent } from "../tools/mcp-binary-content";
@@ -100,7 +101,11 @@ import {
   passthroughTruncationTelemetry,
 } from "../tools/passthrough";
 import { toolExecuteContext } from "../../context";
-import { executedResultOutcome } from "../result-routing";
+import {
+  connectNudgesFromFix,
+  connectNudgesFromFloor,
+  executedResultOutcome,
+} from "../result-routing";
 import {
   approvalCauseFact,
   approvalCauseNow,
@@ -298,6 +303,7 @@ function unavailableToolResult(args: {
   integration: IntegrationSlug;
   code: ToolUnavailabilityCode;
   reason: string;
+  repair: CredentialRepair | undefined;
 }): DispatchResult {
   if (args.code === "feature_disabled") {
     return {
@@ -321,6 +327,7 @@ function unavailableToolResult(args: {
     },
     // Only the availability floor sets this. Policy refusals must not cause a connect nudge.
     unavailability: args.code,
+    ...(args.repair ? { repair: args.repair } : {}),
   };
 }
 
@@ -579,6 +586,7 @@ const resolveRegistryStage: DispatchStage<
       integration,
       code: availability.code,
       reason: availability.reason,
+      repair: availability.repair,
     });
   }
 
@@ -898,12 +906,16 @@ function hostReadOutcome(
         call,
         ...(result.approvalCause === null ? {} : { approvalCause: result.approvalCause }),
       };
+    // The catalog code and the repairs go to the guest and the ledger, so a script that catches
+    // the failure does not hide the offer (ADR-0138 amendment 2026-12-07, decision 2).
     case "failed":
       return {
         kind: "refused",
         refusal: failedHostRefusalOf(result.error.code),
         message: result.error.message,
         call,
+        code: result.error.code,
+        connectNudges: connectNudgesFromFix(result.error.fix),
       };
     // A replayed rejection keeps the reason of its card, so the `code_run` result names it.
     case "rejected":
@@ -914,11 +926,25 @@ function hostReadOutcome(
         call,
         ...(result.approvalCause ? { approvalCause: result.approvalCause } : {}),
       };
+    case "not_allowed":
+      return {
+        kind: "refused",
+        refusal: result.kind,
+        message: result.result.message,
+        call,
+        connectNudges:
+          result.unavailability === undefined
+            ? []
+            : connectNudgesFromFloor(
+                result.unavailability,
+                result.result.integration,
+                result.repair,
+              ),
+      };
     case "blocked":
     case "fenced":
     case "invalid_input":
     case "unknown_tool":
-    case "not_allowed":
     case "feature_disabled":
       return { kind: "refused", refusal: result.kind, message: result.result.message, call };
     // The read is in `activeTools`, so this is a dispatch fault, not a model fault.

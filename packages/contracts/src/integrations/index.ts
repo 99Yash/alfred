@@ -50,9 +50,11 @@ export {
   CREDENTIAL_STATUSES,
   type CredentialStatus,
   type CredentialProofRow,
-  holdsAnyScope,
+  holdsScopes,
+  missingScopes,
+  type ScopeRule,
   credentialSatisfies,
   selectGithubAccountRow,
 } from "./connected";
 
-export { type GoogleAuthority, googleAuthorityScopes } from "./google-authority";
+export { type GoogleAuthority, googleAuthorityRule } from "./google-authority";

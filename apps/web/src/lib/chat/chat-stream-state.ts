@@ -1,7 +1,9 @@
 import {
   applyChatDelta,
   assertNever,
+  connectNudgeKey,
   createChatDeltaLog,
+  mergeConnectNudges,
   type ChatConnectNudge,
   type ChatDeltaLog,
 } from "@alfred/contracts";
@@ -67,7 +69,7 @@ export interface StreamingMessage {
   /** Wait from `turnStartedTs` to the first reply token or approval request. Then frozen. */
   reasoningMs: number | null;
   tools: StreamingToolCall[];
-  /** Repair offers from connection-health bounces, one per integration. The bounced call is retracted. */
+  /** Repair offers from connection-health bounces, one for each target. The bounced call is retracted. */
   connectNudges: ChatConnectNudge[];
   /** Kept apart from `tools` so a child's steps do not join the boss's trail. */
   subAgents: SubAgentTrail[];
@@ -106,7 +108,7 @@ interface StreamRef {
   reasoningMs: number | null;
   replyStarted: boolean;
   tools: Map<string, StreamingToolCall>;
-  /** Keyed by integration slug. */
+  /** Keyed by `connectNudgeKey`. */
   connectNudges: Map<string, ChatConnectNudge>;
   /** Keyed by the parent's `spawn_sub_agent` toolCallId. */
   subAgents: Map<string, SubAgentTrailRef>;
@@ -476,12 +478,9 @@ export function applyChatFrame(
 
       if (!subAgentEventAddressesStream(current, p)) return false;
       // The repair belongs to the turn, so keep it even when the child has no trail.
-      let nudged = false;
-
-      if (p.connectNudge) {
-        current.connectNudges.set(p.connectNudge.integration, p.connectNudge);
-        nudged = true;
-      }
+      const nudges = p.connectNudges ?? [];
+      mergeConnectNudges(current.connectNudges, nudges);
+      const nudged = nudges.length > 0;
 
       const { parentToolCallId, subId, childRunId } = p.subAgent;
       const existing = current.subAgents.get(parentToolCallId);
@@ -517,10 +516,8 @@ export function applyChatFrame(
     // A step with no text still closes the step before it.
     if (!p.nonExecution && p.segmentIndex > r.currentSegment) r.currentSegment = p.segmentIndex;
 
-    if (p.connectNudge) {
-      // Never cleared mid-turn. Last write wins, as in `splitPersistedToolCalls` on reload.
-      r.connectNudges.set(p.connectNudge.integration, p.connectNudge);
-    }
+    // Never cleared mid-turn. Last write wins, as in `splitPersistedToolCalls` on reload.
+    mergeConnectNudges(r.connectNudges, p.connectNudges ?? []);
 
     // A retraction still re-projects, with no timing mark.
     if (p.nonExecution) return true;
@@ -818,9 +815,7 @@ export function streamSnapshotsEqual(a: StreamingMessage | null, b: StreamingMes
   const nudgesEqual = a.connectNudges.every((left, i) => {
     const right = b.connectNudges[i];
 
-    return (
-      right !== undefined && left.integration === right.integration && left.action === right.action
-    );
+    return right !== undefined && nudgesRenderSame(left, right);
   });
 
   if (!nudgesEqual) return false;
@@ -849,6 +844,30 @@ export function streamSnapshotsEqual(a: StreamingMessage | null, b: StreamingMes
   if (!narrationEqual) return false;
 
   return toolListsEqual(a.tools, b.tools);
+}
+
+/**
+ * A later offer for one target replaces the earlier one, and it can change the slug, the need,
+ * or the address on the line. So compare each field that the line reads.
+ */
+function nudgesRenderSame(a: ChatConnectNudge, b: ChatConnectNudge): boolean {
+  if (connectNudgeKey(a) !== connectNudgeKey(b) || a.integration !== b.integration) return false;
+
+  if (a.action === "connect" || b.action === "connect") return a.action === b.action;
+  const left = a.repair;
+  const right = b.repair;
+
+  const sameAddress =
+    left.target.kind === "account" && right.target.kind === "account"
+      ? left.target.address === right.target.address
+      : left.target.kind === right.target.kind;
+
+  const sameNeed =
+    left.need.kind === "scopes" && right.need.kind === "scopes"
+      ? left.need.scopes.join(" ") === right.need.scopes.join(" ")
+      : left.need.kind === right.need.kind;
+
+  return sameAddress && sameNeed;
 }
 
 /** Skips `startedTs` (write-once) and `endedTs` (changes with `status`). */

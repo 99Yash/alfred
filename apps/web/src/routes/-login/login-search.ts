@@ -1,18 +1,13 @@
-import { z } from "zod";
+import { sameOriginPathSchema } from "@alfred/contracts/oauth-return";
 
 export interface LoginSearch {
   redirect?: string | undefined;
 }
 
-/**
- * Same-origin paths only: must start with `/`, and `//host` is rejected. `/login` is rejected
- * too, so a login URL can never nest inside its own `redirect`.
- */
-const redirectSchema = z
-  .string()
-  .startsWith("/")
-  .refine((value) => !value.startsWith("//"))
-  .refine((value) => !/^\/login\/?$/.test(new URL(value, "https://alfred.invalid").pathname));
+/** Same-origin paths only. `/login` is refused too, so a login URL never nests in its own `redirect`. */
+const redirectSchema = sameOriginPathSchema.refine(
+  (value) => !/^\/login\/?$/.test(new URL(value, "https://alfred.invalid").pathname),
+);
 
 export function sanitizeRedirect(value: unknown): string | undefined {
   const parsed = redirectSchema.safeParse(value);

@@ -10,6 +10,7 @@ import {
   isUnknownEffectEnvelope,
   toJsonValue,
   type ChatConnectNudge,
+  type IntegrationSlug,
   type JsonValue,
   type ResultTruncation,
   type ToolUnavailabilityCode,
@@ -17,7 +18,7 @@ import {
 } from "@alfred/contracts";
 
 import type { CompletedToolCall, ProposedToolCall, ToolCallRun } from "../index";
-import type { Fix, PublicAppError } from "@alfred/contracts/app-errors";
+import type { CredentialRepair, Fix, PublicAppError } from "@alfred/contracts/app-errors";
 import type { CardOutcome, RejectedToolResult, ToolCallDispatchResult } from "./adapter";
 import { NO_TOOL_EFFECTS } from "./registry";
 import { parkResult } from "./result-handles";
@@ -252,7 +253,7 @@ export function completedToolCall<Call extends ProposedToolCall>(
           : "not_reached",
     sanitized: result.kind === "executed" && result.sanitized === true,
     nonExecution: status === "failed" && isNonExecutionFailure(result),
-    connectNudge: connectNudgeFromDispatch(result),
+    connectNudges: connectNudgesFromDispatch(result),
     approvalCause:
       result.kind === "executed" || result.kind === "failed" || result.kind === "rejected"
         ? result.approvalCause
@@ -265,53 +266,77 @@ export function completedToolCall<Call extends ProposedToolCall>(
 }
 
 /**
- * Maps a connection-health refusal, or a failure whose `fix` is a connect or a reconnect, to its
- * repair. Policy refusals get no nudge.
+ * The repairs that the chat offers for one call: a connection-health refusal, a failure whose
+ * `fix` is a connect or a reconnect with its credential, or the failed reads of a script (from its
+ * effects). Policy refusals get none. A reconnect that names no credential gets none: the offer
+ * must repair the credential that failed (ADR-0138 amendment 2026-12-07, decision 1).
  */
-function connectNudgeFromDispatch(
+export function connectNudgesFromDispatch(
   result: TerminalToolCallDispatchResult,
-): ChatConnectNudge | undefined {
-  if (result.kind === "failed") return connectNudgeFromFix(result.error.fix);
-
-  if (result.kind !== "not_allowed" || result.unavailability === undefined) return undefined;
-  const action = connectActionFor(result.unavailability);
-
-  if (action === undefined) return undefined;
-
-  return { integration: result.result.integration, action };
+): ChatConnectNudge[] {
+  switch (result.kind) {
+    case "failed":
+      return connectNudgesFromFix(result.error.fix);
+    case "not_allowed":
+      return result.unavailability === undefined
+        ? []
+        : connectNudgesFromFloor(result.unavailability, result.result.integration, result.repair);
+    case "executed":
+      return [...(result.effects.connectNudges ?? [])];
+    // A policy refusal, an input fault, or a card: none of these is repaired in Settings.
+    case "blocked":
+    case "feature_disabled":
+    case "fenced":
+    case "inactive_tool":
+    case "invalid_input":
+    case "rejected":
+    case "unanswered":
+    case "unknown_tool":
+      return [];
+    default:
+      return assertNever(result, "terminal dispatch result");
+  }
 }
 
-/** A failure the user repairs in Settings gets the nudge on the turn where it happened. */
-function connectNudgeFromFix(fix: Fix): ChatConnectNudge | undefined {
+/** A failure the user repairs in Settings gets the offer on the turn where it happened. */
+export function connectNudgesFromFix(fix: Fix): ChatConnectNudge[] {
   switch (fix.kind) {
     case "connect":
+      return [{ action: "connect", integration: fix.integration }];
     case "reconnect":
-      return { integration: fix.integration, action: fix.kind };
+      return fix.repair
+        ? [{ action: "reconnect", integration: fix.integration, repair: fix.repair }]
+        : [];
     case "retry":
     case "correct_input":
     case "start_new_thread":
     case "change_setting":
     case "none":
-      return undefined;
+      return [];
     default:
       return assertNever(fix, "failure fix");
   }
 }
 
-function connectActionFor(code: ToolUnavailabilityCode): ChatConnectNudge["action"] | undefined {
+/** The floor's refusal: a connect for no row, a reconnect of the row that fails the rule. */
+export function connectNudgesFromFloor(
+  code: ToolUnavailabilityCode,
+  integration: IntegrationSlug,
+  repair: CredentialRepair | undefined,
+): ChatConnectNudge[] {
   switch (code) {
     case "not_connected":
-      return "connect";
+      return [{ action: "connect", integration }];
     case "needs_reauth":
     case "missing_scope":
-      // A credential exists but cannot act. Reconnecting repairs both.
-      return "reconnect";
-    // Connecting does not repair these; the chat shows no nudge.
+      // A credential exists but cannot act. Reconnecting that row repairs both.
+      return repair ? [{ action: "reconnect", integration, repair }] : [];
+    // Connecting does not repair these; the chat shows no offer.
     case "feature_disabled":
     case "not_allowed":
     case "requires_thread":
     case "wrong_caller":
-      return undefined;
+      return [];
     default:
       return assertNever(code, "tool unavailability code");
   }

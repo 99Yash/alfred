@@ -350,8 +350,16 @@ export const mcpTools: readonly RegisteredTool[] = [
         });
       } catch (error) {
         // Only errors that escape the broker reach here; ambiguous outcomes keep their barrier.
+        // The repair names the connection, so the offer reconnects that server (ADR-0138
+        // amendment 2026-12-07).
         if (needsMcpReauthorization(error)) {
-          throw new AppError("mcp_reauth_required", { cause: error });
+          throw new AppError("mcp_reauth_required", {
+            cause: error,
+            repair: {
+              target: { kind: "mcp_connection", connectionId: input.connectionId },
+              need: { kind: "reauth" },
+            },
+          });
         }
 
         // A generic "try again" makes the model resend the same call, so these name the next step.

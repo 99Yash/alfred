@@ -271,10 +271,16 @@ async function callHost(
       outcome.approvalCause
         ? { approvalCause: outcome.approvalCause }
         : {}),
+      ...("connectNudges" in outcome && outcome.connectNudges?.length
+        ? { connectNudges: outcome.connectNudges }
+        : {}),
     });
     // Only a `RunError` reaches the guest with its message and code; any other throw arrives
-    // as "Host function failed." (measured on run@2.1.13).
-    throw new RunError(`${binding.path}: ${outcome.message}`, outcome.refusal);
+    // as "Host function failed." (measured on run@2.1.13). A read that failed carries its catalog
+    // code, so the script can act on `reauth_required` (ADR-0138 amendment 2026-12-07).
+    const code = "code" in outcome && outcome.code ? outcome.code : outcome.refusal;
+
+    throw new RunError(`${binding.path}: ${outcome.message}`, code);
   }
 
   // The record says `executed` only for a value that the bridge delivers. Dispatch refuses a

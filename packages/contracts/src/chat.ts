@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { credentialRepairSchema, repairTargetKey } from "./app-errors/repair";
 import { INTEGRATION_SLUGS } from "./integrations";
 
 /** The chat depth the user picks. `@alfred/ai`'s `route` maps each tier to a model. */
@@ -52,15 +53,48 @@ export const chatErrorKindSchema = z.enum(chatErrorKindValues);
 
 /**
  * The repair the chat offers when a tool call is refused for connection health, or fails with a
- * `connect` or `reconnect` fix (ADR-0138). A closed enum, so a persisted slug the registry dropped
- * fails the parse on replay. `reconnect` covers `needs_reauth` and `missing_scope`.
+ * `connect` or `reconnect` fix (ADR-0138). `integration` is what the user sees. A reconnect
+ * names its credential and its need (ADR-0138 amendment 2026-12-07, decision 1), so the offer
+ * repairs that credential and hides only when that credential is usable again. A connect has no
+ * row to name: its target is the provider of `integration`. A stored reconnect from before the
+ * amendment has no `repair` and fails the parse.
  */
-export const chatConnectNudgeSchema = z.object({
-  integration: z.enum(INTEGRATION_SLUGS),
-  action: z.enum(["connect", "reconnect"]),
-});
+export const chatConnectNudgeSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("connect"), integration: z.enum(INTEGRATION_SLUGS) }),
+  z.object({
+    action: z.literal("reconnect"),
+    integration: z.enum(INTEGRATION_SLUGS),
+    repair: credentialRepairSchema,
+  }),
+]);
 
 export type ChatConnectNudge = z.infer<typeof chatConnectNudgeSchema>;
+
+/**
+ * A stored or streamed list of offers. An offer that does not parse (a slug this build lacks, or a
+ * reconnect from before the amendment with no `repair`) drops alone, not the list.
+ */
+export const chatConnectNudgesSchema = z
+  .array(chatConnectNudgeSchema.nullable().catch(null))
+  .transform((nudges) => nudges.filter((nudge) => nudge !== null));
+
+/** One offer for each target: a connect for each integration, a reconnect for each credential. */
+export function connectNudgeKey(nudge: ChatConnectNudge): string {
+  return nudge.action === "connect"
+    ? `connect:${nudge.integration}`
+    : repairTargetKey(nudge.repair.target);
+}
+
+/**
+ * The offers of one turn, one for each key, in the order of first appearance. A later offer for
+ * the same key replaces the earlier one.
+ */
+export function mergeConnectNudges(
+  into: Map<string, ChatConnectNudge>,
+  nudges: readonly ChatConnectNudge[],
+): void {
+  for (const nudge of nudges) into.set(connectNudgeKey(nudge), nudge);
+}
 
 /** One agent's share of a turn's spend. `subId` is `null` for the boss. */
 export const chatMessageAgentUsageSchema = z.object({

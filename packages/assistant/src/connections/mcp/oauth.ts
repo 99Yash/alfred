@@ -678,6 +678,8 @@ export interface McpOAuthProviderOptions {
   redirectUrl: URL;
   clientMetadataUrl?: string;
   clientMetadata: OAuthClientMetadata;
+  /** The web path the callback returns to. The signed state carries it. */
+  returnTo?: string;
   store?: McpOAuthCredentialStore;
   vault?: CredentialVault;
 }
@@ -742,9 +744,12 @@ export class McpOAuthProvider implements OAuthClientProvider, McpBoundOAuthSessi
   }
 
   async state(): Promise<string> {
+    const { returnTo } = this.#options;
+
     const state = await handshake.begin({
       userId: this.#userId,
       connectionId: this.#connectionId,
+      ...(returnTo === undefined ? {} : { returnTo }),
     });
 
     this.#attemptStateHash = sha256Hex(state);
@@ -1500,6 +1505,7 @@ function validatedHttpUrl(candidate: string): string | undefined {
 
 export type McpOAuthProviderForConnectionInput = Pick<McpConnection, "id" | "userId"> & {
   authorization: McpAuthorizedOAuth;
+  returnTo?: string;
 };
 
 export function mcpOAuthProviderForConnection(
@@ -1511,6 +1517,7 @@ export function mcpOAuthProviderForConnection(
     connectionId: input.id,
     userId: input.userId,
     authorization: input.authorization,
+    ...(input.returnTo === undefined ? {} : { returnTo: input.returnTo }),
     redirectUrl: config.redirectUrl,
     clientMetadata: config.clientMetadata,
     // Omit the key: `exactOptionalPropertyTypes` rejects an explicit `undefined`.

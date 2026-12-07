@@ -207,8 +207,11 @@ export interface CompletedToolCall<Call extends ProposedToolCall = ProposedToolC
   nonExecution: boolean;
   /** Set only when a `code_run` run refused a direct read (ADR-0124). The call only reads. */
   verifiedRead?: true | undefined;
-  /** Set only when the floor refused the call on connection health. */
-  connectNudge?: ChatConnectNudge | undefined;
+  /**
+   * The repairs that the chat offers: a connection-health refusal, a failure with a connect or a
+   * reconnect fix, or the failed reads of a script (ADR-0138). Empty for any other call.
+   */
+  connectNudges: ChatConnectNudge[];
   /** Set only after a card: why it asked, and the settings that remove it (ADR-0130). */
   approvalCause?: ApprovalCause | undefined;
   /**

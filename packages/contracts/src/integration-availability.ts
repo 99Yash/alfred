@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { CredentialRepair } from "./app-errors/repair";
 import type {
   CredentialProofRow,
   CredentialProvider,
@@ -71,4 +72,10 @@ export type ToolUnavailabilityCode = (typeof TOOL_UNAVAILABILITY_CODES)[number];
 
 export type ToolAvailabilityResult =
   | { available: true }
-  | { available: false; code: ToolUnavailabilityCode; reason: string };
+  | {
+      available: false;
+      code: ToolUnavailabilityCode;
+      reason: string;
+      /** The row that a `needs_reauth` refusal must repair (ADR-0138 amendment 2026-12-07). */
+      repair?: CredentialRepair;
+    };

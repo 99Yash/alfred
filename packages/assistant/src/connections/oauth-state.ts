@@ -1,4 +1,5 @@
 import { Errors, type CredentialProvider } from "@alfred/contracts";
+import { sameOriginPathSchema } from "@alfred/contracts/oauth-return";
 import { serverEnv } from "@alfred/env/server";
 import { z } from "zod";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -60,6 +61,8 @@ const signedOAuthStateSchema = z.object({
   connectionId: z.string().optional(),
   /** The workflow draft to revalidate when OAuth returns. */
   workflowRecovery: workflowRecoveryStateSchema.optional(),
+  /** The web path the callback returns to, such as the chat thread of a repair offer. */
+  returnTo: sameOriginPathSchema.optional(),
 });
 
 type SignedOAuthState = z.infer<typeof signedOAuthStateSchema>;
@@ -101,6 +104,7 @@ export type OAuthHandshakeState = Omit<SignedOAuthState, "nonce" | "connectionId
 export interface McpOAuthHandshakeState {
   userId: string;
   connectionId: string;
+  returnTo?: string;
 }
 
 export interface OAuthHandshake<State = OAuthHandshakeState> {
@@ -167,7 +171,10 @@ export function oauthHandshake(
   if (flow === "mcp") {
     return handshake<McpOAuthHandshakeState>({
       namespace: ({ connectionId }) => `mcp:${connectionId}`,
-      accept: ({ userId, connectionId }) => (connectionId ? { userId, connectionId } : null),
+      accept: ({ userId, connectionId, returnTo }) =>
+        connectionId
+          ? { userId, connectionId, ...(returnTo === undefined ? {} : { returnTo }) }
+          : null,
       invalidMessage: "Invalid OAuth state",
       expiredMessage: "Invalid or expired OAuth state",
     });

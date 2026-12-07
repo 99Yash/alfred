@@ -3,7 +3,7 @@ import { ARTIFACT_DOCUMENT_DESIGN_PROMPT } from "@alfred/artifacts-design";
 import {
   artifactFormatSchema,
   approvalReasonSchema,
-  chatConnectNudgeSchema,
+  chatConnectNudgesSchema,
   scriptSourcesSchema,
   chatModelTierSchema,
   ianaTimezoneSchema,
@@ -62,9 +62,10 @@ const toolCallLogSchema = z.object({
   nonExecution: z.boolean().optional(),
   // A direct read that a `code_run` run sent into a script (ADR-0124). Not a failed write.
   verifiedRead: z.literal(true).optional(),
-  // A connection-health rejection (#378), or a failure with a connect or reconnect fix. `.catch`:
-  // a slug this build does not know reads as no nudge instead of failing the whole state parse.
-  connectNudge: chatConnectNudgeSchema.optional().catch(undefined),
+  // A connection-health rejection (#378), a failure with a connect or reconnect fix, or the failed
+  // reads of a script (ADR-0138). An offer this build cannot read drops alone; `.catch` keeps the
+  // whole state parse.
+  connectNudges: chatConnectNudgesSchema.optional().catch(undefined),
   // Why a card asked (ADR-0130 amendment (c)). `.catch`: a bad value reads as none.
   approvalReason: approvalReasonSchema.optional().catch(undefined),
   // The web pages of a `code_run` script (ADR-0124). The preview prunes them, so they ride apart.

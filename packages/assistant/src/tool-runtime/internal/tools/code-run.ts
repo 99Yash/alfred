@@ -6,6 +6,8 @@
 
 import {
   codeRunInput,
+  mergeConnectNudges,
+  type ChatConnectNudge,
   type JsonValue,
   type ReadEvidenceRef,
   type ScriptSource,
@@ -45,6 +47,12 @@ export type CodeRunResult = (
    * not lose them. One entry per tool, at most `MAX_APPROVAL_FACTS`.
    */
   approvals?: ApprovalCauseFact[];
+  /**
+   * The repairs of the reads that failed for a connection: the credential and what it needs
+   * (ADR-0138 amendment 2026-12-07, decision 2). From the host ledger, so a script that catches
+   * the failure does not lose them. One entry per credential. The chat offers each one.
+   */
+  repairs?: ChatConnectNudge[];
   /**
    * The oldest fetch time of the stored results that the script read with `system.load_result`,
    * from the host ledger. The park step gives the value this fetch time, so data from an earlier
@@ -107,15 +115,17 @@ export function codeRunTool(readTools: readonly RegisteredTool[]): RegisteredToo
 
       return codeRunResult(outcome);
     },
-    effects: (output) =>
-      output.sources
+    effects: (output) => ({
+      ...(output.sources
         ? {
             scriptSources: {
               sources: output.sources,
               ...(output.omittedSources ? { omitted: output.omittedSources } : {}),
             },
           }
-        : {},
+        : {}),
+      ...(output.repairs ? { connectNudges: output.repairs } : {}),
+    }),
     // ADR-0124 instrumentation: script success, and failed reads in scripts that returned.
     spanFacts: (output) => ({
       metadata: {
@@ -134,12 +144,14 @@ function codeRunResult(outcome: ReadProgramOutcome): CodeRunResult {
   const omitted = aboveCaps + omittedPagesOf(outcome.ledger);
 
   const approvals = approvalFactsOf(outcome.ledger);
+  const repairs = repairsOf(outcome.ledger);
   const loadedFetchedAt = oldestLoadedFetchOf(outcome.ledger);
 
   const pages = {
     ...(sources.length > 0 ? { sources } : {}),
     ...(omitted > 0 ? { omittedSources: omitted } : {}),
     ...(approvals.length > 0 ? { approvals } : {}),
+    ...(repairs.length > 0 ? { repairs } : {}),
     ...(loadedFetchedAt ? { loadedFetchedAt } : {}),
   };
 
@@ -177,6 +189,17 @@ function approvalFactsOf(ledger: readonly HostCallEntry[]): ApprovalCauseFact[] 
   }
 
   return [...byRule.values()].slice(0, MAX_APPROVAL_FACTS);
+}
+
+/** The repairs of the failed reads, in request order, one for each credential. */
+function repairsOf(ledger: readonly HostCallEntry[]): ChatConnectNudge[] {
+  const byTarget = new Map<string, ChatConnectNudge>();
+
+  for (const entry of ledger.toSorted((a, b) => a.index - b.index)) {
+    mergeConnectNudges(byTarget, entry.connectNudges ?? []);
+  }
+
+  return [...byTarget.values()];
 }
 
 /** The oldest `version` of a stored result that a load delivered: its ISO fetch time. */
