@@ -93,9 +93,10 @@ Owner decisions, 2026-12-05 (second review):
 23. **The owner approves a workflow's high-risk tools when the workflow is made, for that workflow only.** A background run has nobody to approve a card, but it must reach every integration at run time. So the activation card (ADR-0136 decision 2) names each high-risk tool that the workflow uses, and the owner's approval goes on the revision. A tool is high risk when no existing authority confirms it for a background run: an MCP read with no code pin, no read-only resource, and no owner review; a `secret` read; an egress read; or an outward `system` capability. The approval does not move to chat or to another workflow, and a changed descriptor ends it. The detail is in section 3.2 and the ADR-0136 amendment of 2026-12-05.
 24. **The last three briefings go into the day block, as Alfred's own output.** The owner says that the last three briefings are wrong now. So each one carries the author tier Alfred (section 4). A run uses them for continuity, to not repeat an item, and to correct an earlier wrong claim. A briefing is never evidence of a current state (principle 5, memory.md §3.3 rule 4). The eval case "No stale repeat" (section 1) checks this.
 
-Owner decision, 2026-12-07:
+Owner decisions, 2026-12-07:
 
 25. **Recall finds the Instructions for a run, and no run gets every Instruction.** The count of Instructions is small, but one Instruction can be long, so their tokens can be many. Decision 3 stays. Recall leans to high recall, because a missed Instruction is worst error 4 and an extra candidate costs only tokens in the selection. Section 4.1 has the design.
+26. **Each Instruction has two texts: the user's words and Alfred's reading.** The reading is one sentence that the model writes at save, in the shape "what it is; when it applies". The index searches both texts, and a run sees both. The user's words win when the two disagree, and then the model reads the source thread. No separate title. Section 4.1 and [memory.md §5.3](./memory.md#53-instructions) have the detail ([research](../research/2026-12-07-memory-entry-shape-and-retrieval.md)).
 
 ## 3. The harness
 
@@ -240,15 +241,18 @@ Code joins the lists with reciprocal rank fusion (RRF: one score from the rank o
 **The index.**
 
 - **A long Instruction is indexed in parts.** Each part has its own embedding and its own full-text entry. Then a condition in the third paragraph can match when the first paragraph does not.
-- **A general rule is the hardest miss.** "Never use emojis" shares no words and little meaning with "write the morning briefing". Section 12 holds a proposal for it.
+- **The index holds two texts for each Instruction** (decision 26): the user's words and Alfred's reading. The reading is a key next to the words, never in place of them. In LongMemEval, a model-written key added to the body raised recall by 9.4%, and a short key in place of the body lowered it ([research](../research/2026-12-07-memory-entry-shape-and-retrieval.md) §4).
+- **The reading says when the Instruction applies.** "Never use emojis" shares no words with "write the morning briefing". Its reading, "a style rule; it applies to any prose that Alfred writes", gives the vector matcher a target. This also finds a general rule for a workflow that the user makes later.
 
-**The pack.** It holds the full text of each candidate when the candidates fit the budget. When they do not fit, it holds a preview of each one, in the user's words, with its id, and the model reads the full text by id. The selection step of a background run reads the full text of each candidate, because a background run does not need to be fast.
+**The pack.** Each candidate shows Alfred's reading, marked as Alfred's, and the user's words as a quote with the date. The pack holds the full words when the candidates fit the budget. When they do not fit, it holds the reading and a preview of the words, with the id, and the model reads the full text by id. A model that sees only a short text can skip an entry that applies, so the full text is the default. The selection step of a background run reads the full text of each candidate, because a background run does not need to be fast.
 
 **The recall log.** The run record (section 3.6) keeps the ids that recall found and the ids that the model selected. When the user says "I told you not to", the log shows which step missed: recall or selection. The log is also data for the eval case "Applicable instruction" (section 1). That case must hold a general rule that shares no words with the job, because it is the hardest miss.
 
 | Question | Owner |
 | --- | --- |
 | Whether an Instruction applies to this run | Model |
+| The words of Alfred's reading, at save | Model |
+| That the user's words win, and that the model reads the source thread when the reading and the words disagree | Model, with the thread link from code |
 | That recall runs before the loop, with every matcher, up to the budget | Code |
 | That the log records what recall found and what the model selected | Code |
 
@@ -372,7 +376,7 @@ Each new primitive is checked against these workflows:
 | --- | --- | --- | --- |
 | Context layer on by default, the core, the day block | Settled (owner review 2026-12-02; the last three briefings, decision 24) | Not built | Three loops, each with its own context path; an authored workflow gets only its `allowedTools` |
 | Gather: recall and selection | Settled (owner review 2026-12-02) | Partly (reply drafting only) | Four designs, one built |
-| Recall for Instructions (section 4.1) | Settled (decision 25, 2026-12-07) | Not built | The briefing reads every Instruction in words (`briefings/workflow-operations.ts`). The `instructions` table has no embedding and no full-text column. Search today is vector only (`knowledge/chunks.ts`, `knowledge/chat-exchanges.ts`) |
+| Recall for Instructions (section 4.1) | Settled (decision 25, 2026-12-07) | Not built | The briefing reads every Instruction in words (`briefings/workflow-operations.ts`). A run reads only the user's words, so "do that for briefings too" loses its "that" (`instructionText` in `knowledge/instructions-in-words.ts`). The `directive` field already holds a reading, but not in the shape of decision 26. The `instructions` table has no embedding and no full-text column. Search today is vector only (`knowledge/chunks.ts`, `knowledge/chat-exchanges.ts`) |
 | Refusals | Partly (the repair target is open, ADR-0138) | Partly | The floor never produces `missing_scope`; `scope_required` reaches the model on a direct native Google call only |
 | Run memory | Settled | Not built | No run reads its earlier runs |
 | No memory writes from a background run, no instruction writes | Settled (owner review 2026-12-02; amended by ADR-0137, 2026-12-03) | Not built | Only the thread worker and the nightly pass write Notes; neither exists yet |
@@ -404,5 +408,4 @@ The owner review of 2026-12-02 settled the escalation target and its cap, the co
 - **Delivery.** Each run has a chat-like view (decision 7). What reaches the briefing, a push, or email, and the quiet policy, are planned later. This is linked to the push kinds in core-agent.md section 4.
 - **The voice document**: how it is made from sent mail, where it lives, and who can change it.
 - **Case objects**: a multi-day item with a status, a next check, and a hand-off. Deferred until a test case needs it.
-- **An "applies when" line for each Instruction, for the index only** (proposed 2026-12-07, not decided). The model writes it at save, for example "any prose that Alfred writes" for "never use emojis". It lets the vector matcher of section 4.1 find a general rule, also for a workflow that the user makes later. It is never a filter, and no run sees it as the user's words. The Instruction stays in the user's words (memory.md §5.3). Decide it with the first recall-log data.
 - **Permission composition with layers**: deferred while Alfred has one user (decision 2). It includes a workflow that has permission to change standing instructions (decision 14).

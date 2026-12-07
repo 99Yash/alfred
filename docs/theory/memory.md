@@ -285,6 +285,10 @@ A statement that the user said is the authority for its own time, not forever. "
 An **Instruction** is a rule from the user to Alfred, about what to do or not do.
 
 - The user is the authority. Alfred never infers an Instruction, never rewrites it, and never asks for a confirmation of it.
+- **Two texts** (owner, 2026-12-07; [harness.md](./harness.md) decision 26). The user's words stay as the user wrote them, with a link to the source message. **Alfred's reading** is one sentence that the model writes at save, from the full thread, in the shape "what it is; when it applies". It resolves words such as "that" or "him", which need the thread. It is a separate field (`directive`), marked as Alfred's, so it is not a rewrite.
+  - The chat reply at save states the reading, so the user can correct it in the same turn. A correction makes a new revision. The user's words never change.
+  - The index searches both texts, and a run sees both (harness.md §4.1).
+  - **The user's words win.** When the reading and the words disagree, the model reads the source thread through the evidence link before it acts.
 - It lives in its own table, `instructions` (built 2026-12-05, migration 0190). The revision counter of ADR-0113 moved with it.
 - The move had two releases. Migration 0190 copied the rows and kept the `user_facts` rows, because the server of the last release read them until the new server was healthy. Migration 0191 copied the rows that the last release wrote, deleted the `user_facts` rows, and added a CHECK that refuses the key.
 - It can have effects that code enforces, as the standing instructions have now (ADR-0106, ADR-0121).
