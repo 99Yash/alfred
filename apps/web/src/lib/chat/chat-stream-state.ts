@@ -516,7 +516,7 @@ export function applyChatFrame(
     // A step with no text still closes the step before it.
     if (!p.nonExecution && p.segmentIndex > r.currentSegment) r.currentSegment = p.segmentIndex;
 
-    // Never cleared mid-turn. Last write wins, as in `splitPersistedToolCalls` on reload.
+    // Never cleared mid-turn. The first fact for each key stays, as in `splitPersistedToolCalls`.
     mergeConnectNudges(r.connectNudges, p.connectNudges ?? []);
 
     // A retraction still re-projects, with no timing mark.
@@ -847,27 +847,19 @@ export function streamSnapshotsEqual(a: StreamingMessage | null, b: StreamingMes
 }
 
 /**
- * A later offer for one target replaces the earlier one, and it can change the slug, the need,
- * or the address on the line. So compare each field that the line reads.
+ * The merge keeps the first fact for each key, and the key holds the target, the slug, and the
+ * need. Only the address on the line can still differ.
  */
 function nudgesRenderSame(a: ChatConnectNudge, b: ChatConnectNudge): boolean {
-  if (connectNudgeKey(a) !== connectNudgeKey(b) || a.integration !== b.integration) return false;
+  if (connectNudgeKey(a) !== connectNudgeKey(b)) return false;
 
   if (a.action === "connect" || b.action === "connect") return a.action === b.action;
-  const left = a.repair;
-  const right = b.repair;
+  const left = a.repair.target;
+  const right = b.repair.target;
 
-  const sameAddress =
-    left.target.kind === "account" && right.target.kind === "account"
-      ? left.target.address === right.target.address
-      : left.target.kind === right.target.kind;
-
-  const sameNeed =
-    left.need.kind === "scopes" && right.need.kind === "scopes"
-      ? left.need.scopes.join(" ") === right.need.scopes.join(" ")
-      : left.need.kind === right.need.kind;
-
-  return sameAddress && sameNeed;
+  return left.kind === "account" && right.kind === "account"
+    ? left.address === right.address
+    : left.kind === right.kind;
 }
 
 /** Skips `startedTs` (write-once) and `endedTs` (changes with `status`). */

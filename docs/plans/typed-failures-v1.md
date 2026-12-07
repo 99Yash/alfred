@@ -382,8 +382,9 @@ Google MCP servers, so the native Google tools are the three contacts tools and
   `connection_required` do not collapse into `scope_required`.
 - The floor's `missing_scope` is still never produced. `scope_required` is the execution code
   from the Google client.
-- Open (ADR-0138 "Open"): a precise repair target, the repair through Code Mode, and the
-  per-source Contacts permission.
+- Decided and built in the ADR-0138 amendment of 2026-12-07: a repair target by address, the
+  repair through Code Mode (the code on the `RunError`, the offer on the ledger), a grant for
+  each Contacts source, and a server check that confirms a repair.
 - Not built: the `_tag` on the other classes, the 401, 403, and 429 maps, and the tool-body
   throw hint. Add a union member when a native tool produces that failure.
 

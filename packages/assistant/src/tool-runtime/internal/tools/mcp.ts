@@ -37,6 +37,7 @@ import {
   inspectCurrentMcpToolLocal,
   integrationOfMcpConnection,
   McpClientError,
+  mcpReauthRepair,
   mcpScopeAdmits,
   mcpServerIdsAdmittedBy,
   needsMcpReauthorization,
@@ -350,15 +351,12 @@ export const mcpTools: readonly RegisteredTool[] = [
         });
       } catch (error) {
         // Only errors that escape the broker reach here; ambiguous outcomes keep their barrier.
-        // The repair names the connection, so the offer reconnects that server (ADR-0138
-        // amendment 2026-12-07).
+        // The repair names the credential that failed and the scopes that the server asked for
+        // (ADR-0138 amendment 2026-12-07).
         if (needsMcpReauthorization(error)) {
           throw new AppError("mcp_reauth_required", {
             cause: error,
-            repair: {
-              target: { kind: "mcp_connection", connectionId: input.connectionId },
-              need: { kind: "reauth" },
-            },
+            repair: await mcpReauthRepair(ctx.userId, input.connectionId, error),
           });
         }
 

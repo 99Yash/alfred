@@ -103,6 +103,8 @@ export {
 
 export { McpConnectionManager } from "./manager";
 
+export { mcpReauthRepair } from "./repair";
+
 export { parseMcpToolResult } from "./result";
 
 export {

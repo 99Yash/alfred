@@ -51,6 +51,22 @@ export function missingScopes<S extends string>(
 }
 
 /**
+ * The part of `rule` that `granted` does not satisfy, as a rule, or `null` when it does. An
+ * `anyOf` stays whole, because any one of its scopes repairs it. An `allOf` keeps only its
+ * missing scopes. So a repair keeps the alternatives that a flat list loses.
+ */
+export function unmetScopeRule<S extends string>(
+  granted: Iterable<string>,
+  rule: ScopeRule<S>,
+): ScopeRule<S> | null {
+  const missing = missingScopes(granted, rule);
+
+  if (missing.length === 0) return null;
+
+  return "anyOf" in rule ? rule : { allOf: missing };
+}
+
+/**
  * Google checks scopes because the user can uncheck them at consent. GitHub checks
  * `installationId` because App permissions never reach `scopes`.
  */

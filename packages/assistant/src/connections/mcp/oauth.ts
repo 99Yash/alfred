@@ -5,6 +5,7 @@
  * Refresh happens only before delivery; the transport gets a token-only view, so it cannot replay `tools/call`.
  * Alfred owns the refresh: the SDK `auth()` refreshes on every call and reads a slow token endpoint as lost consent.
  */
+import type { SameOriginPath } from "@alfred/contracts/oauth-return";
 import { assertNever, parseOAuthScopeList } from "@alfred/contracts";
 import { db, type DbSessionRunner, withDbSession } from "@alfred/db";
 import {
@@ -679,7 +680,7 @@ export interface McpOAuthProviderOptions {
   clientMetadataUrl?: string;
   clientMetadata: OAuthClientMetadata;
   /** The web path the callback returns to. The signed state carries it. */
-  returnTo?: string;
+  returnTo?: SameOriginPath;
   store?: McpOAuthCredentialStore;
   vault?: CredentialVault;
 }
@@ -1505,7 +1506,7 @@ function validatedHttpUrl(candidate: string): string | undefined {
 
 export type McpOAuthProviderForConnectionInput = Pick<McpConnection, "id" | "userId"> & {
   authorization: McpAuthorizedOAuth;
-  returnTo?: string;
+  returnTo?: SameOriginPath;
 };
 
 export function mcpOAuthProviderForConnection(

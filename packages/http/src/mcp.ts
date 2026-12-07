@@ -23,7 +23,7 @@ import {
   type McpToolPolicyState,
 } from "@alfred/contracts";
 import type { McpConnection, McpToolPolicyRow } from "@alfred/db/schemas";
-import { OAUTH_RETURN_TO_PARAM } from "@alfred/contracts/oauth-return";
+import type { SameOriginPath } from "@alfred/contracts/oauth-return";
 import { serverEnv } from "@alfred/env/server";
 import { Elysia, t, type Context } from "elysia";
 import { z } from "zod";
@@ -71,7 +71,7 @@ import {
 } from "@alfred/assistant/tool-runtime/mcp";
 import { authMacro } from "./middleware/auth";
 import { requireOnboarded } from "./middleware/onboarding";
-import { returnToQuery, returnToState, webUrl } from "./connections/return-to";
+import { returnToQuery, returnToSearch, returnToState, webUrl } from "./connections/return-to";
 
 const callbackParamsSchema = z.object({ state: z.string().min(1) });
 
@@ -327,17 +327,12 @@ async function beginAuthorization(input: ConsentInput): Promise<URL | null> {
 function redirectToOwnerConnect(
   set: Context["set"],
   provider: BuiltInMCPProvider,
-  returnTo?: string,
+  returnTo?: SameOriginPath,
 ): null {
-  const query =
-    returnTo === undefined
-      ? ""
-      : `?${new URLSearchParams({ [OAUTH_RETURN_TO_PARAM]: returnTo }).toString()}`;
-
   set.status = 302;
   // An API route, so it goes on the API origin (`BETTER_AUTH_URL`).
   set.headers["Location"] =
-    `${serverEnv().BETTER_AUTH_URL.replace(/\/$/, "")}${builtInMCPConnectPath(provider)}${query}`;
+    `${serverEnv().BETTER_AUTH_URL.replace(/\/$/, "")}${builtInMCPConnectPath(provider)}${returnToSearch(returnTo)}`;
 
   return null;
 }
@@ -359,7 +354,7 @@ async function integrationConnectedBuiltIn(
  * These are browser navigations, so send errors back to the card. The row carries the reason.
  * A success with a return path goes to that path.
  */
-function redirectToIntegrations(set: Context["set"], returnTo?: string): null {
+function redirectToIntegrations(set: Context["set"], returnTo?: SameOriginPath): null {
   set.status = 302;
   set.headers["Location"] = webUrl(returnTo ?? "/integrations");
 
@@ -371,7 +366,7 @@ interface ConsentInput {
   userId: string;
   forceReauthorization?: boolean;
   /** The web path to end on, such as the chat thread of a repair offer. */
-  returnTo?: string;
+  returnTo?: SameOriginPath;
 }
 
 /**

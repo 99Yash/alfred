@@ -52,6 +52,7 @@ export {
   type CredentialProofRow,
   holdsScopes,
   missingScopes,
+  unmetScopeRule,
   type ScopeRule,
   credentialSatisfies,
   selectGithubAccountRow,

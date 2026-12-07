@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { credentialRepairSchema, repairTargetKey } from "./app-errors/repair";
-import { INTEGRATION_SLUGS } from "./integrations";
+import { credentialRepairSchema, repairNeedKey, repairTargetKey } from "./app-errors/repair";
+import { credentialProviderOf, INTEGRATION_SLUGS, isLiveProviderSlug } from "./integrations";
 
 /** The chat depth the user picks. `@alfred/ai`'s `route` maps each tier to a model. */
 export const chatModelTierValues = ["standard", "deep"] as const;
@@ -78,22 +78,39 @@ export const chatConnectNudgesSchema = z
   .array(chatConnectNudgeSchema.nullable().catch(null))
   .transform((nudges) => nudges.filter((nudge) => nudge !== null));
 
-/** One offer for each target: a connect for each integration, a reconnect for each credential. */
+/**
+ * One key for each fact: a connect of one integration, or one need of one integration on one
+ * target. Two failures with the same fact count one time. Two needs of one target keep both, so
+ * a repair of one need cannot hide the other (ADR-0138 amendment 2026-12-07, decision 1).
+ */
 export function connectNudgeKey(nudge: ChatConnectNudge): string {
   return nudge.action === "connect"
     ? `connect:${nudge.integration}`
-    : repairTargetKey(nudge.repair.target);
+    : `${repairTargetKey(nudge.repair.target)}|${nudge.integration}|${repairNeedKey(nudge.repair.need)}`;
 }
 
 /**
- * The offers of one turn, one for each key, in the order of first appearance. A later offer for
- * the same key replaces the earlier one.
+ * The key of one offer row: a connect for each provider (one consent connects every product of
+ * the provider), a reconnect for each target. The rows group the facts by this key.
  */
+export function connectNudgeGroupKey(nudge: ChatConnectNudge): string {
+  if (nudge.action === "reconnect") return repairTargetKey(nudge.repair.target);
+
+  return isLiveProviderSlug(nudge.integration)
+    ? `connect:${credentialProviderOf(nudge.integration)}`
+    : `connect:${nudge.integration}`;
+}
+
+/** The facts of one turn, one for each key, in the order of first appearance. */
 export function mergeConnectNudges(
   into: Map<string, ChatConnectNudge>,
   nudges: readonly ChatConnectNudge[],
 ): void {
-  for (const nudge of nudges) into.set(connectNudgeKey(nudge), nudge);
+  for (const nudge of nudges) {
+    const key = connectNudgeKey(nudge);
+
+    if (!into.has(key)) into.set(key, nudge);
+  }
 }
 
 /** One agent's share of a turn's spend. `subId` is `null` for the boss. */

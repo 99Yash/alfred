@@ -288,9 +288,11 @@ export const INTEGRATIONS = {
     credential: {
       shape: "google_oauth",
       features: ["contacts"],
-      // Both sources: a partial grant is a missing scope (ADR-0138 amendment 2026-12-07).
-      readScopes: { allOf: [GOOGLE_SCOPE.contacts.readonly, GOOGLE_SCOPE.contacts.other] },
-      grants: {},
+      // Each source has its own scope, and the user can decline one at consent. Either source
+      // connects Contacts; a read of one source needs its grant (ADR-0138 amendment 2026-12-07,
+      // decision 3). Saved: `people.connections`. Other: `otherContacts`.
+      readScopes: { anyOf: [GOOGLE_SCOPE.contacts.readonly, GOOGLE_SCOPE.contacts.other] },
+      grants: { saved: [GOOGLE_SCOPE.contacts.readonly], other: [GOOGLE_SCOPE.contacts.other] },
     },
     passthrough: null,
     actions: ["search", "list", "get"],

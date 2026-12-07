@@ -1,35 +1,20 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
+import type { ChatConnectNudge } from "@alfred/contracts";
+import type { RepairState } from "@alfred/contracts/app-errors";
 import {
-  LIVE_PROVIDER_SLUGS,
-  recordFromKeys,
-  type IntegrationHealth,
-  type LiveProviderSlug,
-} from "@alfred/contracts";
-import {
-  presentConnectNudges,
+  presentRepairGroups,
+  repairGroups,
   splitPersistedToolCalls,
-  type RepairProof,
 } from "../../src/routes/-chat/connect-nudges";
 
-/** Typed constructor: a misspelled slug or health is a compile error, not a drift. */
-function statuses(
-  ...entries: ReadonlyArray<readonly [LiveProviderSlug, IntegrationHealth]>
-): RepairProof {
-  const health = new Map(entries);
-
-  return {
-    status: {
-      integrations: recordFromKeys(LIVE_PROVIDER_SLUGS, (slug) => ({
-        health: health.get(slug) ?? null,
-        accounts: [],
-      })),
-      providers: {},
-      mcpAlerts: [],
-    },
-    mcpConnections: undefined,
-  };
+/** The rows for these facts when the server answers `states`, one for each row. */
+function rows(
+  nudges: readonly ChatConnectNudge[],
+  states: readonly RepairState[] | "failed" | undefined,
+) {
+  return presentRepairGroups(repairGroups(nudges), states, undefined);
 }
 
 const CONTACTS_REAUTH = {
@@ -83,7 +68,7 @@ describe("splitPersistedToolCalls", () => {
     assert.deepEqual(nudges, [{ integration: "gmail", action: "connect" }, CONTACTS_REAUTH]);
   });
 
-  test("repeated bounces for one target keep position but take the last offer", () => {
+  test("repeated bounces keep the first fact for each key, and two needs stay two facts", () => {
     const { cards, nudges } = splitPersistedToolCalls([
       {
         toolCallId: "a",
@@ -107,76 +92,67 @@ describe("splitPersistedToolCalls", () => {
         status: "failed",
         segmentIndex: 2,
         nonExecution: true,
-        connectNudges: [{ ...CONTACTS_REAUTH, integration: "gmail" }],
+        connectNudges: [CONTACTS_REAUTH, { ...CONTACTS_REAUTH, integration: "gmail" }],
       },
     ]);
 
-    // Same rule as the live stream: first position stays, last offer wins, so a reload matches.
+    // Same rule as the live stream, so a reload matches. A later fact never replaces an earlier one.
     assert.deepEqual(nudges, [
-      { ...CONTACTS_REAUTH, integration: "gmail" },
+      CONTACTS_REAUTH,
       { integration: "vercel", action: "connect" },
+      { ...CONTACTS_REAUTH, integration: "gmail" },
     ]);
     assert.deepEqual(cards, []);
   });
 });
 
-describe("presentConnectNudges", () => {
-  test("no views while credential queries are loading", () => {
-    assert.deepEqual(
-      presentConnectNudges([{ integration: "gmail", action: "connect" }], undefined),
-      [],
-    );
+describe("presentRepairGroups", () => {
+  test("no views while the server checks", () => {
+    assert.deepEqual(rows([{ integration: "gmail", action: "connect" }], undefined), []);
   });
 
   test("an unconnected provider resolves to a view with copy and route param", () => {
-    const [view] = presentConnectNudges([{ integration: "gmail", action: "connect" }], statuses());
+    const [view] = rows([{ integration: "gmail", action: "connect" }], ["needs_repair"]);
 
     assert.ok(view);
-    assert.equal(view.integration, "gmail");
-    assert.equal(view.name, "Gmail");
     assert.equal(view.line, "Gmail isn't connected.");
     assert.equal(view.cta, "Connect Gmail");
   });
 
-  test("needs_reauth reads as a reconnect offer", () => {
-    const [view] = presentConnectNudges([GITHUB_REAUTH], statuses(["github", "needs_reauth"]));
+  test("a dead sign-in reads as a reconnect offer that names its account", () => {
+    const [view] = rows([GITHUB_REAUTH], ["needs_repair"]);
 
     assert.ok(view);
     assert.equal(view.line, "GitHub on octocat needs to be reconnected.");
     assert.equal(view.cta, "Reconnect GitHub");
+    assert.equal(view.label, "Reconnect GitHub for octocat");
   });
 
-  test("an already-connected provider is no longer offered", () => {
-    assert.deepEqual(
-      presentConnectNudges(
-        [{ integration: "gmail", action: "connect" }],
-        statuses(["gmail", "active"]),
-      ),
-      [],
-    );
+  test("a target that the server reads as usable is no longer offered", () => {
+    assert.deepEqual(rows([{ integration: "gmail", action: "connect" }], ["usable"]), []);
   });
 
   test("a provider with no connect flow offers nothing it cannot honour", () => {
     assert.deepEqual(
-      presentConnectNudges(
-        [
-          { integration: "slack", action: "connect" },
-          { integration: "imessage", action: "connect" },
-          { integration: "mcp", action: "connect" },
-        ],
-        statuses(),
-      ),
+      repairGroups([
+        { integration: "slack", action: "connect" },
+        { integration: "imessage", action: "connect" },
+        { integration: "mcp", action: "connect" },
+      ]),
       [],
     );
   });
 
-  test("a Google product keys on its own slug", () => {
-    const [view] = presentConnectNudges(
-      [{ integration: "calendar", action: "connect" }],
-      statuses(),
-    );
+  test("the Google products share one connect row", () => {
+    const groups = repairGroups([
+      { integration: "calendar", action: "connect" },
+      { integration: "sheets", action: "connect" },
+    ]);
+
+    assert.equal(groups.length, 1);
+    const [view] = presentRepairGroups(groups, ["needs_repair"], undefined);
 
     assert.ok(view);
-    assert.equal(view.integration, "calendar");
+    assert.equal(view.cta, "Connect Google");
   });
 });

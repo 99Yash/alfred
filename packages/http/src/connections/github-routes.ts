@@ -1,3 +1,4 @@
+import type { SameOriginPath } from "@alfred/contracts/oauth-return";
 import {
   assertNever,
   builtInMCPConnectPath,
@@ -30,7 +31,13 @@ import {
 } from "@alfred/assistant/connections/mcp";
 import { authMacro } from "../middleware/auth";
 import { readOnboarding, requireOnboarded } from "../middleware/onboarding";
-import { returnToQuery, returnToState, webUrl } from "./return-to";
+import {
+  failedCallbackUrl,
+  returnToQuery,
+  returnToSearch,
+  returnToState,
+  webUrl,
+} from "./return-to";
 
 /**
  * GitHub App connect (ADR-0052). With `request_oauth_on_install`, one install
@@ -150,7 +157,7 @@ export function callbackTarget(input: {
   readonly accountLogin: string;
   readonly grantOutcome: GithubAppGrantOutcome | null;
   /** The web path the connect route was given, such as the chat thread of a repair offer. */
-  readonly returnTo?: string | undefined;
+  readonly returnTo?: SameOriginPath | undefined;
 }): string {
   const env = serverEnv();
   const connectedParam = `github_connected=${encodeURIComponent(input.accountLogin)}`;
@@ -171,8 +178,8 @@ export function callbackTarget(input: {
 
   // No `code` (`setup_action=update`): the GitHub connect authorizes the user, and that grant
   // opens the GitHub MCP. The App is already authorized, so GitHub shows no screen. It is an
-  // API route, so it goes on the API origin (`BETTER_AUTH_URL`).
-  return `${env.BETTER_AUTH_URL.replace(/\/$/, "")}${builtInMCPConnectPath("github")}`;
+  // API route, so it goes on the API origin (`BETTER_AUTH_URL`). The return path goes on too.
+  return `${env.BETTER_AUTH_URL.replace(/\/$/, "")}${builtInMCPConnectPath("github")}${returnToSearch(input.returnTo)}`;
 }
 
 const handshake = oauthHandshake(PROVIDER);
@@ -240,16 +247,17 @@ export const githubIntegrationRoutes = new Elysia({
       // Consume the nonce first, so a refusal also spends the state.
       const { userId, returnTo } = await handshake.complete(query.state);
 
-      // The user refused the authorization (`access_denied`). The web app shows the error.
+      // The user refused the authorization (`access_denied`). The web app shows the error, on
+      // the page where the repair started.
       if (query.error) {
-        const errorParam = `github_error=${parseOAuthCallbackErrorCode(query.error)}`;
+        const code = parseOAuthCallbackErrorCode(query.error);
         const userRow = await readOnboarding(userId);
 
         set.status = 302;
         set.headers["Location"] =
           userRow?.onboardedAt === null
-            ? `${origin}/onboarding?step=2&${errorParam}`
-            : `${origin}/integrations?${errorParam}`;
+            ? `${origin}/onboarding?step=2&github_error=${code}`
+            : failedCallbackUrl(returnTo, { key: "github_error", value: code });
 
         return null;
       }

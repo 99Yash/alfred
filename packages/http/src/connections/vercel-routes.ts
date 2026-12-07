@@ -12,7 +12,7 @@ import { Elysia, t } from "elysia";
 import { oauthHandshake } from "@alfred/assistant/connections";
 import { authMacro } from "../middleware/auth";
 import { requireOnboarded } from "../middleware/onboarding";
-import { returnToQuery, returnToState, webUrl } from "./return-to";
+import { failedCallbackUrl, returnToQuery, returnToState, webUrl } from "./return-to";
 
 /** Vercel install flow. The `code` becomes a non-expiring bearer token. */
 const PROVIDER = "vercel" satisfies CredentialProvider;
@@ -68,9 +68,14 @@ export const vercelIntegrationRoutes = new Elysia({
       const origin = serverEnv().CORS_ORIGIN;
 
       if (query.error) {
+        // A refusal spends the state too, and ends where the repair started.
+        const returnTo = query.state ? (await handshake.complete(query.state)).returnTo : undefined;
+
         set.status = 302;
-        set.headers["Location"] =
-          `${origin}/integrations?vercel_error=${parseOAuthCallbackErrorCode(query.error)}`;
+        set.headers["Location"] = failedCallbackUrl(returnTo, {
+          key: "vercel_error",
+          value: parseOAuthCallbackErrorCode(query.error),
+        });
 
         return null;
       }

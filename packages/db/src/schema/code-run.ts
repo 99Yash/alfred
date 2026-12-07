@@ -70,6 +70,11 @@ export const codeRunHostCalls = pgTable(
     outcome: text("outcome").$type<HostCallOutcome>().notNull(),
     /** The refusal text that the program got. Null when the read executed. */
     refusalMessage: text("refusal_message"),
+    /**
+     * The catalog code of a read that failed or was refused for a connection, such as
+     * `reauth_required` (ADR-0138 amendment 2026-12-07, decision 2). Null otherwise.
+     */
+    errorCode: text("error_code"),
     /** The reader's references, each with the hash of its item. Empty when no item was delivered. */
     evidence: jsonb("evidence").$type<ReadEvidenceRef[]>().notNull().default([]),
     /** References that the reader left out above its cap. */

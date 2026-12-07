@@ -266,7 +266,8 @@ export function completedToolCall<Call extends ProposedToolCall>(
 }
 
 /**
- * The repairs that the chat offers for one call: a connection-health refusal, a failure whose
+ * The one rule for the repairs that the chat offers for one call, for a direct call and a script
+ * read (`hostReadOutcome`): a connection-health refusal, a failure whose
  * `fix` is a connect or a reconnect with its credential, or the failed reads of a script (from its
  * effects). Policy refusals get none. A reconnect that names no credential gets none: the offer
  * must repair the credential that failed (ADR-0138 amendment 2026-12-07, decision 1).
@@ -299,7 +300,7 @@ export function connectNudgesFromDispatch(
 }
 
 /** A failure the user repairs in Settings gets the offer on the turn where it happened. */
-export function connectNudgesFromFix(fix: Fix): ChatConnectNudge[] {
+function connectNudgesFromFix(fix: Fix): ChatConnectNudge[] {
   switch (fix.kind) {
     case "connect":
       return [{ action: "connect", integration: fix.integration }];
@@ -319,7 +320,7 @@ export function connectNudgesFromFix(fix: Fix): ChatConnectNudge[] {
 }
 
 /** The floor's refusal: a connect for no row, a reconnect of the row that fails the rule. */
-export function connectNudgesFromFloor(
+function connectNudgesFromFloor(
   code: ToolUnavailabilityCode,
   integration: IntegrationSlug,
   repair: CredentialRepair | undefined,

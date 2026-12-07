@@ -1,16 +1,23 @@
 import { Errors } from "@alfred/contracts";
-import { OAUTH_RETURN_TO_PARAM, sameOriginPathSchema } from "@alfred/contracts/oauth-return";
+import {
+  OAUTH_RETURN_TO_PARAM,
+  SAME_ORIGIN_PATH_MAX_LENGTH,
+  sameOriginPathSchema,
+  type SameOriginPath,
+} from "@alfred/contracts/oauth-return";
 import { serverEnv } from "@alfred/env/server";
 import { t } from "elysia";
 
 /** The connect-route query field for the web path that the callback returns to. */
 export const returnToQuery = {
-  [OAUTH_RETURN_TO_PARAM]: t.Optional(t.String({ minLength: 1, maxLength: 2000 })),
+  [OAUTH_RETURN_TO_PARAM]: t.Optional(
+    t.String({ minLength: 1, maxLength: SAME_ORIGIN_PATH_MAX_LENGTH }),
+  ),
 };
 
 /** The part of a signed OAuth state that names where the callback ends. */
 export interface ReturnToState {
-  returnTo?: string;
+  returnTo?: SameOriginPath;
 }
 
 /**
@@ -27,6 +34,28 @@ export function returnToState(raw: string | undefined): ReturnToState {
 }
 
 /** The web URL of a path that the signed state carried. */
-export function webUrl(path: string): string {
+export function webUrl(path: SameOriginPath | `/${string}`): string {
   return `${serverEnv().CORS_ORIGIN}${path}`;
+}
+
+/**
+ * The web URL where a failed callback ends: the return path of the repair, or the integrations
+ * page, with the callback error param added. The root layout shows the reason on any page, so a
+ * failed repair ends where the user started (ADR-0138 amendment 2026-12-07, decision 5).
+ */
+export function failedCallbackUrl(
+  returnTo: SameOriginPath | undefined,
+  errorParam: { key: string; value: string },
+): string {
+  const url = new URL(returnTo ?? "/integrations", serverEnv().CORS_ORIGIN);
+  url.searchParams.set(errorParam.key, errorParam.value);
+
+  return `${serverEnv().CORS_ORIGIN}${url.pathname}${url.search}${url.hash}`;
+}
+
+/** The query that hands the return path on to the next connect route. Empty when none. */
+export function returnToSearch(returnTo: SameOriginPath | undefined): string {
+  return returnTo === undefined
+    ? ""
+    : `?${new URLSearchParams({ [OAUTH_RETURN_TO_PARAM]: returnTo }).toString()}`;
 }

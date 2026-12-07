@@ -7,18 +7,21 @@ import { API_URL } from "~/lib/eden";
 import { openAuthorizationTab } from "~/lib/integrations/authorization-tab";
 import { IntegrationGlyph } from "~/lib/integrations/integration-icons";
 import { useMcpConnections } from "~/lib/integrations/mcp-connections";
-import { useIntegrationStatus } from "~/lib/integrations/use-integration-status";
+import { useAuthorizationRefresh } from "~/lib/integrations/use-authorization-refresh";
+import { useRepairCheck } from "~/lib/integrations/use-repair-check";
 import { cn } from "~/lib/utils";
 import {
-  presentConnectNudges,
+  presentRepairGroups,
+  repairGroups,
   type ConnectNudgeIcon,
   type ConnectNudgeRepair,
 } from "./connect-nudges";
 
 /**
- * Repair offer for a connection bounce (#378 item 3), under the reply. Nothing while loading or once
- * the target is usable again. Keep the credential queries in `NudgeRows`, below the empty-case return.
- * Every bubble mounts this, including on the signed-out `/c/$slug` page (ADR-0102).
+ * Repair offer for a connection bounce (#378 item 3), under the reply. Nothing while the server
+ * checks, or once the target is usable again. A failed check keeps each row and offers a new check.
+ * Keep the queries in `NudgeRows`, below the empty-case return. Every bubble mounts this,
+ * including on the signed-out `/c/$slug` page (ADR-0102).
  */
 export function ConnectNudgeRows({ nudges }: { nudges: readonly ChatConnectNudge[] }) {
   if (nudges.length === 0) return null;
@@ -27,19 +30,24 @@ export function ConnectNudgeRows({ nudges }: { nudges: readonly ChatConnectNudge
 }
 
 function NudgeRows({ nudges }: { nudges: readonly ChatConnectNudge[] }) {
-  const { data: status } = useIntegrationStatus();
+  // The repair finishes in another tab; this tab asks again when it gets focus.
+  useAuthorizationRefresh();
+  const groups = useMemo(() => repairGroups(nudges), [nudges]);
+  const items = useMemo(() => groups.map((group) => group.check), [groups]);
+  const check = useRepairCheck(items);
 
-  // Read the MCP connections only when an offer names one.
-  const namesConnection = nudges.some(
-    (nudge) => nudge.action === "reconnect" && nudge.repair.target.kind === "mcp_connection",
+  // Only for the label and the site of a user-added server.
+  const namesConnection = items.some(
+    (item) => item.action === "reconnect" && item.target.kind === "mcp_connection",
   );
 
   const { data: mcpConnections } = useMcpConnections({ enabled: namesConnection });
 
+  const states = check.isError ? "failed" : check.data;
+
   const views = useMemo(
-    () =>
-      presentConnectNudges(nudges, status === undefined ? undefined : { status, mcpConnections }),
-    [nudges, status, mcpConnections],
+    () => presentRepairGroups(groups, states, mcpConnections),
+    [groups, states, mcpConnections],
   );
 
   if (views.length === 0) return null;
@@ -60,6 +68,7 @@ function NudgeRows({ nudges }: { nudges: readonly ChatConnectNudge[] }) {
           </span>
           <button
             type="button"
+            aria-label={view.label}
             onClick={() => {
               openAuthorizationTab(repairUrl(view.repair));
             }}
@@ -76,6 +85,22 @@ function NudgeRows({ nudges }: { nudges: readonly ChatConnectNudge[] }) {
               className="transition-transform duration-200 group-hover/nudge:translate-x-0.5 motion-reduce:transition-none"
             />
           </button>
+          {view.unchecked ? (
+            <button
+              type="button"
+              disabled={check.isFetching}
+              onClick={() => {
+                void check.refetch();
+              }}
+              className={cn(
+                "rounded-control-sm text-[13px] text-app-fg-3 underline-offset-2 outline-none hover:underline",
+                "focus-visible:ring-2 focus-visible:ring-app-purple-2 focus-visible:ring-offset-2 focus-visible:ring-offset-app-background",
+                "disabled:opacity-60",
+              )}
+            >
+              {check.isFetching ? "Checking…" : "Couldn't check. Check again"}
+            </button>
+          ) : null}
         </div>
       ))}
     </>

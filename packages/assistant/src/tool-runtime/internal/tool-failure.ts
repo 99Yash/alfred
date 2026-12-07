@@ -59,7 +59,7 @@ export function classifyToolFailure(
             publicAppError("scope_required", { integration }),
             accountRepair(
               { provider: "google", ...failure.account },
-              { kind: "scopes", scopes: [...failure.missing] },
+              { kind: "scopes", rules: [...failure.unmet] },
             ),
           );
         default:

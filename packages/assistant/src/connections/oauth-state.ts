@@ -1,5 +1,5 @@
 import { Errors, type CredentialProvider } from "@alfred/contracts";
-import { sameOriginPathSchema } from "@alfred/contracts/oauth-return";
+import { sameOriginPathSchema, type SameOriginPath } from "@alfred/contracts/oauth-return";
 import { serverEnv } from "@alfred/env/server";
 import { z } from "zod";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -63,6 +63,11 @@ const signedOAuthStateSchema = z.object({
   workflowRecovery: workflowRecoveryStateSchema.optional(),
   /** The web path the callback returns to, such as the chat thread of a repair offer. */
   returnTo: sameOriginPathSchema.optional(),
+  /**
+   * The account that a repair must sign in (the provider's `accountId`). The callback writes
+   * nothing for another account (ADR-0138 amendment 2026-12-07, decision 5).
+   */
+  expectedAccountId: z.string().min(1).max(200).optional(),
 });
 
 type SignedOAuthState = z.infer<typeof signedOAuthStateSchema>;
@@ -104,7 +109,7 @@ export type OAuthHandshakeState = Omit<SignedOAuthState, "nonce" | "connectionId
 export interface McpOAuthHandshakeState {
   userId: string;
   connectionId: string;
-  returnTo?: string;
+  returnTo?: SameOriginPath;
 }
 
 export interface OAuthHandshake<State = OAuthHandshakeState> {

@@ -101,11 +101,7 @@ import {
   passthroughTruncationTelemetry,
 } from "../tools/passthrough";
 import { toolExecuteContext } from "../../context";
-import {
-  connectNudgesFromFix,
-  connectNudgesFromFloor,
-  executedResultOutcome,
-} from "../result-routing";
+import { connectNudgesFromDispatch, executedResultOutcome } from "../result-routing";
 import {
   approvalCauseFact,
   approvalCauseNow,
@@ -571,6 +567,7 @@ const resolveRegistryStage: DispatchStage<
     allowed: new Set(args.allowedIntegrations ?? []),
     context: args.runContext,
     loadSnapshot: () => integrationAvailabilityReader(args.userId),
+    accountRef: workflowCapabilities[0]?.accountRef,
   });
 
   if (!availability.available) {
@@ -856,6 +853,25 @@ function hostReadActor(parent: ToolCallActor): ToolCallActor {
     : { caller: parent.caller, runContext: { ...parent.runContext, readPath: "code_run_host" } };
 }
 
+/** The catalog code of a floor refusal for a connection. Other refusals keep their own kind. */
+function catalogCodeOfUnavailability(code: ToolUnavailabilityCode): AppErrorCode | undefined {
+  switch (code) {
+    case "not_connected":
+      return "connection_required";
+    case "needs_reauth":
+      return "reauth_required";
+    case "missing_scope":
+      return "scope_required";
+    case "feature_disabled":
+    case "not_allowed":
+    case "requires_thread":
+    case "wrong_caller":
+      return undefined;
+    default:
+      return assertNever(code, "tool unavailability code");
+  }
+}
+
 function hostReadOutcome(
   result: DispatchResult | DeferredDispatch | DirectRouteHostRead,
   request: HostReadRequest,
@@ -907,7 +923,8 @@ function hostReadOutcome(
         ...(result.approvalCause === null ? {} : { approvalCause: result.approvalCause }),
       };
     // The catalog code and the repairs go to the guest and the ledger, so a script that catches
-    // the failure does not hide the offer (ADR-0138 amendment 2026-12-07, decision 2).
+    // the failure does not hide the offer (ADR-0138 amendment 2026-12-07, decision 2). The offers
+    // come from the one rule that a direct call uses (`connectNudgesFromDispatch`).
     case "failed":
       return {
         kind: "refused",
@@ -915,7 +932,7 @@ function hostReadOutcome(
         message: result.error.message,
         call,
         code: result.error.code,
-        connectNudges: connectNudgesFromFix(result.error.fix),
+        connectNudges: connectNudgesFromDispatch(result),
       };
     // A replayed rejection keeps the reason of its card, so the `code_run` result names it.
     case "rejected":
@@ -926,27 +943,39 @@ function hostReadOutcome(
         call,
         ...(result.approvalCause ? { approvalCause: result.approvalCause } : {}),
       };
-    case "not_allowed":
+    // A floor refusal for a connection gives the script the code that a direct failure gives.
+    case "not_allowed": {
+      // The floor reads a Google row that lacks a scope as `needs_reauth`; its repair says scopes.
+      const code =
+        result.unavailability === undefined
+          ? undefined
+          : result.repair?.need.kind === "scopes"
+            ? "scope_required"
+            : catalogCodeOfUnavailability(result.unavailability);
+
       return {
         kind: "refused",
         refusal: result.kind,
         message: result.result.message,
         call,
-        connectNudges:
-          result.unavailability === undefined
-            ? []
-            : connectNudgesFromFloor(
-                result.unavailability,
-                result.result.integration,
-                result.repair,
-              ),
+        ...(code ? { code } : {}),
+        connectNudges: connectNudgesFromDispatch(result),
       };
+    }
+
+    // One rule for each kind (`connectNudgesFromDispatch`), for a direct call and a script read.
     case "blocked":
     case "fenced":
     case "invalid_input":
     case "unknown_tool":
     case "feature_disabled":
-      return { kind: "refused", refusal: result.kind, message: result.result.message, call };
+      return {
+        kind: "refused",
+        refusal: result.kind,
+        message: result.result.message,
+        call,
+        connectNudges: connectNudgesFromDispatch(result),
+      };
     // The read is in `activeTools`, so this is a dispatch fault, not a model fault.
     case "inactive_tool":
       return { kind: "refused", refusal: "not_allowed", message: result.result.message, call };

@@ -18,7 +18,22 @@ import {
 } from "../integrations";
 import { credentialRepairSchema, type CredentialRepair } from "./repair";
 
-export { accountRepair, type CredentialRepair } from "./repair";
+export {
+  accountRepair,
+  repairCheckItemSchema,
+  repairCheckRequestSchema,
+  repairCheckResponseSchema,
+  repairNeedKey,
+  repairTargetKey,
+  REPAIR_CHECK_MAX_ITEMS,
+  REPAIR_STATES,
+  type CredentialRepair,
+  type RepairCheckItem,
+  type RepairCheckResponse,
+  type RepairNeed,
+  type RepairState,
+  type RepairTarget,
+} from "./repair";
 
 const integrationSlug = z.enum(INTEGRATION_SLUGS);
 

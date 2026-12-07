@@ -1,6 +1,6 @@
 import { Outlet, useChildMatches } from "@tanstack/react-router";
 import { IntegrationsPage } from "./integrations-page";
-import { useAuthorizationRefresh } from "./use-authorization-refresh";
+import { useAuthorizationRefresh } from "~/lib/integrations/use-authorization-refresh";
 
 export function IntegrationsRoute() {
   // OAuth finishes in another tab; refresh on return even inside staleTime.

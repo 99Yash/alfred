@@ -6,6 +6,8 @@ import {
   type CredentialProvider,
   type GoogleFeature,
 } from "@alfred/contracts";
+import { parseOAuthCallbackErrorCode } from "@alfred/contracts/oauth-callback-error";
+import { OAUTH_EXPECTED_ACCOUNT_PARAM } from "@alfred/contracts/oauth-return";
 import { serverEnv } from "@alfred/env/server";
 import { buildAuthorizeUrl, exchangeCode, scopesForFeatures } from "@alfred/integrations/google";
 import { Elysia, t } from "elysia";
@@ -18,12 +20,13 @@ import {
   GoogleCredentialNotFoundError,
   oauthHandshake,
   publishGoogleCallbackCompleted,
+  type OAuthHandshakeState,
   upsertGoogleCredentialConnection,
 } from "@alfred/assistant/connections";
 import { syncGoogleWorkspaceConnections } from "@alfred/assistant/connections/mcp";
 import { authMacro } from "../middleware/auth";
 import { readOnboarding, requireOnboarded } from "../middleware/onboarding";
-import { returnToQuery, returnToState } from "./return-to";
+import { failedCallbackUrl, returnToQuery, returnToState } from "./return-to";
 
 /**
  * Google connect. `state` is HMAC-signed `(userId, nonce)`. The CSRF defense is the
@@ -42,6 +45,106 @@ async function bestEffort(label: string, fn: () => Promise<void>): Promise<void>
 const PROVIDER = "google" satisfies CredentialProvider;
 
 const handshake = oauthHandshake(PROVIDER);
+
+type GoogleTokens = Awaited<ReturnType<typeof exchangeCode>>;
+
+/** The steps of the callback that reach a service. A test passes its own. */
+interface GoogleCallbackSteps {
+  complete(rawState: string): Promise<OAuthHandshakeState>;
+  exchangeCode(code: string): Promise<GoogleTokens>;
+  /** Writes the credential, starts its follow-up work, and gives the web path to end on. */
+  connect(state: OAuthHandshakeState, tokens: GoogleTokens): Promise<string>;
+}
+
+const GOOGLE_CALLBACK_STEPS: GoogleCallbackSteps = {
+  complete: (rawState) => handshake.complete(rawState),
+  exchangeCode,
+  connect: connectGoogleAccount,
+};
+
+/** The web URL where the Google callback ends. Only a `connect` writes. */
+export async function googleCallbackLocation(
+  query: { readonly state: string; readonly code?: string; readonly error?: string },
+  steps: GoogleCallbackSteps = GOOGLE_CALLBACK_STEPS,
+): Promise<string> {
+  // `complete` consumes the nonce, so a captured `state` is single-use. A refusal spends it too.
+  const state = await steps.complete(query.state);
+
+  // Google sends `error` and no `code` when the user cancels the consent (RFC 6749
+  // §4.1.2.1). The page where the repair started shows the reason.
+  if (!query.code) {
+    return failedCallbackUrl(state.returnTo, {
+      key: "google_error",
+      value: parseOAuthCallbackErrorCode(query.error ?? "unknown"),
+    });
+  }
+
+  const tokens = await steps.exchangeCode(query.code);
+
+  // The repair named one account. Another account writes nothing, and the offer stays.
+  if (state.expectedAccountId !== undefined && tokens.accountId !== state.expectedAccountId) {
+    return failedCallbackUrl(state.returnTo, { key: "google_error", value: "wrong_account" });
+  }
+
+  return `${serverEnv().CORS_ORIGIN}${await steps.connect(state, tokens)}`;
+}
+
+async function connectGoogleAccount(
+  { userId, workflowRecovery, returnTo }: OAuthHandshakeState,
+  tokens: GoogleTokens,
+): Promise<string> {
+  const { credentialId } = await upsertGoogleCredentialConnection({
+    userId,
+    accountId: tokens.accountId,
+    accountEmail: tokens.accountEmail,
+    accessToken: tokens.access_token,
+    refreshToken: tokens.refresh_token,
+    expiresAt: tokens.expiresAt,
+    scopes: tokens.scopes,
+    tokenType: tokens.token_type,
+    hostedDomain: tokens.hostedDomain ?? null,
+  });
+
+  // Triage a few recent messages so a new account has sorted mail at once. Idempotent.
+  await bestEffort(`failed to enqueue initial-sync for ${credentialId}`, async () => {
+    await ingestionQueue.add("gmail.ingest_recent", {
+      credentialId,
+      maxMessages: 8,
+      triageInsertedDocs: true,
+    });
+  });
+
+  // Without a watch, mail waits for the 5-minute poll sweep (ADR-0037).
+  await bestEffort(`failed to enqueue watch install for ${credentialId}`, async () => {
+    await ingestionQueue.add("gmail.watch_install", { credentialId });
+  });
+
+  // Connect the Google MCP servers on the same credential, so chat can use them (ADR-0126).
+  await bestEffort(`failed to sync the Google MCP servers for ${credentialId}`, async () => {
+    await syncGoogleWorkspaceConnections(userId);
+  });
+
+  await publishGoogleCallbackCompleted(userId, credentialId);
+
+  // A user still onboarding goes back to step 2.
+  const userRow = await readOnboarding(userId);
+
+  const stillOnboarding = userRow?.onboardedAt === null;
+  const connectedParam = `google_connected=${encodeURIComponent(tokens.accountEmail)}`;
+  let target = stillOnboarding ? `/onboarding?step=2&${connectedParam}` : `/?${connectedParam}`;
+
+  if (!stillOnboarding && workflowRecovery) {
+    target = await resolveWorkflowRecoveryTarget({
+      userId,
+      workflowId: workflowRecovery.workflowId,
+      revisionId: workflowRecovery.revisionId,
+    });
+  } else if (!stillOnboarding && returnTo !== undefined) {
+    target = returnTo;
+  }
+
+  return target;
+}
 
 export const googleIntegrationRoutes = new Elysia({
   prefix: integrationRoutePrefix(PROVIDER),
@@ -89,13 +192,16 @@ export const googleIntegrationRoutes = new Elysia({
             ? { workflowId: query.workflowId, revisionId: query.revisionId }
             : undefined;
 
+        // A repair names its account: the login hint opens the consent on it, and the signed
+        // state binds it, so the callback refuses another account (ADR-0138 amendment
+        // 2026-12-07, decision 5).
         const state = await handshake.begin({
           userId: user.id,
           ...(workflowRecovery ? { workflowRecovery } : {}),
           ...returnToState(query.returnTo),
+          ...(query.accountId === undefined ? {} : { expectedAccountId: query.accountId }),
         });
 
-        // A repair offer names its account, so consent cannot repair another one (ADR-0138).
         const url = buildAuthorizeUrl({
           state,
           scopes: scopesForFeatures(features),
@@ -113,6 +219,7 @@ export const googleIntegrationRoutes = new Elysia({
           workflowId: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
           revisionId: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
           loginHint: t.Optional(t.String({ minLength: 1, maxLength: 320 })),
+          [OAUTH_EXPECTED_ACCOUNT_PARAM]: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
           ...returnToQuery,
         }),
       },
@@ -149,66 +256,10 @@ export const googleIntegrationRoutes = new Elysia({
   .get(
     "/callback",
     async ({ query, set }) => {
-      if (!query.code || !query.state) {
-        throw Errors.BadRequestError("Missing code or state");
-      }
-
-      // `complete` consumes the nonce, so a captured `state` is single-use.
-      const { userId, workflowRecovery, returnTo } = await handshake.complete(query.state);
-      const tokens = await exchangeCode(query.code);
-
-      const { credentialId } = await upsertGoogleCredentialConnection({
-        userId,
-        accountId: tokens.accountId,
-        accountEmail: tokens.accountEmail,
-        accessToken: tokens.access_token,
-        refreshToken: tokens.refresh_token,
-        expiresAt: tokens.expiresAt,
-        scopes: tokens.scopes,
-        tokenType: tokens.token_type,
-        hostedDomain: tokens.hostedDomain ?? null,
-      });
-
-      // Triage a few recent messages so a new account has sorted mail at once. Idempotent.
-      await bestEffort(`failed to enqueue initial-sync for ${credentialId}`, async () => {
-        await ingestionQueue.add("gmail.ingest_recent", {
-          credentialId,
-          maxMessages: 8,
-          triageInsertedDocs: true,
-        });
-      });
-
-      // Without a watch, mail waits for the 5-minute poll sweep (ADR-0037).
-      await bestEffort(`failed to enqueue watch install for ${credentialId}`, async () => {
-        await ingestionQueue.add("gmail.watch_install", { credentialId });
-      });
-
-      // Connect the Google MCP servers on the same credential, so chat can use them (ADR-0126).
-      await bestEffort(`failed to sync the Google MCP servers for ${credentialId}`, async () => {
-        await syncGoogleWorkspaceConnections(userId);
-      });
-
-      await publishGoogleCallbackCompleted(userId, credentialId);
-
-      // A user still onboarding goes back to step 2.
-      const userRow = await readOnboarding(userId);
-
-      const stillOnboarding = userRow?.onboardedAt === null;
-      const connectedParam = `google_connected=${encodeURIComponent(tokens.accountEmail)}`;
-      let target = stillOnboarding ? `/onboarding?step=2&${connectedParam}` : `/?${connectedParam}`;
-
-      if (!stillOnboarding && workflowRecovery) {
-        target = await resolveWorkflowRecoveryTarget({
-          userId,
-          workflowId: workflowRecovery.workflowId,
-          revisionId: workflowRecovery.revisionId,
-        });
-      } else if (!stillOnboarding && returnTo !== undefined) {
-        target = returnTo;
-      }
+      if (!query.state) throw Errors.BadRequestError("Missing state");
 
       set.status = 302;
-      set.headers["Location"] = `${serverEnv().CORS_ORIGIN}${target}`;
+      set.headers["Location"] = await googleCallbackLocation({ ...query, state: query.state });
 
       return null;
     },

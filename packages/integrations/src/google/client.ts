@@ -79,10 +79,18 @@ import {
 import {
   assertNever,
   googleAuthorityRule,
-  missingScopes,
+  unmetScopeRule,
+  type ContactSource,
   type GoogleAuthority,
   type GoogleScope,
+  type ScopeRule,
 } from "@alfred/contracts";
+
+/** The grant that a read of each Contacts source needs. */
+const CONTACT_SOURCE_AUTHORITY = {
+  saved: "contacts_saved",
+  other: "contacts_other",
+} as const satisfies Record<ContactSource, GoogleAuthority>;
 
 type WithCredentialId<T extends { accessToken: string }> = Omit<T, "accessToken"> & {
   credentialId: string;
@@ -101,7 +109,12 @@ export type GoogleCredential = Pick<CredentialRow, "id" | "accountId" | "account
 export type GoogleSelectionFailure =
   | { reason: "connection_required" }
   | { reason: "reauth_required"; account: GoogleRepairAccount }
-  | { reason: "scope_required"; account: GoogleRepairAccount; missing: readonly GoogleScope[] };
+  | {
+      reason: "scope_required";
+      account: GoogleRepairAccount;
+      /** One unmet rule for each authority that the row fails (`unmetScopeRule`). */
+      unmet: readonly ScopeRule<GoogleScope>[];
+    };
 
 export class GoogleCredentialSelectionError extends Error {
   readonly _tag = "GoogleCredentialSelectionError" as const;
@@ -149,31 +162,30 @@ async function credentialsHoldingAll(
     );
   }
 
-  const missingOf = (scopes: Iterable<string>) => {
+  const unmetOf = (scopes: Iterable<string>) => {
     const granted = [...scopes];
 
-    return [
-      ...new Set(
-        authorities.flatMap((authority) => missingScopes(granted, googleAuthorityRule(authority))),
-      ),
-    ];
+    return authorities.flatMap((authority) => {
+      const unmet = unmetScopeRule(granted, googleAuthorityRule(authority));
+
+      return unmet === null ? [] : [{ authority, unmet }];
+    });
   };
 
-  const scoped = active.filter((credential) => missingOf(credential.scopes).length === 0);
+  const scoped = active.filter((credential) => unmetOf(credential.scopes).length === 0);
 
   if (scoped.length === 0) {
     // Name the first account and what it lacks, so the repair grants exactly that.
     const [first] = active;
 
     if (first === undefined) throw new Error("[google.credentials] no active row");
-    const missing = missingOf(first.scopes);
+    const unmet = unmetOf(first.scopes);
 
-    throw new GoogleCredentialSelectionError(
-      authorities.find(
-        (authority) => missingScopes(first.scopes, googleAuthorityRule(authority)).length > 0,
-      ) ?? authorities[0],
-      { reason: "scope_required", account: repairAccountOf(first), missing },
-    );
+    throw new GoogleCredentialSelectionError(unmet[0]?.authority ?? authorities[0], {
+      reason: "scope_required",
+      account: repairAccountOf(first),
+      unmet: unmet.map((each) => each.unmet),
+    });
   }
 
   return scoped.map(({ id, accountId, accountLabel }) => ({ id, accountId, accountLabel }));
@@ -318,13 +330,15 @@ export function createGoogleClient(
         );
       },
     },
+    // Each source reads under its own grant, so a declined source fails alone with its repair.
     contacts: {
       searchContacts: ({ credentialId, ...args }: WithCredentialId<SearchContactsArgs>) =>
-        withToken("contacts", credentialId, args, searchContacts),
+        withToken(CONTACT_SOURCE_AUTHORITY[args.source], credentialId, args, searchContacts),
       listContacts: ({ credentialId, ...args }: WithCredentialId<ListContactsArgs>) =>
-        withToken("contacts", credentialId, args, listContacts),
+        withToken(CONTACT_SOURCE_AUTHORITY[args.source], credentialId, args, listContacts),
+      // A detail read is a saved contact (`people/c…`).
       getContact: ({ credentialId, ...args }: WithCredentialId<GetContactArgs>) =>
-        withToken("contacts", credentialId, args, getContact),
+        withToken(CONTACT_SOURCE_AUTHORITY.saved, credentialId, args, getContact),
     },
   };
 }
@@ -353,7 +367,7 @@ export function googleClientForUser(options: ProviderBindOptions) {
         throw new GoogleCredentialSelectionError(authority, {
           reason: "scope_required",
           account: owned.account,
-          missing: owned.missing,
+          unmet: [owned.unmet],
         });
       default:
         return assertNever(owned, "owned Google access token");
