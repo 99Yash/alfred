@@ -1,18 +1,39 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import type { IntegrationStatus } from "../../src/lib/integrations/integrations";
+import type { ChatConnectNudge } from "@alfred/contracts";
+import type { RepairState } from "@alfred/contracts/app-errors";
 import {
-  presentConnectNudges,
+  presentRepairGroups,
+  repairGroups,
   splitPersistedToolCalls,
 } from "../../src/routes/-chat/connect-nudges";
 
-/** Typed constructor: a misspelled status is a compile error, not a drift. */
-function statuses(
-  ...entries: ReadonlyArray<readonly [string, IntegrationStatus]>
-): ReadonlyMap<string, IntegrationStatus> {
-  return new Map(entries);
+/** The rows for these facts when the server answers `states`, one for each row. */
+function rows(
+  nudges: readonly ChatConnectNudge[],
+  states: readonly RepairState[] | "failed" | undefined,
+) {
+  return presentRepairGroups(repairGroups(nudges), states, undefined);
 }
+
+const CONTACTS_REAUTH = {
+  integration: "contacts",
+  action: "reconnect",
+  repair: {
+    target: { kind: "account", provider: "google", accountId: "acct_1", address: "me@example.com" },
+    need: { kind: "reauth" },
+  },
+} as const;
+
+const GITHUB_REAUTH = {
+  integration: "github",
+  action: "reconnect",
+  repair: {
+    target: { kind: "account", provider: "github", accountId: "42", address: "octocat" },
+    need: { kind: "reauth" },
+  },
+} as const;
 
 describe("splitPersistedToolCalls", () => {
   test("bounce entries leave the card list; a call that ran keeps its card beside its offer", () => {
@@ -29,14 +50,14 @@ describe("splitPersistedToolCalls", () => {
         status: "failed",
         segmentIndex: 0,
         nonExecution: true,
-        connectNudge: { integration: "gmail", action: "connect" },
+        connectNudges: [{ integration: "gmail", action: "connect" }],
       },
       {
         toolCallId: "t3",
         toolName: "contacts.get",
         status: "failed",
         segmentIndex: 0,
-        connectNudge: { integration: "contacts", action: "reconnect" },
+        connectNudges: [CONTACTS_REAUTH],
       },
     ]);
 
@@ -44,13 +65,10 @@ describe("splitPersistedToolCalls", () => {
       cards.map((c) => c.toolCallId),
       ["t1", "t3"],
     );
-    assert.deepEqual(nudges, [
-      { integration: "gmail", action: "connect" },
-      { integration: "contacts", action: "reconnect" },
-    ]);
+    assert.deepEqual(nudges, [{ integration: "gmail", action: "connect" }, CONTACTS_REAUTH]);
   });
 
-  test("repeated bounces for one integration keep position but take the last offer", () => {
+  test("repeated bounces keep the first fact for each key, and two needs stay two facts", () => {
     const { cards, nudges } = splitPersistedToolCalls([
       {
         toolCallId: "a",
@@ -58,7 +76,7 @@ describe("splitPersistedToolCalls", () => {
         status: "failed",
         segmentIndex: 0,
         nonExecution: true,
-        connectNudge: { integration: "gmail", action: "connect" },
+        connectNudges: [CONTACTS_REAUTH],
       },
       {
         toolCallId: "b",
@@ -66,7 +84,7 @@ describe("splitPersistedToolCalls", () => {
         status: "failed",
         segmentIndex: 1,
         nonExecution: true,
-        connectNudge: { integration: "vercel", action: "connect" },
+        connectNudges: [{ integration: "vercel", action: "connect" }],
       },
       {
         toolCallId: "c",
@@ -74,82 +92,67 @@ describe("splitPersistedToolCalls", () => {
         status: "failed",
         segmentIndex: 2,
         nonExecution: true,
-        connectNudge: { integration: "gmail", action: "reconnect" },
+        connectNudges: [CONTACTS_REAUTH, { ...CONTACTS_REAUTH, integration: "gmail" }],
       },
     ]);
 
-    // Same rule as the live stream: first position stays, last offer wins, so a reload matches.
+    // Same rule as the live stream, so a reload matches. A later fact never replaces an earlier one.
     assert.deepEqual(nudges, [
-      { integration: "gmail", action: "reconnect" },
+      CONTACTS_REAUTH,
       { integration: "vercel", action: "connect" },
+      { ...CONTACTS_REAUTH, integration: "gmail" },
     ]);
     assert.deepEqual(cards, []);
   });
 });
 
-describe("presentConnectNudges", () => {
-  test("no views while credential queries are loading", () => {
-    assert.deepEqual(
-      presentConnectNudges([{ integration: "gmail", action: "connect" }], undefined),
-      [],
-    );
+describe("presentRepairGroups", () => {
+  test("no views while the server checks", () => {
+    assert.deepEqual(rows([{ integration: "gmail", action: "connect" }], undefined), []);
   });
 
   test("an unconnected provider resolves to a view with copy and route param", () => {
-    const [view] = presentConnectNudges(
-      [{ integration: "gmail", action: "connect" }],
-      statuses(["gmail", "available"]),
-    );
+    const [view] = rows([{ integration: "gmail", action: "connect" }], ["needs_repair"]);
 
     assert.ok(view);
-    assert.equal(view.slug, "gmail");
-    assert.equal(view.name, "Gmail");
     assert.equal(view.line, "Gmail isn't connected.");
     assert.equal(view.cta, "Connect Gmail");
   });
 
-  test("needs_reauth reads as a reconnect offer", () => {
-    const [view] = presentConnectNudges(
-      [{ integration: "github", action: "reconnect" }],
-      statuses(["github", "available"]),
-    );
+  test("a dead sign-in reads as a reconnect offer that names its account", () => {
+    const [view] = rows([GITHUB_REAUTH], ["needs_repair"]);
 
     assert.ok(view);
-    assert.equal(view.line, "GitHub needs to be reconnected.");
+    assert.equal(view.line, "GitHub on octocat needs to be reconnected.");
     assert.equal(view.cta, "Reconnect GitHub");
+    assert.equal(view.label, "Reconnect GitHub for octocat");
   });
 
-  test("an already-connected provider is no longer offered", () => {
-    assert.deepEqual(
-      presentConnectNudges(
-        [{ integration: "gmail", action: "connect" }],
-        statuses(["gmail", "connected"]),
-      ),
-      [],
-    );
+  test("a target that the server reads as usable is no longer offered", () => {
+    assert.deepEqual(rows([{ integration: "gmail", action: "connect" }], ["usable"]), []);
   });
 
   test("a provider with no connect flow offers nothing it cannot honour", () => {
     assert.deepEqual(
-      presentConnectNudges(
-        [
-          { integration: "slack", action: "connect" },
-          { integration: "imessage", action: "connect" },
-          { integration: "mcp", action: "connect" },
-        ],
-        statuses(),
-      ),
+      repairGroups([
+        { integration: "slack", action: "connect" },
+        { integration: "imessage", action: "connect" },
+        { integration: "mcp", action: "connect" },
+      ]),
       [],
     );
   });
 
-  test("a Google product keys on its own slug", () => {
-    const [view] = presentConnectNudges(
-      [{ integration: "calendar", action: "connect" }],
-      statuses(["calendar", "available"]),
-    );
+  test("the Google products share one connect row", () => {
+    const groups = repairGroups([
+      { integration: "calendar", action: "connect" },
+      { integration: "sheets", action: "connect" },
+    ]);
+
+    assert.equal(groups.length, 1);
+    const [view] = presentRepairGroups(groups, ["needs_repair"], undefined);
 
     assert.ok(view);
-    assert.equal(view.slug, "calendar");
+    assert.equal(view.cta, "Connect Google");
   });
 });

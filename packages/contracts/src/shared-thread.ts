@@ -13,7 +13,7 @@ import { slugBase } from "./slug";
 
 /**
  * That a tool ran, never what it read. `argsPreview` and `resultPreview` hold
- * mail bodies and file contents. `connectNudge` would show which integrations are broken.
+ * mail bodies and file contents. `connectNudges` would show which integrations are broken.
  */
 export const sharedThreadToolCallSchema = z.object({
   toolCallId: z.string(),

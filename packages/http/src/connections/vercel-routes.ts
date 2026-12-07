@@ -12,6 +12,7 @@ import { Elysia, t } from "elysia";
 import { oauthHandshake } from "@alfred/assistant/connections";
 import { authMacro } from "../middleware/auth";
 import { requireOnboarded } from "../middleware/onboarding";
+import { failedCallbackUrl, returnToQuery, returnToState, webUrl } from "./return-to";
 
 /** Vercel install flow. The `code` becomes a non-expiring bearer token. */
 const PROVIDER = "vercel" satisfies CredentialProvider;
@@ -26,17 +27,25 @@ export const vercelIntegrationRoutes = new Elysia({
   .use(requireOnboarded)
   .guard({ auth: true, requireOnboarded: true }, (app) =>
     app
-      .get("/connect", async ({ user, set }) => {
-        if (!isVercelConfigured()) {
-          throw Errors.ServiceUnavailableError("Vercel integration is not configured");
-        }
+      .get(
+        "/connect",
+        async ({ user, query, set }) => {
+          if (!isVercelConfigured()) {
+            throw Errors.ServiceUnavailableError("Vercel integration is not configured");
+          }
 
-        const state = await handshake.begin({ userId: user.id });
-        set.status = 302;
-        set.headers["Location"] = buildVercelInstallUrl(state);
+          const state = await handshake.begin({
+            userId: user.id,
+            ...returnToState(query.returnTo),
+          });
 
-        return null;
-      })
+          set.status = 302;
+          set.headers["Location"] = buildVercelInstallUrl(state);
+
+          return null;
+        },
+        { query: t.Object(returnToQuery) },
+      )
       .delete(
         "/:id",
         async ({ params, user }) => {
@@ -59,16 +68,21 @@ export const vercelIntegrationRoutes = new Elysia({
       const origin = serverEnv().CORS_ORIGIN;
 
       if (query.error) {
+        // A refusal spends the state too, and ends where the repair started.
+        const returnTo = query.state ? (await handshake.complete(query.state)).returnTo : undefined;
+
         set.status = 302;
-        set.headers["Location"] =
-          `${origin}/integrations?vercel_error=${parseOAuthCallbackErrorCode(query.error)}`;
+        set.headers["Location"] = failedCallbackUrl(returnTo, {
+          key: "vercel_error",
+          value: parseOAuthCallbackErrorCode(query.error),
+        });
 
         return null;
       }
 
       if (!query.code || !query.state) throw Errors.BadRequestError("Missing code or state");
 
-      const { userId } = await handshake.complete(query.state);
+      const { userId, returnTo } = await handshake.complete(query.state);
       const tokens = await exchangeVercelCode(query.code);
       // Team and personal installs must be separate credential rows.
       const accountId = tokens.teamId ?? tokens.userId ?? tokens.installationId ?? "vercel";
@@ -88,7 +102,9 @@ export const vercelIntegrationRoutes = new Elysia({
 
       set.status = 302;
       set.headers["Location"] =
-        `${origin}/integrations?vercel_connected=${encodeURIComponent(label)}`;
+        returnTo === undefined
+          ? `${origin}/integrations?vercel_connected=${encodeURIComponent(label)}`
+          : webUrl(returnTo);
 
       return null;
     },

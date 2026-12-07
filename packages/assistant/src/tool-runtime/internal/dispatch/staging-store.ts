@@ -746,6 +746,7 @@ function hostCallRows(parentStagingId: string, record: HostCallRecord): NewCodeR
       nestedStagingId: entry.call?.stagingId ?? null,
       outcome: entry.kind,
       refusalMessage: entry.message ?? null,
+      errorCode: entry.code ?? null,
       evidence: entry.evidence?.refs ?? [],
       omittedEvidence: entry.evidence?.omittedRefs ?? 0,
       contentHash: entry.contentHash,

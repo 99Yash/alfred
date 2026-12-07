@@ -1,4 +1,8 @@
-import { readIntegrationStatus, readRawReceiptInventory } from "@alfred/assistant/connections";
+import {
+  checkRepairs,
+  readIntegrationStatus,
+  readRawReceiptInventory,
+} from "@alfred/assistant/connections";
 import { riskTierCountsForIntegration } from "@alfred/assistant/tool-runtime";
 import {
   Errors,
@@ -6,6 +10,7 @@ import {
   LOADABLE_INTEGRATION_SLUGS,
   type RiskTierCounts,
 } from "@alfred/contracts";
+import { repairCheckRequestSchema, type RepairCheckResponse } from "@alfred/contracts/app-errors";
 import { Elysia, t } from "elysia";
 import { authMacro } from "./middleware/auth";
 
@@ -22,6 +27,15 @@ export const integrationsRoutes = new Elysia({
   .guard({ auth: true }, (app) =>
     app
       .get("/", ({ user }) => readIntegrationStatus(user.id))
+      // The chat asks the credential owner whether each repair offer is done (ADR-0138
+      // amendment 2026-12-07, decision 1). A POST, because the body lists the targets.
+      .post(
+        "/repairs/check",
+        async ({ user, body }): Promise<RepairCheckResponse> => ({
+          states: await checkRepairs(user.id, body.items),
+        }),
+        { body: repairCheckRequestSchema },
+      )
       .get("/tool-tiers", () => {
         const tiers: Record<string, RiskTierCounts> = {};
 

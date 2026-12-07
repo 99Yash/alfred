@@ -5,8 +5,10 @@
  */
 import { assertNever, type IntegrationSlug } from "@alfred/contracts";
 import {
+  accountRepair,
   publicAppError,
   toPublicAppError,
+  withRepair,
   type PublicAppError,
 } from "@alfred/contracts/app-errors";
 import {
@@ -39,18 +41,34 @@ export function classifyToolFailure(
   if (!isKnownToolFailure(err)) return toPublicAppError(err, fallback);
 
   switch (err._tag) {
-    case "GoogleCredentialSelectionError":
-      switch (err.reason) {
+    case "GoogleCredentialSelectionError": {
+      const { failure } = err;
+
+      switch (failure.reason) {
         case "connection_required":
           return publicAppError("connection_required", { integration });
+        // The repair names the row, so the offer reconnects the account that failed
+        // (ADR-0138 amendment 2026-12-07).
         case "reauth_required":
-          return publicAppError("reauth_required", { integration });
+          return withRepair(
+            publicAppError("reauth_required", { integration }),
+            accountRepair({ provider: "google", ...failure.account }, { kind: "reauth" }),
+          );
         case "scope_required":
-          return publicAppError("scope_required", { integration });
+          return withRepair(
+            publicAppError("scope_required", { integration }),
+            accountRepair(
+              { provider: "google", ...failure.account },
+              { kind: "scopes", rules: [...failure.unmet] },
+            ),
+          );
         default:
-          return assertNever(err.reason, "GoogleCredentialSelectionError reason");
+          return assertNever(failure, "GoogleCredentialSelectionError failure");
       }
+    }
 
+    // The native tools read the token through the owned read, which turns this into a selection
+    // error with its row. Only a path that refreshes on its own reaches this arm, with no row.
     case "GoogleReauthRequiredError":
       return publicAppError("reauth_required", { integration });
     default:

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { sameOriginPathSchema } from "@alfred/contracts/oauth-return";
 
 import { applyServerEnvFixtures } from "../support/server-env";
 
@@ -184,5 +185,20 @@ describe("callbackTarget", () => {
 
     assert.equal(url.pathname, "/api/integrations/github/connect");
     assert.equal(url.searchParams.has("github_mcp_error"), false);
+    assert.equal(url.searchParams.has("returnTo"), false);
+  });
+
+  test("a callback with no code hands the return path on to the GitHub connect route", () => {
+    const url = new URL(
+      callbackTarget({
+        stillOnboarding: false,
+        accountLogin: "octo",
+        grantOutcome: null,
+        returnTo: sameOriginPathSchema.parse("/chat/thread_1"),
+      }),
+    );
+
+    assert.equal(url.pathname, "/api/integrations/github/connect");
+    assert.equal(url.searchParams.get("returnTo"), "/chat/thread_1");
   });
 });

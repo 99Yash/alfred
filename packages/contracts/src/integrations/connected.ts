@@ -17,15 +17,53 @@ export interface CredentialProofRow {
   readonly installationId: string | null;
 }
 
-/** An empty `anyOfScopes` always passes. */
-export function holdsAnyScope(granted: Iterable<string>, anyOfScopes: readonly string[]): boolean {
-  if (anyOfScopes.length === 0) return true;
+/**
+ * The scopes that a Google read needs. The user can uncheck a scope at consent, so the rule reads
+ * the grant of each row. `anyOf`: one scope is enough. `allOf`: each scope is necessary
+ * (Contacts, ADR-0138 amendment 2026-12-07, decision 3).
+ */
+export type ScopeRule<S extends string = string> =
+  | { readonly anyOf: readonly S[] }
+  | { readonly allOf: readonly S[] };
 
-  for (const scope of granted) {
-    if (anyOfScopes.includes(scope)) return true;
+/** An empty rule always passes. */
+export function holdsScopes(granted: Iterable<string>, rule: ScopeRule): boolean {
+  return missingScopes(granted, rule).length === 0;
+}
+
+/**
+ * The scopes that a reconnect must grant so that `granted` satisfies `rule`. Empty when it does.
+ * For `anyOf`, each scope of the rule, because any one of them repairs it.
+ */
+export function missingScopes<S extends string>(
+  granted: Iterable<string>,
+  rule: ScopeRule<S>,
+): S[] {
+  const held = new Set(granted);
+
+  if ("anyOf" in rule) {
+    return rule.anyOf.length === 0 || rule.anyOf.some((scope) => held.has(scope))
+      ? []
+      : [...rule.anyOf];
   }
 
-  return false;
+  return rule.allOf.filter((scope) => !held.has(scope));
+}
+
+/**
+ * The part of `rule` that `granted` does not satisfy, as a rule, or `null` when it does. An
+ * `anyOf` stays whole, because any one of its scopes repairs it. An `allOf` keeps only its
+ * missing scopes. So a repair keeps the alternatives that a flat list loses.
+ */
+export function unmetScopeRule<S extends string>(
+  granted: Iterable<string>,
+  rule: ScopeRule<S>,
+): ScopeRule<S> | null {
+  const missing = missingScopes(granted, rule);
+
+  if (missing.length === 0) return null;
+
+  return "anyOf" in rule ? rule : { allOf: missing };
 }
 
 /**
@@ -37,7 +75,7 @@ export function credentialSatisfies(spec: CredentialSpec, row: CredentialProofRo
 
   switch (spec.shape) {
     case "google_oauth":
-      return holdsAnyScope(row.scopes, spec.anyOfScopes);
+      return holdsScopes(row.scopes, spec.readScopes);
     case "github_app":
       return row.installationId !== null;
     case "bearer":

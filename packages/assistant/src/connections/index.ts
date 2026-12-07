@@ -14,6 +14,8 @@ export {
   readBriefingBrokenConnections,
 } from "./availability";
 
+export { checkRepairs } from "./repair-check";
+
 export {
   type BrokenConnection,
   listBrokenConnections,

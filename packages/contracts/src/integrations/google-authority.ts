@@ -1,10 +1,11 @@
 /**
  * Google authorities: the named scope sets that a Google call needs. The registry
- * entry owns them (ADR-0093): `anyOfScopes` is the read grant, `grants` the other
+ * entry owns them (ADR-0093): `readScopes` is the read grant, `grants` the other
  * grants. Do not write the scope list of a grant anywhere else.
  */
 
 import type { GOOGLE_FEATURE_SCOPES, GoogleScope } from "../google-scopes";
+import type { ScopeRule } from "./connected";
 import { INTEGRATIONS, type CredentialSpec, type IntegrationEntryOf } from "./registry";
 import { GOOGLE_SLUGS, type GoogleSlug } from "./slugs";
 
@@ -12,7 +13,7 @@ type GoogleCredentialOf<S extends GoogleSlug> = IntegrationEntryOf<S>["credentia
 
 type GrantName<S extends GoogleSlug> = keyof GoogleCredentialOf<S>["grants"] & string;
 
-/** The slug alone is the read grant (`anyOfScopes`). `<slug>_<grant>` is a named grant. */
+/** The slug alone is the read grant (`readScopes`). `<slug>_<grant>` is a named grant. */
 export type GoogleAuthority = {
   [S in GoogleSlug]: S | `${S}_${GrantName<S>}`;
 }[GoogleSlug];
@@ -20,27 +21,28 @@ export type GoogleAuthority = {
 type GoogleOAuthSpec = Extract<CredentialSpec, { shape: "google_oauth" }>;
 
 // Google slugs hold no `_`, so `<slug>_<grant>` keys never collide with a slug.
-const AUTHORITY_SCOPES: ReadonlyMap<string, readonly GoogleScope[]> = new Map(
+const AUTHORITY_RULES: ReadonlyMap<string, ScopeRule<GoogleScope>> = new Map(
   GOOGLE_SLUGS.flatMap((slug) => {
     const credential: GoogleOAuthSpec = INTEGRATIONS[slug].credential;
 
     return [
-      [slug, credential.anyOfScopes] as const,
+      [slug, credential.readScopes] as const,
+      // A named grant needs any one of its scopes.
       ...Object.entries(credential.grants).map(
-        ([grant, scopes]) => [`${slug}_${grant}`, scopes] as const,
+        ([grant, scopes]) => [`${slug}_${grant}`, { anyOf: scopes }] as const,
       ),
     ];
   }),
 );
 
-/** The scopes that satisfy one authority. Any one of them is enough. */
-export function googleAuthorityScopes(authority: GoogleAuthority): readonly GoogleScope[] {
-  const scopes = AUTHORITY_SCOPES.get(authority);
+/** The scope rule that one authority needs. */
+export function googleAuthorityRule(authority: GoogleAuthority): ScopeRule<GoogleScope> {
+  const rule = AUTHORITY_RULES.get(authority);
 
-  // Never `[]` on a miss: an empty list passes every row (`holdsAnyScope`).
-  if (scopes === undefined) throw new Error(`Unknown Google authority: ${authority}`);
+  // Never an empty rule on a miss: an empty rule passes every row (`holdsScopes`).
+  if (rule === undefined) throw new Error(`Unknown Google authority: ${authority}`);
 
-  return scopes;
+  return rule;
 }
 
 // ---------------------------------------------------------------------------
@@ -50,6 +52,20 @@ export function googleAuthorityScopes(authority: GoogleAuthority): readonly Goog
 
 type ConsentScope<S extends GoogleSlug> =
   (typeof GOOGLE_FEATURE_SCOPES)[GoogleCredentialOf<S>["features"][number]][number];
+
+/**
+ * `A` when the consent of `S` cannot satisfy `Rule`: for `anyOf`, no scope is one that the consent
+ * asks for; for `allOf`, one scope is not.
+ */
+type UncoveredRule<S extends GoogleSlug, A extends string, Rule> = Rule extends {
+  readonly allOf: readonly (infer Scope)[];
+}
+  ? [Exclude<Scope, ConsentScope<S>>] extends [never]
+    ? never
+    : A
+  : Rule extends { readonly anyOf: infer Scopes }
+    ? Uncovered<S, A, Scopes>
+    : A;
 
 /** `A` when no scope in `Scopes` is one that the consent of `S` asks for. */
 type Uncovered<
@@ -65,7 +81,7 @@ type Uncovered<
 /** The authorities that the entry's own consent request cannot satisfy. `never` when all are covered. */
 type UncoveredAuthority = {
   [S in GoogleSlug]:
-    | Uncovered<S, S, GoogleCredentialOf<S>["anyOfScopes"]>
+    | UncoveredRule<S, S, GoogleCredentialOf<S>["readScopes"]>
     | {
         [G in GrantName<S>]: Uncovered<S, `${S}_${G}`, GoogleCredentialOf<S>["grants"][G]>;
       }[GrantName<S>];

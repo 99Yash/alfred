@@ -78,6 +78,8 @@ const OAUTH_CALLBACK_ERROR_COPY = {
   invalid_scope: "The provider rejected the requested access. Nothing changed.",
   server_error: "The provider had an error. Try again. Nothing changed.",
   temporarily_unavailable: "The provider is busy. Try again later. Nothing changed.",
+  wrong_account:
+    "You signed in with a different account. Nothing changed. Use the account that the offer names.",
   unknown: "The provider did not finish the authorization. Nothing changed.",
 } as const satisfies Record<OAuthCallbackErrorCode, string>;
 

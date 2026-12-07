@@ -959,7 +959,7 @@ const dispatchToolsStep: Step<ChatRunState> = {
             resultTruncated,
             sanitized,
             nonExecution,
-            connectNudge,
+            connectNudges,
             approvalReason,
             scriptSources,
           } = outcome;
@@ -981,7 +981,7 @@ const dispatchToolsStep: Step<ChatRunState> = {
             ...(nonExecution ? { nonExecution } : {}),
             ...(completion.verifiedRead ? { verifiedRead: completion.verifiedRead } : {}),
             // Keep the repair hint on the durable trail (#378).
-            ...(connectNudge ? { connectNudge } : {}),
+            ...(connectNudges ? { connectNudges } : {}),
             // Why a card asked, so the saved reply shows the settings (ADR-0130 amendment (c)).
             ...(approvalReason ? { approvalReason } : {}),
             ...(scriptSources ? { scriptSources } : {}),

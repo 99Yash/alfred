@@ -7,6 +7,7 @@
 import { enumGuard } from "../guards";
 import { GOOGLE_SCOPE, type GoogleFeature, type GoogleScope } from "../google-scopes";
 import { typedKeys } from "../records";
+import type { ScopeRule } from "./connected";
 
 // Hand-written on purpose: each `kind` arm's field set is the contract.
 
@@ -75,7 +76,7 @@ export interface PlannedIntegrationEntry extends SourceEntryBase {
 /**
  * How a live provider stores its credential and proves "connected".
  * The credential provider is derived, not stored: see `credentialProviderOf`.
- * - `google_oauth`: needs one of `anyOfScopes`, because users can uncheck scopes.
+ * - `google_oauth`: needs the scopes of `readScopes`, because users can uncheck scopes.
  * - `github_app`: needs an `installation_id` (ADR-0052). Old OAuth rows do not count.
  * - `bearer`: an active row is the proof.
  */
@@ -85,7 +86,7 @@ export type CredentialSpec =
       /** Sent as `?features=` on connect. */
       readonly features: readonly GoogleFeature[];
       /** The connected proof, and the scopes a read of this integration needs. */
-      readonly anyOfScopes: readonly GoogleScope[];
+      readonly readScopes: ScopeRule<GoogleScope>;
       /** Named grants other than a read. `{}` when a read grant covers every call. */
       readonly grants: Readonly<Record<string, readonly GoogleScope[]>>;
     }
@@ -169,7 +170,7 @@ export const INTEGRATIONS = {
     credential: {
       shape: "google_oauth",
       features: ["briefing", "triage", "reply_draft"],
-      anyOfScopes: [GOOGLE_SCOPE.gmail.readonly, GOOGLE_SCOPE.gmail.modify],
+      readScopes: { anyOf: [GOOGLE_SCOPE.gmail.readonly, GOOGLE_SCOPE.gmail.modify] },
       grants: { modify: [GOOGLE_SCOPE.gmail.modify] },
     },
     // The model reads Google through the Google Workspace MCP built-ins (ADR-0126). The credential
@@ -191,7 +192,7 @@ export const INTEGRATIONS = {
     credential: {
       shape: "google_oauth",
       features: ["calendar"],
-      anyOfScopes: [GOOGLE_SCOPE.calendar.readonly, GOOGLE_SCOPE.calendar.events],
+      readScopes: { anyOf: [GOOGLE_SCOPE.calendar.readonly, GOOGLE_SCOPE.calendar.events] },
       grants: { write: [GOOGLE_SCOPE.calendar.events] },
     },
     // The model reads Google through the Google Workspace MCP built-ins (ADR-0126). The credential
@@ -211,7 +212,7 @@ export const INTEGRATIONS = {
     credential: {
       shape: "google_oauth",
       features: ["drive"],
-      anyOfScopes: [GOOGLE_SCOPE.drive.full],
+      readScopes: { anyOf: [GOOGLE_SCOPE.drive.full] },
       grants: {},
     },
     // The model reads Google through the Google Workspace MCP built-ins (ADR-0126). The credential
@@ -230,7 +231,7 @@ export const INTEGRATIONS = {
     credential: {
       shape: "google_oauth",
       features: ["docs"],
-      anyOfScopes: [GOOGLE_SCOPE.docs.full],
+      readScopes: { anyOf: [GOOGLE_SCOPE.docs.full] },
       grants: {},
     },
     // The model reads Google through the Google Workspace MCP built-ins (ADR-0126). The credential
@@ -249,7 +250,7 @@ export const INTEGRATIONS = {
     credential: {
       shape: "google_oauth",
       features: ["sheets"],
-      anyOfScopes: [GOOGLE_SCOPE.sheets.full],
+      readScopes: { anyOf: [GOOGLE_SCOPE.sheets.full] },
       grants: {},
     },
     // The model reads Google through the Google Workspace MCP built-ins (ADR-0126). The credential
@@ -268,7 +269,7 @@ export const INTEGRATIONS = {
     credential: {
       shape: "google_oauth",
       features: ["slides"],
-      anyOfScopes: [GOOGLE_SCOPE.slides.full],
+      readScopes: { anyOf: [GOOGLE_SCOPE.slides.full] },
       grants: {},
     },
     // The model reads Google through the Google Workspace MCP built-ins (ADR-0126). The credential
@@ -287,8 +288,11 @@ export const INTEGRATIONS = {
     credential: {
       shape: "google_oauth",
       features: ["contacts"],
-      anyOfScopes: [GOOGLE_SCOPE.contacts.readonly, GOOGLE_SCOPE.contacts.other],
-      grants: {},
+      // Each source has its own scope, and the user can decline one at consent. Either source
+      // connects Contacts; a read of one source needs its grant (ADR-0138 amendment 2026-12-07,
+      // decision 3). Saved: `people.connections`. Other: `otherContacts`.
+      readScopes: { anyOf: [GOOGLE_SCOPE.contacts.readonly, GOOGLE_SCOPE.contacts.other] },
+      grants: { saved: [GOOGLE_SCOPE.contacts.readonly], other: [GOOGLE_SCOPE.contacts.other] },
     },
     passthrough: null,
     actions: ["search", "list", "get"],

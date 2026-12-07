@@ -16,13 +16,35 @@ import {
   isIntegrationSlug,
   type IntegrationSlug,
 } from "../integrations";
+import { credentialRepairSchema, type CredentialRepair } from "./repair";
+
+export {
+  accountRepair,
+  repairCheckItemSchema,
+  repairCheckRequestSchema,
+  repairCheckResponseSchema,
+  repairNeedKey,
+  repairTargetKey,
+  REPAIR_CHECK_MAX_ITEMS,
+  REPAIR_STATES,
+  type CredentialRepair,
+  type RepairCheckItem,
+  type RepairCheckResponse,
+  type RepairNeed,
+  type RepairState,
+  type RepairTarget,
+} from "./repair";
 
 const integrationSlug = z.enum(INTEGRATION_SLUGS);
 
 /** How a human or the model can act on a failure. Consumers switch on `kind`. */
 export type Fix =
   | { kind: "connect"; integration: IntegrationSlug }
-  | { kind: "reconnect"; integration: IntegrationSlug }
+  /**
+   * `repair` names the credential and its need when the failure knows them (ADR-0138 amendment
+   * 2026-12-07). The chat offers a repair only for a reconnect that has one.
+   */
+  | { kind: "reconnect"; integration: IntegrationSlug; repair?: CredentialRepair }
   | { kind: "retry"; afterSeconds?: number }
   | { kind: "correct_input" }
   | { kind: "start_new_thread" }
@@ -261,8 +283,13 @@ export type StaticAppErrorCode = {
 
 /** `[params, options?]` for a parametrized code, `[options?]` for a static one. */
 type AppErrorArgs<C extends AppErrorCode> = [AppErrorParams<C>] extends [never]
-  ? [options?: ErrorOptions]
-  : [params: AppErrorParams<C>, options?: ErrorOptions];
+  ? [options?: AppErrorOptions]
+  : [params: AppErrorParams<C>, options?: AppErrorOptions];
+
+/** `repair` names the credential of a reconnect fix (ADR-0138 amendment 2026-12-07). */
+export interface AppErrorOptions extends ErrorOptions {
+  repair?: CredentialRepair | undefined;
+}
 
 declare const publicMessageBrand: unique symbol;
 
@@ -313,6 +340,16 @@ function mint(code: AppErrorCode, params: unknown): PublicAppError {
   throw new TypeError(`AppError "${code}" was minted with params that fail its schema`);
 }
 
+/**
+ * The same error, with the credential that its reconnect fix repairs. Any other fix stays as it
+ * is: only a reconnect names a credential.
+ */
+export function withRepair(error: PublicAppError, repair: CredentialRepair): PublicAppError {
+  if (error.fix.kind !== "reconnect") return error;
+
+  return { ...error, fix: { ...error.fix, repair } };
+}
+
 /** Mint a public error when nothing was thrown. */
 export function publicAppError<C extends AppErrorCode>(
   code: C,
@@ -339,12 +376,18 @@ export class AppError<C extends AppErrorCode = AppErrorCode> extends Error {
     super(rendered.message, options);
     this.name = "AppError";
     this.code = code;
-    this.public = rendered;
+    this.public = options?.repair ? withRepair(rendered, options.repair) : rendered;
   }
 }
 
-function asErrorOptions(value: unknown): ErrorOptions | undefined {
-  return isRecord(value) && "cause" in value ? { cause: value.cause } : undefined;
+function asErrorOptions(value: unknown): AppErrorOptions | undefined {
+  if (!isRecord(value)) return undefined;
+  const repair = credentialRepairSchema.safeParse(value.repair);
+
+  return {
+    ...("cause" in value ? { cause: value.cause } : {}),
+    ...(repair.success ? { repair: repair.data } : {}),
+  };
 }
 
 /**
@@ -374,6 +417,13 @@ export function publicAppErrorFromStored(stored: unknown): PublicAppError {
   const fallback = publicAppError(FALLBACK_APP_ERROR_CODE);
 
   if (!isRecord(stored) || !isAppErrorCode(stored.code)) return fallback;
+  const rendered = renderEntry(stored.code, stored.params);
 
-  return renderEntry(stored.code, stored.params) ?? fallback;
+  if (rendered === undefined) return fallback;
+
+  // The catalog cannot render the repair, because it names a row. Keep the stored one when it
+  // parses, so a replay offers the same repair (ADR-0138 amendment 2026-12-07).
+  const repair = credentialRepairSchema.safeParse(isRecord(stored.fix) ? stored.fix.repair : null);
+
+  return repair.success ? withRepair(rendered, repair.data) : rendered;
 }

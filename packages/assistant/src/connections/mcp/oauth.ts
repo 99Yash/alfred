@@ -5,6 +5,7 @@
  * Refresh happens only before delivery; the transport gets a token-only view, so it cannot replay `tools/call`.
  * Alfred owns the refresh: the SDK `auth()` refreshes on every call and reads a slow token endpoint as lost consent.
  */
+import type { SameOriginPath } from "@alfred/contracts/oauth-return";
 import { assertNever, parseOAuthScopeList } from "@alfred/contracts";
 import { db, type DbSessionRunner, withDbSession } from "@alfred/db";
 import {
@@ -678,6 +679,8 @@ export interface McpOAuthProviderOptions {
   redirectUrl: URL;
   clientMetadataUrl?: string;
   clientMetadata: OAuthClientMetadata;
+  /** The web path the callback returns to. The signed state carries it. */
+  returnTo?: SameOriginPath;
   store?: McpOAuthCredentialStore;
   vault?: CredentialVault;
 }
@@ -742,9 +745,12 @@ export class McpOAuthProvider implements OAuthClientProvider, McpBoundOAuthSessi
   }
 
   async state(): Promise<string> {
+    const { returnTo } = this.#options;
+
     const state = await handshake.begin({
       userId: this.#userId,
       connectionId: this.#connectionId,
+      ...(returnTo === undefined ? {} : { returnTo }),
     });
 
     this.#attemptStateHash = sha256Hex(state);
@@ -1500,6 +1506,7 @@ function validatedHttpUrl(candidate: string): string | undefined {
 
 export type McpOAuthProviderForConnectionInput = Pick<McpConnection, "id" | "userId"> & {
   authorization: McpAuthorizedOAuth;
+  returnTo?: SameOriginPath;
 };
 
 export function mcpOAuthProviderForConnection(
@@ -1511,6 +1518,7 @@ export function mcpOAuthProviderForConnection(
     connectionId: input.id,
     userId: input.userId,
     authorization: input.authorization,
+    ...(input.returnTo === undefined ? {} : { returnTo: input.returnTo }),
     redirectUrl: config.redirectUrl,
     clientMetadata: config.clientMetadata,
     // Omit the key: `exactOptionalPropertyTypes` rejects an explicit `undefined`.

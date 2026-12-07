@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { approvalKindSchema } from "./agent";
-import { chatConnectNudgeSchema } from "./chat";
+import { chatConnectNudgesSchema } from "./chat";
 import { scriptSourcesSchema } from "./read-evidence";
 import { keyGuard } from "./guards";
 import { typedKeys } from "./records";
@@ -171,12 +171,12 @@ export const chatToolSchema = z.object({
   /** The dispatcher rejected this call before it ran. The client retracts the `started` card. */
   nonExecution: z.boolean().optional(),
   /**
-   * The repair chat offers: on a connection-health bounce (with `nonExecution`), or on a call
-   * that ran and failed with a `connect` or `reconnect` fix (no `nonExecution`, ADR-0138).
-   * `.catch` keeps the frame when this bundle does not know the slug: only the nudge drops,
-   * and the retraction or the result still lands.
+   * The repairs chat offers: on a connection-health bounce (with `nonExecution`), on a call that
+   * ran and failed with a `connect` or `reconnect` fix (no `nonExecution`), or on a script whose
+   * reads failed so (ADR-0138). An offer this bundle cannot read drops alone, and the retraction
+   * or the result still lands.
    */
-  connectNudge: chatConnectNudgeSchema.optional().catch(undefined),
+  connectNudges: chatConnectNudgesSchema.optional().catch(undefined),
   /**
    * The web pages of a `system.code_run` script, for the sources strip (ADR-0124). The preview
    * prunes them, so they ride here. `.catch` keeps the frame when the value does not parse.

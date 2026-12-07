@@ -1,4 +1,5 @@
 import { Errors, type CredentialProvider } from "@alfred/contracts";
+import { sameOriginPathSchema, type SameOriginPath } from "@alfred/contracts/oauth-return";
 import { serverEnv } from "@alfred/env/server";
 import { z } from "zod";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -60,6 +61,13 @@ const signedOAuthStateSchema = z.object({
   connectionId: z.string().optional(),
   /** The workflow draft to revalidate when OAuth returns. */
   workflowRecovery: workflowRecoveryStateSchema.optional(),
+  /** The web path the callback returns to, such as the chat thread of a repair offer. */
+  returnTo: sameOriginPathSchema.optional(),
+  /**
+   * The account that a repair must sign in (the provider's `accountId`). The callback writes
+   * nothing for another account (ADR-0138 amendment 2026-12-07, decision 5).
+   */
+  expectedAccountId: z.string().min(1).max(200).optional(),
 });
 
 type SignedOAuthState = z.infer<typeof signedOAuthStateSchema>;
@@ -101,6 +109,7 @@ export type OAuthHandshakeState = Omit<SignedOAuthState, "nonce" | "connectionId
 export interface McpOAuthHandshakeState {
   userId: string;
   connectionId: string;
+  returnTo?: SameOriginPath;
 }
 
 export interface OAuthHandshake<State = OAuthHandshakeState> {
@@ -167,7 +176,10 @@ export function oauthHandshake(
   if (flow === "mcp") {
     return handshake<McpOAuthHandshakeState>({
       namespace: ({ connectionId }) => `mcp:${connectionId}`,
-      accept: ({ userId, connectionId }) => (connectionId ? { userId, connectionId } : null),
+      accept: ({ userId, connectionId, returnTo }) =>
+        connectionId
+          ? { userId, connectionId, ...(returnTo === undefined ? {} : { returnTo }) }
+          : null,
       invalidMessage: "Invalid OAuth state",
       expiredMessage: "Invalid or expired OAuth state",
     });

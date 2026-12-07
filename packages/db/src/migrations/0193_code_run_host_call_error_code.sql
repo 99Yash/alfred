@@ -1,0 +1,1 @@
+ALTER TABLE "code_run_host_calls" ADD COLUMN "error_code" text;

@@ -107,7 +107,7 @@ const tool = (
     segmentIndex?: number;
     nonExecution?: boolean | undefined;
     resultPreview?: string | undefined;
-    connectNudge?: EventPayload<"chat.tool">["connectNudge"];
+    connectNudges?: EventPayload<"chat.tool">["connectNudges"];
     subAgent?: EventPayload<"chat.tool">["subAgent"];
     turn?: Turn;
   } = {},
@@ -120,7 +120,7 @@ const tool = (
     segmentIndex: args.segmentIndex ?? 0,
     nonExecution: args.nonExecution,
     resultPreview: args.resultPreview,
-    connectNudge: args.connectNudge,
+    connectNudges: args.connectNudges,
     subAgent: args.subAgent,
   });
 
@@ -931,11 +931,21 @@ describe("streamSnapshotsEqual", () => {
 });
 
 describe("connection-health nudges (#378 item 3)", () => {
+  const GMAIL_REAUTH = {
+    target: {
+      kind: "account",
+      provider: "google",
+      accountId: "acct_1",
+      address: "me@example.com",
+    },
+    need: { kind: "reauth" },
+  } as const;
+
   const bounced = (args: Parameters<typeof tool>[0] & { status?: "failed" } = {}) =>
     tool({
       status: "failed",
       nonExecution: true,
-      connectNudge: { integration: "gmail", action: "connect" },
+      connectNudges: [{ integration: "gmail", action: "connect" }],
       ...args,
     });
 
@@ -969,7 +979,7 @@ describe("connection-health nudges (#378 item 3)", () => {
     assert.deepEqual(snapshot.connectNudges, []);
   });
 
-  test("repeated bounces for one integration stay a single offer", () => {
+  test("repeated bounces for one target stay a single offer", () => {
     const cell = cellOf();
     applyChatFrame(cell, started(), 1_000);
     applyChatFrame(cell, bounced({ toolCallId: "t3", toolName: "contacts.search" }), 2_000);
@@ -978,7 +988,7 @@ describe("connection-health nudges (#378 item 3)", () => {
       bounced({
         toolCallId: "t4",
         toolName: "contacts.search",
-        connectNudge: { integration: "gmail", action: "connect" },
+        connectNudges: [{ integration: "gmail", action: "connect" }],
       }),
       3_000,
     );
@@ -1004,7 +1014,7 @@ describe("connection-health nudges (#378 item 3)", () => {
         toolName: "vercel.list_projects",
         status: "failed",
         nonExecution: true,
-        connectNudge: { integration: "vercel", action: "connect" },
+        connectNudges: [{ integration: "vercel", action: "connect" }],
       }),
       3_000,
     );
@@ -1021,7 +1031,14 @@ describe("connection-health nudges (#378 item 3)", () => {
       applyChatFrame(cell, started(), 1_000);
       applyChatFrame(
         cell,
-        bounced({ toolCallId: "t5", connectNudge: { integration: "gmail", action } }),
+        bounced({
+          toolCallId: "t5",
+          connectNudges: [
+            action === "connect"
+              ? { integration: "gmail", action }
+              : { integration: "gmail", action, repair: GMAIL_REAUTH },
+          ],
+        }),
         2_000,
       );
 

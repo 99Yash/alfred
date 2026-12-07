@@ -137,16 +137,27 @@ export class McpClientError extends Error {
   readonly code: McpClientErrorCode;
   /** Set only when a response arrived (`invalid_output`), so the broker can store provenance. */
   readonly provenance?: McpResultProvenance;
+  /**
+   * Set only on `insufficient_scope`: the scopes that the server's challenge names. The repair
+   * asks for them, not for a new sign-in (ADR-0138 amendment 2026-12-07, decision 1).
+   */
+  readonly requiredScopes?: readonly string[];
 
   constructor(
     code: McpClientErrorCode,
     message: string,
-    options?: { provenance?: McpResultProvenance; cause?: unknown },
+    options?: {
+      provenance?: McpResultProvenance;
+      cause?: unknown;
+      requiredScopes?: readonly string[];
+    },
   ) {
     super(message, options?.cause === undefined ? undefined : { cause: options.cause });
     this.name = "McpClientError";
     this.code = code;
 
     if (options?.provenance) this.provenance = options.provenance;
+
+    if (options?.requiredScopes?.length) this.requiredScopes = [...options.requiredScopes];
   }
 }

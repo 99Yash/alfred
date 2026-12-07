@@ -57,6 +57,7 @@ const ROUTE_SURFACE = [
   "GET /api/integrations/mcp/client-metadata",
   "GET /api/integrations/mcp/callback",
   "GET /api/integrations/",
+  "POST /api/integrations/repairs/check",
   "GET /api/integrations/tool-tiers",
   "GET /api/integrations/raw-kinds/:slug",
   "GET /api/me/inbox",

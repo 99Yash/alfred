@@ -260,10 +260,13 @@ async function callHost(
   }
 
   if (outcome.kind === "refused") {
+    const catalogCode = "code" in outcome ? outcome.code : undefined;
+
     settle({
       kind: outcome.refusal,
       call: outcome.call,
       message: outcome.message,
+      ...(catalogCode ? { code: catalogCode } : {}),
       evidence: undefined,
       contentHash: null,
       savedBytes: null,
@@ -271,10 +274,18 @@ async function callHost(
       outcome.approvalCause
         ? { approvalCause: outcome.approvalCause }
         : {}),
+      ...("connectNudges" in outcome && outcome.connectNudges?.length
+        ? { connectNudges: outcome.connectNudges }
+        : {}),
     });
-    // Only a `RunError` reaches the guest with its message and code; any other throw arrives
-    // as "Host function failed." (measured on run@2.1.13).
-    throw new RunError(`${binding.path}: ${outcome.message}`, outcome.refusal);
+    // Only a `RunError` reaches the guest, and only its message, code, and name cross: `details`
+    // does not (`serializeBridgeErrorForGuest`, run@2.1.13 and 2.1.14). Any other throw arrives as
+    // "Host function failed." A read that failed carries its catalog code, so the script can act
+    // on `reauth_required`. The fix reaches the script as a value in step 3 (ADR-0138 amendment
+    // 2026-12-07, decision 2); until then the ledger carries the offer to the chat.
+    const code = catalogCode ?? outcome.refusal;
+
+    throw new RunError(`${binding.path}: ${outcome.message}`, code);
   }
 
   // The record says `executed` only for a value that the bridge delivers. Dispatch refuses a

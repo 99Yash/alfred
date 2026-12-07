@@ -532,7 +532,7 @@ interface SanitizedChatMessageFields {
 export function sanitizeChatMessageFields(state: ChatRunState): SanitizedChatMessageFields {
   // Drop non-execution bounces, but keep connection repairs so a reload can offer them (#378).
   const visibleToolCalls = state.toolCallsLog.filter(
-    (toolCall) => !toolCall.nonExecution || toolCall.connectNudge !== undefined,
+    (toolCall) => !toolCall.nonExecution || (toolCall.connectNudges?.length ?? 0) > 0,
   );
 
   const raw = {

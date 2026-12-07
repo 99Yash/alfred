@@ -1,6 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { authClient } from "~/lib/auth/auth-client";
+import { MCP_CONNECTIONS_QUERY_KEY } from "~/lib/integrations/mcp-connections";
+import { REPAIR_CHECK_QUERY_KEY } from "~/lib/integrations/use-repair-check";
 import { INTEGRATION_STATUS_QUERY_KEY } from "~/lib/integrations/use-integration-status";
 import { openEventStream } from "./stream";
 import { assertNever } from "@alfred/contracts";
@@ -22,11 +24,13 @@ export function useEventBridge(): void {
           case "inbox.updated":
             void queryClient.invalidateQueries({ queryKey: ["me", "inbox"] });
             break;
-          // A repair offer means the server changed a credential, maybe inside this call. The
-          // offer hides against connection status, so a cached "connected" must not hide it.
+          // A repair offer means the server changed a credential, maybe inside this call. A
+          // cached "usable" must not hide the offer, and the status tiles must show the change.
           case "chat.tool":
-            if (frame.payload.connectNudge) {
+            if ((frame.payload.connectNudges ?? []).length > 0) {
+              void queryClient.invalidateQueries({ queryKey: REPAIR_CHECK_QUERY_KEY });
               void queryClient.invalidateQueries({ queryKey: INTEGRATION_STATUS_QUERY_KEY });
+              void queryClient.invalidateQueries({ queryKey: MCP_CONNECTIONS_QUERY_KEY });
             }
 
             break;

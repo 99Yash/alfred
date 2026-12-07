@@ -1200,6 +1200,7 @@ export class McpRawClient {
       generation.authorizationBlocked = new McpClientError(
         "insufficient_scope",
         `The MCP connection needs renewed consent.${detail}`,
+        { requiredScopes },
       );
       throw generation.authorizationBlocked;
     }

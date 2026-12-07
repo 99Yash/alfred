@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { INTEGRATION_SLUGS } from "./integrations";
+import { credentialRepairSchema, repairNeedKey, repairTargetKey } from "./app-errors/repair";
+import { credentialProviderOf, INTEGRATION_SLUGS, isLiveProviderSlug } from "./integrations";
 
 /** The chat depth the user picks. `@alfred/ai`'s `route` maps each tier to a model. */
 export const chatModelTierValues = ["standard", "deep"] as const;
@@ -52,15 +53,65 @@ export const chatErrorKindSchema = z.enum(chatErrorKindValues);
 
 /**
  * The repair the chat offers when a tool call is refused for connection health, or fails with a
- * `connect` or `reconnect` fix (ADR-0138). A closed enum, so a persisted slug the registry dropped
- * fails the parse on replay. `reconnect` covers `needs_reauth` and `missing_scope`.
+ * `connect` or `reconnect` fix (ADR-0138). `integration` is what the user sees. A reconnect
+ * names its credential and its need (ADR-0138 amendment 2026-12-07, decision 1), so the offer
+ * repairs that credential and hides only when that credential is usable again. A connect has no
+ * row to name: its target is the provider of `integration`. A stored reconnect from before the
+ * amendment has no `repair` and fails the parse.
  */
-export const chatConnectNudgeSchema = z.object({
-  integration: z.enum(INTEGRATION_SLUGS),
-  action: z.enum(["connect", "reconnect"]),
-});
+export const chatConnectNudgeSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("connect"), integration: z.enum(INTEGRATION_SLUGS) }),
+  z.object({
+    action: z.literal("reconnect"),
+    integration: z.enum(INTEGRATION_SLUGS),
+    repair: credentialRepairSchema,
+  }),
+]);
 
 export type ChatConnectNudge = z.infer<typeof chatConnectNudgeSchema>;
+
+/**
+ * A stored or streamed list of offers. An offer that does not parse (a slug this build lacks, or a
+ * reconnect from before the amendment with no `repair`) drops alone, not the list.
+ */
+export const chatConnectNudgesSchema = z
+  .array(chatConnectNudgeSchema.nullable().catch(null))
+  .transform((nudges) => nudges.filter((nudge) => nudge !== null));
+
+/**
+ * One key for each fact: a connect of one integration, or one need of one integration on one
+ * target. Two failures with the same fact count one time. Two needs of one target keep both, so
+ * a repair of one need cannot hide the other (ADR-0138 amendment 2026-12-07, decision 1).
+ */
+export function connectNudgeKey(nudge: ChatConnectNudge): string {
+  return nudge.action === "connect"
+    ? `connect:${nudge.integration}`
+    : `${repairTargetKey(nudge.repair.target)}|${nudge.integration}|${repairNeedKey(nudge.repair.need)}`;
+}
+
+/**
+ * The key of one offer row: a connect for each provider (one consent connects every product of
+ * the provider), a reconnect for each target. The rows group the facts by this key.
+ */
+export function connectNudgeGroupKey(nudge: ChatConnectNudge): string {
+  if (nudge.action === "reconnect") return repairTargetKey(nudge.repair.target);
+
+  return isLiveProviderSlug(nudge.integration)
+    ? `connect:${credentialProviderOf(nudge.integration)}`
+    : `connect:${nudge.integration}`;
+}
+
+/** The facts of one turn, one for each key, in the order of first appearance. */
+export function mergeConnectNudges(
+  into: Map<string, ChatConnectNudge>,
+  nudges: readonly ChatConnectNudge[],
+): void {
+  for (const nudge of nudges) {
+    const key = connectNudgeKey(nudge);
+
+    if (!into.has(key)) into.set(key, nudge);
+  }
+}
 
 /** One agent's share of a turn's spend. `subId` is `null` for the boss. */
 export const chatMessageAgentUsageSchema = z.object({

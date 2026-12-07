@@ -16,8 +16,8 @@ export interface ToolEventOutcome {
   sanitized?: true | undefined;
   /** Rejected before it ran; the client removes the card. */
   nonExecution?: true | undefined;
-  /** A connection-health bounce, shown to the user as a repair offer. */
-  connectNudge?: ChatConnectNudge | undefined;
+  /** The repairs shown to the user as offers (ADR-0138). Absent when there are none. */
+  connectNudges?: ChatConnectNudge[] | undefined;
   /**
    * Why a card asked (ADR-0130 amendment (c)). Only the saved turn log keeps it: the saved reply
    * derives the settings from current policy. The live event does not carry it.
@@ -44,7 +44,7 @@ export function toolEventOutcome(completion: CompletedToolCall): ToolEventOutcom
     resultTruncated: result.truncated ? true : undefined,
     sanitized: completion.sanitized ? true : undefined,
     nonExecution: completion.nonExecution ? true : undefined,
-    connectNudge: completion.connectNudge,
+    connectNudges: completion.connectNudges.length > 0 ? completion.connectNudges : undefined,
     approvalReason: completion.approvalCause?.reason,
     argsPreview:
       completion.executedInput === undefined ? undefined : preview(completion.executedInput).text,

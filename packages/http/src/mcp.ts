@@ -23,6 +23,7 @@ import {
   type McpToolPolicyState,
 } from "@alfred/contracts";
 import type { McpConnection, McpToolPolicyRow } from "@alfred/db/schemas";
+import type { SameOriginPath } from "@alfred/contracts/oauth-return";
 import { serverEnv } from "@alfred/env/server";
 import { Elysia, t, type Context } from "elysia";
 import { z } from "zod";
@@ -70,6 +71,7 @@ import {
 } from "@alfred/assistant/tool-runtime/mcp";
 import { authMacro } from "./middleware/auth";
 import { requireOnboarded } from "./middleware/onboarding";
+import { returnToQuery, returnToSearch, returnToState, webUrl } from "./connections/return-to";
 
 const callbackParamsSchema = z.object({ state: z.string().min(1) });
 
@@ -267,11 +269,7 @@ function mcpHealthMappingStateResult(
   }
 }
 
-async function beginAuthorization(input: {
-  connectionId: string;
-  userId: string;
-  forceReauthorization?: boolean;
-}): Promise<URL | null> {
+async function beginAuthorization(input: ConsentInput): Promise<URL | null> {
   const connection = await readOwnedConnection(input.connectionId, input.userId);
 
   if (!connection) throw Errors.NotFoundError("MCP connection not found");
@@ -291,6 +289,7 @@ async function beginAuthorization(input: {
           id: connection.id,
           userId: connection.userId,
           authorization: authorized.oauth,
+          ...(input.returnTo === undefined ? {} : { returnTo: input.returnTo }),
         });
 
         await provider.authorize({
@@ -325,11 +324,15 @@ async function beginAuthorization(input: {
  * A built-in that its integration connects has no consent door of its own. Send the browser to
  * that integration's connect route, which also opens this row (owner rule 2026-11-13).
  */
-function redirectToOwnerConnect(set: Context["set"], provider: BuiltInMCPProvider): null {
+function redirectToOwnerConnect(
+  set: Context["set"],
+  provider: BuiltInMCPProvider,
+  returnTo?: SameOriginPath,
+): null {
   set.status = 302;
   // An API route, so it goes on the API origin (`BETTER_AUTH_URL`).
   set.headers["Location"] =
-    `${serverEnv().BETTER_AUTH_URL.replace(/\/$/, "")}${builtInMCPConnectPath(provider)}`;
+    `${serverEnv().BETTER_AUTH_URL.replace(/\/$/, "")}${builtInMCPConnectPath(provider)}${returnToSearch(returnTo)}`;
 
   return null;
 }
@@ -347,22 +350,30 @@ async function integrationConnectedBuiltIn(
     : undefined;
 }
 
-/** These are browser navigations, so send errors back to the card. The row carries the reason. */
-function redirectToIntegrations(set: Context["set"]): null {
+/**
+ * These are browser navigations, so send errors back to the card. The row carries the reason.
+ * A success with a return path goes to that path.
+ */
+function redirectToIntegrations(set: Context["set"], returnTo?: SameOriginPath): null {
   set.status = 302;
-  set.headers["Location"] = `${serverEnv().CORS_ORIGIN}/integrations`;
+  set.headers["Location"] = webUrl(returnTo ?? "/integrations");
 
   return null;
+}
+
+interface ConsentInput {
+  connectionId: string;
+  userId: string;
+  forceReauthorization?: boolean;
+  /** The web path to end on, such as the chat thread of a repair offer. */
+  returnTo?: SameOriginPath;
 }
 
 /**
  * Every consent door ends here: redirect to the consent screen, or open the client.
  * One try covers both, because each half writes its failure to the row first.
  */
-async function navigateToConsent(
-  set: Context["set"],
-  input: { connectionId: string; userId: string; forceReauthorization?: boolean },
-): Promise<null> {
+async function navigateToConsent(set: Context["set"], input: ConsentInput): Promise<null> {
   try {
     const authorizationUrl = await beginAuthorization(input);
 
@@ -381,7 +392,7 @@ async function navigateToConsent(
     return redirectToIntegrations(set);
   }
 
-  return redirectToIntegrations(set);
+  return redirectToIntegrations(set, input.returnTo);
 }
 
 /** MCP connections: built-ins and owner-added URLs share one consent flow. */
@@ -493,16 +504,24 @@ export const mcpIntegrationRoutes = new Elysia({
       // and the row stays stuck in `auth_required`.
       .get(
         "/connections/:id/authorize",
-        async ({ params, user, set }) => {
+        async ({ params, query, user, set }) => {
+          const { returnTo } = returnToState(query.returnTo);
           const connectedBy = await integrationConnectedBuiltIn(params.id, user.id);
 
-          if (connectedBy) return redirectToOwnerConnect(set, connectedBy);
+          if (connectedBy) return redirectToOwnerConnect(set, connectedBy, returnTo);
 
           await getMcpConnectionManager().disconnect(params.id, user.id);
 
-          return navigateToConsent(set, { connectionId: params.id, userId: user.id });
+          return navigateToConsent(set, {
+            connectionId: params.id,
+            userId: user.id,
+            ...(returnTo === undefined ? {} : { returnTo }),
+          });
         },
-        { params: t.Object({ id: t.String({ minLength: 1 }) }) },
+        {
+          params: t.Object({ id: t.String({ minLength: 1 }) }),
+          query: t.Object(returnToQuery),
+        },
       )
       .get(
         "/connections/:id/reconsent",
@@ -796,7 +815,7 @@ export const mcpIntegrationRoutes = new Elysia({
     const parsed = callbackParamsSchema.safeParse({ state: params.get("state") });
 
     if (!parsed.success) throw Errors.BadRequestError("Missing or invalid OAuth state");
-    const { userId, connectionId } = await handshake.complete(parsed.data.state);
+    const { userId, connectionId, returnTo } = await handshake.complete(parsed.data.state);
     const connection = await readOwnedConnection(connectionId, userId);
 
     if (!connection) throw Errors.BadRequestError("MCP connection no longer exists");
@@ -826,7 +845,9 @@ export const mcpIntegrationRoutes = new Elysia({
           lastError: boundedMcpErrorText(error),
         });
       }
+
+      return redirectToIntegrations(set);
     }
 
-    return redirectToIntegrations(set);
+    return redirectToIntegrations(set, returnTo);
   });

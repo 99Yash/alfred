@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { z } from "zod";
 import { parseIanaTimezone } from "@alfred/contracts";
-import { GoogleReauthRequiredError } from "@alfred/integrations/google";
+import { GoogleCredentialSelectionError } from "@alfred/integrations/google";
 
 import { dispatchToolCall } from "../../../src/tool-runtime/internal/dispatch";
 import { clearToolRegistryForTests, liveTool } from "@alfred/assistant/tool-runtime";
@@ -15,9 +15,11 @@ import { stubIntegrationHealthForTests } from "../../../src/tool-runtime/test-su
 
 /**
  * Typed-failures plan section 2, the mid-call reauth sequence: the floor admits the tool, then
- * Google refuses the refresh token inside it. The same turn must name the repair, so the model
- * reads `reauth_required` and the chat gets the Reconnect offer. A real error instance goes
- * through the real catch site, because a plain object would not prove the class mapping.
+ * Google refuses the refresh token inside it. The owned token read turns the refusal into a
+ * selection error with its row. The same turn must name the repair, so the model reads
+ * `reauth_required` and the chat gets the Reconnect offer for that account (ADR-0138 amendment
+ * 2026-12-07). A real error instance goes through the real catch site, because a plain object
+ * would not prove the class mapping.
  */
 
 const restores: Array<() => void> = [];
@@ -52,7 +54,10 @@ describe("a typed integration failure crosses the tool seam as a catalog code", 
         policyGateWaiver: "test fixture: a read that only throws",
         inputSchema: z.object({}).loose(),
         execute: async () => {
-          throw new GoogleReauthRequiredError('{"error":"invalid_grant"}');
+          throw new GoogleCredentialSelectionError("contacts", {
+            reason: "reauth_required",
+            account: { accountId: "sub_1", accountLabel: "owner@example.com" },
+          });
         },
       }),
     );
@@ -76,11 +81,24 @@ describe("a typed integration failure crosses the tool seam as a catalog code", 
     assert.equal(result.kind, "failed");
     assert.equal(result.error.code, "reauth_required");
     assert.deepEqual(result.error.params, { integration: "contacts" });
-    assert.deepEqual(result.error.fix, { kind: "reconnect", integration: "contacts" });
-    assert.doesNotMatch(result.error.message, /invalid_grant/);
+
+    const repair = {
+      target: {
+        kind: "account",
+        provider: "google",
+        accountId: "sub_1",
+        address: "owner@example.com",
+      },
+      need: { kind: "reauth" },
+    } as const;
+
+    assert.deepEqual(result.error.fix, { kind: "reconnect", integration: "contacts", repair });
+    assert.doesNotMatch(result.error.message, /owner@example\.com/);
 
     const completed = completedToolCall(call, result);
-    assert.deepEqual(completed.connectNudge, { integration: "contacts", action: "reconnect" });
+    assert.deepEqual(completed.connectNudges, [
+      { integration: "contacts", action: "reconnect", repair },
+    ]);
     assert.equal(completed.nonExecution, false);
   });
 });

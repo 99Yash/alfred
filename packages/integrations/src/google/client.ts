@@ -14,7 +14,12 @@ import {
   type RespondToEventArgs,
   type UpdateEventArgs,
 } from "./calendar";
-import { getOwnedFreshAccessToken, listCredentials, type CredentialRow } from "./credentials";
+import {
+  getOwnedFreshAccessToken,
+  listCredentials,
+  type CredentialRow,
+  type GoogleRepairAccount,
+} from "./credentials";
 import { getDocument, type GetDocumentArgs } from "./docs";
 import {
   downloadFile,
@@ -73,10 +78,19 @@ import {
 } from "./contacts";
 import {
   assertNever,
-  googleAuthorityScopes,
-  holdsAnyScope,
+  googleAuthorityRule,
+  unmetScopeRule,
+  type ContactSource,
   type GoogleAuthority,
+  type GoogleScope,
+  type ScopeRule,
 } from "@alfred/contracts";
+
+/** The grant that a read of each Contacts source needs. */
+const CONTACT_SOURCE_AUTHORITY = {
+  saved: "contacts_saved",
+  other: "contacts_other",
+} as const satisfies Record<ContactSource, GoogleAuthority>;
 
 type WithCredentialId<T extends { accessToken: string }> = Omit<T, "accessToken"> & {
   credentialId: string;
@@ -88,14 +102,30 @@ export interface GoogleTokenResolver {
 
 export type GoogleCredential = Pick<CredentialRow, "id" | "accountId" | "accountLabel">;
 
+/**
+ * Why no Google row could serve a call, with the row to repair (ADR-0138 amendment 2026-12-07).
+ * `connection_required` has no row to name.
+ */
+export type GoogleSelectionFailure =
+  | { reason: "connection_required" }
+  | { reason: "reauth_required"; account: GoogleRepairAccount }
+  | {
+      reason: "scope_required";
+      account: GoogleRepairAccount;
+      /** One unmet rule for each authority that the row fails (`unmetScopeRule`). */
+      unmet: readonly ScopeRule<GoogleScope>[];
+    };
+
 export class GoogleCredentialSelectionError extends Error {
   readonly _tag = "GoogleCredentialSelectionError" as const;
+  readonly reason: GoogleSelectionFailure["reason"];
   constructor(
     readonly authority: GoogleAuthority,
-    readonly reason: "connection_required" | "reauth_required" | "scope_required",
+    readonly failure: GoogleSelectionFailure,
   ) {
-    super(`[google.credentials] ${authority}: ${reason}`);
+    super(`[google.credentials] ${authority}: ${failure.reason}`);
     this.name = "GoogleCredentialSelectionError";
+    this.reason = failure.reason;
   }
 }
 
@@ -121,36 +151,48 @@ async function credentialsHoldingAll(
   const active = candidates.filter((credential) => credential.status === "active");
 
   if (active.length === 0) {
-    // A row that needs re-consent is a reconnect, not a connect.
+    // A row that needs re-consent is a reconnect of that row, not a connect.
+    const [first] = candidates;
+
     throw new GoogleCredentialSelectionError(
       authorities[0],
-      candidates.length === 0 ? "connection_required" : "reauth_required",
+      first === undefined
+        ? { reason: "connection_required" }
+        : { reason: "reauth_required", account: repairAccountOf(first) },
     );
   }
 
-  const holdsAll = (scopes: Iterable<string>) => {
+  const unmetOf = (scopes: Iterable<string>) => {
     const granted = [...scopes];
 
-    return authorities.every((authority) =>
-      holdsAnyScope(granted, googleAuthorityScopes(authority)),
-    );
+    return authorities.flatMap((authority) => {
+      const unmet = unmetScopeRule(granted, googleAuthorityRule(authority));
+
+      return unmet === null ? [] : [{ authority, unmet }];
+    });
   };
 
-  const scoped = active.filter((credential) => holdsAll(credential.scopes));
+  const scoped = active.filter((credential) => unmetOf(credential.scopes).length === 0);
 
   if (scoped.length === 0) {
-    // Name the first grant that the first account lacks, so the error says what to grant.
-    const firstScopes = [...(active[0]?.scopes ?? [])];
+    // Name the first account and what it lacks, so the repair grants exactly that.
+    const [first] = active;
 
-    const missing =
-      authorities.find(
-        (authority) => !holdsAnyScope(firstScopes, googleAuthorityScopes(authority)),
-      ) ?? authorities[0];
+    if (first === undefined) throw new Error("[google.credentials] no active row");
+    const unmet = unmetOf(first.scopes);
 
-    throw new GoogleCredentialSelectionError(missing, "scope_required");
+    throw new GoogleCredentialSelectionError(unmet[0]?.authority ?? authorities[0], {
+      reason: "scope_required",
+      account: repairAccountOf(first),
+      unmet: unmet.map((each) => each.unmet),
+    });
   }
 
   return scoped.map(({ id, accountId, accountLabel }) => ({ id, accountId, accountLabel }));
+}
+
+function repairAccountOf(row: GoogleRepairAccount): GoogleRepairAccount {
+  return { accountId: row.accountId, accountLabel: row.accountLabel };
 }
 
 /** Methods take a credential id because a user can connect several Google accounts. */
@@ -288,13 +330,15 @@ export function createGoogleClient(
         );
       },
     },
+    // Each source reads under its own grant, so a declined source fails alone with its repair.
     contacts: {
       searchContacts: ({ credentialId, ...args }: WithCredentialId<SearchContactsArgs>) =>
-        withToken("contacts", credentialId, args, searchContacts),
+        withToken(CONTACT_SOURCE_AUTHORITY[args.source], credentialId, args, searchContacts),
       listContacts: ({ credentialId, ...args }: WithCredentialId<ListContactsArgs>) =>
-        withToken("contacts", credentialId, args, listContacts),
+        withToken(CONTACT_SOURCE_AUTHORITY[args.source], credentialId, args, listContacts),
+      // A detail read is a saved contact (`people/c…`).
       getContact: ({ credentialId, ...args }: WithCredentialId<GetContactArgs>) =>
-        withToken("contacts", credentialId, args, getContact),
+        withToken(CONTACT_SOURCE_AUTHORITY.saved, credentialId, args, getContact),
     },
   };
 }
@@ -305,7 +349,7 @@ export function googleClientForUser(options: ProviderBindOptions) {
     const owned = await getOwnedFreshAccessToken({
       userId: options.userId,
       credentialId,
-      anyOfScopes: googleAuthorityScopes(authority),
+      rule: googleAuthorityRule(authority),
     });
 
     // The row can change between selection and this read, so each state keeps its own repair.
@@ -313,11 +357,18 @@ export function googleClientForUser(options: ProviderBindOptions) {
       case "token":
         return owned.accessToken;
       case "absent":
-        throw new GoogleCredentialSelectionError(authority, "connection_required");
+        throw new GoogleCredentialSelectionError(authority, { reason: "connection_required" });
       case "needs_reauth":
-        throw new GoogleCredentialSelectionError(authority, "reauth_required");
+        throw new GoogleCredentialSelectionError(authority, {
+          reason: "reauth_required",
+          account: owned.account,
+        });
       case "missing_scope":
-        throw new GoogleCredentialSelectionError(authority, "scope_required");
+        throw new GoogleCredentialSelectionError(authority, {
+          reason: "scope_required",
+          account: owned.account,
+          unmet: [owned.unmet],
+        });
       default:
         return assertNever(owned, "owned Google access token");
     }
@@ -330,8 +381,8 @@ export function googleClientForUser(options: ProviderBindOptions) {
       options.accountRef,
     );
 
-    // credentialsHoldingAll already throws this error for an empty list.
-    if (!credential) throw new GoogleCredentialSelectionError(authorities[0], "scope_required");
+    // credentialsHoldingAll throws a selection error before it returns an empty list.
+    if (!credential) throw new Error("[google.credentials] selection returned no row");
 
     return credential;
   };

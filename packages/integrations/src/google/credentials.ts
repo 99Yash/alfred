@@ -1,4 +1,10 @@
-import { assertNever, holdsAnyScope, type AccountPersona } from "@alfred/contracts";
+import {
+  assertNever,
+  unmetScopeRule,
+  type AccountPersona,
+  type GoogleScope,
+  type ScopeRule,
+} from "@alfred/contracts";
 import { db } from "@alfred/db";
 import { credentialVault } from "@alfred/db/credential-vault";
 import { integrationCredentials, type IntegrationCredential } from "@alfred/db/schemas";
@@ -154,62 +160,98 @@ export async function getFreshAccessToken(credentialId: string): Promise<string>
   );
 }
 
+/** The account of a row that a reconnect must repair (ADR-0138 amendment 2026-12-07). */
+export type GoogleRepairAccount = Pick<CredentialRow, "accountId" | "accountLabel">;
+
 /**
  * Why an owned token read gave no token. Each state has its own repair, so the caller must not
  * fold them into one: `absent` (no such row of this user, or no refresh token) is a connect,
- * `needs_reauth` is a reconnect, and `missing_scope` is a reconnect that grants the scope.
+ * `needs_reauth` is a reconnect of `account`, and `missing_scope` is a reconnect of `account`
+ * that grants `missing`.
  */
 export type OwnedAccessToken =
   | { kind: "token"; accessToken: string }
   | { kind: "absent" }
-  | { kind: "needs_reauth" }
-  | { kind: "missing_scope" };
+  | { kind: "needs_reauth"; account: GoogleRepairAccount }
+  | { kind: "missing_scope"; account: GoogleRepairAccount; unmet: ScopeRule<GoogleScope> };
 
 /**
- * The token of one of this user's active Google rows that holds a scope from `anyOfScopes`, read
- * once. Throws `GoogleReauthRequiredError` when Google refuses the refresh, or when another worker
- * marked the row `needs_reauth` after this read.
+ * The token of one of this user's active Google rows that satisfies `rule`, read once. A refresh
+ * that Google refuses, or that finds the row already `needs_reauth` (another worker was refused
+ * first), reads as `needs_reauth`: the same fact, with the same repair.
  * @internal Package-private: the user-bound Google client's token resolver is the only caller.
  */
 export async function getOwnedFreshAccessToken(args: {
   userId: string;
   credentialId: string;
-  anyOfScopes: readonly string[];
+  rule: ScopeRule<GoogleScope>;
 }): Promise<OwnedAccessToken> {
   const current = await loadCredential(args.credentialId, { ownerId: args.userId });
 
   if (current === null) return { kind: "absent" };
+  const account = { accountId: current.accountId, accountLabel: current.accountLabel };
 
   switch (current.status) {
     case "needs_reauth":
-      return { kind: "needs_reauth" };
+      return { kind: "needs_reauth", account };
     case "active":
       break;
     default:
       return assertNever(current.status, "credential status");
   }
 
-  if (!holdsAnyScope(current.scopes, args.anyOfScopes)) return { kind: "missing_scope" };
+  const unmet = unmetScopeRule(current.scopes, args.rule);
 
-  return { kind: "token", accessToken: await freshAccessToken(current) };
+  if (unmet !== null) return { kind: "missing_scope", account, unmet };
+
+  try {
+    return { kind: "token", accessToken: await freshAccessToken(current) };
+  } catch (err) {
+    if (err instanceof GoogleReauthRequiredError) return { kind: "needs_reauth", account };
+
+    throw err;
+  }
 }
 
 /**
- * The access token that the Google Workspace MCP servers borrow (ADR-0126). One account: the
- * user's oldest Google row, so a second account never moves the MCP surface. `null` when that
- * row is absent, holds no refresh token, or is not active, and when Google refuses the refresh
- * (the row becomes `needs_reauth`). The caller then asks the user to reconnect Google.
- * Other refresh failures throw, because they can pass.
+ * The row that the Google Workspace MCP servers borrow (ADR-0126): the user's oldest Google row,
+ * so a second account never moves the MCP surface. The token read and the repair target both use
+ * this rule, so a repair of a Google MCP failure names the account that the connection borrows.
  */
-export async function getGoogleMcpAccessToken(userId: string): Promise<string | null> {
+async function googleMcpRow(
+  userId: string,
+): Promise<{ id: string; accountId: string; accountLabel: string | null } | undefined> {
   const [oldest] = await db()
-    .select({ id: integrationCredentials.id })
+    .select({
+      id: integrationCredentials.id,
+      accountId: integrationCredentials.accountId,
+      accountLabel: integrationCredentials.accountLabel,
+    })
     .from(integrationCredentials)
     .where(
       and(eq(integrationCredentials.userId, userId), eq(integrationCredentials.provider, "google")),
     )
     .orderBy(asc(integrationCredentials.createdAt), asc(integrationCredentials.id))
     .limit(1);
+
+  return oldest;
+}
+
+/** The account that the Google Workspace MCP servers borrow. `null` when no Google row exists. */
+export async function getGoogleMcpAccount(userId: string): Promise<GoogleRepairAccount | null> {
+  const row = await googleMcpRow(userId);
+
+  return row ? { accountId: row.accountId, accountLabel: row.accountLabel } : null;
+}
+
+/**
+ * The access token that the Google Workspace MCP servers borrow, from `googleMcpRow`. `null` when
+ * that row is absent, holds no refresh token, or is not active, and when Google refuses the
+ * refresh (the row becomes `needs_reauth`). The caller then asks the user to reconnect Google.
+ * Other refresh failures throw, because they can pass.
+ */
+export async function getGoogleMcpAccessToken(userId: string): Promise<string | null> {
+  const oldest = await googleMcpRow(userId);
 
   if (!oldest) return null;
   const current = await loadCredential(oldest.id, { ownerId: userId });

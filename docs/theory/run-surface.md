@@ -144,7 +144,7 @@ export const morningBriefing = workflow({
 1. **A capability is a path in the tree.** When a run does not get a capability, its path does not exist in that run. Our code does not compile with it (Effect layers, harness.md §6). The model does not see it in the index, and dispatch refuses it.
 2. **Every call goes through dispatch.** A read or a write in Code Mode is one tool-call row, with the same approval rules and the same budget as a direct call.
 3. **A write returns its outcome as a value:** `executed`, `proposed`, or `refused`. A background run with no authority for a write gets `proposed`, and the proposal goes to the run's view (ADR-0132). The proposal carries the `reason` and `sources` of the call (decision 13). A run that wants the user's yes first calls `.propose` (decision 12).
-4. **A refusal is a value, not an exception.** It carries its catalog code and its fix (harness.md §3.4, ADR-0138), for example `{ refused: "needs_reauth", fix: "reconnect" }`. The program can act on it.
+4. **A refusal is a value, not an exception.** It carries its catalog code and its fix (harness.md §3.4, ADR-0138), for example `{ refused: "needs_reauth", fix: "reconnect" }`. The program can act on it. The repair names the account by its address (section 5), not the integration (ADR-0138, amendment 2026-12-07).
 
 ## 5. Accounts
 
