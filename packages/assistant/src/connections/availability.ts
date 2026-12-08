@@ -1,8 +1,10 @@
 import {
+  assertNever,
   CREDENTIAL_PROVIDERS,
   credentialAccountLabel,
   credentialProviderOf,
   credentialSatisfies,
+  GOOGLE_SLUGS,
   INTEGRATIONS,
   isCredentialProvider,
   CODE_MODE_READ_PATH_FEATURE_KEY,
@@ -18,6 +20,8 @@ import {
   type CredentialRowsByProvider,
   type CredentialSpec,
   type DeliveryAlert,
+  type GoogleAccountRepair,
+  type GoogleSlug,
   type IntegrationAvailability,
   type IntegrationAvailabilitySnapshot,
   type IntegrationConnection,
@@ -27,13 +31,19 @@ import {
   type ProviderAvailability,
   type SupportedPassthroughSlug,
 } from "@alfred/contracts";
+import { accountRepairTarget } from "@alfred/contracts/app-errors";
 import { db } from "@alfred/db";
 import { integrationCredentials, type IntegrationCredential } from "@alfred/db/schemas";
+import { getGoogleMcpAccount } from "@alfred/integrations/google";
 import { asc, eq } from "drizzle-orm";
 import { settings } from "@alfred/assistant/settings";
 import { gmailPushStaleStatus, readGmailDeliveryFacts } from "./ingestion/gmail-delivery-facts";
 import { readBrokenConnections, readDeliveryAlerts, toDeliveryAlerts } from "./delivery-alerts";
-import { readMcpConnectionAlerts } from "./mcp/connection-alerts";
+import {
+  readMcpConnectionAlertFacts,
+  readMcpConnectionAlerts,
+  type McpConnectionAlertFact,
+} from "./mcp/connection-alerts";
 import { logger } from "@alfred/logging";
 
 /**
@@ -93,7 +103,7 @@ export async function readFreshIntegrationAvailability(
 export async function readIntegrationStatus(userId: string): Promise<IntegrationStatus> {
   const byProvider = await loadCredentialRowsByProvider(userId);
 
-  const [gmailDelivery, deliveryAlerts, mcpAlerts] = await Promise.all([
+  const [gmailDelivery, deliveryAlerts, mcp] = await Promise.all([
     readGmailDeliveryFacts(userId),
     readWireDeliveryAlerts(userId, byProvider),
     readWireMcpAlerts(userId),
@@ -119,26 +129,83 @@ export async function readIntegrationStatus(userId: string): Promise<Integration
     };
   });
 
-  // Every row, so each account is its own repair target (ADR-0138 amendment 2026-12-07,
-  // decision 1). `missing` lists the live slugs each row fails.
+  // Only providers with an `active` row. `missing` lists the live slugs each row fails.
   const providers: IntegrationStatus["providers"] = {};
 
   for (const provider of CREDENTIAL_PROVIDERS) {
-    const rows = rowsOf(provider);
+    const active = rowsOf(provider).filter((row) => row.status === "active");
 
-    if (rows.length === 0) continue;
+    if (active.length === 0) continue;
     const entries = LIVE_PROVIDERS.filter((entry) => entry.provider === provider);
-    providers[provider] = rows.map((row) => ({
+    providers[provider] = active.map((row) => ({
       accountId: row.accountId,
       accountLabel: credentialAccountLabel(row),
-      status: row.status,
       missing: entries
         .filter((entry) => !credentialSatisfies(entry.credential, row))
         .map((entry) => entry.slug),
     }));
   }
 
-  return { integrations, providers, deliveryAlerts, mcpAlerts };
+  return {
+    integrations,
+    providers,
+    deliveryAlerts,
+    mcpAlerts: mcp.facts.map(({ alert }) => alert),
+    googleAccountRepairs: googleAccountRepairs(rowsOf("google"), mcp),
+  };
+}
+
+/**
+ * Each Google account that cannot serve each of its products (ADR-0138 amendment 2026-12-07,
+ * decision 1), oldest first. A failed sign-in also takes the alerts of the Google Workspace MCP
+ * connections that borrow the account, because its Reconnect repairs them.
+ */
+function googleAccountRepairs(
+  rows: readonly AvailabilityRow[],
+  mcp: WireMcpAlerts,
+): GoogleAccountRepair[] {
+  return rows.flatMap((row): GoogleAccountRepair[] => {
+    const repair = {
+      credentialId: row.credentialId,
+      target: accountRepairTarget({
+        provider: "google",
+        accountId: row.accountId,
+        accountLabel: row.accountLabel,
+      }),
+    };
+
+    switch (row.status) {
+      case "needs_reauth": {
+        const borrowed = mcp.borrowedGoogleAccountId === row.accountId;
+
+        return [
+          {
+            ...repair,
+            reason: "reauth",
+            integrations: [...GOOGLE_SLUGS],
+            mcpConnectionIds: borrowed
+              ? mcp.facts.flatMap(({ alert, borrowsGoogleCredential }) =>
+                  borrowsGoogleCredential ? [alert.connectionId] : [],
+                )
+              : [],
+          },
+        ];
+      }
+
+      case "active": {
+        const missing = GOOGLE_SLUGS.filter(
+          (slug: GoogleSlug) => !credentialSatisfies(INTEGRATIONS[slug].credential, row),
+        );
+
+        return missing.length === 0
+          ? []
+          : [{ ...repair, reason: "scopes", integrations: missing, mcpConnectionIds: [] }];
+      }
+
+      default:
+        return assertNever(row.status, "credential status");
+    }
+  });
 }
 
 /**
@@ -159,14 +226,43 @@ async function readWireDeliveryAlerts(
   }
 }
 
-/** MCP alerts (ADR-0100 amendment 2026-10-28, item 4), or none on failure, for the same reason. */
-async function readWireMcpAlerts(userId: string): Promise<McpConnectionAlert[]> {
+/**
+ * The MCP alerts of the status read, and the Google account that the Google Workspace connections
+ * borrow (ADR-0126): the oldest Google row, by the rule of the token read itself.
+ */
+interface WireMcpAlerts {
+  facts: readonly McpConnectionAlertFact[];
+  borrowedGoogleAccountId: string | null;
+}
+
+/**
+ * MCP alerts (ADR-0100 amendment 2026-10-28, item 4), or none on failure, for the same reason.
+ * When the borrowed account is unknown, no alert joins an account, so each alert keeps its own
+ * row, and its route still binds the borrowed account.
+ */
+async function readWireMcpAlerts(userId: string): Promise<WireMcpAlerts> {
+  let facts: McpConnectionAlertFact[];
+
   try {
-    return await readMcpConnectionAlerts(userId);
+    facts = await readMcpConnectionAlertFacts(userId);
   } catch (err) {
     logger.error({ err }, `[integrations] MCP connection alert read failed for user=${userId}`);
 
-    return [];
+    return { facts: [], borrowedGoogleAccountId: null };
+  }
+
+  if (!facts.some((fact) => fact.borrowsGoogleCredential)) {
+    return { facts, borrowedGoogleAccountId: null };
+  }
+
+  try {
+    const borrowed = await getGoogleMcpAccount(userId);
+
+    return { facts, borrowedGoogleAccountId: borrowed?.accountId ?? null };
+  } catch (err) {
+    logger.error({ err }, `[integrations] borrowed Google account read failed for user=${userId}`);
+
+    return { facts, borrowedGoogleAccountId: null };
   }
 }
 

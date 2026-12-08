@@ -1,24 +1,16 @@
 import {
   assertNever,
-  GOOGLE_SLUGS,
-  googleAuthorityRule,
-  INTEGRATIONS,
   integrationStatusSchema,
   isLiveProviderSlug,
   type CatalogSlug,
   type ConnectedAccount,
   type CredentialProvider,
   type DeliveryAlert,
-  type GoogleSlug,
+  type GoogleAccountRepair,
   type IntegrationConnection,
   type IntegrationStatus,
   type McpConnectionAlert,
 } from "@alfred/contracts";
-import {
-  accountRepair,
-  type CredentialRepair,
-  type RepairNeed,
-} from "@alfred/contracts/app-errors";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { client, parseEdenBody } from "~/lib/eden";
@@ -91,7 +83,7 @@ export function useDisconnectIntegration(provider: CredentialProvider) {
  */
 export function useConnectedAccountLabel(provider: CredentialProvider): string | null {
   const { data } = useIntegrationStatus();
-  const first = data?.providers[provider]?.find((row) => row.status === "active");
+  const first = data?.providers[provider]?.[0];
 
   return first ? (first.accountLabel ?? first.accountId) : null;
 }
@@ -148,46 +140,17 @@ function resolveOne(page: IntegrationPage, connection: IntegrationConnection): R
   };
 }
 
-/**
- * A Google account that the user must repair, by its address (ADR-0138 amendment 2026-12-07,
- * decision 1). `reauth`: its sign-in is dead. `scopes`: the consent screen let the user uncheck a
- * scope, and `missing` names the products that the account cannot read. Each account counts, so
- * a working first account does not hide a second one.
- */
-export interface GoogleAccountRepair {
-  repair: CredentialRepair;
-  missing: ReadonlyArray<{ slug: GoogleSlug; name: string }>;
-}
+const NO_GOOGLE_ACCOUNT_REPAIRS: readonly GoogleAccountRepair[] = [];
 
+/**
+ * Each Google account that cannot serve each of its products, as the server decided it
+ * (ADR-0138 amendment 2026-12-07, decision 1). Oldest first.
+ */
 export function useGoogleAccountRepairs(): readonly GoogleAccountRepair[] {
   const { data } = useIntegrationStatus();
 
-  return useMemo(() => {
-    const rows = data?.providers.google ?? [];
-
-    return rows.flatMap((row): GoogleAccountRepair[] => {
-      if (row.status === "needs_reauth") {
-        return [{ repair: accountRepair({ provider: "google", ...row }, REAUTH), missing: [] }];
-      }
-
-      const missing = GOOGLE_SLUGS.filter((slug) => row.missing.includes(slug));
-
-      if (missing.length === 0) return [];
-
-      return [
-        {
-          repair: accountRepair(
-            { provider: "google", ...row },
-            { kind: "scopes", rules: missing.map(googleAuthorityRule) },
-          ),
-          missing: missing.map((slug) => ({ slug, name: INTEGRATIONS[slug].displayName })),
-        },
-      ];
-    });
-  }, [data]);
+  return data?.googleAccountRepairs ?? NO_GOOGLE_ACCOUNT_REPAIRS;
 }
-
-const REAUTH = { kind: "reauth" } as const satisfies RepairNeed;
 
 /**
  * A pre-App OAuth credential (ADR-0052) is `active` but has no `installation_id`,
@@ -202,9 +165,7 @@ export function useGithubNeedsReconnect(): GithubReconnect {
   const { data } = useIntegrationStatus();
 
   return useMemo(() => {
-    const stale = data?.providers.github?.find(
-      (row) => row.status === "active" && row.missing.includes("github"),
-    );
+    const stale = data?.providers.github?.find((row) => row.missing.includes("github"));
 
     return {
       needsReconnect: stale !== undefined,

@@ -16,6 +16,7 @@ import { db } from "@alfred/db";
 import { credentialVault, opensWithCurrentKey } from "@alfred/db/credential-vault";
 import { mcpConnections, mcpOauthCredentials, mcpServers } from "@alfred/db/schemas";
 import { and, asc, eq, ne } from "drizzle-orm";
+import { builtInBorrowsGoogleCredential } from "./built-ins";
 import { mcpConsentAsk } from "./consent";
 
 /** Sealed columns a read checks against the current KEK. */
@@ -36,6 +37,22 @@ export const SEALED_CREDENTIAL_FIELDS = [
  * local: no network call, and no write. Any other vault fault throws.
  */
 export async function readMcpConnectionAlerts(userId: string): Promise<McpConnectionAlert[]> {
+  return (await readMcpConnectionAlertFacts(userId)).map(({ alert }) => alert);
+}
+
+/**
+ * An alert and whether its connection borrows the Google credential (ADR-0126). Such a
+ * connection holds no grant, so only a repair of the borrowed Google account can repair it.
+ */
+export interface McpConnectionAlertFact {
+  alert: McpConnectionAlert;
+  borrowsGoogleCredential: boolean;
+}
+
+/** {@link readMcpConnectionAlerts}, with the borrow fact of each alert. */
+export async function readMcpConnectionAlertFacts(
+  userId: string,
+): Promise<McpConnectionAlertFact[]> {
   const rows = await db()
     .select({
       connectionId: mcpConnections.id,
@@ -71,7 +88,7 @@ export async function readMcpConnectionAlerts(userId: string): Promise<McpConnec
 
   const vault = credentialVault();
 
-  return rows.flatMap((row): McpConnectionAlert[] => {
+  return rows.flatMap((row): McpConnectionAlertFact[] => {
     const credentialUnopenable = !SEALED_CREDENTIAL_FIELDS.every((field) =>
       opensWithCurrentKey(vault, row[field]),
     );
@@ -83,14 +100,19 @@ export async function readMcpConnectionAlerts(userId: string): Promise<McpConnec
 
     return [
       {
-        connectionId: row.connectionId,
-        label: row.label,
-        status: row.status,
-        credentialUnopenable,
-        missingScopes: missingScopes(row),
-        lastError:
-          row.lastError === null ? null : sanitizeErrorMessage(row.lastError, MCP_ALERT_ERROR_MAX),
-        lastConnectedAt: row.lastConnectedAt?.toISOString() ?? null,
+        alert: {
+          connectionId: row.connectionId,
+          label: row.label,
+          status: row.status,
+          credentialUnopenable,
+          missingScopes: missingScopes(row),
+          lastError:
+            row.lastError === null
+              ? null
+              : sanitizeErrorMessage(row.lastError, MCP_ALERT_ERROR_MAX),
+          lastConnectedAt: row.lastConnectedAt?.toISOString() ?? null,
+        },
+        borrowsGoogleCredential: builtInBorrowsGoogleCredential(row.endpointUrl),
       },
     ];
   });

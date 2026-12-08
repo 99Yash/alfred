@@ -6,7 +6,7 @@ import {
 } from "@alfred/contracts";
 import { repairTargetKey } from "@alfred/contracts/app-errors";
 import { useMemo } from "react";
-import { accountRepairRoute, type RepairRoute } from "~/lib/integrations/repair-route";
+import { googleAccountRepairRoute, type RepairRoute } from "~/lib/integrations/repair-route";
 import {
   useDeliveryAlerts,
   useGithubNeedsReconnect,
@@ -28,8 +28,11 @@ export interface ConnectionAttention {
 /**
  * Every connection that needs the user, from the integration-status read (ADR-0100 amendment
  * 2026-11-01). The sidebar shows the count and the integrations page lists the items. The order:
- * each Google account (a dead sign-in or a missing scope), the pre-App GitHub credential, stopped
- * deliveries, then MCP connections.
+ * each Google account with a failed sign-in, the pre-App GitHub credential, stopped deliveries,
+ * then MCP connections.
+ *
+ * A missing Google permission is not an item: the account details show it (ADR-0100 amendment
+ * 2026-12-08).
  */
 export function useConnectionAttention(): readonly ConnectionAttention[] {
   const googleRepairs = useGoogleAccountRepairs();
@@ -40,18 +43,21 @@ export function useConnectionAttention(): readonly ConnectionAttention[] {
   return useMemo(() => {
     const items: ConnectionAttention[] = [];
 
-    // One item for each Google account, by its address (ADR-0138 amendment 2026-12-07).
-    for (const { repair, missing } of googleRepairs) {
-      if (repair.target.kind !== "account") continue;
+    // One item for each Google account with a failed sign-in, by its address (ADR-0138
+    // amendment 2026-12-07). Its Reconnect also repairs the MCP connections that borrow it.
+    const repairedByAccount = new Set<string>();
+
+    for (const { target, reason, mcpConnectionIds } of googleRepairs) {
+      if (reason !== "reauth") continue;
+
+      for (const id of mcpConnectionIds) repairedByAccount.add(id);
+
       items.push({
-        key: repairTargetKey(repair.target),
-        name: `Google (${repair.target.address})`,
-        detail:
-          repair.need.kind === "reauth"
-            ? "Its sign-in no longer works."
-            : `A permission was left unchecked: ${joinNames(missing.map((m) => m.name))}.`,
+        key: repairTargetKey(target),
+        name: `Google (${target.address})`,
+        detail: "Its sign-in no longer works.",
         actionLabel: "Reconnect",
-        repair: accountRepairRoute(repair.target),
+        repair: googleAccountRepairRoute(target),
       });
     }
 
@@ -76,6 +82,7 @@ export function useConnectionAttention(): readonly ConnectionAttention[] {
     }
 
     for (const alert of mcpAlerts) {
+      if (repairedByAccount.has(alert.connectionId)) continue;
       items.push({
         key: `mcp:${alert.connectionId}`,
         name: alert.label,
@@ -87,12 +94,6 @@ export function useConnectionAttention(): readonly ConnectionAttention[] {
 
     return items;
   }, [googleRepairs, github, deliveryAlerts, mcpAlerts]);
-}
-
-function joinNames(names: readonly string[]): string {
-  if (names.length <= 1) return names.join("");
-
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 /**

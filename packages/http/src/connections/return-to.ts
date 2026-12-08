@@ -1,4 +1,5 @@
 import { Errors } from "@alfred/contracts";
+import { withoutCallbackOutcome } from "@alfred/contracts/oauth-callback-error";
 import {
   OAUTH_RETURN_TO_PARAM,
   SAME_ORIGIN_PATH_MAX_LENGTH,
@@ -22,7 +23,8 @@ export interface ReturnToState {
 
 /**
  * The return path for the signed state, ready to spread. A path off the web origin is a 400, so
- * no link can send the callback to another site.
+ * no link can send the callback to another site. The outcome of an earlier callback is removed,
+ * so a retry from a page that shows a refusal does not end on that refusal.
  */
 export function returnToState(raw: string | undefined): ReturnToState {
   if (raw === undefined) return {};
@@ -30,7 +32,11 @@ export function returnToState(raw: string | undefined): ReturnToState {
 
   if (!parsed.success) throw Errors.BadRequestError(`${OAUTH_RETURN_TO_PARAM} must be a web path`);
 
-  return { returnTo: parsed.data };
+  // A base for the parse only. The path stays on the web origin, which the schema proved.
+  const url = new URL(parsed.data, "http://web.invalid");
+  withoutCallbackOutcome(url.searchParams);
+
+  return { returnTo: sameOriginPathSchema.parse(`${url.pathname}${url.search}${url.hash}`) };
 }
 
 /** The web URL of a path that the signed state carried. */

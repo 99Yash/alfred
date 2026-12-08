@@ -1,4 +1,5 @@
 import {
+  GITHUB_MCP_ERROR_PARAM,
   OAUTH_CALLBACK_ERROR_PARAMS,
   type OAuthCallbackErrorCode,
   parseOAuthCallbackErrorCode,
@@ -80,14 +81,9 @@ const OAUTH_CALLBACK_ERROR_COPY = {
   temporarily_unavailable: "The provider is busy. Try again later. Nothing changed.",
   wrong_account:
     "You signed in with a different account. Nothing changed. Use the account that the offer names.",
+  exchange_failed: "The sign-in did not finish. Try again. Nothing changed.",
   unknown: "The provider did not finish the authorization. Nothing changed.",
 } as const satisfies Record<OAuthCallbackErrorCode, string>;
-
-/**
- * The GitHub App connected, but its grant did not open chat reads. Not a refusal: GitHub is
- * connected. The value is `auth_required` or `failed`; the GitHub page shows the detail.
- */
-const GITHUB_MCP_ERROR_PARAM = "github_mcp_error";
 
 /**
  * A callback outcome for the user: a short title and one sentence. `refused`: nothing changed.

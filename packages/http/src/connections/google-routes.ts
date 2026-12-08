@@ -79,7 +79,17 @@ export async function googleCallbackLocation(
     });
   }
 
-  const tokens = await steps.exchangeCode(query.code);
+  let tokens: GoogleTokens;
+
+  try {
+    tokens = await steps.exchangeCode(query.code);
+  } catch (err) {
+    // A timeout, or a response with no refresh token. Nothing was written, so the page where
+    // the repair started shows the reason, not an API error.
+    logger.warn({ err }, "[google.callback] the token exchange failed");
+
+    return failedCallbackUrl(state.returnTo, { key: "google_error", value: "exchange_failed" });
+  }
 
   // The repair named one account. Another account writes nothing, and the offer stays.
   if (state.expectedAccountId !== undefined && tokens.accountId !== state.expectedAccountId) {

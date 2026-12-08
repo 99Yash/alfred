@@ -16,6 +16,9 @@ const OAUTH_CALLBACK_ERROR_CODES = [
   // Alfred's own: the repair named one account and the user signed in with another. Nothing was
   // written (ADR-0138 amendment 2026-12-07, decision 5).
   "wrong_account",
+  // Alfred's own: the provider sent a code, and the token exchange for it failed. Nothing was
+  // written (ADR-0138 amendment 2026-12-07, decision 5).
+  "exchange_failed",
   "unknown",
 ] as const;
 
@@ -29,6 +32,20 @@ export const OAUTH_CALLBACK_ERROR_PARAMS = [
   "github_error",
   "vercel_error",
 ] as const;
+
+/**
+ * The query key for a GitHub connect whose grant did not open chat reads. Not a refusal: GitHub
+ * is connected. The value is `auth_required` or `failed`.
+ */
+export const GITHUB_MCP_ERROR_PARAM = "github_mcp_error";
+
+/**
+ * Remove the outcome of an earlier callback from a return path, so a retry that starts on that
+ * page shows only its own outcome (ADR-0138 amendment 2026-12-07, decision 5).
+ */
+export function withoutCallbackOutcome(params: URLSearchParams): void {
+  for (const key of [...OAUTH_CALLBACK_ERROR_PARAMS, GITHUB_MCP_ERROR_PARAM]) params.delete(key);
+}
 
 /** The known code for a provider value, or `unknown`. Use it at both ends of the redirect. */
 export function parseOAuthCallbackErrorCode(value: string): OAuthCallbackErrorCode {
