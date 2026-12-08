@@ -3,7 +3,6 @@ import {
   connectNudgeGroupKey,
   credentialProviderOf,
   integrationConnectPath,
-  integrationRoutePrefix,
   isCatalogSlug,
   isLiveProviderSlug,
   mcpConnectionAuthorizePath,
@@ -18,14 +17,11 @@ import {
   type RepairNeed,
   type RepairState,
 } from "@alfred/contracts/app-errors";
-import {
-  OAUTH_EXPECTED_ACCOUNT_PARAM,
-  OAUTH_LOGIN_HINT_PARAM,
-} from "@alfred/contracts/oauth-return";
 import type { SyncedChatToolCall } from "@alfred/sync";
 import { resolveToolCall, type ResolvedToolCall } from "~/lib/chat/resolved-tool-call";
 import { integrationPage, type IntegrationPage } from "~/lib/integrations/integrations";
 import { mcpConnectionFaviconDomain, type McpConnection } from "~/lib/integrations/mcp-connections";
+import { accountRepairRoute, type RepairRoute } from "~/lib/integrations/repair-route";
 
 // Connection-health bounce, client side (#378 item 3): turn the server's repair payloads into chat views.
 
@@ -33,12 +29,6 @@ import { mcpConnectionFaviconDomain, type McpConnection } from "~/lib/integratio
 export type ConnectNudgeIcon =
   | { kind: "brand"; brand: IntegrationPage["brand"] }
   | { kind: "favicon"; domain: string };
-
-/** The repair route on the API origin. The rows add the return path when the user clicks. */
-export interface ConnectNudgeRepair {
-  path: string;
-  query: Readonly<Record<string, string>>;
-}
 
 /** One repair offer row, resolved against the integration catalog. */
 export interface ConnectNudgeView {
@@ -54,7 +44,7 @@ export interface ConnectNudgeView {
   label: string;
   /** The server could not check the target, so the row stays and offers a new check. */
   unchecked: boolean;
-  repair: ConnectNudgeRepair;
+  repair: RepairRoute;
 }
 
 /** The facts of one row and the question that the server answers for it. */
@@ -207,16 +197,6 @@ function groupView(
       const subject = `${names} on ${target.address}`;
       const what = slugs.length === 1 ? names : PROVIDER_NAMES[target.provider];
 
-      // Google takes the address as its login hint, so the consent opens on that account. The
-      // account id binds the repair: the callback refuses another account.
-      const query: Record<string, string> =
-        target.provider === "google"
-          ? {
-              [OAUTH_LOGIN_HINT_PARAM]: target.address,
-              [OAUTH_EXPECTED_ACCOUNT_PARAM]: target.accountId,
-            }
-          : {};
-
       return {
         key,
         action: "reconnect",
@@ -224,7 +204,7 @@ function groupView(
         line: needLine(subject, slugs.length, need),
         cta: `Reconnect ${what}`,
         label: `Reconnect ${what} for ${target.address}`,
-        repair: { path: `${integrationRoutePrefix(target.provider)}/connect`, query },
+        repair: accountRepairRoute(target),
       };
     }
 

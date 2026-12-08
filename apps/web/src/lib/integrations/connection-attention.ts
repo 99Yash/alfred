@@ -4,12 +4,13 @@ import {
   mcpConnectionAuthorizePath,
   type McpConnectionAlert,
 } from "@alfred/contracts";
+import { repairTargetKey } from "@alfred/contracts/app-errors";
 import { useMemo } from "react";
-import { API_URL } from "~/lib/eden";
+import { accountRepairRoute, type RepairRoute } from "~/lib/integrations/repair-route";
 import {
   useDeliveryAlerts,
   useGithubNeedsReconnect,
-  useGoogleScopeGaps,
+  useGoogleAccountRepairs,
   useMcpConnectionAlerts,
 } from "~/lib/integrations/use-integration-status";
 
@@ -20,17 +21,18 @@ export interface ConnectionAttention {
   /** The fact that makes the repair necessary. */
   detail: string | null;
   actionLabel: string;
-  /** The repair route on the API origin. Open it with `openAuthorizationTab`. */
-  url: string;
+  /** Open `repairUrl(repair)` with `openAuthorizationTab`, on the click. */
+  repair: RepairRoute;
 }
 
 /**
  * Every connection that needs the user, from the integration-status read (ADR-0100 amendment
  * 2026-11-01). The sidebar shows the count and the integrations page lists the items. The order:
- * missing Google scopes, the pre-App GitHub credential, stopped deliveries, then MCP connections.
+ * each Google account (a dead sign-in or a missing scope), the pre-App GitHub credential, stopped
+ * deliveries, then MCP connections.
  */
 export function useConnectionAttention(): readonly ConnectionAttention[] {
-  const scopeGaps = useGoogleScopeGaps();
+  const googleRepairs = useGoogleAccountRepairs();
   const github = useGithubNeedsReconnect();
   const deliveryAlerts = useDeliveryAlerts();
   const mcpAlerts = useMcpConnectionAlerts();
@@ -38,13 +40,18 @@ export function useConnectionAttention(): readonly ConnectionAttention[] {
   return useMemo(() => {
     const items: ConnectionAttention[] = [];
 
-    if (scopeGaps.connected && scopeGaps.missing.length > 0) {
+    // One item for each Google account, by its address (ADR-0138 amendment 2026-12-07).
+    for (const { repair, missing } of googleRepairs) {
+      if (repair.target.kind !== "account") continue;
       items.push({
-        key: "google:scopes",
-        name: "Google",
-        detail: `A permission was left unchecked: ${joinNames(scopeGaps.missing.map((m) => m.name))}.`,
+        key: repairTargetKey(repair.target),
+        name: `Google (${repair.target.address})`,
+        detail:
+          repair.need.kind === "reauth"
+            ? "Its sign-in no longer works."
+            : `A permission was left unchecked: ${joinNames(missing.map((m) => m.name))}.`,
         actionLabel: "Reconnect",
-        url: `${API_URL}${integrationConnectPath("gmail")}`,
+        repair: accountRepairRoute(repair.target),
       });
     }
 
@@ -54,7 +61,7 @@ export function useConnectionAttention(): readonly ConnectionAttention[] {
         name: github.accountLabel ? `GitHub (@${github.accountLabel})` : "GitHub",
         detail: "Alfred moved to a GitHub App. Reauthorize to read pull requests and activity.",
         actionLabel: "Reconnect",
-        url: `${API_URL}${integrationConnectPath("github")}`,
+        repair: { path: integrationConnectPath("github"), query: {} },
       });
     }
 
@@ -64,7 +71,7 @@ export function useConnectionAttention(): readonly ConnectionAttention[] {
         name: INTEGRATIONS[alert.integration].displayName,
         detail: `Alfred stopped receiving activity. ${alert.reason}.`,
         actionLabel: "Reconnect",
-        url: `${API_URL}${integrationConnectPath(alert.integration)}`,
+        repair: { path: integrationConnectPath(alert.integration), query: {} },
       });
     }
 
@@ -74,12 +81,12 @@ export function useConnectionAttention(): readonly ConnectionAttention[] {
         name: alert.label,
         detail: mcpAlertDetail(alert),
         actionLabel: "Reconnect",
-        url: `${API_URL}${mcpConnectionAuthorizePath(alert.connectionId)}`,
+        repair: { path: mcpConnectionAuthorizePath(alert.connectionId), query: {} },
       });
     }
 
     return items;
-  }, [scopeGaps, github, deliveryAlerts, mcpAlerts]);
+  }, [googleRepairs, github, deliveryAlerts, mcpAlerts]);
 }
 
 function joinNames(names: readonly string[]): string {

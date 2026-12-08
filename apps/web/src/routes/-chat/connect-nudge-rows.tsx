@@ -1,21 +1,15 @@
 import { useMemo } from "react";
 import type { ChatConnectNudge } from "@alfred/contracts";
-import { OAUTH_RETURN_TO_PARAM } from "@alfred/contracts/oauth-return";
 import { ArrowRight } from "lucide-react";
 import { Favicon } from "~/components/favicon";
-import { API_URL } from "~/lib/eden";
 import { openAuthorizationTab } from "~/lib/integrations/authorization-tab";
 import { IntegrationGlyph } from "~/lib/integrations/integration-icons";
 import { useMcpConnections } from "~/lib/integrations/mcp-connections";
+import { repairUrl } from "~/lib/integrations/repair-route";
 import { useAuthorizationRefresh } from "~/lib/integrations/use-authorization-refresh";
 import { useRepairCheck } from "~/lib/integrations/use-repair-check";
 import { cn } from "~/lib/utils";
-import {
-  presentRepairGroups,
-  repairGroups,
-  type ConnectNudgeIcon,
-  type ConnectNudgeRepair,
-} from "./connect-nudges";
+import { presentRepairGroups, repairGroups, type ConnectNudgeIcon } from "./connect-nudges";
 
 /**
  * Repair offer for a connection bounce (#378 item 3), under the reply. Nothing while the server
@@ -113,16 +107,4 @@ function NudgeIcon({ icon }: { icon: ConnectNudgeIcon }) {
   ) : (
     <Favicon domain={icon.domain} size={14} className="shrink-0 opacity-70" />
   );
-}
-
-/**
- * The repair route with this chat as its return path (ADR-0138 amendment, decision 5). The
- * consent opens in its own tab. If the browser blocks the tab, this tab goes, and the callback
- * brings it back to the same thread.
- */
-function repairUrl(repair: ConnectNudgeRepair): string {
-  const params = new URLSearchParams(repair.query);
-  params.set(OAUTH_RETURN_TO_PARAM, `${window.location.pathname}${window.location.search}`);
-
-  return `${API_URL}${repair.path}?${params.toString()}`;
 }

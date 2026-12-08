@@ -2,6 +2,7 @@ import { TriangleAlert } from "lucide-react";
 import { AppButton, AppCard } from "~/components/ui/v2";
 import { openAuthorizationTab } from "~/lib/integrations/authorization-tab";
 import { useConnectionAttention } from "~/lib/integrations/connection-attention";
+import { repairUrl } from "~/lib/integrations/repair-route";
 
 /**
  * The connections the user must repair, first on the page (ADR-0100 amendment 2026-11-01). The
@@ -39,7 +40,7 @@ export function NeedsAttention() {
                 aria-label={`${item.actionLabel} ${item.name}`}
                 onClick={() => {
                   // New tab; the status read refetches on focus, so the item clears on return.
-                  openAuthorizationTab(item.url);
+                  openAuthorizationTab(repairUrl(item.repair));
                 }}
               >
                 {item.actionLabel}

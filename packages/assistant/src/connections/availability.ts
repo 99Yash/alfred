@@ -119,17 +119,19 @@ export async function readIntegrationStatus(userId: string): Promise<Integration
     };
   });
 
-  // Only providers with an `active` row. `missing` lists the live slugs each row fails.
+  // Every row, so each account is its own repair target (ADR-0138 amendment 2026-12-07,
+  // decision 1). `missing` lists the live slugs each row fails.
   const providers: IntegrationStatus["providers"] = {};
 
   for (const provider of CREDENTIAL_PROVIDERS) {
-    const active = rowsOf(provider).filter((row) => row.status === "active");
+    const rows = rowsOf(provider);
 
-    if (active.length === 0) continue;
+    if (rows.length === 0) continue;
     const entries = LIVE_PROVIDERS.filter((entry) => entry.provider === provider);
-    providers[provider] = active.map((row) => ({
+    providers[provider] = rows.map((row) => ({
       accountId: row.accountId,
       accountLabel: credentialAccountLabel(row),
+      status: row.status,
       missing: entries
         .filter((entry) => !credentialSatisfies(entry.credential, row))
         .map((entry) => entry.slug),

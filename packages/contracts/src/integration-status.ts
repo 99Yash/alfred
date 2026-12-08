@@ -5,7 +5,7 @@
 
 import { z } from "zod";
 import { integrationHealthSchema } from "./integration-availability";
-import { CREDENTIAL_PROVIDERS, LIVE_PROVIDER_SLUGS } from "./integrations";
+import { CREDENTIAL_PROVIDERS, CREDENTIAL_STATUSES, LIVE_PROVIDER_SLUGS } from "./integrations";
 import { mcpConnectionStatusSchema } from "./mcp";
 
 /** One credential row that proves its integration connected: the disconnect target. */
@@ -37,17 +37,21 @@ export const integrationConnectionSchema = z.object({
 export type IntegrationConnection = z.infer<typeof integrationConnectionSchema>;
 
 /**
- * An `active` credential row and the live slugs whose connected rule it fails,
- * for example Google scopes the user unchecked.
+ * One credential row, its status, and the live slugs whose connected rule it fails, for example
+ * Google scopes the user unchecked. A `needs_reauth` row fails each rule, so a reader reads
+ * `status` first. Each row is its own repair target (ADR-0138 amendment 2026-12-07, decision 1),
+ * so a dead second account does not hide behind a working first one.
  */
-export const activeCredentialSchema = z.object({
+export const providerCredentialSchema = z.object({
   accountId: z.string(),
   /** The row's trimmed label, `null` when the provider gave none. */
   accountLabel: z.string().nullable(),
+  /** Defaults to `active`, because an old server sent only its `active` rows. */
+  status: z.enum(CREDENTIAL_STATUSES).default("active"),
   missing: z.array(z.enum(LIVE_PROVIDER_SLUGS)),
 });
 
-export type ActiveCredential = z.infer<typeof activeCredentialSchema>;
+export type ProviderCredential = z.infer<typeof providerCredentialSchema>;
 
 /**
  * A connected integration whose deliveries stopped (ADR-0100). A silent source cannot
@@ -91,8 +95,8 @@ export type McpConnectionAlert = z.infer<typeof mcpConnectionAlertSchema>;
 
 export const integrationStatusSchema = z.object({
   integrations: z.record(z.enum(LIVE_PROVIDER_SLUGS), integrationConnectionSchema),
-  /** Only providers with an `active` row. Rows oldest first. */
-  providers: z.partialRecord(z.enum(CREDENTIAL_PROVIDERS), z.array(activeCredentialSchema)),
+  /** Every credential row of each provider that has one. Rows oldest first. */
+  providers: z.partialRecord(z.enum(CREDENTIAL_PROVIDERS), z.array(providerCredentialSchema)),
   /** Defaults to empty so a new web bundle can parse an old server's response. */
   deliveryAlerts: z.array(deliveryAlertSchema).default([]),
   /** Defaults to empty for the same reason. */
