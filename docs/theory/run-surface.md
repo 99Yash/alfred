@@ -236,7 +236,7 @@ How a reply in chat uses a subtext item is a rule of the voice, not of retrieval
 
 | Part | Theory | Code | The gap today |
 | --- | --- | --- | --- |
-| Two roots, `alfred` and `integrations` | Settled (decisions 1, 2, and 16 to 18) | Partly | The tool name is the path in the registry, dispatch, the provider, and Code Mode. Code Mode builds the nested paths with a prelude over one flat namespace of host functions (`tool-runtime/code-mode/run-read-program.ts`). The names of decision 17 keep their old form until their step. Stored rows still hold old names until the contract migration, and `LEGACY_TOOL_NAMES` maps them |
+| Two roots, `alfred` and `integrations` | Settled (decisions 1, 2, and 16 to 18) | Partly | The tool name is the path in the registry, dispatch, the provider, and Code Mode. Code Mode builds the nested paths with a prelude over one flat namespace of host functions (`tool-runtime/code-mode/run-read-program.ts`). The names of decision 17 keep their old form until their step. A row that a run reads to act holds only paths, and its parse is strict. Migration 0194 checks this at deploy. A row of history keeps its old name, and `LEGACY_TOOL_NAMES` maps it |
 | MCP tools as typed paths, with search | Settled (decisions 2 and 3) | Not built | One generic `mcp.read(ref, args)` after `mcp.list_tools` (`tool-runtime/code-mode/host-bindings.ts`) |
 | Writes in Code Mode | Settled (decision 4; ADR-0116) | Not built | Code Mode reads only. A write is a direct tool call |
 | Accounts by address | Settled (decision 5) | Partly | MCP accounts are `mcp_connections` rows, addressed by `connectionId` |

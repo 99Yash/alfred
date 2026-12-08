@@ -1359,6 +1359,13 @@
       "when": 1796656065779,
       "tag": "0193_code_run_host_call_error_code",
       "breakpoints": true
+    },
+    {
+      "idx": 194,
+      "version": "7",
+      "when": 1796738750485,
+      "tag": "0194_tool_names_contract",
+      "breakpoints": true
     }
   ]
 }

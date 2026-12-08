@@ -8,9 +8,6 @@ import {
   savedToolNameList,
   storedToolNameSchema,
   toolNameSchema,
-  toolOverrideOf,
-  withToolOverride,
-  type IntegrationRules,
 } from "@alfred/contracts";
 
 // A stored row from before the rename holds an old name (run-surface.md decision 16).
@@ -33,9 +30,20 @@ describe("a stored tool name", () => {
 describe("a saved list of tool names", () => {
   const list = savedToolNameList(3);
 
-  test("an old name becomes its path, and a retired name drops", () => {
+  test("a path stays, a retired name drops, and an old name fails", () => {
+    assert.deepEqual(list.parse(["alfred.todos.list", "system.await_sub_agent"]), [
+      "alfred.todos.list",
+    ]);
+    assert.equal(list.safeParse(["system.list_todos"]).success, false);
+  });
+
+  test("a list in a row of history maps an old name to its path", () => {
     assert.deepEqual(
-      list.parse(["system.list_todos", "system.await_sub_agent", "alfred.run.ask"]),
+      savedToolNameList(3, storedToolNameSchema).parse([
+        "system.list_todos",
+        "system.await_sub_agent",
+        "alfred.run.ask",
+      ]),
       ["alfred.todos.list", "alfred.run.ask"],
     );
   });
@@ -57,57 +65,16 @@ describe("a saved list of tool names", () => {
 describe("a saved list of tool entries", () => {
   const list = savedToolEntryList(z.object({ tool: toolNameSchema, limit: z.number() }), 5);
 
-  test("an entry with an old name gets its path, and a retired entry drops", () => {
+  test("an entry with a path stays, and a retired entry drops", () => {
     assert.deepEqual(
-      list.parse([
-        { tool: "system.list_todos", limit: 1 },
-        { tool: "alfred.todos.list", limit: 2 },
-        { tool: "system.await_sub_agent" },
-      ]),
-      [
-        { tool: "alfred.todos.list", limit: 1 },
-        { tool: "alfred.todos.list", limit: 2 },
-      ],
+      list.parse([{ tool: "alfred.todos.list", limit: 2 }, { tool: "system.await_sub_agent" }]),
+      [{ tool: "alfred.todos.list", limit: 2 }],
     );
   });
 
-  test("an entry with an old name still parses with the entry schema", () => {
-    assert.equal(list.safeParse([{ tool: "system.list_todos", limit: "one" }]).success, false);
-  });
-
-  test("an entry with an unknown name fails", () => {
+  test("an entry with an old name or an unknown name fails", () => {
+    assert.equal(list.safeParse([{ tool: "system.list_todos", limit: 1 }]).success, false);
     assert.equal(list.safeParse([{ tool: "system.nope", limit: 1 }]).success, false);
-  });
-});
-
-describe("a tool override under an old key", () => {
-  const legacyRules: IntegrationRules = {
-    vercel: { mode: "gated", toolOverrides: { "vercel.redeploy": "autonomy" } },
-  };
-
-  test("the lookup reads the old key", () => {
-    assert.equal(toolOverrideOf(legacyRules.vercel, "integrations.vercel.redeploy"), "autonomy");
-  });
-
-  test("the key under the current name wins", () => {
-    const rule = {
-      toolOverrides: { "vercel.redeploy": "autonomy", "integrations.vercel.redeploy": "gated" },
-    } as const;
-
-    assert.equal(toolOverrideOf(rule, "integrations.vercel.redeploy"), "gated");
-  });
-
-  test("a clear removes the old key, so the override does not come back", () => {
-    const cleared = withToolOverride(legacyRules, "integrations.vercel.redeploy", null, "gated");
-
-    assert.deepEqual(cleared.vercel, { mode: "gated" });
-    assert.equal(toolOverrideOf(cleared.vercel, "integrations.vercel.redeploy"), undefined);
-  });
-
-  test("a set replaces the old key with the current name", () => {
-    const set = withToolOverride(legacyRules, "integrations.vercel.redeploy", "autonomy", "gated");
-
-    assert.deepEqual(set.vercel?.toolOverrides, { "integrations.vercel.redeploy": "autonomy" });
   });
 });
 

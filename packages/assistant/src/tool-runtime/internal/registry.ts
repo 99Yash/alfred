@@ -351,7 +351,7 @@ export const toolEffectsSchema = z.object({
         // Ranked, available, non-`mcp.call` hits. The round applies `run.allowedTools`.
         z.object({
           kind: z.literal("search_fold"),
-          names: savedToolNameList(SEARCH_FOLD_NAMES_MAX),
+          names: savedToolNameList(SEARCH_FOLD_NAMES_MAX, storedToolNameSchema),
         }),
       ]),
       // A load of a removed tool reads as no activation.
