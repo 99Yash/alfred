@@ -3,7 +3,7 @@ status: accepted
 ---
 # ADR-0100 — A delivery alert is a banner and one email, never a briefing line
 
-**Status.** Accepted (issue #1035, PR #1038). Motivated by incident #1033. Refines ADR-0097 item 5. Amends nothing in ADR-0048. **Amended 2026-11-01 (built):** the floating banners are gone. An amber count on the sidebar Integrations item and a "Needs attention" list on the integrations page replace them. **Amended 2026-10-28 (accepted; slices 1 and 2 built):** a broken connection is also a block in the briefing, and a broken connection stops a quiet morning. The code supplies facts and a model writes the words (see **Revision: the model writes the words**). See the amendment of that date; it reverses "never a briefing line" for this case only.
+**Status.** Accepted (issue #1035, PR #1038). Motivated by incident #1033. Refines ADR-0097 item 5. Amends nothing in ADR-0048. **Amended 2026-12-08 (owner; built in PR #1983):** the count shows a failed Google sign-in for each account, and a missing Google permission goes to the account details. **Amended 2026-11-01 (built):** the floating banners are gone. An amber count on the sidebar Integrations item and a "Needs attention" list on the integrations page replace them. **Amended 2026-10-28 (accepted; slices 1 and 2 built):** a broken connection is also a block in the briefing, and a broken connection stops a quiet morning. The code supplies facts and a model writes the words (see **Revision: the model writes the words**). See the amendment of that date; it reverses "never a briefing line" for this case only.
 
 **Decision.** An event source that stopped delivering reaches the user through two surfaces: a live app banner, and at most one pushed `delivery_alert` email per source per week. It never reaches the user through the morning or evening briefing. A delivery verdict names a cause. Only the cause `broken`, with a recovery the user can perform, and with no other surface already asking for the same click, is alertable. Every other verdict is operator text and stays in the log.
 
@@ -175,6 +175,28 @@ The banners did not work as a surface. The app shell floated up to three amber c
 ### Residual risk
 
 A user who does not open the integrations page and does not read the briefing sees only a number in the sidebar. The weekly email is the backstop.
+
+## Amendment — 2026-12-08: the count shows a failed sign-in, and the account details show a missing permission
+
+Owner decisions, 2026-12-08, from the review of PR #1983.
+
+### What happened
+
+PR #1983 listed each Google account by its address (ADR-0138 amendment 2026-12-07, decision 1). It added an item for each account that lacked a permission. A second account that the owner uses only for Calendar, with Gmail declined, then added an item to the count that stays. A missing permission is a fact about the account. It needs the owner only when a use that Alfred must do needs it.
+
+### Decisions
+
+1. **The count shows a failed Google sign-in, one item for each account.** A `needs_reauth` Google row is an item, by its address. Its Reconnect opens the consent on that account and binds it. A healthy account does not hide it.
+2. **A missing Google permission is not an item.** The account details of each product that the account cannot serve show it, with a Reconnect for that account. This replaces "missing Google scopes" in item 4 of the 2026-11-01 amendment.
+3. **A workflow that needs a missing permission keeps its own alert.** Workflow readiness already blocks it, and the workflow page and its blocked notice offer the Reconnect. The count does not repeat it.
+4. **The owner can remove a revoked account in the account details.** Each Google product page lists an affected account with its state, a Reconnect, and a Disconnect. So the item goes away when the owner repairs or disconnects the account, also when the owner can no longer sign in to it.
+5. **A Google Workspace MCP alert joins the account that it borrows.** The MCP connection borrows the oldest Google row (ADR-0126). When that row has a failed sign-in, its alerts go into the item of the account, so one sign-in gives one item. An alert of a healthy borrowed account keeps its own item, and its route binds the borrowed account.
+6. **The server decides each account fact.** `GET /api/integrations` returns `googleAccountRepairs`: the credential, the account target, the reason (`reauth` or `scopes`), the products that the account cannot serve, and the MCP connections that it repairs. `providers` keeps only `active` rows, so an old web bundle reads it as before.
+
+### Residual risk
+
+- A second account with a declined permission makes no sound. The owner sees it only on the product page.
+- The weekly email and the briefing do not read the Google account facts. A failed sign-in that stops a delivery still reaches them through the delivery rule.
 
 ## Where the code lives
 

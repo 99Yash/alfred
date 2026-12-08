@@ -1,12 +1,19 @@
 import {
   credentialProviderOf,
+  isGoogleSlug,
   isLiveProviderSlug,
   type ConnectedAccount,
   type CredentialProvider,
+  type GoogleAccountRepair,
 } from "@alfred/contracts";
 import { useState } from "react";
 import { AppButton, AppCard } from "~/components/ui/v2";
-import { useDisconnectIntegration } from "~/lib/integrations/use-integration-status";
+import { openAuthorizationTab } from "~/lib/integrations/authorization-tab";
+import { googleAccountRepairRoute, repairUrl } from "~/lib/integrations/repair-route";
+import {
+  useDisconnectIntegration,
+  useGoogleAccountRepairs,
+} from "~/lib/integrations/use-integration-status";
 import type { IntegrationPage } from "~/lib/integrations/integrations";
 import { formatDateTime, formatRelative } from "~/lib/date-format";
 import { toast } from "~/lib/toast";
@@ -25,11 +32,22 @@ export function ConnectedAccounts({
   connected: boolean;
 }) {
   const accounts = provider.connectedAccounts ?? [];
+  const googleRepairs = useGoogleAccountRepairs();
 
   // A planned provider has no credentials to disconnect.
   const credentialProvider = isLiveProviderSlug(provider.slug)
     ? credentialProviderOf(provider.slug)
     : undefined;
+
+  // The Google accounts that cannot serve this product: a failed sign-in or a missing
+  // permission. Here the owner can repair or remove each one (ADR-0100 amendment 2026-12-08).
+  const slug = provider.slug;
+
+  const affected = isGoogleSlug(slug)
+    ? googleRepairs.filter((repair) => repair.integrations.includes(slug))
+    : [];
+
+  const listed = connected ? accounts : [];
 
   return (
     <section className="app-card-in space-y-3" style={{ animationDelay: "120ms" }}>
@@ -42,30 +60,34 @@ export function ConnectedAccounts({
           <ColumnLabel>Status</ColumnLabel>
         </div>
 
-        {connected && accounts.length > 0 ? (
-          accounts.map((acct) => (
-            <div key={acct.id} className="grid grid-cols-3 items-center gap-4 px-4 py-3">
-              <p className="min-w-0 truncate text-sm font-medium text-app-fg-4">
-                {acct.accountLabel}
-              </p>
-              <p className="text-sm text-app-fg-3 tabular-nums">
-                {formatConnectedDate(acct.connectedAt)}
-              </p>
-              <div className="flex items-center justify-between gap-2">
-                <AccountStatus account={acct} />
-                {credentialProvider ? (
-                  <DisconnectControl
-                    provider={credentialProvider}
-                    account={acct}
-                    isGoogle={credentialProvider === "google"}
-                  />
-                ) : null}
-              </div>
+        {listed.map((acct) => (
+          <div key={acct.id} className="grid grid-cols-3 items-center gap-4 px-4 py-3">
+            <p className="min-w-0 truncate text-sm font-medium text-app-fg-4">
+              {acct.accountLabel}
+            </p>
+            <p className="text-sm text-app-fg-3 tabular-nums">
+              {formatConnectedDate(acct.connectedAt)}
+            </p>
+            <div className="flex items-center justify-between gap-2">
+              <AccountStatus account={acct} />
+              {credentialProvider ? (
+                <DisconnectControl
+                  provider={credentialProvider}
+                  account={{ id: acct.id, accountLabel: acct.accountLabel }}
+                  isGoogle={credentialProvider === "google"}
+                />
+              ) : null}
             </div>
-          ))
-        ) : (
+          </div>
+        ))}
+
+        {affected.map((repair) => (
+          <AffectedGoogleAccount key={repair.credentialId} repair={repair} />
+        ))}
+
+        {listed.length === 0 && affected.length === 0 ? (
           <div className="p-4 text-[12.5px] text-app-fg-2">No account connected yet.</div>
-        )}
+        ) : null}
       </AppCard>
     </section>
   );
@@ -105,6 +127,43 @@ function AccountStatus({ account }: { account: ConnectedAccount }) {
 }
 
 /**
+ * A Google account that cannot serve this product. Reconnect opens the consent on that account.
+ * Disconnect removes it, also when the owner can no longer sign in to it.
+ */
+function AffectedGoogleAccount({ repair }: { repair: GoogleAccountRepair }) {
+  const { target, credentialId, reason } = repair;
+
+  return (
+    <div className="grid grid-cols-3 items-center gap-4 px-4 py-3">
+      <p className="min-w-0 truncate text-sm font-medium text-app-fg-4">{target.address}</p>
+      <AppButton
+        variant="ghost"
+        size="sm"
+        className="justify-self-start"
+        aria-label={`Reconnect Google for ${target.address}`}
+        onClick={() => {
+          // New tab; the status read refetches on focus, so the row clears on return.
+          openAuthorizationTab(repairUrl(googleAccountRepairRoute(target)));
+        }}
+      >
+        Reconnect
+      </AppButton>
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-sm text-app-fg-3">
+          <span className="size-1.5 rounded-full bg-app-amber-4" aria-hidden />
+          {reason === "reauth" ? "Sign-in failed" : "Permission not granted"}
+        </span>
+        <DisconnectControl
+          provider="google"
+          account={{ id: credentialId, accountLabel: target.address }}
+          isGoogle
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
  * Two-click inline disconnect. For Google the armed state warns that one
  * credential backs every Workspace tile.
  */
@@ -114,7 +173,8 @@ function DisconnectControl({
   isGoogle,
 }: {
   provider: CredentialProvider;
-  account: ConnectedAccount;
+  /** The credential row to remove, and the label of the toast. */
+  account: { id: string; accountLabel: string };
   isGoogle: boolean;
 }) {
   const { mutateAsync, isPending } = useDisconnectIntegration(provider);

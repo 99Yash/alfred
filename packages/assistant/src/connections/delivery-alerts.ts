@@ -100,8 +100,10 @@ export function alertableIntegration(
 }
 
 /**
- * Integrations with an active row that fails the connected rule (ADR-0093).
- * The scope-gap and pre-App GitHub items of `useConnectionAttention` already ask for that reconnect.
+ * Integrations with an active row and no active row that passes the connected rule (ADR-0093).
+ * A declined Google permission is a fact of the account details, not an alert (ADR-0100
+ * amendment 2026-12-08). The pre-App GitHub item of `useConnectionAttention` asks for its own
+ * reconnect.
  */
 function nagsOwnCredential(rows: CredentialRowsByProvider): ReadonlySet<LiveProviderSlug> {
   const nagged = new Set<LiveProviderSlug>();

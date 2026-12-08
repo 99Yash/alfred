@@ -5,20 +5,35 @@
  * offer, and the check "is it usable again" reads that one credential.
  */
 import { z } from "zod";
-import { CREDENTIAL_PROVIDERS, INTEGRATION_SLUGS, type ScopeRule } from "../integrations";
+import {
+  CREDENTIAL_PROVIDERS,
+  INTEGRATION_SLUGS,
+  type CredentialProvider,
+  type ScopeRule,
+} from "../integrations";
 
 /**
- * - `account`: one credential row, named by its address. `address` is the row's label (an email
- *   for Google), or its account id when the provider gave no label.
+ * One credential row, named by its address. `address` is the row's label (an email for Google),
+ * or its account id when the provider gave no label.
+ */
+export const accountRepairTargetSchema = z.object({
+  kind: z.literal("account"),
+  provider: z.enum(CREDENTIAL_PROVIDERS),
+  accountId: z.string().min(1),
+  address: z.string().min(1),
+});
+
+/** An account target. `P` narrows the provider, so a reader of one provider needs no branch. */
+export type AccountRepairTarget<P extends CredentialProvider = CredentialProvider> = z.infer<
+  typeof accountRepairTargetSchema
+> & { provider: P };
+
+/**
+ * - `account`: one credential row ({@link accountRepairTargetSchema}).
  * - `mcp_connection`: one `mcp_connections` row.
  */
 export const repairTargetSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("account"),
-    provider: z.enum(CREDENTIAL_PROVIDERS),
-    accountId: z.string().min(1),
-    address: z.string().min(1),
-  }),
+  accountRepairTargetSchema,
   z.object({ kind: z.literal("mcp_connection"), connectionId: z.string().min(1) }),
 ]);
 
@@ -71,26 +86,28 @@ function scopeRuleKey(rule: ScopeRule): string {
   return [kind, ...scopes.toSorted()].join(" ");
 }
 
-/** The repair of a credential row that failed. */
-export function accountRepair(
-  row: {
-    provider: (typeof CREDENTIAL_PROVIDERS)[number];
-    accountId: string;
-    accountLabel: string | null;
-  },
-  need: RepairNeed,
-): CredentialRepair {
+/** The target of a credential row. It keeps the provider of the row. */
+export function accountRepairTarget<P extends CredentialProvider>(row: {
+  provider: P;
+  accountId: string;
+  accountLabel: string | null;
+}): AccountRepairTarget<P> {
   const label = row.accountLabel?.trim();
 
   return {
-    target: {
-      kind: "account",
-      provider: row.provider,
-      accountId: row.accountId,
-      address: label ? label : row.accountId,
-    },
-    need,
+    kind: "account",
+    provider: row.provider,
+    accountId: row.accountId,
+    address: label ? label : row.accountId,
   };
+}
+
+/** The repair of a credential row that failed. */
+export function accountRepair(
+  row: { provider: CredentialProvider; accountId: string; accountLabel: string | null },
+  need: RepairNeed,
+): CredentialRepair {
+  return { target: accountRepairTarget(row), need };
 }
 
 /**

@@ -1,14 +1,12 @@
 import {
   assertNever,
-  GOOGLE_SLUGS,
-  INTEGRATIONS,
   integrationStatusSchema,
   isLiveProviderSlug,
   type CatalogSlug,
   type ConnectedAccount,
   type CredentialProvider,
   type DeliveryAlert,
-  type GoogleSlug,
+  type GoogleAccountRepair,
   type IntegrationConnection,
   type IntegrationStatus,
   type McpConnectionAlert,
@@ -142,33 +140,16 @@ function resolveOne(page: IntegrationPage, connection: IntegrationConnection): R
   };
 }
 
-/**
- * Google's consent screen lets the user uncheck scopes. A product is a gap
- * when every active Google row misses it.
- */
-export interface GoogleScopeGaps {
-  connected: boolean;
-  accountLabel: string | null;
-  missing: ReadonlyArray<{ slug: GoogleSlug; name: string }>;
-}
+const NO_GOOGLE_ACCOUNT_REPAIRS: readonly GoogleAccountRepair[] = [];
 
-export function useGoogleScopeGaps(): GoogleScopeGaps {
+/**
+ * Each Google account that cannot serve each of its products, as the server decided it
+ * (ADR-0138 amendment 2026-12-07, decision 1). Oldest first.
+ */
+export function useGoogleAccountRepairs(): readonly GoogleAccountRepair[] {
   const { data } = useIntegrationStatus();
 
-  return useMemo(() => {
-    const active = data?.providers.google;
-    const first = active?.[0];
-
-    if (!active || !first) {
-      return { connected: false, accountLabel: null, missing: [] };
-    }
-
-    const missing = GOOGLE_SLUGS.filter((slug) =>
-      active.every((row) => row.missing.includes(slug)),
-    ).map((slug) => ({ slug, name: INTEGRATIONS[slug].displayName }));
-
-    return { connected: true, accountLabel: first.accountLabel, missing };
-  }, [data]);
+  return data?.googleAccountRepairs ?? NO_GOOGLE_ACCOUNT_REPAIRS;
 }
 
 /**

@@ -20,6 +20,8 @@ import { credentialRepairSchema, type CredentialRepair } from "./repair";
 
 export {
   accountRepair,
+  accountRepairTarget,
+  accountRepairTargetSchema,
   repairCheckItemSchema,
   repairCheckRequestSchema,
   repairCheckResponseSchema,
@@ -27,6 +29,7 @@ export {
   repairTargetKey,
   REPAIR_CHECK_MAX_ITEMS,
   REPAIR_STATES,
+  type AccountRepairTarget,
   type CredentialRepair,
   type RepairCheckItem,
   type RepairCheckResponse,

@@ -23,7 +23,13 @@ import {
   type McpToolPolicyState,
 } from "@alfred/contracts";
 import type { McpConnection, McpToolPolicyRow } from "@alfred/db/schemas";
-import type { SameOriginPath } from "@alfred/contracts/oauth-return";
+import { accountRepairTarget } from "@alfred/contracts/app-errors";
+import {
+  OAUTH_EXPECTED_ACCOUNT_PARAM,
+  OAUTH_LOGIN_HINT_PARAM,
+  type SameOriginPath,
+} from "@alfred/contracts/oauth-return";
+import { getGoogleMcpAccount } from "@alfred/integrations/google";
 import { serverEnv } from "@alfred/env/server";
 import { Elysia, t, type Context } from "elysia";
 import { z } from "zod";
@@ -323,16 +329,35 @@ async function beginAuthorization(input: ConsentInput): Promise<URL | null> {
 /**
  * A built-in that its integration connects has no consent door of its own. Send the browser to
  * that integration's connect route, which also opens this row (owner rule 2026-11-13).
+ *
+ * A Google Workspace server borrows the oldest Google row (ADR-0126), so the consent opens on
+ * that account and the callback refuses another one (ADR-0138 amendment 2026-12-07, decisions 1
+ * and 5). With no Google row, nothing is borrowed, and the consent connects a first account.
  */
-function redirectToOwnerConnect(
+async function redirectToOwnerConnect(
   set: Context["set"],
+  userId: string,
   provider: BuiltInMCPProvider,
   returnTo?: SameOriginPath,
-): null {
+): Promise<null> {
+  const query = new URLSearchParams(returnToSearch(returnTo));
+
+  if (BUILT_IN_MCP_CATALOG[provider].connectedBy === "google") {
+    const borrowed = await getGoogleMcpAccount(userId);
+
+    if (borrowed) {
+      const { address, accountId } = accountRepairTarget({ provider: "google", ...borrowed });
+      query.set(OAUTH_LOGIN_HINT_PARAM, address);
+      query.set(OAUTH_EXPECTED_ACCOUNT_PARAM, accountId);
+    }
+  }
+
+  const search = query.size > 0 ? `?${query.toString()}` : "";
+
   set.status = 302;
   // An API route, so it goes on the API origin (`BETTER_AUTH_URL`).
   set.headers["Location"] =
-    `${serverEnv().BETTER_AUTH_URL.replace(/\/$/, "")}${builtInMCPConnectPath(provider)}${returnToSearch(returnTo)}`;
+    `${serverEnv().BETTER_AUTH_URL.replace(/\/$/, "")}${builtInMCPConnectPath(provider)}${search}`;
 
   return null;
 }
@@ -479,7 +504,7 @@ export const mcpIntegrationRoutes = new Elysia({
           }
 
           if (BUILT_IN_MCP_CATALOG[params.provider].connectedBy !== null) {
-            return redirectToOwnerConnect(set, params.provider);
+            return redirectToOwnerConnect(set, user.id, params.provider);
           }
 
           let connectionId: string;
@@ -508,7 +533,7 @@ export const mcpIntegrationRoutes = new Elysia({
           const { returnTo } = returnToState(query.returnTo);
           const connectedBy = await integrationConnectedBuiltIn(params.id, user.id);
 
-          if (connectedBy) return redirectToOwnerConnect(set, connectedBy, returnTo);
+          if (connectedBy) return redirectToOwnerConnect(set, user.id, connectedBy, returnTo);
 
           await getMcpConnectionManager().disconnect(params.id, user.id);
 
@@ -528,7 +553,7 @@ export const mcpIntegrationRoutes = new Elysia({
         async ({ params, user, set }) => {
           const connectedBy = await integrationConnectedBuiltIn(params.id, user.id);
 
-          if (connectedBy) return redirectToOwnerConnect(set, connectedBy);
+          if (connectedBy) return redirectToOwnerConnect(set, user.id, connectedBy);
 
           const disconnected = await getMcpConnectionManager().disconnect(params.id, user.id);
 

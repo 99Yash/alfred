@@ -6,7 +6,10 @@ import {
   integrationRoutePrefix,
   type CredentialProvider,
 } from "@alfred/contracts";
-import { parseOAuthCallbackErrorCode } from "@alfred/contracts/oauth-callback-error";
+import {
+  GITHUB_MCP_ERROR_PARAM,
+  parseOAuthCallbackErrorCode,
+} from "@alfred/contracts/oauth-callback-error";
 import { serverEnv } from "@alfred/env/server";
 import { logger } from "@alfred/logging";
 import {
@@ -142,7 +145,7 @@ function grantOutcomeParam(outcome: GithubAppGrantOutcome | null): string {
       return "";
     case "auth_required":
     case "failed":
-      return `&github_mcp_error=${outcome.outcome}`;
+      return `&${GITHUB_MCP_ERROR_PARAM}=${outcome.outcome}`;
     default:
       return assertNever(outcome, "GitHub App grant outcome");
   }
