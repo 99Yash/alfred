@@ -467,7 +467,7 @@ function asLookupFunction(resolve: DnsLookupAll): LookupFunction {
 
 /**
  * Required, no default: owners differ. An MCP bundle holds a long-lived stream,
- * so its body timeout is `0`; `fetch_url` bounds every phase.
+ * so its body timeout is `0`; `integrations.web.fetch` bounds every phase.
  */
 export interface HostedDispatcherTimeouts {
   headersMs: number;

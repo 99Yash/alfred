@@ -16,7 +16,7 @@ import { jsonValueSchema, type JsonPrimitive, type JsonValue } from "./user-mode
  * `action_stagings` over 45 days (2026-11-19): the largest single-object reads were 7.6 KB
  * (`issue_read`), 11.7 KB (`github.get_issue`), and 35.9 KB (`system.read_user_context`), and the
  * largest `system.code_run` value was 51.6 KB. All fit whole. Only lists (`list_issues`, 117 KB)
- * and fetched pages (`system.fetch_url`, p90 103 KB) are larger.
+ * and fetched pages (`system.fetch_url`, now `integrations.web.fetch`, p90 103 KB) are larger.
  */
 export const MODEL_RESULT_MAX_BYTES = 64 * 1024;
 
@@ -83,7 +83,7 @@ const resultTruncationSchema = z
     moreCuts: z.number().optional(),
     /**
      * The handle of the whole result, when Alfred stored it (ADR-0087, ADR-0130 decision 5). A
-     * script reads it with `system.load_result({ handle })`. Absent when nothing was stored.
+     * script reads it with `alfred.run.result({ handle })`. Absent when nothing was stored.
      */
     handle: z.string().optional(),
     note: z.string(),
@@ -94,7 +94,7 @@ export type ResultTruncation = z.infer<typeof resultTruncationSchema>;
 
 /**
  * The stored copy of a result behind a handle: the value, and the note when the stored cap cut it.
- * The park step writes it, and `system.load_result` parses it.
+ * The park step writes it, and `alfred.run.result` parses it.
  */
 export const storedResultSchema = z
   .object({ value: jsonValueSchema, truncation: resultTruncationSchema.optional() })
@@ -123,7 +123,7 @@ function handleNote(handle: string): string {
   return (
     "This result is over the size limit, so each cut kept the start of a list or a string. The " +
     `whole result is stored as handle "${handle}". To read the cut part, call ` +
-    `system.load_result({ handle: "${handle}" }) in a script and filter by known fields there.`
+    `alfred.run.result({ handle: "${handle}" }) in a script and filter by known fields there.`
   );
 }
 

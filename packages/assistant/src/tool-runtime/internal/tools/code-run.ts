@@ -1,6 +1,6 @@
 /**
  * `system.code_run`: the chat read path (ADR-0124). One read-only script whose host functions are
- * the `codeModeRead` tools, `mcp.read`, and the clock `time.now()`. Each read is a nested dispatch,
+ * the `codeModeRead` tools, `mcp.read`, and the clock `alfred.run.now()`. Each read is a nested dispatch,
  * so it keeps its gate, its staging row, and its span. Available only when the user's flag is on.
  */
 
@@ -15,7 +15,7 @@ import {
 import { liveTool, type RegisteredTool } from "@alfred/assistant/tool-runtime";
 import { readCurrentMcpCatalogRevision } from "@alfred/assistant/tool-runtime/mcp";
 import type { HostCallEntry } from "../registry";
-import { readHostBindings, timeNowBinding } from "../../code-mode/host-bindings";
+import { readHostBindings, runNowBinding } from "../../code-mode/host-bindings";
 import { codeRunDescription } from "../../code-mode/index-text";
 import {
   runReadProgram,
@@ -54,7 +54,7 @@ export type CodeRunResult = (
    */
   repairs?: ChatConnectNudge[];
   /**
-   * The oldest fetch time of the stored results that the script read with `system.load_result`,
+   * The oldest fetch time of the stored results that the script read with `alfred.run.result`,
    * from the host ledger. The park step gives the value this fetch time, so data from an earlier
    * turn does not look new (ADR-0130 decision 7).
    */
@@ -73,7 +73,7 @@ interface ReadCounts {
 export function codeRunTool(readTools: readonly RegisteredTool[]): RegisteredTool {
   return liveTool({
     integration: "system",
-    action: "code_run",
+    name: "system.code_run",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -106,8 +106,8 @@ export function codeRunTool(readTools: readonly RegisteredTool[]): RegisteredToo
             readCatalogRevision: (connectionId) =>
               readCurrentMcpCatalogRevision({ userId: ctx.userId, connectionId }),
           }),
-          // The same snapshot and zone as `system.current_time` (ADR-0130 decision 7).
-          timeNowBinding(() => currentTimeSnapshot(ctx.timezone)),
+          // The same snapshot and zone as `alfred.run.now` (ADR-0130 decision 7).
+          runNowBinding(() => currentTimeSnapshot(ctx.timezone)),
         ],
         ledger: hostCalls,
         runId: ctx.runId,

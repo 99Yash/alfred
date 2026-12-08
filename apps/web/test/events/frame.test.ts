@@ -22,7 +22,7 @@ const chatToolSubAgentPayload = {
   threadId: "thread-1",
   messageId: "msg-1",
   toolCallId: "call-1",
-  toolName: "system.spawn_sub_agent",
+  toolName: "alfred.run.agents.spawn",
   status: "started" as const,
   subAgent: { parentToolCallId: "call-0", subId: "sub_a", childRunId: "run-child" },
 };
@@ -148,7 +148,7 @@ describe("parseEventFrame", () => {
 
     assert.ok(frame);
     const toolPayload: EventPayload<"chat.tool"> = frame.payload;
-    assert.equal(toolPayload.toolName, "system.spawn_sub_agent");
+    assert.equal(toolPayload.toolName, "alfred.run.agents.spawn");
     const envelope: Omit<EventFrame, "kind" | "payload"> = frame;
     assert.equal(envelope.id, 42);
     // @ts-expect-error a chat.tool payload is not interchangeable with chat.delta's

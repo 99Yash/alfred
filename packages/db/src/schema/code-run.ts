@@ -52,7 +52,7 @@ export const codeRunHostCalls = pgTable(
       .references(() => actionStagings.id, { onDelete: "cascade" }),
     /** `run`'s one-based request order within the script. */
     requestIndex: integer("request_index").notNull(),
-    /** The guest path, for example `contacts.search` or `mcp.read`. */
+    /** The guest path, for example `integrations.contacts.search` or `mcp.read`. */
     path: text("path").notNull(),
     /** The nested dispatch's tool. Null when the call did not reach dispatch (bad guest arguments). */
     toolName: text("tool_name").$type<ToolName>(),
@@ -107,7 +107,7 @@ export type CodeRunHostCall = typeof codeRunHostCalls.$inferSelect;
 export type NewCodeRunHostCall = typeof codeRunHostCalls.$inferInsert;
 
 /**
- * A stored tool result that a later script reads with `system.load_result` (ADR-0087 points 1 and
+ * A stored tool result that a later script reads with `alfred.run.result` (ADR-0087 points 1 and
  * 2, ADR-0130 decision 5). The JSON is in object storage at `storage_key`; this row is its
  * metadata. A chat turn on the script read path stores each script value, and each other result
  * whose model copy was cut. The next turn gets one transcript line for each live row of a message.

@@ -1,5 +1,5 @@
 /**
- * Live smoke for `system.fetch_url` (#286): real network and connect-time SSRF pinning,
+ * Live smoke for `integrations.web.fetch` (#286): real network and connect-time SSRF pinning,
  * which unit tests stub. No DB or server needed.
  *
  *   $ pnpm --filter @alfred/assistant exec tsx src/scripts/smoke-fetch-url.ts
@@ -66,9 +66,9 @@ const CASES: Case[] = [
 
 async function main(): Promise<void> {
   const registry = registerBuiltinTools();
-  const tool = registry.get("system.fetch_url");
+  const tool = registry.get("integrations.web.fetch");
 
-  if (!tool) throw new Error("system.fetch_url did not register");
+  if (!tool) throw new Error("integrations.web.fetch did not register");
 
   const context = toolExecuteContext({
     runId: "smoke-run",

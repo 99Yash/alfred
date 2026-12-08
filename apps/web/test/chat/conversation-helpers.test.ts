@@ -59,7 +59,7 @@ describe("shouldShowThinkingIndicator", () => {
             {
               ...resolveToolCall({
                 toolCallId: "t1",
-                toolName: "contacts.search",
+                toolName: "integrations.contacts.search",
                 status: "started",
                 segmentIndex: 0,
               }),

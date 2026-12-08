@@ -251,7 +251,7 @@ export const contactsGetInput = z
       .string()
       .regex(/^people\/c\d+$/, "A saved contact's resourceName, e.g. `people/c123`.")
       .describe(
-        "A saved contact's `resourceName` (`people/…`) from contacts.search or contacts.list. Other contacts have no detail read.",
+        "A saved contact's `resourceName` (`people/…`) from integrations.contacts.search or integrations.contacts.list. Other contacts have no detail read.",
       ),
   })
   .strict();
@@ -504,7 +504,7 @@ export const rememberInput = coerceJsonArrayFields(
         .max(100)
         .optional()
         .describe(
-          "Set only to revise an instruction that `list_instructions` shows with schemaVersion 2. " +
+          "Set only to revise an instruction that `alfred.instructions.list` shows with schemaVersion 2. " +
             "The revision replaces every field below. Omit to store a new instruction.",
         ),
       expectedRevision: z
@@ -513,7 +513,7 @@ export const rememberInput = coerceJsonArrayFields(
         .min(0)
         .optional()
         .describe(
-          "Required with `instructionId`: the `revision` that `list_instructions` shows for it. " +
+          "Required with `instructionId`: the `revision` that `alfred.instructions.list` shows for it. " +
             "If the instruction changed since then, nothing is stored.",
         ),
       phrasing: instructionLine(1_000).describe("The user's own words, verbatim."),
@@ -621,7 +621,7 @@ export const forgetInstructionInput = z
       .string()
       .min(1)
       .max(100)
-      .describe("The `factId` of the instruction to remove, from `list_instructions`."),
+      .describe("The `factId` of the instruction to remove, from `alfred.instructions.list`."),
     reason: z
       .string()
       .trim()
@@ -641,7 +641,7 @@ export const editInstructionInput = z
       .string()
       .min(1)
       .max(100)
-      .describe("The `factId` of the instruction to reframe, from `list_instructions`."),
+      .describe("The `factId` of the instruction to reframe, from `alfred.instructions.list`."),
     directive: z
       .string()
       .trim()
@@ -670,16 +670,16 @@ export const editInstructionInput = z
 /** `live` is {@link LIVE_TODO_STATUSES}. */
 export const LIST_TODOS_STATUS_FILTERS = ["live", ...TODO_STATUSES] as const;
 
-/** The hard cap on rows in one `system.list_todos` result. */
+/** The hard cap on rows in one `alfred.todos.list` result. */
 export const LIST_TODOS_MAX_LIMIT = 50;
 
-/** The row count of one `system.list_todos` result when the model passes no `limit`. */
+/** The row count of one `alfred.todos.list` result when the model passes no `limit`. */
 export const LIST_TODOS_DEFAULT_LIMIT = 20;
 
-/** The hard cap on ids in one `system.resolve_todo` call of kind `todo_ids`. */
+/** The hard cap on ids in one `alfred.todos.dismiss` call of kind `todo_ids`. */
 export const RESOLVE_TODO_IDS_MAX = 50;
 
-/** The todo ids of one `system.resolve_todo` call of kind `todo_ids`. The task re-parses with it. */
+/** The todo ids of one `alfred.todos.dismiss` call of kind `todo_ids`. The task re-parses with it. */
 export const resolveTodoIdsSchema = z
   .array(z.string().trim().min(1).max(100))
   .min(1)
@@ -809,7 +809,7 @@ export const fetchUrlInput = z
         message: "url must be an http(s) URL.",
       })
       .describe(
-        "The exact http(s) URL to read. Use this when you already hold a link (from the user, from read_user_context, or from a prior tool result) and want its page contents — prefer it over web_search, which discovers sources for a question rather than reading a known page.",
+        "The exact http(s) URL to read. Use this when you already hold a link (from the user, from read_user_context, or from a prior tool result) and want its page contents — prefer it over integrations.web.search, which discovers sources for a question rather than reading a known page.",
       ),
   })
   .strict();
@@ -923,7 +923,7 @@ export const appendArtifactPageInput = z
     artifactId: z
       .string()
       .min(1)
-      .describe("The artifactId returned by create_artifact. Must be a `pages` artifact."),
+      .describe("The artifactId returned by alfred.artifacts.create. Must be a `pages` artifact."),
     title: z
       .string()
       .max(200)
@@ -942,7 +942,9 @@ export const appendArtifactSectionInput = z
     artifactId: z
       .string()
       .min(1)
-      .describe("The artifactId returned by create_artifact. Must be a `document` artifact."),
+      .describe(
+        "The artifactId returned by alfred.artifacts.create. Must be a `document` artifact.",
+      ),
     markdown: z
       .string()
       .min(1)
@@ -1195,44 +1197,44 @@ export type SpawnSubAgentInput = z.infer<typeof spawnSubAgentInput>;
 
 /** By `ToolName`, so the web can find a schema without server code. Every name has a row. */
 export const TOOL_INPUT_SCHEMAS = {
-  "vercel.list_projects": vercelListProjectsInput,
-  "vercel.list_deployments": vercelListDeploymentsInput,
-  "vercel.redeploy": vercelRedeployInput,
-  "vercel.request": restPassthroughInput,
-  "sheets.append_values": sheetsAppendValuesInput,
-  "contacts.search": contactsSearchInput,
-  "contacts.list": contactsListInput,
-  "contacts.get": contactsGetInput,
+  "integrations.vercel.listProjects": vercelListProjectsInput,
+  "integrations.vercel.listDeployments": vercelListDeploymentsInput,
+  "integrations.vercel.redeploy": vercelRedeployInput,
+  "integrations.vercel.request": restPassthroughInput,
+  "integrations.sheets.appendValues": sheetsAppendValuesInput,
+  "integrations.contacts.search": contactsSearchInput,
+  "integrations.contacts.list": contactsListInput,
+  "integrations.contacts.get": contactsGetInput,
   "system.search_tools": searchToolsInput,
   "system.load_tool": loadToolInput,
-  "system.current_time": currentTimeInput,
-  "system.author_workflow": authorWorkflowInput,
-  "system.recover_workflow": recoverWorkflowInput,
-  "system.activate_workflow": activateWorkflowInput,
+  "alfred.run.now": currentTimeInput,
+  "alfred.workflows.draft": authorWorkflowInput,
+  "alfred.workflows.recheck": recoverWorkflowInput,
+  "alfred.workflows.activate": activateWorkflowInput,
   "system.read_user_context": readUserContextInput,
   "system.read_chat_history": readChatHistoryInput,
-  "system.read_scratch": readScratchInput,
-  "system.load_result": loadResultInput,
+  "alfred.run.scratch.read": readScratchInput,
+  "alfred.run.result": loadResultInput,
   "system.code_run": codeRunInput,
-  "system.write_scratch": writeScratchInput,
-  "system.promote": promoteScratchInput,
-  "system.remember": rememberInput,
-  "system.list_instructions": listInstructionsInput,
-  "system.forget_instruction": forgetInstructionInput,
-  "system.edit_instruction": editInstructionInput,
-  "system.list_todos": listTodosInput,
-  "system.resolve_todo": resolveTodoInput,
-  "system.suggest_todo": suggestTodoInput,
-  "system.web_search": webSearchInput,
-  "system.fetch_url": fetchUrlInput,
+  "alfred.run.scratch.write": writeScratchInput,
+  "alfred.run.scratch.promote": promoteScratchInput,
+  "alfred.instructions.save": rememberInput,
+  "alfred.instructions.list": listInstructionsInput,
+  "alfred.instructions.retire": forgetInstructionInput,
+  "alfred.instructions.edit": editInstructionInput,
+  "alfred.todos.list": listTodosInput,
+  "alfred.todos.dismiss": resolveTodoInput,
+  "alfred.todos.suggest": suggestTodoInput,
+  "integrations.web.search": webSearchInput,
+  "integrations.web.fetch": fetchUrlInput,
   "system.corpus_search": corpusSearchInput,
   "system.search_context": searchContextInput,
-  "system.create_artifact": createArtifactInput,
+  "alfred.artifacts.create": createArtifactInput,
   "system.append_artifact_page": appendArtifactPageInput,
   "system.append_artifact_section": appendArtifactSectionInput,
-  "system.update_artifact": updateArtifactInput,
-  "system.ask_user": askUserInput,
-  "system.spawn_sub_agent": spawnSubAgentInput,
+  "alfred.artifacts.update": updateArtifactInput,
+  "alfred.run.ask": askUserInput,
+  "alfred.run.agents.spawn": spawnSubAgentInput,
   "mcp.call": mcpCallInput,
   "mcp.list_tools": mcpToolSearchInputSchema,
   "mcp.inspect_tool": mcpToolInspectInputSchema,

@@ -18,17 +18,17 @@ export interface CorpusSearchToolResult {
 export const corpusTools: readonly RegisteredTool[] = [
   liveTool({
     integration: "system",
-    action: "corpus_search",
+    name: "system.corpus_search",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
     codeModeRead: "ordinary",
-    // Its result is text from outside Alfred, so a URL in it is a fetch_url source (ADR-0130).
+    // Its result is text from outside Alfred, so a URL in it is an integrations.web.fetch source (ADR-0130).
     outsideText: true,
     staging: "fast_path",
     // Lazy, not kernel: the kernel prompt budget is tight.
     description:
-      "Search the user's personal document corpus — everything Alfred has ingested: emails, email attachments (PDFs included), GitHub activity, and connected-source documents. Activity hits carry the provider in `source`, the receipt `kind`, and a `url` when the provider supplied a link; use that URL when citing the event. Use this for questions such as what changed on my pull requests yesterday. Returns ranked passages with their source, title, date, and, for PDFs, the exact page number the passage sits on (cite it as 'page N'; non-PDF hits carry no page and you must not invent one). Attachment hits may also carry `occurrences`: every email that carried byte-identical content of that file (filename, mimeType, threadId), so a hit titled by one carrier can be matched to another name the user mentions. Use this for anything that lives in the user's own records — 'what does my resume say about X', 'find the contract clause about termination', 'which email mentioned the invoice number'. For live public information use web_search instead; to open a specific known URL use fetch_url.",
+      "Search the user's personal document corpus — everything Alfred has ingested: emails, email attachments (PDFs included), GitHub activity, and connected-source documents. Activity hits carry the provider in `source`, the receipt `kind`, and a `url` when the provider supplied a link; use that URL when citing the event. Use this for questions such as what changed on my pull requests yesterday. Returns ranked passages with their source, title, date, and, for PDFs, the exact page number the passage sits on (cite it as 'page N'; non-PDF hits carry no page and you must not invent one). Attachment hits may also carry `occurrences`: every email that carried byte-identical content of that file (filename, mimeType, threadId), so a hit titled by one carrier can be matched to another name the user mentions. Use this for anything that lives in the user's own records — 'what does my resume say about X', 'find the contract clause about termination', 'which email mentioned the invoice number'. For live public information use integrations.web.search instead; to open a specific known URL use integrations.web.fetch.",
     inputSchema: corpusSearchInput,
     execute: async (input, ctx): Promise<CorpusSearchToolResult> => {
       const hits = await ctx.corpus.search({ query: input.query });

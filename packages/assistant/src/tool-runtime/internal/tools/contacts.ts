@@ -32,12 +32,12 @@ export type ContactsGetResult = Awaited<ReturnType<ContactsClient["getContact"]>
 export const contactsTools: readonly RegisteredTool[] = [
   liveTool({
     integration: "contacts",
-    action: "search",
+    name: "integrations.contacts.search",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
     codeModeRead: "ordinary",
-    // Its result is text from outside Alfred, so a URL in it is a fetch_url source (ADR-0130).
+    // Its result is text from outside Alfred, so a URL in it is an integrations.web.fetch source (ADR-0130).
     outsideText: true,
     description:
       "Find a person in the user's Google Contacts by name, email, or phone (saved contacts also match on organization). Searches saved contacts and 'Other contacts' (people the user emailed but never saved); each result names its `source`. Use it to resolve a name to an email address before you write to someone.",
@@ -46,7 +46,7 @@ export const contactsTools: readonly RegisteredTool[] = [
       tags: ["contacts", "people", "address book"],
       entities: ["contact", "person", "email address", "phone number"],
       verbs: ["search", "find", "look up"],
-      relatedTools: ["contacts.get"],
+      relatedTools: ["integrations.contacts.get"],
     },
     inputSchema: contactsSearchInput,
     execute: async (input, ctx): Promise<ContactsSearchResult> => {
@@ -104,15 +104,15 @@ export const contactsTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "contacts",
-    action: "list",
+    name: "integrations.contacts.list",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
     codeModeRead: "ordinary",
-    // Its result is text from outside Alfred, so a URL in it is a fetch_url source (ADR-0130).
+    // Its result is text from outside Alfred, so a URL in it is an integrations.web.fetch source (ADR-0130).
     outsideText: true,
     description:
-      "Page through the user's saved Google Contacts (newest edits first) or their 'Other contacts'. Prefer contacts.search to find one person.",
+      "Page through the user's saved Google Contacts (newest edits first) or their 'Other contacts'. Prefer integrations.contacts.search to find one person.",
     inputSchema: contactsListInput,
     execute: async (input, ctx): Promise<ContactsListResult> => {
       const credentialId = (await ctx.integrations.google.contacts.credential()).id;
@@ -138,15 +138,15 @@ export const contactsTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "contacts",
-    action: "get",
+    name: "integrations.contacts.get",
     riskTier: "low",
     replay: "safe",
     lifetime: "thread",
     codeModeRead: "ordinary",
-    // Its result is text from outside Alfred, so a URL in it is a fetch_url source (ADR-0130).
+    // Its result is text from outside Alfred, so a URL in it is an integrations.web.fetch source (ADR-0130).
     outsideText: true,
     description:
-      "Read one saved contact in full: nicknames, all emails and phones, organization, addresses, birthday, notes, links, relations, and dates. Takes a `people/…` resourceName from contacts.search or contacts.list.",
+      "Read one saved contact in full: nicknames, all emails and phones, organization, addresses, birthday, notes, links, relations, and dates. Takes a `people/…` resourceName from integrations.contacts.search or integrations.contacts.list.",
     inputSchema: contactsGetInput,
     execute: async (input, ctx): Promise<ContactsGetResult> => {
       const credentialId = (await ctx.integrations.google.contacts.credential()).id;

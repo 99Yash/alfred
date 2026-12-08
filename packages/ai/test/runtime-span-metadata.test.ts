@@ -36,8 +36,8 @@ describe("boundedNameList", () => {
 
   test("joins a short list verbatim", () => {
     assert.equal(
-      boundedNameList(["contacts.search", "contacts.list"]),
-      "contacts.search,contacts.list",
+      boundedNameList(["integrations.contacts.search", "integrations.contacts.list"]),
+      "integrations.contacts.search,integrations.contacts.list",
     );
   });
 

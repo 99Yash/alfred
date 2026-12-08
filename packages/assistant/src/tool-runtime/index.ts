@@ -579,7 +579,7 @@ export interface RelatedInstructionResult {
   readonly relation: StandingInstructionOverlap["relation"] | "same" | "overlaps";
 }
 
-/** A `system.remember` refusal. Nothing was stored. Mirrors `StandingInstructionCaptureRefusal`. */
+/** A `alfred.instructions.save` refusal. Nothing was stored. Mirrors `StandingInstructionCaptureRefusal`. */
 export type RememberInstructionRefusal =
   | {
       readonly ok: false;
@@ -617,7 +617,7 @@ export type RememberInstructionRefusal =
     };
 
 /**
- * The `system.remember` result: `SaveStandingInstructionResult` from
+ * The `alfred.instructions.save` result: `SaveStandingInstructionResult` from
  * `knowledge/standing-instructions.ts`. Capture changes no todo (triage slice 4a).
  */
 export type RememberInstructionResult =
@@ -713,20 +713,20 @@ export interface SystemToolKnowledgeAdapter {
  */
 export interface SystemToolInstructionAdapter {
   rememberStandingInstruction(
-    args: SystemToolRequest<"system.remember">,
+    args: SystemToolRequest<"alfred.instructions.save">,
   ): Promise<RememberInstructionResult>;
   /** The refusal capture would return for this input now, before the card. Writes nothing. */
   checkInstruction(
-    args: SystemToolRequest<"system.remember">,
+    args: SystemToolRequest<"alfred.instructions.save">,
   ): Promise<RememberInstructionRefusal | null>;
   listInstructions(
-    args: SystemToolRequest<"system.list_instructions">,
+    args: SystemToolRequest<"alfred.instructions.list">,
   ): Promise<ListInstructionsResult>;
   forgetInstruction(
-    args: SystemToolRequest<"system.forget_instruction">,
+    args: SystemToolRequest<"alfred.instructions.retire">,
   ): Promise<ForgetInstructionResult>;
   editInstruction(
-    args: SystemToolRequest<"system.edit_instruction">,
+    args: SystemToolRequest<"alfred.instructions.edit">,
   ): Promise<EditInstructionResult>;
   /**
    * Whether `words` are the user's own words in a user turn of `threadId`, and name each of
@@ -749,12 +749,12 @@ export interface InstructionWordsCheck {
 
 /**
  * Surface: chat.
- * Owns/hides: `system.web_search`. Hides the search provider.
+ * Owns/hides: `integrations.web.search`. Hides the search provider.
  * Why the seam: tool-runtime must not import knowledge or create a module cycle.
  * Wiring: runtime/adapters/system-tool-product.ts installs; internal/tools/system.ts reads.
  */
 export interface SystemToolWebSearchAdapter {
-  webSearch(args: SystemToolRequest<"system.web_search">): Promise<WebSearchToolResult>;
+  webSearch(args: SystemToolRequest<"integrations.web.search">): Promise<WebSearchToolResult>;
 }
 
 /** Mirrors `ResolveTodosByIdsResult` in `tasks/resolve.ts` (ADR-0089). */
@@ -781,7 +781,7 @@ export interface ListTodosResult {
     readonly sourceCount: number;
     readonly creatorActor: AttributionActor | null;
   }[];
-  readonly status: SystemToolRequest<"system.list_todos">["input"]["status"];
+  readonly status: SystemToolRequest<"alfred.todos.list">["input"]["status"];
   readonly limit: number;
   readonly truncated: boolean;
 }
@@ -833,9 +833,9 @@ export type SuggestTodoResult =
  * Wiring: runtime/adapters/system-tool-product.ts installs; internal/tools/system.ts reads.
  */
 export interface SystemToolTaskAdapter {
-  listTodos(args: SystemToolRequest<"system.list_todos">): Promise<ListTodosResult>;
-  resolveTodo(args: SystemToolRequest<"system.resolve_todo">): Promise<ResolveTodoResult>;
-  suggestTodo(args: SystemToolRequest<"system.suggest_todo">): Promise<SuggestTodoResult>;
+  listTodos(args: SystemToolRequest<"alfred.todos.list">): Promise<ListTodosResult>;
+  resolveTodo(args: SystemToolRequest<"alfred.todos.dismiss">): Promise<ResolveTodoResult>;
+  suggestTodo(args: SystemToolRequest<"alfred.todos.suggest">): Promise<SuggestTodoResult>;
 }
 
 const systemToolKnowledgeAdapterPort = bootPort<SystemToolKnowledgeAdapter>(
@@ -881,31 +881,31 @@ export function readUserContext(
 }
 
 export function rememberStandingInstruction(
-  args: SystemToolRequest<"system.remember">,
+  args: SystemToolRequest<"alfred.instructions.save">,
 ): Promise<RememberInstructionResult> {
   return systemToolInstructionAdapterPort.read().rememberStandingInstruction(args);
 }
 
 export function checkInstruction(
-  args: SystemToolRequest<"system.remember">,
+  args: SystemToolRequest<"alfred.instructions.save">,
 ): Promise<RememberInstructionRefusal | null> {
   return systemToolInstructionAdapterPort.read().checkInstruction(args);
 }
 
 export function listInstructions(
-  args: SystemToolRequest<"system.list_instructions">,
+  args: SystemToolRequest<"alfred.instructions.list">,
 ): Promise<ListInstructionsResult> {
   return systemToolInstructionAdapterPort.read().listInstructions(args);
 }
 
 export function forgetInstruction(
-  args: SystemToolRequest<"system.forget_instruction">,
+  args: SystemToolRequest<"alfred.instructions.retire">,
 ): Promise<ForgetInstructionResult> {
   return systemToolInstructionAdapterPort.read().forgetInstruction(args);
 }
 
 export function editInstruction(
-  args: SystemToolRequest<"system.edit_instruction">,
+  args: SystemToolRequest<"alfred.instructions.edit">,
 ): Promise<EditInstructionResult> {
   return systemToolInstructionAdapterPort.read().editInstruction(args);
 }
@@ -915,23 +915,23 @@ export function instructionWordsAreTheUsers(args: InstructionWordsCheck): Promis
 }
 
 export function webSearch(
-  args: SystemToolRequest<"system.web_search">,
+  args: SystemToolRequest<"integrations.web.search">,
 ): Promise<WebSearchToolResult> {
   return systemToolWebSearchAdapterPort.read().webSearch(args);
 }
 
-export function listTodos(args: SystemToolRequest<"system.list_todos">): Promise<ListTodosResult> {
+export function listTodos(args: SystemToolRequest<"alfred.todos.list">): Promise<ListTodosResult> {
   return systemToolTaskAdapterPort.read().listTodos(args);
 }
 
 export function resolveTodo(
-  args: SystemToolRequest<"system.resolve_todo">,
+  args: SystemToolRequest<"alfred.todos.dismiss">,
 ): Promise<ResolveTodoResult> {
   return systemToolTaskAdapterPort.read().resolveTodo(args);
 }
 
 export function suggestTodo(
-  args: SystemToolRequest<"system.suggest_todo">,
+  args: SystemToolRequest<"alfred.todos.suggest">,
 ): Promise<SuggestTodoResult> {
   return systemToolTaskAdapterPort.read().suggestTodo(args);
 }

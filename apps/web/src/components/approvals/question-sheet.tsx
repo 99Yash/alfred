@@ -10,7 +10,7 @@ const ICON_X = <X size={13} />;
 
 const ICON_CHECK = <Check size={13} />;
 
-/** Body and actions of a parked `system.ask_user` approval (ADR-0099), shared by chat and `/approvals`. */
+/** Body and actions of a parked `alfred.run.ask` approval (ADR-0099), shared by chat and `/approvals`. */
 export function QuestionSheet({
   question,
   draftInput,

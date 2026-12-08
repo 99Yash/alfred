@@ -3,7 +3,7 @@ import { Check, MessageCircleQuestion } from "lucide-react";
 import { isAnswerEmpty, type AskUserSummary } from "./ask-user";
 
 /**
- * A settled `system.ask_user` call in the transcript (ADR-0099): the questions and
+ * A settled `alfred.run.ask` call in the transcript (ADR-0099): the questions and
  * the answers, or why none arrived. Replaces the tool row in the activity trail.
  */
 export function QuestionAnswersCard({ summary }: { summary: AskUserSummary }) {
@@ -37,7 +37,7 @@ export function QuestionAnswersCard({ summary }: { summary: AskUserSummary }) {
           </p>
           <ul className="mt-2 flex flex-col gap-1">
             {summary.questions.map((question, index) => (
-              // oxlint-disable-next-line react/no-array-index-key -- ask_user questions have no id; the list is frozen and answers pair with it by position, so the position is the identity.
+              // oxlint-disable-next-line react/no-array-index-key -- alfred.run.ask questions have no id; the list is frozen and answers pair with it by position, so the position is the identity.
               <li key={index} className="text-[12px] leading-5 text-app-fg-3">
                 {question.question}
               </li>
@@ -51,7 +51,7 @@ export function QuestionAnswersCard({ summary }: { summary: AskUserSummary }) {
             const empty = isAnswerEmpty(answer);
 
             return (
-              // oxlint-disable-next-line react/no-array-index-key -- ask_user questions have no id; the list is frozen and answers pair with it by position, so the position is the identity.
+              // oxlint-disable-next-line react/no-array-index-key -- alfred.run.ask questions have no id; the list is frozen and answers pair with it by position, so the position is the identity.
               <div key={index}>
                 <dt className="text-[12px] leading-5 text-app-fg-3">{question.question}</dt>
                 <dd className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -89,6 +89,6 @@ function unansweredCopy(reason: AskUserUnansweredReason): string {
     case "no_answers":
       return "You continued without answering.";
     default:
-      return assertNever(reason, "ask_user unanswered reason");
+      return assertNever(reason, "alfred.run.ask unanswered reason");
   }
 }

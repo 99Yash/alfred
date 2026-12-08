@@ -235,7 +235,7 @@ export function runStagingStoreContract(
 
       // Same run + hash, different tool.
       const otherTool = await h.store.upsertStaging(
-        stagingValues(run, { proposedInputHash: hash, toolName: "system.spawn_sub_agent" }),
+        stagingValues(run, { proposedInputHash: hash, toolName: "alfred.run.agents.spawn" }),
       );
 
       await h.decide(otherTool.row.id, { status: "rejected", rejectReason: "other tool" });

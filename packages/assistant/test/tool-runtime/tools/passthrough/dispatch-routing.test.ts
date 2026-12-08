@@ -17,7 +17,7 @@ import type { ToolCallDispatchResult } from "../../../../src/tool-runtime/intern
  * Tests the shared router in `result-routing.ts`.
  */
 
-const REQUEST: ToolName = "vercel.request";
+const REQUEST: ToolName = "integrations.vercel.request";
 
 const RUN: ToolCallRun = {
   runId: "run_test",
@@ -158,7 +158,7 @@ describe("executedResultOutcome gives one outcome to the log, the record, and th
 
   test("a system workflow draft that is blocked and ok stays succeeded", () => {
     const draft = { ok: true, status: "blocked" };
-    assert.equal(executedResultOutcome("system.author_workflow", draft), "succeeded");
-    assert.equal(toolCallLogStatus("system.author_workflow", executed(draft)), "succeeded");
+    assert.equal(executedResultOutcome("alfred.workflows.draft", draft), "succeeded");
+    assert.equal(toolCallLogStatus("alfred.workflows.draft", executed(draft)), "succeeded");
   });
 });

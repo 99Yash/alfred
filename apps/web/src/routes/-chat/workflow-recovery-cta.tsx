@@ -4,7 +4,7 @@ import { ArrowRight } from "lucide-react";
 import type { ResolvedToolCall } from "~/lib/chat/resolved-tool-call";
 import { API_URL } from "~/lib/eden";
 
-/** Executable recovery returned by system.author_workflow or system.recover_workflow. */
+/** Executable recovery returned by alfred.workflows.draft or alfred.workflows.recheck. */
 export function WorkflowRecoveryCta({ tools }: { tools: readonly ResolvedToolCall[] }) {
   for (let index = tools.length - 1; index >= 0; index--) {
     const tool = tools[index];
@@ -12,7 +12,7 @@ export function WorkflowRecoveryCta({ tools }: { tools: readonly ResolvedToolCal
     if (
       !tool ||
       tool.status !== "succeeded" ||
-      (tool.toolName !== "system.author_workflow" && tool.toolName !== "system.recover_workflow")
+      (tool.toolName !== "alfred.workflows.draft" && tool.toolName !== "alfred.workflows.recheck")
     ) {
       continue;
     }

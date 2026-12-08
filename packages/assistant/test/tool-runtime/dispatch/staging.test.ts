@@ -76,7 +76,7 @@ describe("dispatch staging (DB-backed)", { skip: SKIP }, () => {
     registerTool(
       liveTool({
         integration: "system",
-        action: "load_tool",
+        name: "system.load_tool",
         riskTier: "no_risk",
         replay: "safe",
         lifetime: "thread",
@@ -104,7 +104,7 @@ describe("dispatch staging (DB-backed)", { skip: SKIP }, () => {
     registerTool(
       liveTool({
         integration: "system",
-        action: "fetch_url",
+        name: "integrations.web.fetch",
         riskTier: "no_risk",
         replay: "safe",
         lifetime: "thread",
@@ -125,7 +125,7 @@ describe("dispatch staging (DB-backed)", { skip: SKIP }, () => {
     registerTool(
       liveTool({
         integration: "system",
-        action: "spawn_sub_agent",
+        name: "alfred.run.agents.spawn",
         riskTier: "no_risk",
         replay: "safe",
         lifetime: "thread",
@@ -334,8 +334,8 @@ describe("dispatch staging (DB-backed)", { skip: SKIP }, () => {
       runId,
       stepId: "dispatch-tools",
       toolCallId,
-      toolName: "system.fetch_url",
-      activeTools: ["system.fetch_url"],
+      toolName: "integrations.web.fetch",
+      activeTools: ["integrations.web.fetch"],
       input: { url: rawUrl },
       userId,
       timezone: UTC,
@@ -412,8 +412,8 @@ describe("dispatch staging (DB-backed)", { skip: SKIP }, () => {
         runId,
         stepId: "dispatch-tools",
         toolCallId,
-        toolName: "system.spawn_sub_agent",
-        activeTools: ["system.spawn_sub_agent"],
+        toolName: "alfred.run.agents.spawn",
+        activeTools: ["alfred.run.agents.spawn"],
         input: {},
         userId,
         timezone: UTC,

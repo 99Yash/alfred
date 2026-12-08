@@ -44,7 +44,7 @@ describe("exact active tool dispatch", () => {
 
     assert.deepEqual(result.result.recovery, {
       kind: "activate_and_reissue",
-      toolName: "system.read_scratch",
+      toolName: "alfred.run.scratch.read",
     });
   });
 
@@ -54,7 +54,7 @@ describe("exact active tool dispatch", () => {
 
     const result = await dispatchToolCall({
       ...baseDispatch,
-      activeTools: ["system.read_scratch"],
+      activeTools: ["alfred.run.scratch.read"],
     });
 
     assert.equal(result.kind, "executed");
@@ -66,7 +66,7 @@ describe("exact active tool dispatch", () => {
     registerTool(
       liveTool({
         integration: "contacts",
-        action: "search",
+        name: "integrations.contacts.search",
         riskTier: "no_risk",
         replay: "safe",
         lifetime: "thread",
@@ -82,7 +82,7 @@ describe("exact active tool dispatch", () => {
 
     const result = await dispatchToolCall({
       ...baseDispatch,
-      toolName: "contacts.search",
+      toolName: "integrations.contacts.search",
       input: {},
       activeTools: [],
       allowedIntegrations: ["calendar"],
@@ -98,8 +98,8 @@ describe("exact active tool dispatch", () => {
 
     const result = await dispatchToolCall({
       ...baseDispatch,
-      activeTools: ["system.read_scratch"],
-      allowedTools: ["system.current_time"],
+      activeTools: ["alfred.run.scratch.read"],
+      allowedTools: ["alfred.run.now"],
     });
 
     assert.equal(result.kind, "not_allowed");
@@ -114,11 +114,11 @@ describe("exact active tool dispatch", () => {
 
     const result = await dispatchToolCall({
       ...baseDispatch,
-      activeTools: ["system.read_scratch"],
-      allowedTools: ["system.read_scratch"],
+      activeTools: ["alfred.run.scratch.read"],
+      allowedTools: ["alfred.run.scratch.read"],
       requiredCapabilities: [
-        { tool: "system.read_scratch", accountRef: "account-a" },
-        { tool: "system.read_scratch", accountRef: "account-b" },
+        { tool: "alfred.run.scratch.read", accountRef: "account-a" },
+        { tool: "alfred.run.scratch.read", accountRef: "account-b" },
       ],
     });
 
@@ -134,10 +134,10 @@ describe("exact active tool dispatch", () => {
 
     const result = await dispatchToolCall({
       ...baseDispatch,
-      activeTools: ["system.read_scratch"],
-      allowedTools: ["system.read_scratch"],
+      activeTools: ["alfred.run.scratch.read"],
+      allowedTools: ["alfred.run.scratch.read"],
       requiredCapabilities: [
-        { tool: "system.read_scratch", resourceScope: { key: "shared.approved" } },
+        { tool: "alfred.run.scratch.read", resourceScope: { key: "shared.approved" } },
       ],
     });
 
@@ -154,10 +154,10 @@ describe("exact active tool dispatch", () => {
     const result = await dispatchToolCall({
       ...baseDispatch,
       input: { key: "shared.approved" },
-      activeTools: ["system.read_scratch"],
-      allowedTools: ["system.read_scratch"],
+      activeTools: ["alfred.run.scratch.read"],
+      allowedTools: ["alfred.run.scratch.read"],
       requiredCapabilities: [
-        { tool: "system.read_scratch", resourceScope: { key: "shared.approved" } },
+        { tool: "alfred.run.scratch.read", resourceScope: { key: "shared.approved" } },
       ],
     });
 
@@ -168,19 +168,19 @@ describe("exact active tool dispatch", () => {
   test("structured recovery activates the exact tool for a subsequent model reissue", async () => {
     let executions = 0;
     registerTool(scratchReadTool(() => executions++));
-    let activeTools: Array<"system.read_scratch"> = [];
+    let activeTools: Array<"alfred.run.scratch.read"> = [];
 
     const args = { ...baseDispatch, activeTools };
     let result = await dispatchToolCall(args);
 
     if (result.kind === "inactive_tool") {
       activeTools = activateTool(activeTools, result.result.recovery.toolName).filter(
-        (name): name is "system.read_scratch" => name === "system.read_scratch",
+        (name): name is "alfred.run.scratch.read" => name === "alfred.run.scratch.read",
       );
     }
 
     assert.equal(result.kind, "inactive_tool");
-    assert.deepEqual(activeTools, ["system.read_scratch"]);
+    assert.deepEqual(activeTools, ["alfred.run.scratch.read"]);
     assert.equal(executions, 0, "the schema-blind call must not execute");
 
     result = await dispatchToolCall({ ...args, toolCallId: "tc_2", activeTools });
@@ -195,8 +195,11 @@ describe("legacy active integration migration", () => {
     registerTool(scratchReadTool(() => {}));
 
     assert.deepEqual(
-      migrateActiveTools(["system.read_scratch", "system.load_integration", "made.up"], undefined),
-      ["system.read_scratch"],
+      migrateActiveTools(
+        ["alfred.run.scratch.read", "system.load_integration", "made.up"],
+        undefined,
+      ),
+      ["alfred.run.scratch.read"],
     );
   });
 
@@ -206,7 +209,7 @@ describe("legacy active integration migration", () => {
     registerTool(
       liveTool({
         integration: "contacts",
-        action: "search",
+        name: "integrations.contacts.search",
         riskTier: "no_risk",
         replay: "safe",
         lifetime: "thread",
@@ -217,8 +220,8 @@ describe("legacy active integration migration", () => {
     );
 
     assert.deepEqual(migrateActiveTools(undefined, ["contacts"]), [
-      "contacts.search",
-      "system.current_time",
+      "alfred.run.now",
+      "integrations.contacts.search",
       "system.load_tool",
       "system.search_tools",
     ]);
@@ -228,10 +231,10 @@ describe("legacy active integration migration", () => {
     registerKernelTools();
     registerTool(scratchReadTool(() => {}));
 
-    assert.deepEqual(migrateActiveTools(undefined, [], ["system.read_scratch", "made.up"]), [
-      "system.current_time",
+    assert.deepEqual(migrateActiveTools(undefined, [], ["alfred.run.scratch.read", "made.up"]), [
+      "alfred.run.now",
+      "alfred.run.scratch.read",
       "system.load_tool",
-      "system.read_scratch",
       "system.search_tools",
     ]);
   });
@@ -245,19 +248,19 @@ describe("persisted active tool state", () => {
       threadId: "thread_1",
       messageId: "message_1",
       tier: "standard",
-      activeTools: ["system.read_scratch", "system.load_integration"],
+      activeTools: ["alfred.run.scratch.read", "system.load_integration"],
       allowedIntegrations: [],
       pendingToolCalls: [],
     });
 
-    assert.deepEqual(state?.activeTools, ["system.read_scratch"]);
+    assert.deepEqual(state?.activeTools, ["alfred.run.scratch.read"]);
   });
 
   test("brief parsing tolerates a retired tool name", () => {
     registerTool(scratchReadTool(() => {}));
 
     const state = userAuthoredBriefWorkflow.stateSchema?.parse({
-      activeTools: ["system.read_scratch", "system.load_integration"],
+      activeTools: ["alfred.run.scratch.read", "system.load_integration"],
       allowedIntegrations: [],
       pendingToolCalls: [],
       subAgent: null,
@@ -265,7 +268,7 @@ describe("persisted active tool state", () => {
       turnCount: 0,
     });
 
-    assert.deepEqual(state?.activeTools, ["system.read_scratch"]);
+    assert.deepEqual(state?.activeTools, ["alfred.run.scratch.read"]);
   });
 });
 
@@ -273,7 +276,7 @@ const baseDispatch = {
   runId: "run_1",
   stepId: "dispatch-tools",
   toolCallId: "tc_1",
-  toolName: "system.read_scratch",
+  toolName: "alfred.run.scratch.read",
   input: { key: "shared.test" },
   userId: "user_1",
   caller: "boss" as const,
@@ -285,7 +288,7 @@ const baseDispatch = {
 function scratchReadTool(onExecute: () => void) {
   return liveTool({
     integration: "system",
-    action: "read_scratch",
+    name: "alfred.run.scratch.read",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -305,7 +308,7 @@ function registerKernelTools() {
   registerTool(
     liveTool({
       integration: "system",
-      action: "current_time",
+      name: "alfred.run.now",
       riskTier: "no_risk",
       replay: "safe",
       lifetime: "thread",
@@ -318,7 +321,7 @@ function registerKernelTools() {
   registerTool(
     liveTool({
       integration: "system",
-      action: "load_tool",
+      name: "system.load_tool",
       riskTier: "no_risk",
       replay: "safe",
       lifetime: "thread",
@@ -331,7 +334,7 @@ function registerKernelTools() {
   registerTool(
     liveTool({
       integration: "system",
-      action: "search_tools",
+      name: "system.search_tools",
       riskTier: "no_risk",
       replay: "safe",
       lifetime: "thread",

@@ -14,7 +14,7 @@ import type { SyncedActionStaging } from "@alfred/sync";
 import type { ResolvedToolCall } from "~/lib/chat/resolved-tool-call";
 
 /**
- * Readers for the `system.ask_user` approval (ADR-0099). Its staged input and
+ * Readers for the `alfred.run.ask` approval (ADR-0099). Its staged input and
  * tool previews are untyped JSON, so they are parsed here against the contract.
  */
 
@@ -28,7 +28,7 @@ export function isAnswerEmpty(answer: AskUserAnswer): boolean {
   return answer.selectedOptions.length === 0 && !answer.customAnswer?.trim();
 }
 
-/** Null when the value is not an ask_user input, so the caller falls back to the JSON editor. */
+/** Null when the value is not an alfred.run.ask input, so the caller falls back to the JSON editor. */
 export function parseAskUserInput(value: unknown): AskUserInput | null {
   const parsed = askUserInput.safeParse(value);
 

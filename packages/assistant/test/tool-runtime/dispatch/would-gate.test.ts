@@ -39,7 +39,11 @@ describe("forecastToolApproval", () => {
       "the registry must be populated or this asserts nothing",
     );
 
-    for (const name of ["system.read_user_context", "system.spawn_sub_agent", "system.load_tool"]) {
+    for (const name of [
+      "system.read_user_context",
+      "alfred.run.agents.spawn",
+      "system.load_tool",
+    ]) {
       assert.equal(await forecastToolApproval(userId, name), "none", name);
     }
   });
@@ -127,12 +131,12 @@ describe("forecastToolApproval mirrors the dispatch gate for every registered to
    * A `none` here would let the concurrent batch stage a second approval card. `always`: the
    * activation is a lasting effect, so Full Autonomy does not waive it (ADR-0136 decision 3).
    */
-  test("system.activate_workflow gates — the ADR-0069 high-tier floor outranks system autonomy", async () => {
+  test("alfred.workflows.activate gates — the ADR-0069 high-tier floor outranks system autonomy", async () => {
     clearToolRegistryForTests();
     registerBuiltinTools();
     clearPolicyCacheForTests();
     _primePolicyCacheForTests(policy("autonomy"));
 
-    assert.equal(await forecastToolApproval(MIRROR_USER_ID, "system.activate_workflow"), "always");
+    assert.equal(await forecastToolApproval(MIRROR_USER_ID, "alfred.workflows.activate"), "always");
   });
 });

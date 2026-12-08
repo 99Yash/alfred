@@ -179,7 +179,7 @@ function handleLine(line: ResultHandleLine): string {
 
 /**
  * The note after each assistant message whose turn stored results: one line for each live handle.
- * The model reads the data again with `system.load_result` in a script, or it fetches new data when
+ * The model reads the data again with `alfred.run.result` in a script, or it fetches new data when
  * the fetch time is too old for the question (ADR-0130 decisions 5 and 7).
  */
 export async function resultHandleLinesByMessage(args: {
@@ -198,7 +198,7 @@ export async function resultHandleLinesByMessage(args: {
     [...byMessage].map(([messageId, lines]) => [
       messageId,
       [
-        "[Stored results of this turn. To read one again, call system.load_result({ handle }) in a script.]",
+        "[Stored results of this turn. To read one again, call alfred.run.result({ handle }) in a script.]",
         ...lines.map(handleLine),
       ].join("\n"),
     ]),

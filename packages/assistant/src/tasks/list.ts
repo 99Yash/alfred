@@ -15,7 +15,7 @@ import type { z } from "zod";
 /** Sources on one row of the result. `sourceCount` keeps the full count. */
 const LIST_TODOS_MAX_SOURCES = 5;
 
-/** The parsed `system.list_todos` input, for one user. */
+/** The parsed `alfred.todos.list` input, for one user. */
 export type ListTodosArgs = z.output<typeof listTodosInput> & { userId: string };
 
 type ListedTodo = Pick<Todo, "id" | "name" | "status" | "dueDate"> & {
@@ -39,7 +39,7 @@ export interface ListTodosResult {
 }
 
 /**
- * Read the user's todos for `system.list_todos`, most recently changed first. Never writes.
+ * Read the user's todos for `alfred.todos.list`, most recently changed first. Never writes.
  * `listTodosInput` caps the row count at `LIST_TODOS_MAX_LIMIT`. This task caps the sources
  * of each row at {@link LIST_TODOS_MAX_SOURCES}. So the result size has a bound.
  */
@@ -94,7 +94,7 @@ export async function listTodos(args: ListTodosArgs): Promise<ListTodosResult> {
  */
 function readSources(todoId: string, stored: unknown): Pick<ListedTodo, "sources" | "sourceCount"> {
   if (!Array.isArray(stored)) {
-    logger.warn({ todoId }, "[todos] list_todos: stored sources is not an array");
+    logger.warn({ todoId }, "[todos] alfred.todos.list: stored sources is not an array");
 
     return { sources: [], sourceCount: 0 };
   }
@@ -108,7 +108,10 @@ function readSources(todoId: string, stored: unknown): Pick<ListedTodo, "sources
   const invalidCount = stored.length - valid.length;
 
   if (invalidCount > 0) {
-    logger.warn({ todoId, invalidCount }, "[todos] list_todos: dropped invalid stored sources");
+    logger.warn(
+      { todoId, invalidCount },
+      "[todos] alfred.todos.list: dropped invalid stored sources",
+    );
   }
 
   return { sources: valid.slice(0, LIST_TODOS_MAX_SOURCES), sourceCount: stored.length };

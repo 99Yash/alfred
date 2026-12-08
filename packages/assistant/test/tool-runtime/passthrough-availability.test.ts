@@ -12,7 +12,7 @@ import { evaluateToolAvailability } from "../../src/tool-runtime/internal/regist
 
 const vercelRequest = liveTool({
   integration: "vercel",
-  action: "request",
+  name: "integrations.vercel.request",
   riskTier: "no_risk",
   replay: "safe",
   lifetime: "thread",

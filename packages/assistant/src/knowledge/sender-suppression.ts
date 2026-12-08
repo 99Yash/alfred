@@ -39,7 +39,7 @@ import { z } from "zod";
 import { emitReplicachePokes } from "@alfred/assistant/triggers";
 import { insertObservation } from "./observations";
 
-/** A stored v1 row, for the v1 writer and `edit_instruction`. Both leave with plan PR 5. */
+/** A stored v1 row, for the v1 writer and `alfred.instructions.edit`. Both leave with plan PR 5. */
 interface ActiveStandingInstructionV1 {
   factId: string;
   value: StandingInstructionValue;

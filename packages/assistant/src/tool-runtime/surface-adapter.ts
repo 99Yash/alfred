@@ -3,7 +3,7 @@ import {
   assertNever,
   CODE_RUN_TOOL,
   isIntegrationSlug,
-  isToolName,
+  currentToolName,
   type ToolName,
   type ToolRunContext,
 } from "@alfred/contracts";
@@ -200,9 +200,14 @@ function requiredToolKernelNames(): ToolName[] {
   return kernel.map((definition) => definition.name);
 }
 
+/** A stored list from before the rename holds old names, so each maps to its path (decision 16). */
 function registeredToolNames(names: readonly string[]): ToolName[] {
   return uniqueToolNames(
-    names.filter((name): name is ToolName => isToolName(name) && getTool(name) !== undefined),
+    names.flatMap((stored): ToolName[] => {
+      const name = currentToolName(stored);
+
+      return name !== null && getTool(name) !== undefined ? [name] : [];
+    }),
   );
 }
 

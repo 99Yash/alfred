@@ -26,7 +26,7 @@ interface WebSearchSource {
 }
 
 interface WebSearchHit {
-  /** Open with `system.fetch_url`. */
+  /** Open with `integrations.web.fetch`. */
   url: string;
   title?: string;
   /** Gemini grounding gives no snippets; left for future providers. */
@@ -36,7 +36,7 @@ interface WebSearchHit {
 export interface WebSearchResult {
   answer: string;
   citations: WebSearchSource[];
-  /** Grounding sources, so an agent can pick what to `fetch_url`. */
+  /** Grounding sources, so an agent can pick what to `integrations.web.fetch`. */
   results: WebSearchHit[];
   /** The queries Google actually ran, so a follow-up can vary its angle. Empty when not reported. */
   searchQueries: string[];

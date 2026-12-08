@@ -93,7 +93,7 @@ function stubStop(opts?: { stopAfter?: number }): TurnStopController {
 
 /** The `artifactStream` values the artifact tools declare in `tools/system.ts`. */
 function artifactStreamMode(toolName: string): "replace" | "append" | null {
-  if (toolName === "system.create_artifact" || toolName === "system.update_artifact") {
+  if (toolName === "alfred.artifacts.create" || toolName === "alfred.artifacts.update") {
     return "replace";
   }
 
@@ -160,7 +160,7 @@ describe("streamModelTurn", () => {
   });
 
   test("surfaces a started tool card only for an active tool", async () => {
-    const toolName = "system.fetch_url";
+    const toolName = "integrations.web.fetch";
     const { events, publish } = capture();
     await streamModelTurn({
       stream: makeStream([
@@ -190,7 +190,7 @@ describe("streamModelTurn", () => {
         {
           type: "tool-call",
           toolCallId: "call-1",
-          toolName: "system.fetch_url",
+          toolName: "integrations.web.fetch",
           input: {},
         },
       ]),
@@ -207,7 +207,7 @@ describe("streamModelTurn", () => {
     const { events, publish } = capture();
     await streamModelTurn({
       stream: makeStream([
-        { type: "tool-input-start", id: "art-1", toolName: "system.create_artifact" },
+        { type: "tool-input-start", id: "art-1", toolName: "alfred.artifacts.create" },
         {
           type: "tool-input-delta",
           id: "art-1",
@@ -216,7 +216,7 @@ describe("streamModelTurn", () => {
         {
           type: "tool-call",
           toolCallId: "art-1",
-          toolName: "system.create_artifact",
+          toolName: "alfred.artifacts.create",
           input: { title: "Plan", markdown: "hello body" },
         },
       ]),
@@ -244,7 +244,7 @@ describe("streamModelTurn", () => {
     const { events, publish } = capture();
     await streamModelTurn({
       stream: makeStream([
-        { type: "tool-input-start", id: "art-1", toolName: "system.update_artifact" },
+        { type: "tool-input-start", id: "art-1", toolName: "alfred.artifacts.update" },
         {
           type: "tool-input-delta",
           id: "art-1",
@@ -253,7 +253,7 @@ describe("streamModelTurn", () => {
         {
           type: "tool-call",
           toolCallId: "art-1",
-          toolName: "system.update_artifact",
+          toolName: "alfred.artifacts.update",
           input: { markdown: bigBody },
         },
       ]),

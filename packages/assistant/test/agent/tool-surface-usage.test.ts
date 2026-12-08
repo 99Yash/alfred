@@ -9,11 +9,7 @@ import {
   summarizeToolSurfaceUsage,
 } from "@alfred/assistant/execution/tool-surface-usage";
 
-const KERNEL = new Set<ToolName>([
-  "system.search_tools",
-  "system.load_tool",
-  "system.current_time",
-]);
+const KERNEL = new Set<ToolName>(["system.search_tools", "system.load_tool", "alfred.run.now"]);
 
 describe("summarizeToolSurfaceUsage", () => {
   test("splits loaded tools into used and unused, excluding the kernel", () => {
@@ -21,21 +17,31 @@ describe("summarizeToolSurfaceUsage", () => {
       activeTools: [
         "system.search_tools", // kernel — never counted
         "system.load_tool", // kernel
-        "contacts.get", // loaded + used
-        "contacts.search", // loaded + unused
-        "contacts.list", // loaded + unused
+        "integrations.contacts.get", // loaded + used
+        "integrations.contacts.search", // loaded + unused
+        "integrations.contacts.list", // loaded + unused
       ],
-      preloadedTools: ["contacts.get", "contacts.search"],
+      preloadedTools: ["integrations.contacts.get", "integrations.contacts.search"],
       kernelTools: KERNEL,
-      invokedTools: new Set(["contacts.get", "system.current_time"]),
+      invokedTools: new Set(["integrations.contacts.get", "alfred.run.now"]),
     });
 
-    assert.deepEqual(usage.loaded, ["contacts.get", "contacts.list", "contacts.search"]);
-    assert.deepEqual(usage.usedLoaded, ["contacts.get"]);
-    assert.deepEqual(usage.unusedLoaded, ["contacts.list", "contacts.search"]);
-    assert.deepEqual(usage.preloaded, ["contacts.get", "contacts.search"]);
-    assert.deepEqual(usage.usedPreloaded, ["contacts.get"]);
-    assert.deepEqual(usage.unusedPreloaded, ["contacts.search"]);
+    assert.deepEqual(usage.loaded, [
+      "integrations.contacts.get",
+      "integrations.contacts.list",
+      "integrations.contacts.search",
+    ]);
+    assert.deepEqual(usage.usedLoaded, ["integrations.contacts.get"]);
+    assert.deepEqual(usage.unusedLoaded, [
+      "integrations.contacts.list",
+      "integrations.contacts.search",
+    ]);
+    assert.deepEqual(usage.preloaded, [
+      "integrations.contacts.get",
+      "integrations.contacts.search",
+    ]);
+    assert.deepEqual(usage.usedPreloaded, ["integrations.contacts.get"]);
+    assert.deepEqual(usage.unusedPreloaded, ["integrations.contacts.search"]);
   });
 
   test("a kernel-only run has nothing loaded and nothing unused", () => {
@@ -56,15 +62,19 @@ describe("summarizeToolSurfaceUsage", () => {
 
   test("dedupes and sorts regardless of input order or repeats", () => {
     const usage = summarizeToolSurfaceUsage({
-      activeTools: ["contacts.search", "contacts.get", "contacts.search"],
-      preloadedTools: ["contacts.search", "contacts.search"],
+      activeTools: [
+        "integrations.contacts.search",
+        "integrations.contacts.get",
+        "integrations.contacts.search",
+      ],
+      preloadedTools: ["integrations.contacts.search", "integrations.contacts.search"],
       kernelTools: KERNEL,
-      invokedTools: new Set(["contacts.search"]),
+      invokedTools: new Set(["integrations.contacts.search"]),
     });
 
-    assert.deepEqual(usage.loaded, ["contacts.get", "contacts.search"]);
-    assert.deepEqual(usage.usedLoaded, ["contacts.search"]);
-    assert.deepEqual(usage.unusedLoaded, ["contacts.get"]);
+    assert.deepEqual(usage.loaded, ["integrations.contacts.get", "integrations.contacts.search"]);
+    assert.deepEqual(usage.usedLoaded, ["integrations.contacts.search"]);
+    assert.deepEqual(usage.unusedLoaded, ["integrations.contacts.get"]);
   });
 });
 
@@ -80,7 +90,7 @@ describe("invokedToolNamesFromTranscript", () => {
       { role: "user", content: "find my meetings" },
       assistant([
         { type: "text", text: "on it" },
-        { type: "tool-call", toolCallId: "c1", toolName: "contacts.get", input: {} },
+        { type: "tool-call", toolCallId: "c1", toolName: "integrations.contacts.get", input: {} },
       ]),
       {
         role: "tool",
@@ -88,19 +98,27 @@ describe("invokedToolNamesFromTranscript", () => {
           {
             type: "tool-result",
             toolCallId: "c1",
-            toolName: "contacts.get",
+            toolName: "integrations.contacts.get",
             output: { type: "json", value: {} },
           },
         ],
       },
       assistant([
-        { type: "tool-call", toolCallId: "c2", toolName: "contacts.search", input: {} },
-        { type: "tool-call", toolCallId: "c3", toolName: "contacts.get", input: {} },
+        {
+          type: "tool-call",
+          toolCallId: "c2",
+          toolName: "integrations.contacts.search",
+          input: {},
+        },
+        { type: "tool-call", toolCallId: "c3", toolName: "integrations.contacts.get", input: {} },
       ]),
     ];
 
     const invoked = invokedToolNamesFromTranscript(transcript);
-    assert.deepEqual([...invoked].toSorted(), ["contacts.get", "contacts.search"]);
+    assert.deepEqual([...invoked].toSorted(), [
+      "integrations.contacts.get",
+      "integrations.contacts.search",
+    ]);
   });
 
   test("ignores non-assistant messages, non-tool-call parts, and unregistered names", () => {
@@ -112,7 +130,7 @@ describe("invokedToolNamesFromTranscript", () => {
           {
             type: "tool-result",
             toolCallId: "c8",
-            toolName: "contacts.search",
+            toolName: "integrations.contacts.search",
             output: { type: "json", value: {} },
           },
         ],

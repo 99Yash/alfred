@@ -60,7 +60,7 @@ interface StoredStandingInstruction extends ActiveStandingInstruction {
 
 // ─── Capture (v2, ADR-0113) ─────────────────────────────────────────────────
 
-/** The parsed `system.remember` input. It saves with no card (ADR-0130 decision 2). */
+/** The parsed `alfred.instructions.save` input. It saves with no card (ADR-0130 decision 2). */
 export type SaveStandingInstructionInput = Omit<z.infer<typeof rememberInput>, "kind">;
 
 /** An active instruction that shares a sender with the saved one (ADR-0060 micro-decision 6). */
@@ -447,7 +447,7 @@ function planCapture(
       message:
         "Nothing was stored. Show the user each conflicting instruction and ask for one " +
         "choice: replace it (`replaces`), make the new one an exception to it (`exceptionOf`), " +
-        "or keep both (`coexistsWith`). Then call system.remember again with that choice.",
+        "or keep both (`coexistsWith`). Then call alfred.instructions.save again with that choice.",
     };
   }
 
@@ -787,8 +787,8 @@ const captureClockSchema = z.object({ at: z.string().min(1) });
 
 /**
  * One active standing instruction as v2, for the model to reference. `schemaVersion` is the
- * stored shape. A v1 row is lifted: it takes `edit_instruction`, and it is no revision or
- * `exceptionOf` target for `system.remember`.
+ * stored shape. A v1 row is lifted: it takes `alfred.instructions.edit`, and it is no revision or
+ * `exceptionOf` target for `alfred.instructions.save`.
  */
 export interface StandingInstructionSummary {
   factId: string;
@@ -834,7 +834,7 @@ export type EditStandingInstructionResult =
       droppedInputs: readonly StandingInstructionDroppedInput[];
       /**
        * Active schemaVersion 2 rows with the same words. This tool does not change them, so
-       * their words stay in force until `system.remember` revises them.
+       * their words stay in force until `alfred.instructions.save` revises them.
        */
       sameWordsNotEdited: string[];
     }
@@ -1138,7 +1138,7 @@ export async function editStandingInstruction(
         status: "revise_with_remember",
         instructionId: named.value.instructionId,
         message:
-          "This instruction is schemaVersion 2. Revise it with system.remember and this " +
+          "This instruction is schemaVersion 2. Revise it with alfred.instructions.save and this " +
           "instructionId.",
       };
     }

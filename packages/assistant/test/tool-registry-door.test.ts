@@ -33,14 +33,14 @@ const NEVER_PUBLIC_REGISTRY_READERS = [
   "singularizePhrase",
 ] as const;
 
-function probeTool(action: "read_scratch" | "write_scratch") {
+function probeTool(name: "alfred.run.scratch.read" | "alfred.run.scratch.write") {
   return liveTool({
     integration: "system",
-    action,
+    name,
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
-    description: `Registry door probe for ${action}.`,
+    description: `Registry door probe for ${name}.`,
     inputSchema: z.object({}),
     execute: async () => ({ ok: true }),
   });
@@ -64,7 +64,7 @@ test("the package door retires every internal registry reader", () => {
 
 test("registerTool round-trips through getTool on the package specifier", () => {
   clearToolRegistryForTests();
-  const tool = probeTool("read_scratch");
+  const tool = probeTool("alfred.run.scratch.read");
 
   registerTool(tool);
 
@@ -73,7 +73,7 @@ test("registerTool round-trips through getTool on the package specifier", () => 
 
 test("listRegisteredTools observes the write, so lookup and listing share one map", () => {
   clearToolRegistryForTests();
-  const tool = probeTool("read_scratch");
+  const tool = probeTool("alfred.run.scratch.read");
 
   registerTool(tool);
 
@@ -85,24 +85,24 @@ test("listRegisteredTools observes the write, so lookup and listing share one ma
 
 test("a duplicate registration throws instead of overwriting the entry", () => {
   clearToolRegistryForTests();
-  registerTool(probeTool("read_scratch"));
+  registerTool(probeTool("alfred.run.scratch.read"));
 
-  assert.throws(() => registerTool(probeTool("read_scratch")), /duplicate registration/);
+  assert.throws(() => registerTool(probeTool("alfred.run.scratch.read")), /duplicate registration/);
 });
 
 test("clearToolRegistryForTests empties the map", () => {
   clearToolRegistryForTests();
-  registerTool(probeTool("read_scratch"));
+  registerTool(probeTool("alfred.run.scratch.read"));
 
   clearToolRegistryForTests();
 
   assert.deepEqual(listRegisteredTools(), []);
-  assert.equal(getTool(probeTool("read_scratch").name), undefined);
+  assert.equal(getTool(probeTool("alfred.run.scratch.read").name), undefined);
 });
 
 test("the exports self-reference resolves both spellings to the same module", () => {
   clearToolRegistryForTests();
-  const tool = probeTool("write_scratch");
+  const tool = probeTool("alfred.run.scratch.write");
 
   registerTool(tool);
 

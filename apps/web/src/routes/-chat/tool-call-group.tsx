@@ -23,7 +23,7 @@ const ITEM = "tools";
 const NO_SUB_AGENTS: readonly SubAgentTrail[] = [];
 
 /**
- * A settled `system.ask_user` call shows its questions and answers (ADR-0099).
+ * A settled `alfred.run.ask` call shows its questions and answers (ADR-0099).
  * Null while parked (the approval tray owns that) or when the preview is unreadable.
  */
 function questionSummary(item: ResolvedToolCall[]): AskUserSummary | null {
@@ -52,7 +52,7 @@ export function ToolCallGroup({
   active: boolean;
   /** Required so a caller cannot silently drop prose. Pass `[]` when a persisted turn has none. */
   narration: readonly SyncedChatNarration[];
-  /** Live sub-agent trails, each shown in the `spawn_sub_agent` card it names. Empty on reload. */
+  /** Live sub-agent trails, each shown in the `alfred.run.agents.spawn` card it names. Empty on reload. */
   subAgents?: readonly SubAgentTrail[] | undefined;
 }) {
   const contentId = useId();
@@ -66,13 +66,13 @@ export function ToolCallGroup({
     setValue(active ? ITEM : "");
   }
 
-  /** A lone `spawn_sub_agent` call and the child trail it names. */
+  /** A lone `alfred.run.agents.spawn` call and the child trail it names. */
   const subAgentFor = (
     item: ResolvedToolCall[],
   ): { tool: ResolvedToolCall; childTrail: SubAgentTrail } | undefined => {
     const [tool] = item;
 
-    if (item.length !== 1 || tool?.toolName !== SPAWN_SUB_AGENT_TOOL) return undefined;
+    if (item.length !== 1 || tool?.registeredName !== SPAWN_SUB_AGENT_TOOL) return undefined;
     const childTrail = subAgents.find((s) => s.parentToolCallId === tool.toolCallId);
 
     return childTrail ? { tool, childTrail } : undefined;

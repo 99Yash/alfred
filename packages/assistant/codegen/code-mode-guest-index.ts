@@ -80,28 +80,28 @@ type Guest<T> = unknown extends T
 declare function guest<T>(): Guest<T>;
 
 /**
- * One entry per host path: a `codeModeRead` tool name, `mcp.read`, or `time.now`.
+ * One entry per host path: a `codeModeRead` tool name, `mcp.read`, or `alfred.run.now`.
  * `codeRunDescription` checks the keys against the registered read tools at boot.
  */
 export const GUEST_OUTPUTS = {
-  "contacts.search": guest<ContactsSearchResult>(),
-  "contacts.list": guest<ContactsListResult>(),
-  "contacts.get": guest<ContactsGetResult>(),
-  "vercel.list_projects": guest<VercelListProjectsResult>(),
-  "vercel.list_deployments": guest<VercelListDeploymentsResult>(),
-  "vercel.request": guest<PassthroughResult>(),
-  "system.web_search": guest<WebSearchToolResult>(),
-  "system.fetch_url": guest<FetchUrlResult>(),
+  "integrations.contacts.search": guest<ContactsSearchResult>(),
+  "integrations.contacts.list": guest<ContactsListResult>(),
+  "integrations.contacts.get": guest<ContactsGetResult>(),
+  "integrations.vercel.listProjects": guest<VercelListProjectsResult>(),
+  "integrations.vercel.listDeployments": guest<VercelListDeploymentsResult>(),
+  "integrations.vercel.request": guest<PassthroughResult>(),
+  "integrations.web.search": guest<WebSearchToolResult>(),
+  "integrations.web.fetch": guest<FetchUrlResult>(),
   "system.search_context": guest<ContextSearchToolResult>(),
   "system.corpus_search": guest<CorpusSearchToolResult>(),
   "system.read_chat_history": guest<ChatHistoryToolResult>(),
   "system.read_user_context": guest<ReadUserContextResult>(),
-  "system.list_instructions": guest<ListInstructionsResult>(),
-  "system.list_todos": guest<ListTodosResult>(),
-  "system.read_scratch": guest<ReadScratchResult>(),
-  "system.load_result": guest<LoadResultOutput>(),
+  "alfred.instructions.list": guest<ListInstructionsResult>(),
+  "alfred.todos.list": guest<ListTodosResult>(),
+  "alfred.run.scratch.read": guest<ReadScratchResult>(),
+  "alfred.run.result": guest<LoadResultOutput>(),
   "mcp.list_tools": guest<McpListToolsResult>(),
   "mcp.inspect_tool": guest<McpInspectToolResult>(),
   "mcp.read": guest<McpBrokerToolResult>(),
-  "time.now": guest<ReturnType<typeof currentTimeSnapshot>>(),
+  "alfred.run.now": guest<ReturnType<typeof currentTimeSnapshot>>(),
 };

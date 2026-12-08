@@ -115,7 +115,7 @@ const tool = (
   toolFrame({
     ...(args.turn ?? TURN),
     toolCallId: args.toolCallId ?? "tool_1",
-    toolName: args.toolName ?? "contacts.search",
+    toolName: args.toolName ?? "integrations.contacts.search",
     status: args.status ?? "started",
     segmentIndex: args.segmentIndex ?? 0,
     nonExecution: args.nonExecution,
@@ -953,7 +953,11 @@ describe("connection-health nudges (#378 item 3)", () => {
     const cell = cellOf();
     applyChatFrame(cell, started(), 1_000);
     applyChatFrame(cell, tool({ toolCallId: "t1" }), 2_000);
-    applyChatFrame(cell, bounced({ toolCallId: "t1", toolName: "contacts.search" }), 3_000);
+    applyChatFrame(
+      cell,
+      bounced({ toolCallId: "t1", toolName: "integrations.contacts.search" }),
+      3_000,
+    );
     const { snapshot } = drain(cell);
     assert.equal(
       snapshot.tools.some((t) => t.toolCallId === "t1"),
@@ -971,7 +975,7 @@ describe("connection-health nudges (#378 item 3)", () => {
         toolCallId: "t2",
         status: "failed",
         nonExecution: true,
-        toolName: "system.spawn_sub_agent",
+        toolName: "alfred.run.agents.spawn",
       }),
       2_000,
     );
@@ -982,12 +986,16 @@ describe("connection-health nudges (#378 item 3)", () => {
   test("repeated bounces for one target stay a single offer", () => {
     const cell = cellOf();
     applyChatFrame(cell, started(), 1_000);
-    applyChatFrame(cell, bounced({ toolCallId: "t3", toolName: "contacts.search" }), 2_000);
+    applyChatFrame(
+      cell,
+      bounced({ toolCallId: "t3", toolName: "integrations.contacts.search" }),
+      2_000,
+    );
     applyChatFrame(
       cell,
       bounced({
         toolCallId: "t4",
-        toolName: "contacts.search",
+        toolName: "integrations.contacts.search",
         connectNudges: [{ integration: "gmail", action: "connect" }],
       }),
       3_000,
@@ -1011,7 +1019,7 @@ describe("connection-health nudges (#378 item 3)", () => {
         turn: TURN,
         subAgent: SUB,
         toolCallId: "child_t1",
-        toolName: "vercel.list_projects",
+        toolName: "integrations.vercel.listProjects",
         status: "failed",
         nonExecution: true,
         connectNudges: [{ integration: "vercel", action: "connect" }],

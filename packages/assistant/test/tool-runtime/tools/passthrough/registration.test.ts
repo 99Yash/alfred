@@ -30,8 +30,8 @@ describe("passthrough tool registration", () => {
         assert.equal(tool?.availability?.passthrough, true);
         assert.equal(tool.riskTier, "no_risk", `${slug} passthrough is a read (no_risk)`);
         assert.equal(
-          tool.action,
-          PASSTHROUGH_TOOL_ACTION[INTEGRATIONS[slug].passthrough.transport],
+          tool.name,
+          `integrations.${slug}.${PASSTHROUGH_TOOL_ACTION[INTEGRATIONS[slug].passthrough.transport]}`,
           `${slug} passthrough action matches its transport`,
         );
       }

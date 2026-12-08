@@ -50,7 +50,7 @@ export const todos = pgTable(
     kind: text("kind").notNull().default("task").$type<TodoKind>(),
     /** Alfred's tip on how to approach the item. */
     assist: text("assist"),
-    /** One todo can come from many sources. `suggest_todo` dedups on `(provider, kind, id)`. */
+    /** One todo can come from many sources. `alfred.todos.suggest` dedups on `(provider, kind, id)`. */
     sources: jsonb("sources")
       .notNull()
       .default(sql`'[]'::jsonb`)

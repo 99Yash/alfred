@@ -14,7 +14,7 @@ import { liveTool, runContextSearch } from "@alfred/assistant/tool-runtime";
 export const contextSearchTools: readonly RegisteredTool[] = [
   liveTool({
     integration: "system",
-    action: "search_context",
+    name: "system.search_context",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",

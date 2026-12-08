@@ -122,7 +122,7 @@ function artifactWriteContext(ctx: LiveChatToolExecuteContext): ArtifactWriteCon
   return { userId: ctx.userId, threadId: ctx.chat.threadId, runId: ctx.runId };
 }
 
-/** The instant plus the user's wall clock, for `system.current_time`. */
+/** The instant plus the user's wall clock, for `alfred.run.now`. */
 export function currentTimeSnapshot(timezone: IanaTimezone, now: Date = new Date()) {
   return {
     isoTime: now.toISOString(),
@@ -135,7 +135,7 @@ export function currentTimeSnapshot(timezone: IanaTimezone, now: Date = new Date
 const FETCH_URL_NOT_IN_PRIOR_CONTEXT =
   "This URL is not in the user's messages or in an earlier tool result, so Alfred did not fetch it. Fetch a URL exactly as a source gives it, or ask the user to paste the URL.";
 
-/** `system.read_scratch` result. Named so the Code Mode index reads its type (ADR-0124). */
+/** `alfred.run.scratch.read` result. Named so the Code Mode index reads its type (ADR-0124). */
 export type ReadScratchResult =
   | { ok: true; key: string; found: false }
   | { ok: true; key: string; found: true; entry: ScratchEntry<unknown> };
@@ -143,7 +143,7 @@ export type ReadScratchResult =
 export const systemTools: readonly RegisteredTool[] = [
   liveTool({
     integration: "system",
-    action: "search_tools",
+    name: "system.search_tools",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -210,7 +210,7 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "load_tool",
+    name: "system.load_tool",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -273,7 +273,7 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "current_time",
+    name: "alfred.run.now",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -294,7 +294,7 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "author_workflow",
+    name: "alfred.workflows.draft",
     riskTier: "no_risk",
     replay: "unsafe",
     lifetime: "thread",
@@ -308,7 +308,7 @@ export const systemTools: readonly RegisteredTool[] = [
       tags: ["workflow", "automation", "schedule"],
       entities: ["workflow", "automation"],
       verbs: ["author", "draft", "save"],
-      relatedTools: ["system.activate_workflow"],
+      relatedTools: ["alfred.workflows.activate"],
     },
     inputSchema: authorWorkflowInput,
     execute: async (input, ctx) =>
@@ -321,13 +321,13 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "recover_workflow",
+    name: "alfred.workflows.recheck",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
     availability: { requiresLiveChat: true, callers: ["boss"] },
     description:
-      "Revalidate one exact immutable workflow draft after setup and return the server-canonical activation proposal. Copy that proposal directly into system.activate_workflow; never reconstruct it.",
+      "Revalidate one exact immutable workflow draft after setup and return the server-canonical activation proposal. Copy that proposal directly into alfred.workflows.activate; never reconstruct it.",
     discovery: {
       title: "Recover workflow",
       summary: "Resume a blocked workflow draft after connection or permission setup.",
@@ -335,7 +335,7 @@ export const systemTools: readonly RegisteredTool[] = [
       tags: ["workflow", "recovery", "activation"],
       entities: ["workflow", "draft", "automation"],
       verbs: ["recover", "resume", "continue"],
-      relatedTools: ["system.activate_workflow"],
+      relatedTools: ["alfred.workflows.activate"],
     },
     inputSchema: recoverWorkflowInput,
     execute: async (input, ctx) =>
@@ -347,7 +347,7 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "activate_workflow",
+    name: "alfred.workflows.activate",
     riskTier: "high",
     replay: "unsafe",
     // ADR-0136 decision 3: the workflow runs after the thread ends, so Full Autonomy keeps the card.
@@ -361,7 +361,7 @@ export const systemTools: readonly RegisteredTool[] = [
       tags: ["workflow", "automation", "approval"],
       entities: ["workflow", "automation"],
       verbs: ["activate", "publish", "approve"],
-      relatedTools: ["system.author_workflow"],
+      relatedTools: ["alfred.workflows.draft"],
     },
     inputSchema: activateWorkflowInput,
     execute: async (input, ctx) =>
@@ -373,7 +373,7 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "read_chat_history",
+    name: "system.read_chat_history",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -389,7 +389,7 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "spawn_sub_agent",
+    name: "alfred.run.agents.spawn",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -430,7 +430,7 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "ask_user",
+    name: "alfred.run.ask",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -467,7 +467,7 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "read_user_context",
+    name: "system.read_user_context",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -493,7 +493,7 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "read_scratch",
+    name: "alfred.run.scratch.read",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -514,7 +514,7 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "write_scratch",
+    name: "alfred.run.scratch.write",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -531,7 +531,7 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "promote",
+    name: "alfred.run.scratch.promote",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -555,7 +555,7 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "remember",
+    name: "alfred.instructions.save",
     // ADR-0130 decision 2, amended 2026-11-23: no card only when code finds `phrasing` in the
     // user's own turn of this thread and the words name each sender. Else the card asks.
     riskTier: "high",
@@ -584,7 +584,7 @@ export const systemTools: readonly RegisteredTool[] = [
       "alerts'), put that class in `scope`: triage matches it by meaning, so a new sender is " +
       "covered. Put a sender in `targets` only when the words name that sender; never expand " +
       "a class into senders from past mail. Choose only the `effects` the words ask for. Call " +
-      "list_instructions first: to change an instruction, pass its `instructionId` and its " +
+      "alfred.instructions.list first: to change an instruction, pass its `instructionId` and its " +
       "`revision` as `expectedRevision`; for an exception to a broader one, pass `exceptionOf`. " +
       "An active instruction on the same, a wider, a narrower, or an overlapping sender is a " +
       "conflict: ask the user to replace it (`replaces`), " +
@@ -615,7 +615,7 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "list_instructions",
+    name: "alfred.instructions.list",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -645,13 +645,13 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "forget_instruction",
+    name: "alfred.instructions.retire",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
     description:
       "Remove a standing instruction the user explicitly asked you to drop, by its `factId` (from " +
-      "list_instructions). Non-destructive — the instruction is retired, not erased. It also " +
+      "alfred.instructions.list). Non-destructive — the instruction is retired, not erased. It also " +
       "retires every active row with the same words, because triage and the briefing read those " +
       "rows as one instruction; `retiredFactIds` lists each retired row. Tell the user how many " +
       "rows were retired when it is more than one. If you're not " +
@@ -671,8 +671,8 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "edit_instruction",
-    // As `system.remember`: no card only when code finds the new words in the user's own turn.
+    name: "alfred.instructions.edit",
+    // As `alfred.instructions.save`: no card only when code finds the new words in the user's own turn.
     riskTier: "high",
     resolveRiskTier: async (input, ctx) =>
       (await instructionWordsAreTheUsers({
@@ -685,19 +685,19 @@ export const systemTools: readonly RegisteredTool[] = [
         : "high",
     riskTierDowngradeReason: INSTRUCTION_WORDS_DOWNGRADE,
     replay: "safe",
-    // As `system.remember`: the new words act after the thread.
+    // As `alfred.instructions.save`: the new words act after the thread.
     lifetime: "lasting",
     description:
       "Change a schemaVersion 1 standing instruction's words or display label, by its `factId` " +
-      "(from list_instructions), without changing what it targets. When `directive` is the " +
+      "(from alfred.instructions.list), without changing what it targets. When `directive` is the " +
       "user's exact words from a message in this chat, it changes at once; otherwise the user " +
       "approves it on a card. Revise a schemaVersion 2 " +
-      "instruction with system.remember and its `instructionId` instead. To point an instruction at a different " +
+      "instruction with alfred.instructions.save and its `instructionId` instead. To point an instruction at a different " +
       "sender, forget the wrong one and remember the right one instead. New words replace the " +
       "words that triage and the briefing read, on every schemaVersion 1 row with the same words " +
       "(`editedCount` rows). A schemaVersion 2 row with the same words is not changed and is " +
       "listed under `sameWordsNotEdited`: its old words stay in force until you revise it with " +
-      "system.remember. A row that targets a DOMAIN carries no display label and returns the " +
+      "alfred.instructions.save. A row that targets a DOMAIN carries no display label and returns the " +
       "ignored label under `droppedInputs`. Tell the user what changed and what did not.",
     inputSchema: editInstructionInput,
     execute: async (input, ctx) => {
@@ -709,7 +709,7 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "list_todos",
+    name: "alfred.todos.list",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -718,7 +718,7 @@ export const systemTools: readonly RegisteredTool[] = [
       "List the user's todos (each with its `id`, `name`, `status`, `dueDate`, `sources`, and " +
       "`creatorActor`). Never changes a todo. By default it returns the live todos in the rail " +
       "(`suggested` and `open`); pass `status` for one other status. Call it when the user " +
-      "asks what is on their list, or to get the ids for resolve_todo with kind `todo_ids`. " +
+      "asks what is on their list, or to get the ids for alfred.todos.dismiss with kind `todo_ids`. " +
       "`creatorActor` is null when the creation was not recorded. The result is capped; if " +
       "`truncated` is true, say that the list is partial.",
     inputSchema: listTodosInput,
@@ -737,18 +737,18 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "resolve_todo",
+    name: "alfred.todos.dismiss",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
     description:
       "Dismiss live todos, only when the user asks you to dismiss or clear them. A saved " +
-      "standing instruction is not such a request: do not call this after system.remember " +
+      "standing instruction is not such a request: do not call this after alfred.instructions.save " +
       "unless the user also asked to clear the todos. Kind `gmail_sender` dismisses the todos " +
       "from the Gmail threads of a resolved sender or a thread: use it when the user names a " +
       "sender or an email. " +
       "Kind `todo_ids` dismisses the exact todos in `todoIds`: use it when you chose the todos " +
-      "by id, for example from list_todos. An id that is not a live todo of the user is not " +
+      "by id, for example from alfred.todos.list. An id that is not a live todo of the user is not " +
       "changed and is returned under `skipped` with its reason.",
     inputSchema: resolveTodoInput,
     execute: async (input, ctx) => {
@@ -765,7 +765,7 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "suggest_todo",
+    name: "alfred.todos.suggest",
     // A suggestion has no outside effect (ADR-0050). The todo row is the audit.
     riskTier: "no_risk",
     replay: "unsafe",
@@ -787,18 +787,18 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "web_search",
+    name: "integrations.web.search",
     // Cost is logged under api_call_log.kind = 'web_search'.
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
     codeModeRead: "ordinary",
-    // Its result is text from outside Alfred, so a URL in it is a fetch_url source (ADR-0130).
+    // Its result is text from outside Alfred, so a URL in it is an integrations.web.fetch source (ADR-0130).
     outsideText: true,
     // Kernel: a hot path for person and company research.
     availability: { surface: "kernel" },
     description:
-      "Search the live web and get back what the search found: a synthesized answer, source results/citations behind it (open a result URL with fetch_url to read the page in full), and the queries actually run. Use this for current events, facts you're unsure of, or public background on a person or company — don't guess from memory when a lookup would settle it. It surfaces candidate matches even when uncertain rather than stopping at 'no confident match', so treat a thin result as a cue to search a different angle or drill a source, not a dead end.",
+      "Search the live web and get back what the search found: a synthesized answer, source results/citations behind it (open a result URL with integrations.web.fetch to read the page in full), and the queries actually run. Use this for current events, facts you're unsure of, or public background on a person or company — don't guess from memory when a lookup would settle it. It surfaces candidate matches even when uncertain rather than stopping at 'no confident match', so treat a thin result as a cue to search a different angle or drill a source, not a dead end.",
     inputSchema: webSearchInput,
     execute: async (input, ctx): Promise<WebSearchToolResult> => {
       return await webSearch({
@@ -815,16 +815,16 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "fetch_url",
+    name: "integrations.web.fetch",
     // ADR-0071: text only, size-bounded, binary reported, host-guarded for SSRF.
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
     codeModeRead: "ordinary",
-    // Its result is text from outside Alfred, so a URL in it is a fetch_url source (ADR-0130).
+    // Its result is text from outside Alfred, so a URL in it is an integrations.web.fetch source (ADR-0130).
     outsideText: true,
     description:
-      "Read the contents of a known http(s) URL in as sanitized text. Use this when you already hold a link (from the user, read_user_context, or a prior tool result) and need what the page actually says — 'read my website', 'summarize this page', 'what does this link say'. This reads a page you can name; use web_search to discover sources for a question instead. Reads JavaScript-rendered pages too (X/Twitter profiles and tweets, and other single-page apps): when the plain read comes back empty it re-fetches through a headless renderer, so prefer it over web_search for 'what's in his bio', 'read his recent tweets' — web_search only sees lagged second-hand commentary about X. Returns readable text (HTML stripped), the page title, and the final URL; binary resources (PDFs, images) are reported honestly, not downloaded. It fetches only a URL that appears in the user's messages or in an earlier tool result; a URL you build or change is refused.",
+      "Read the contents of a known http(s) URL in as sanitized text. Use this when you already hold a link (from the user, read_user_context, or a prior tool result) and need what the page actually says — 'read my website', 'summarize this page', 'what does this link say'. This reads a page you can name; use integrations.web.search to discover sources for a question instead. Reads JavaScript-rendered pages too (X/Twitter profiles and tweets, and other single-page apps): when the plain read comes back empty it re-fetches through a headless renderer, so prefer it over integrations.web.search for 'what's in his bio', 'read his recent tweets' — integrations.web.search only sees lagged second-hand commentary about X. Returns readable text (HTML stripped), the page title, and the final URL; binary resources (PDFs, images) are reported honestly, not downloaded. It fetches only a URL that appears in the user's messages or in an earlier tool result; a URL you build or change is refused.",
     inputSchema: fetchUrlInput,
     // ADR-0130 decision 3: only a URL from the user or from an earlier tool result. Before the
     // staging row, so a refused URL is never fetched and never saved. A replay does not ask again.
@@ -849,7 +849,7 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "create_artifact",
+    name: "alfred.artifacts.create",
     executionLane: "artifact_mutation",
     artifactStream: "replace",
     riskTier: "no_risk",
@@ -864,13 +864,13 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "append_artifact_page",
+    name: "system.append_artifact_page",
     executionLane: "artifact_mutation",
     riskTier: "no_risk",
     replay: "unsafe",
     lifetime: "thread",
     description:
-      "Append one page to a `pages` artifact created with create_artifact. Call once per page, in order. Write body-level HTML only: never emit <html>, <head>, <body>, <!doctype>, <script>, external <link>/CDN tags, page width/height, page margins, or a body background. The Alfred house shell supplies page geometry, white surface, typography, tokens, and classes at render time. Preferred classes: art-stack, art-row, art-grid-2, art-split, art-center, art-between, art-fill, art-grow, art-wrap; art-display, art-title, art-headline, art-subhead, art-body, art-caption, art-eyebrow; art-card, art-panel, art-badge, art-rule, art-accent-mark, art-dot, art-list, art-stat-value, art-stat-label, art-bar-track, art-bar-fill. For a `pdf` document (resume, report, one-pager) use the denser document vocabulary instead of the big slide type: the first content wrapper must be art-doc, then compose with art-doc-name, art-doc-role, art-doc-section, art-doc-heading, art-doc-body, art-doc-meta, art-doc-header, art-doc-contact, art-doc-lede, art-doc-entry, art-doc-cols, art-doc-chips, and art-doc-rule. PDF pages that override --art-* tokens or declare custom font, font-family, or font-size values are rejected. Keep everything inside the fixed page box; there is no scrolling. Use one idea per page, split crowded content, keep code blocks short, and use a small inline <style> only for one-off geometry (reference the design tokens, never hardcode colors). Pages appear in the sidebar as you add them.",
+      "Append one page to a `pages` artifact created with alfred.artifacts.create. Call once per page, in order. Write body-level HTML only: never emit <html>, <head>, <body>, <!doctype>, <script>, external <link>/CDN tags, page width/height, page margins, or a body background. The Alfred house shell supplies page geometry, white surface, typography, tokens, and classes at render time. Preferred classes: art-stack, art-row, art-grid-2, art-split, art-center, art-between, art-fill, art-grow, art-wrap; art-display, art-title, art-headline, art-subhead, art-body, art-caption, art-eyebrow; art-card, art-panel, art-badge, art-rule, art-accent-mark, art-dot, art-list, art-stat-value, art-stat-label, art-bar-track, art-bar-fill. For a `pdf` document (resume, report, one-pager) use the denser document vocabulary instead of the big slide type: the first content wrapper must be art-doc, then compose with art-doc-name, art-doc-role, art-doc-section, art-doc-heading, art-doc-body, art-doc-meta, art-doc-header, art-doc-contact, art-doc-lede, art-doc-entry, art-doc-cols, art-doc-chips, and art-doc-rule. PDF pages that override --art-* tokens or declare custom font, font-family, or font-size values are rejected. Keep everything inside the fixed page box; there is no scrolling. Use one idea per page, split crowded content, keep code blocks short, and use a small inline <style> only for one-off geometry (reference the design tokens, never hardcode colors). Pages appear in the sidebar as you add them.",
     availability: { requiresLiveChat: true },
     inputSchema: appendArtifactPageInput,
     execute: async (input, ctx) => await appendArtifactPage(artifactWriteContext(ctx), input),
@@ -878,14 +878,14 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "append_artifact_section",
+    name: "system.append_artifact_section",
     executionLane: "artifact_mutation",
     artifactStream: "append",
     riskTier: "no_risk",
     replay: "unsafe",
     lifetime: "thread",
     description:
-      "Append one section of markdown to a `document` created with create_artifact. Call once per section, in order — do not attempt the whole document in one call; each section renders in the sidebar as you add it. Write your own `##` headings and keep each section self-contained (close every code fence, finish every list/table) since the sidebar re-renders the accumulated document as each section arrives. Also use this to extend a document from an earlier turn.",
+      "Append one section of markdown to a `document` created with alfred.artifacts.create. Call once per section, in order — do not attempt the whole document in one call; each section renders in the sidebar as you add it. Write your own `##` headings and keep each section self-contained (close every code fence, finish every list/table) since the sidebar re-renders the accumulated document as each section arrives. Also use this to extend a document from an earlier turn.",
     availability: { requiresLiveChat: true },
     inputSchema: appendArtifactSectionInput,
     execute: async (input, ctx) => await appendArtifactSection(artifactWriteContext(ctx), input),
@@ -893,7 +893,7 @@ export const systemTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "system",
-    action: "update_artifact",
+    name: "alfred.artifacts.update",
     executionLane: "artifact_mutation",
     artifactStream: "replace",
     riskTier: "no_risk",

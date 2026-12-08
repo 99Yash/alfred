@@ -1,5 +1,5 @@
 /**
- * `system.fetch_url`: read one URL in as sanitized, size-bounded text (ADR-0071).
+ * `integrations.web.fetch`: read one URL in as sanitized, size-bounded text (ADR-0071).
  * PDFs are extracted. Other binaries are refused, found by sniffing bytes, not
  * by trusting `Content-Type`.
  *

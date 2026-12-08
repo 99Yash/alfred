@@ -20,7 +20,7 @@ test("the default system kernel excludes loadable system capabilities", () => {
   registerTools([
     liveTool({
       integration: "system",
-      action: "search_tools",
+      name: "system.search_tools",
       riskTier: "no_risk",
       replay: "safe",
       lifetime: "thread",
@@ -31,7 +31,7 @@ test("the default system kernel excludes loadable system capabilities", () => {
     }),
     liveTool({
       integration: "system",
-      action: "load_tool",
+      name: "system.load_tool",
       riskTier: "no_risk",
       replay: "safe",
       lifetime: "thread",
@@ -42,7 +42,7 @@ test("the default system kernel excludes loadable system capabilities", () => {
     }),
     liveTool({
       integration: "system",
-      action: "current_time",
+      name: "alfred.run.now",
       riskTier: "no_risk",
       replay: "safe",
       lifetime: "thread",
@@ -53,7 +53,7 @@ test("the default system kernel excludes loadable system capabilities", () => {
     }),
     liveTool({
       integration: "system",
-      action: "fetch_url",
+      name: "integrations.web.fetch",
       riskTier: "no_risk",
       replay: "safe",
       lifetime: "thread",
@@ -64,7 +64,7 @@ test("the default system kernel excludes loadable system capabilities", () => {
   ]);
 
   assert.deepEqual(systemToolKernel(), [
-    "system.current_time",
+    "alfred.run.now",
     "system.load_tool",
     "system.search_tools",
   ]);
@@ -78,7 +78,7 @@ test("persisted preload attribution is narrowed without seeding the kernel", () 
   registerTools([
     liveTool({
       integration: "system",
-      action: "fetch_url",
+      name: "integrations.web.fetch",
       riskTier: "no_risk",
       replay: "safe",
       lifetime: "thread",
@@ -89,8 +89,8 @@ test("persisted preload attribution is narrowed without seeding the kernel", () 
   ]);
 
   assert.deepEqual(
-    migrateRecordedToolNames(["system.fetch_url", "retired.tool", "system.fetch_url"]),
-    ["system.fetch_url"],
+    migrateRecordedToolNames(["integrations.web.fetch", "retired.tool", "integrations.web.fetch"]),
+    ["integrations.web.fetch"],
   );
   assert.deepEqual(migrateRecordedToolNames([]), []);
 });

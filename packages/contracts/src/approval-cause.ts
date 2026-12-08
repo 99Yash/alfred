@@ -16,7 +16,8 @@ import {
   integrationFromToolName,
   mcpServerToolRefSchema,
   serverToolRuleOf,
-  toolNameSchema,
+  storedToolNameSchema,
+  toolOverrideOf,
   type ApprovalModeSource,
   type IntegrationRules,
   type McpServerToolRef,
@@ -104,12 +105,12 @@ const fullAutonomyKeepsSchema = z.enum(FULL_AUTONOMY_KEEP_REASONS).optional();
 export const approvalReasonSchema = z.discriminatedUnion("cause", [
   z.object({
     cause: z.literal("high_risk"),
-    toolName: toolNameSchema,
+    toolName: storedToolNameSchema,
     fullAutonomyKeeps: fullAutonomyKeepsSchema,
   }),
   z.object({
     cause: z.enum(APPROVAL_CAUSE_KINDS).exclude(["high_risk"]),
-    toolName: toolNameSchema,
+    toolName: storedToolNameSchema,
     integration: z.enum(INTEGRATION_SLUGS),
     source: z.enum(APPROVAL_MODE_SOURCES),
     serverTool: mcpServerToolRefSchema.optional(),
@@ -154,7 +155,7 @@ export function approvalSettings(
   const overrideGoverns =
     serverTool === undefined
       ? ownIntegration &&
-        policy.integrationRules[integration]?.toolOverrides?.[reason.toolName] !== undefined
+        toolOverrideOf(policy.integrationRules[integration], reason.toolName) !== undefined
       : serverToolRuleOf(policy.integrationRules, integration, serverTool) !== undefined;
 
   return [

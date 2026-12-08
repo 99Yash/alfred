@@ -10,7 +10,7 @@ import { listToolsForIntegration } from "../../../src/tool-runtime/internal/regi
  * Every other tool must expose accepted keys, or `normalizeToolInputKeys` silently no-ops for
  * it.
  */
-const PARAMLESS_TOOLS = new Set(["system.list_instructions", "system.current_time"]);
+const PARAMLESS_TOOLS = new Set(["alfred.instructions.list", "alfred.run.now"]);
 
 /**
  * A top-level discriminated union serializes to a typeless `oneOf`, and Anthropic

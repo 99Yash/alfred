@@ -20,14 +20,14 @@ describe("user-authored brief metadata", () => {
       ...baseInput,
       metadata: parseMetadata({
         allowedIntegrations: ["system"],
-        allowedTools: ["system.current_time"],
-        requiredCapabilities: [{ tool: "system.current_time" }],
+        allowedTools: ["alfred.run.now"],
+        requiredCapabilities: [{ tool: "alfred.run.now" }],
       }),
     });
 
     assert.deepEqual(state.allowedIntegrations, ["system"]);
-    assert.deepEqual(state.allowedTools, ["system.current_time"]);
-    assert.deepEqual(state.requiredCapabilities, [{ tool: "system.current_time" }]);
+    assert.deepEqual(state.allowedTools, ["alfred.run.now"]);
+    assert.deepEqual(state.requiredCapabilities, [{ tool: "alfred.run.now" }]);
   });
 
   test("fails closed when one present capability field is malformed", () => {
@@ -35,7 +35,7 @@ describe("user-authored brief metadata", () => {
       () =>
         parseMetadata({
           allowedIntegrations: ["system"],
-          allowedTools: ["system.current_time"],
+          allowedTools: ["alfred.run.now"],
           requiredCapabilities: [{ tool: "not-a-registered-tool" }],
         }),
       /Invalid tool name/,

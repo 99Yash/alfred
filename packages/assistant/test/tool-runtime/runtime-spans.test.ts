@@ -169,7 +169,7 @@ describe("runtime.tool_load (single owner for every load path)", () => {
   const args = {
     runId: "run_load",
     caller: "sub:sub_a",
-    toolName: "contacts.list" as const,
+    toolName: "integrations.contacts.list" as const,
     source: "model_load" as const,
     startedAt: new Date("2026-07-16T00:00:00.000Z"),
   };
@@ -181,7 +181,7 @@ describe("runtime.tool_load (single owner for every load path)", () => {
     assert.deepEqual(input.metadata, {
       source: "model_load",
       caller: "sub:sub_a",
-      toolName: "contacts.list",
+      toolName: "integrations.contacts.list",
     });
   });
 
@@ -204,14 +204,14 @@ describe("runtime.tool_load (single owner for every load path)", () => {
   test("a dispatcher inactive-bounce activation emits the same span through the shared owner (#414)", () => {
     // Same `runtime.tool_load` span as `system.load_tool`, so one count covers every activation.
     const { opened, ended } = capture(() =>
-      recordRoundToolActivation(bossRun, "contacts.list", "inactive_bounce"),
+      recordRoundToolActivation(bossRun, "integrations.contacts.list", "inactive_bounce"),
     );
 
     assert.equal(opened[0]?.name, "runtime.tool_load");
     assert.deepEqual(opened[0].metadata, {
       source: "inactive_bounce",
       caller: "boss",
-      toolName: "contacts.list",
+      toolName: "integrations.contacts.list",
     });
     assert.deepEqual(ended, [
       { status: "ok", level: "DEFAULT", metadata: { latencyMs: 0, loaded: true } },
@@ -242,7 +242,11 @@ describe("runtime.tool_search", () => {
   test("a hit records the candidate names, count, and a healthy latency band", () => {
     const { ended } = capture(() =>
       startToolSearchSpan(args).end({
-        candidateNames: ["contacts.list", "contacts.list", "contacts.search"],
+        candidateNames: [
+          "integrations.contacts.list",
+          "integrations.contacts.list",
+          "integrations.contacts.search",
+        ],
         latencyMs: 12,
       }),
     );
@@ -252,7 +256,8 @@ describe("runtime.tool_search", () => {
         status: "hit",
         metadata: {
           candidateCount: 3,
-          candidateTools: "contacts.list,contacts.list,contacts.search",
+          candidateTools:
+            "integrations.contacts.list,integrations.contacts.list,integrations.contacts.search",
           latencyMs: 12,
           latencyHealth: "ok",
         },
@@ -281,7 +286,7 @@ describe("runtime.tool_search", () => {
   test("a slow search degrades the latency band to red", () => {
     const { ended } = capture(() =>
       startToolSearchSpan(args).end({
-        candidateNames: ["contacts.list", "contacts.search"],
+        candidateNames: ["integrations.contacts.list", "integrations.contacts.search"],
         latencyMs: 150,
       }),
     );
@@ -293,7 +298,7 @@ describe("runtime.tool_search", () => {
     const { ended } = capture(() => {
       const span = startToolSearchSpan(args);
       span.error();
-      span.end({ candidateNames: ["contacts.search"], latencyMs: 3 });
+      span.end({ candidateNames: ["integrations.contacts.search"], latencyMs: 3 });
     });
 
     assert.deepEqual(ended, [{ status: "error", level: "ERROR" }]);

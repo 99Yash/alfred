@@ -145,12 +145,15 @@ describe("executeToolCallRound", () => {
         executionLane: () => null,
         artifactStreamMode: () => null,
       },
-      ["contacts.search"],
+      ["integrations.contacts.search"],
       async () => {
         const outcome = await executeToolCallRound({
-          calls: [call("a", "contacts.search"), call("b", "contacts.search")],
+          calls: [
+            call("a", "integrations.contacts.search"),
+            call("b", "integrations.contacts.search"),
+          ],
           transcript: [],
-          activeNames: ["contacts.search"],
+          activeNames: ["integrations.contacts.search"],
           run: backgroundRun,
         });
 
@@ -192,16 +195,16 @@ describe("executeToolCallRound", () => {
           name.startsWith("system.append_artifact") ? "artifact_mutation" : null,
         artifactStreamMode: () => null,
       },
-      ["system.web_search", "system.append_artifact_section"],
+      ["integrations.web.search", "system.append_artifact_section"],
       async () => {
         const pending = executeToolCallRound({
           calls: [
-            call("lookup", "system.web_search"),
+            call("lookup", "integrations.web.search"),
             call("section-1", "system.append_artifact_section"),
             call("section-2", "system.append_artifact_section"),
           ],
           transcript: [],
-          activeNames: ["system.web_search", "system.append_artifact_section"],
+          activeNames: ["integrations.web.search", "system.append_artifact_section"],
           run: liveRun,
         });
 
@@ -231,16 +234,16 @@ describe("executeToolCallRound", () => {
           kind: "inactive_tool",
           result: {
             status: "inactive_tool",
-            toolName: "contacts.search",
+            toolName: "integrations.contacts.search",
             message: "activate",
-            recovery: { kind: "activate_and_reissue", toolName: "contacts.search" },
+            recovery: { kind: "activate_and_reissue", toolName: "integrations.contacts.search" },
           },
         },
       ],
       [
         "load",
-        executed({ ok: true, name: "contacts.list" }, false, {
-          activation: { kind: "load", name: "contacts.list" },
+        executed({ ok: true, name: "integrations.contacts.list" }, false, {
+          activation: { kind: "load", name: "integrations.contacts.list" },
         }),
       ],
     ]);
@@ -259,10 +262,13 @@ describe("executeToolCallRound", () => {
         executionLane: () => null,
         artifactStreamMode: () => null,
       },
-      ["system.load_tool", "contacts.search", "contacts.list"],
+      ["system.load_tool", "integrations.contacts.search", "integrations.contacts.list"],
       async () => {
         const outcome = await executeToolCallRound({
-          calls: [call("inactive", "contacts.search"), call("load", "system.load_tool")],
+          calls: [
+            call("inactive", "integrations.contacts.search"),
+            call("load", "system.load_tool"),
+          ],
           transcript: [],
           activeNames: ["system.load_tool"],
           run: backgroundRun,
@@ -271,8 +277,8 @@ describe("executeToolCallRound", () => {
         assert.equal(outcome.kind, "completed");
 
         assert.deepEqual(outcome.activeNames, [
-          "contacts.list",
-          "contacts.search",
+          "integrations.contacts.list",
+          "integrations.contacts.search",
           "system.load_tool",
         ]);
         assert.equal(outcome.reissue, true);
@@ -296,12 +302,15 @@ describe("executeToolCallRound", () => {
         executionLane: () => null,
         artifactStreamMode: () => null,
       },
-      ["system.update_artifact", "contacts.search"],
+      ["alfred.artifacts.update", "integrations.contacts.search"],
       async () => {
         const outcome = await executeToolCallRound({
-          calls: [call("artifact", "system.update_artifact"), call("read", "contacts.search")],
+          calls: [
+            call("artifact", "alfred.artifacts.update"),
+            call("read", "integrations.contacts.search"),
+          ],
           transcript: [],
-          activeNames: ["system.update_artifact", "contacts.search"],
+          activeNames: ["alfred.artifacts.update", "integrations.contacts.search"],
           run: backgroundRun,
         });
 

@@ -20,7 +20,7 @@ interface ArrayCoercionFixture {
 type ToolArrayCoercionFixtures = ArrayCoercionFixture | readonly ArrayCoercionFixture[];
 
 const FIXTURES = {
-  "sheets.append_values": {
+  "integrations.sheets.appendValues": {
     base: {
       spreadsheetId: "sid",
       range: "Sheet1!A1",
@@ -41,7 +41,7 @@ const FIXTURES = {
     },
     arrayFields: ["objects"],
   },
-  "system.spawn_sub_agent": {
+  "alfred.run.agents.spawn": {
     base: {
       subId: "research",
       brief: "Find relevant activity across connected tools.",
@@ -49,19 +49,19 @@ const FIXTURES = {
     },
     arrayFields: ["allowedIntegrations"],
   },
-  "system.author_workflow": {
+  "alfred.workflows.draft": {
     base: {
       name: "Weekday brief",
       brief: "Summarize the current time every weekday.",
       trigger: { kind: "cron", schedule: "0 8 * * 1-5", timezone: "Asia/Kolkata" },
-      capabilities: [{ tool: "system.current_time" }],
+      capabilities: [{ tool: "alfred.run.now" }],
       intent: "Run a weekday brief.",
       assumptions: [],
       externalEffects: [],
     },
     arrayFields: ["capabilities", "assumptions", "externalEffects"],
   },
-  "system.activate_workflow": {
+  "alfred.workflows.activate": {
     base: {
       workflowId: "wf",
       baseRevisionId: "rev",
@@ -73,8 +73,8 @@ const FIXTURES = {
         brief: "Report the current time.",
         trigger: { kind: "manual" },
         allowedIntegrations: ["system"],
-        allowedTools: ["system.current_time"],
-        requiredCapabilities: [{ tool: "system.current_time" }],
+        allowedTools: ["alfred.run.now"],
+        requiredCapabilities: [{ tool: "alfred.run.now" }],
       },
       schedule: {
         summary: "Run manually",
@@ -82,17 +82,17 @@ const FIXTURES = {
         previewedAt: "2026-07-31T00:00:00.000Z",
       },
       resolvedAccounts: [],
-      resolvedCapabilities: [{ tool: "system.current_time", title: "check the current time" }],
+      resolvedCapabilities: [{ tool: "alfred.run.now", title: "check the current time" }],
       authoringProposal: {
         intent: "Report the current time.",
         assumptions: [],
         externalEffects: [],
-        requestedCapabilities: [{ tool: "system.current_time" }],
+        requestedCapabilities: [{ tool: "alfred.run.now" }],
       },
     },
     arrayFields: ["resolvedAccounts", "resolvedCapabilities"],
   },
-  "system.remember": {
+  "alfred.instructions.save": {
     base: {
       kind: "standing_instruction",
       phrasing: "Investment mail from these two is never urgent.",
@@ -106,18 +106,18 @@ const FIXTURES = {
     },
     arrayFields: ["targets", "senderFilter", "effects", "replaces", "coexistsWith"],
   },
-  "system.resolve_todo": {
+  "alfred.todos.dismiss": {
     base: { kind: "todo_ids", todoIds: ["todo_1", "todo_2"] },
     arrayFields: ["todoIds"],
   },
-  "system.suggest_todo": {
+  "alfred.todos.suggest": {
     base: {
       name: "Reply to the vendor contract",
       sources: [{ provider: "github", kind: "pull_request", id: "123" }],
     },
     arrayFields: ["sources"],
   },
-  "system.update_artifact": [
+  "alfred.artifacts.update": [
     {
       base: {
         artifactId: "aid",
@@ -133,7 +133,7 @@ const FIXTURES = {
       arrayFields: ["edits"],
     },
   ],
-  "system.ask_user": {
+  "alfred.run.ask": {
     base: {
       context: "Need a choice to proceed.",
       questions: [
@@ -266,7 +266,7 @@ describe("tool-schema array-field coercion (cross-integration)", () => {
 
   // Coercion accepts only a JSON array string, not any string.
   test("a non-array string still fails strict validation", () => {
-    const schema = TOOL_INPUT_SCHEMAS["sheets.append_values"];
+    const schema = TOOL_INPUT_SCHEMAS["integrations.sheets.appendValues"];
 
     const garbage = schema.safeParse({
       spreadsheetId: "sid",

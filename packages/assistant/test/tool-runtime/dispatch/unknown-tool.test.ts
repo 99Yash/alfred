@@ -7,19 +7,25 @@ describe("undeclaredToolMessage", () => {
   test("points bare integration actions at exact loading and the qualified tool name", () => {
     const message = undeclaredToolMessage("list_projects");
 
-    assert.match(message, /vercel\.list_projects/);
-    assert.match(message, /vercel exposes: `list_projects`, `list_deployments`/);
+    assert.match(message, /integrations\.vercel\.listProjects/);
+    assert.match(
+      message,
+      /vercel exposes: `integrations\.vercel\.listProjects`, `integrations\.vercel\.listDeployments`/,
+    );
     assert.match(message, /system\.load_tool/);
-    assert.match(message, /name 'vercel\.list_projects'/);
+    assert.match(message, /name 'integrations\.vercel\.listProjects'/);
     assert.match(message, /Do not ask the user/);
   });
 
   test("enumerates valid actions for an invented qualified integration tool", () => {
     const message = undeclaredToolMessage("contacts.find_people", ["contacts"]);
 
-    assert.match(message, /contacts exposes: `search`, `list`, `get`/);
+    assert.match(
+      message,
+      /contacts exposes: `integrations\.contacts\.search`, `integrations\.contacts\.list`, `integrations\.contacts\.get`/,
+    );
     // A `find_*` guess wants to enumerate, so point at `search`, not `get`.
-    assert.match(message, /Use 'contacts\.search' instead/);
+    assert.match(message, /Use 'integrations\.contacts\.search' instead/);
     assert.match(message, /system\.load_tool/);
   });
 
@@ -40,7 +46,10 @@ describe("undeclaredToolMessage", () => {
     // first call.
     const message = undeclaredToolMessage("vercel");
 
-    assert.match(message, /vercel exposes: `list_projects`, `list_deployments`/);
+    assert.match(
+      message,
+      /vercel exposes: `integrations\.vercel\.listProjects`, `integrations\.vercel\.listDeployments`/,
+    );
     assert.match(message, /system\.search_tools for 'vercel'/);
     assert.doesNotMatch(message, /system\.load_tool/);
     assert.match(message, /Do not ask the user/);

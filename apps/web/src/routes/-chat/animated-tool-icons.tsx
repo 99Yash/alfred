@@ -40,43 +40,43 @@ const BRANDLESS_TOOL_ICONS = {
   // The tool ladder.
   "system.search_tools": Telescope,
   "system.load_tool": Blocks,
-  "system.current_time": Clock,
+  "alfred.run.now": Clock,
 
   // Workflows.
-  "system.author_workflow": Workflow,
-  "system.recover_workflow": Workflow,
-  "system.activate_workflow": CirclePlay,
+  "alfred.workflows.draft": Workflow,
+  "alfred.workflows.recheck": Workflow,
+  "alfred.workflows.activate": CirclePlay,
 
   // Delegation.
-  "system.spawn_sub_agent": Fan,
-  "system.ask_user": MessageCircleQuestionMark,
+  "alfred.run.agents.spawn": Fan,
+  "alfred.run.ask": MessageCircleQuestionMark,
 
   // What Alfred knows about the user.
   "system.read_user_context": ScanText,
   "system.read_chat_history": MessagesSquare,
-  "system.read_scratch": Notebook,
-  "system.load_result": Notebook,
-  "system.write_scratch": NotebookPen,
-  "system.promote": Bookmark,
-  "system.remember": Brain,
-  "system.list_instructions": ListChecks,
-  "system.forget_instruction": Eraser,
-  "system.edit_instruction": PencilLine,
-  "system.list_todos": ListTodo,
-  "system.resolve_todo": CircleCheckBig,
-  "system.suggest_todo": SquarePen,
+  "alfred.run.scratch.read": Notebook,
+  "alfred.run.result": Notebook,
+  "alfred.run.scratch.write": NotebookPen,
+  "alfred.run.scratch.promote": Bookmark,
+  "alfred.instructions.save": Brain,
+  "alfred.instructions.list": ListChecks,
+  "alfred.instructions.retire": Eraser,
+  "alfred.instructions.edit": PencilLine,
+  "alfred.todos.list": ListTodo,
+  "alfred.todos.dismiss": CircleCheckBig,
+  "alfred.todos.suggest": SquarePen,
 
   // Globe is the live web; library is the user's corpus. Keep them distinct: different sources.
-  "system.web_search": Globe,
-  "system.fetch_url": Link,
+  "integrations.web.search": Globe,
+  "integrations.web.fetch": Link,
   "system.corpus_search": Library,
   "system.search_context": Radar,
 
   // Artifacts.
-  "system.create_artifact": FileText,
+  "alfred.artifacts.create": FileText,
   "system.append_artifact_page": FilePlus,
   "system.append_artifact_section": ListPlus,
-  "system.update_artifact": FilePen,
+  "alfred.artifacts.update": FilePen,
 
   // MCP servers carry no registry logo.
   "mcp.call": Plug,

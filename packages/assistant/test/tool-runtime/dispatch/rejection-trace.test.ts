@@ -29,19 +29,19 @@ const baseDispatch: ToolCallDispatchArgs = {
   runId: "run_1",
   stepId: "dispatch-tools",
   toolCallId: "tc_1",
-  toolName: "system.fetch_url",
+  toolName: "integrations.web.fetch",
   input: { url: "https://example.com/?token=from-dispatch" },
   userId: "user_1",
   timezone: UTC,
   caller: "boss",
   runContext: { caller: "boss", interaction: "background" },
-  activeTools: ["system.fetch_url"],
+  activeTools: ["integrations.web.fetch"],
   ...FIRST_STEP,
 };
 
 const redactingTool: RegisteredTool = liveTool({
   integration: "system",
-  action: "fetch_url",
+  name: "integrations.web.fetch",
   riskTier: "no_risk",
   replay: "safe",
   lifetime: "thread",
@@ -94,7 +94,7 @@ describe("buildDispatchRejectionTraceInput", () => {
   test("redacts schema-valid rejected input before it reaches the span sink", () => {
     const trace = buildDispatchRejectionTraceInput({
       dispatch: baseDispatch,
-      toolName: "system.fetch_url",
+      toolName: "integrations.web.fetch",
       input: boundRedactedInput({ url: "https://example.com/?token=secret&page=2" }),
       outcome: "rejected",
       reason: "rejected by user",
@@ -102,7 +102,7 @@ describe("buildDispatchRejectionTraceInput", () => {
     });
 
     assert.deepEqual(trace.input, { url: "https://example.com/?token=[REDACTED]&page=2" });
-    assert.equal(trace.signature, "system.fetch_url:rejected");
+    assert.equal(trace.signature, "integrations.web.fetch:rejected");
   });
 
   test("uses the actual rejected payload, not the latest redispatch args", () => {
@@ -111,7 +111,7 @@ describe("buildDispatchRejectionTraceInput", () => {
         ...baseDispatch,
         input: { url: "https://example.com/?token=latest-dispatch" },
       },
-      toolName: "system.fetch_url",
+      toolName: "integrations.web.fetch",
       input: boundRedactedInput({ url: "https://example.com/?token=stored-row" }),
       outcome: "rejected",
       reason: "rejected by user",
@@ -124,7 +124,7 @@ describe("buildDispatchRejectionTraceInput", () => {
   test("keeps schema-failed payloads out of I/O capture when there is no typed redaction path", () => {
     const trace = buildDispatchRejectionTraceInput({
       dispatch: baseDispatch,
-      toolName: "system.fetch_url",
+      toolName: "integrations.web.fetch",
       outcome: "invalid_input",
       reason: "Invalid input",
       issues: [{ code: "invalid_type", path: ["url"] }],
@@ -132,7 +132,7 @@ describe("buildDispatchRejectionTraceInput", () => {
     });
 
     assert.equal(trace.input, undefined);
-    assert.equal(trace.signature, "system.fetch_url:invalid_input:invalid_type@url");
+    assert.equal(trace.signature, "integrations.web.fetch:invalid_input:invalid_type@url");
   });
 });
 
@@ -166,7 +166,7 @@ describe("dispatchToolCall rejection tracing", () => {
     registerTool(
       liveTool({
         integration: "system",
-        action: "load_tool",
+        name: "system.load_tool",
         riskTier: "no_risk",
         replay: "safe",
         lifetime: "thread",
@@ -217,7 +217,7 @@ describe("dispatchToolCall rejection tracing", () => {
       assert.equal(result.kind, "inactive_tool");
       assert.equal(captured.length, 1);
       assert.equal(captured[0]?.outcome, "inactive_tool");
-      assert.equal(captured[0].signature, "system.fetch_url:inactive_tool");
+      assert.equal(captured[0].signature, "integrations.web.fetch:inactive_tool");
       assert.equal(captured[0].input, undefined);
     } finally {
       restore();

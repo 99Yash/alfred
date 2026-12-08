@@ -99,7 +99,7 @@ interface QuestionAnchor {
  * user row arrives before its seed, as a pending turn (`lib/chat/pending-turn.ts`),
  * so it takes the `send` path and the seed finds it anchored. A live run
  * whose last row is a user row anchors that row: `mount` at mount, `open` on a
- * resume, a switch, an approval, or an `ask_user` wake. One hop stays: a send
+ * resume, a switch, an approval, or an `alfred.run.ask` wake. One hop stays: a send
  * onto a thread whose last row is a reply-less user row first anchors that row
  * (`open`, instant), then anchors the new row (`send`, smooth) when it arrives.
  */

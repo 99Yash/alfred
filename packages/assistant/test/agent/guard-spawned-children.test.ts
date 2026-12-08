@@ -40,7 +40,7 @@ function baseState(overrides: Partial<ChatRunState> = {}): ChatRunState {
     toolCallsLog: [
       {
         toolCallId: "tc_1",
-        toolName: "system.spawn_sub_agent",
+        toolName: "alfred.run.agents.spawn",
         status: "succeeded",
         segmentIndex: 0,
       },
@@ -256,7 +256,7 @@ describe("guardSpawnedChildren (ADR-0073 runtime invariant)", () => {
     { role: "user", content: "summarize my open PRs" },
     {
       role: "assistant",
-      content: [{ type: "tool-call", toolCallId: "tc_spawn", toolName: "system.spawn_sub_agent" }],
+      content: [{ type: "tool-call", toolCallId: "tc_spawn", toolName: "alfred.run.agents.spawn" }],
     },
     {
       role: "tool",

@@ -106,7 +106,7 @@ export const claimEvidenceListSchema = z.array(claimEvidenceSchema);
 
 /** The pipeline that wrote a claim, the deployed commit, and the model. */
 export const claimProducerSchema = z.object({
-  /** For example `memory-extraction`, `system.remember`, `memory-page`, `cold-start`. */
+  /** For example `memory-extraction`, `alfred.instructions.save`, `memory-page`, `cold-start`. */
   pipeline: z.string().min(1),
   /** The agent run that wrote it, when one did. */
   runId: z.string().min(1).nullable(),

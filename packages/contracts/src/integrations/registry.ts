@@ -24,8 +24,13 @@ export type ToolReadClass = (typeof TOOL_READ_CLASSES)[number];
 
 interface EntryBase {
   readonly displayName: string;
-  /** The tool name is `${slug}.${action}`. */
-  readonly actions: readonly string[];
+  /**
+   * The full name of each tool of the integration. The name is its path on the run surface
+   * (`docs/theory/run-surface.md` decision 16): `alfred.<noun>.<verb>` for Alfred's own tools,
+   * `integrations.<slug>.<path>` for a service outside Alfred, and a few old names that a later
+   * step removes (decision 17).
+   */
+  readonly tools: readonly string[];
 }
 
 /** Alfred's own tools (`system`) and the MCP projection (`mcp`, ADR-0018). */
@@ -70,7 +75,7 @@ export interface PlannedIntegrationEntry extends SourceEntryBase {
   readonly status: "planned";
   /** Web asset key for the icon and accent. */
   readonly brand: string;
-  readonly actions: readonly [];
+  readonly tools: readonly [];
 }
 
 /**
@@ -121,37 +126,37 @@ export const INTEGRATIONS = {
   system: {
     kind: "internal",
     displayName: "Alfred",
-    actions: [
-      "search_tools",
-      "load_tool",
-      "current_time",
-      "author_workflow",
-      "recover_workflow",
-      "activate_workflow",
-      "spawn_sub_agent",
-      "read_user_context",
-      "read_chat_history",
-      "read_scratch",
-      "load_result",
-      "write_scratch",
-      "promote",
-      "remember",
-      "list_instructions",
-      "forget_instruction",
-      "edit_instruction",
-      "list_todos",
-      "resolve_todo",
-      "suggest_todo",
-      "web_search",
-      "fetch_url",
-      "corpus_search",
-      "search_context",
-      "create_artifact",
-      "append_artifact_page",
-      "append_artifact_section",
-      "update_artifact",
-      "ask_user",
-      "code_run",
+    tools: [
+      "system.search_tools",
+      "system.load_tool",
+      "alfred.run.now",
+      "alfred.workflows.draft",
+      "alfred.workflows.recheck",
+      "alfred.workflows.activate",
+      "alfred.run.agents.spawn",
+      "system.read_user_context",
+      "system.read_chat_history",
+      "alfred.run.scratch.read",
+      "alfred.run.result",
+      "alfred.run.scratch.write",
+      "alfred.run.scratch.promote",
+      "alfred.instructions.save",
+      "alfred.instructions.list",
+      "alfred.instructions.retire",
+      "alfred.instructions.edit",
+      "alfred.todos.list",
+      "alfred.todos.dismiss",
+      "alfred.todos.suggest",
+      "integrations.web.search",
+      "integrations.web.fetch",
+      "system.corpus_search",
+      "system.search_context",
+      "alfred.artifacts.create",
+      "system.append_artifact_page",
+      "system.append_artifact_section",
+      "alfred.artifacts.update",
+      "alfred.run.ask",
+      "system.code_run",
     ],
   },
   // All MCP connections behind fixed actions (ADR-0018). The remote tool goes in
@@ -159,7 +164,7 @@ export const INTEGRATIONS = {
   mcp: {
     kind: "internal",
     displayName: "MCP",
-    actions: ["call", "list_tools", "inspect_tool"],
+    tools: ["mcp.call", "mcp.list_tools", "mcp.inspect_tool"],
   },
   gmail: {
     kind: "provider",
@@ -178,7 +183,7 @@ export const INTEGRATIONS = {
     // owner decision of 2026-11-15: Alfred makes drafts only), so the entry has no passthrough
     // and no REST model tool.
     passthrough: null,
-    actions: [],
+    tools: [],
     summaryBlurb: "the user's email",
     domain: "mail.google.com",
   },
@@ -198,7 +203,7 @@ export const INTEGRATIONS = {
     // The model reads Google through the Google Workspace MCP built-ins (ADR-0126). The credential
     // stays for ingestion and the kept REST tools, so the entry has no passthrough.
     passthrough: null,
-    actions: [],
+    tools: [],
     summaryBlurb: "the user's calendar",
     domain: "calendar.google.com",
   },
@@ -218,7 +223,7 @@ export const INTEGRATIONS = {
     // The model reads Google through the Google Workspace MCP built-ins (ADR-0126). The credential
     // stays for ingestion and the kept REST tools, so the entry has no passthrough.
     passthrough: null,
-    actions: [],
+    tools: [],
     summaryBlurb: "the user's Drive files",
     domain: "drive.google.com",
   },
@@ -237,7 +242,7 @@ export const INTEGRATIONS = {
     // The model reads Google through the Google Workspace MCP built-ins (ADR-0126). The credential
     // stays for ingestion and the kept REST tools, so the entry has no passthrough.
     passthrough: null,
-    actions: [],
+    tools: [],
     summaryBlurb: "the user's Google Docs",
     domain: "docs.google.com",
   },
@@ -256,7 +261,7 @@ export const INTEGRATIONS = {
     // The model reads Google through the Google Workspace MCP built-ins (ADR-0126). The credential
     // stays for ingestion and the kept REST tools, so the entry has no passthrough.
     passthrough: null,
-    actions: ["append_values"],
+    tools: ["integrations.sheets.appendValues"],
     summaryBlurb: "the user's spreadsheets",
     domain: "sheets.google.com",
   },
@@ -275,7 +280,7 @@ export const INTEGRATIONS = {
     // The model reads Google through the Google Workspace MCP built-ins (ADR-0126). The credential
     // stays for ingestion and the kept REST tools, so the entry has no passthrough.
     passthrough: null,
-    actions: [],
+    tools: [],
     summaryBlurb: "the user's presentations",
     domain: "slides.google.com",
   },
@@ -295,7 +300,11 @@ export const INTEGRATIONS = {
       grants: { saved: [GOOGLE_SCOPE.contacts.readonly], other: [GOOGLE_SCOPE.contacts.other] },
     },
     passthrough: null,
-    actions: ["search", "list", "get"],
+    tools: [
+      "integrations.contacts.search",
+      "integrations.contacts.list",
+      "integrations.contacts.get",
+    ],
     summaryBlurb: "the user's saved contacts and the people they email",
     domain: "contacts.google.com",
   },
@@ -305,7 +314,7 @@ export const INTEGRATIONS = {
     displayName: "Slack",
     brand: "slack",
     sourceRoutes: ["tools_only"],
-    actions: [],
+    tools: [],
   },
   linear: {
     kind: "provider",
@@ -313,7 +322,7 @@ export const INTEGRATIONS = {
     displayName: "Linear",
     brand: "linear",
     sourceRoutes: ["tools_only"],
-    actions: [],
+    tools: [],
   },
   github: {
     kind: "provider",
@@ -325,7 +334,7 @@ export const INTEGRATIONS = {
     // The model reads GitHub through the GitHub MCP built-in only (ADR-0125). The App is the
     // MCP login client and the webhook source, so it has no curated tool and no passthrough.
     passthrough: null,
-    actions: [],
+    tools: [],
     summaryBlurb: "the user's GitHub App",
     domain: "github.com",
   },
@@ -338,7 +347,12 @@ export const INTEGRATIONS = {
     sourceRoutes: ["ingest"],
     credential: { shape: "bearer", connect: "oauth" },
     passthrough: { transport: "rest" },
-    actions: ["list_projects", "list_deployments", "redeploy", "request"],
+    tools: [
+      "integrations.vercel.listProjects",
+      "integrations.vercel.listDeployments",
+      "integrations.vercel.redeploy",
+      "integrations.vercel.request",
+    ],
     summaryBlurb: "the user's Vercel projects and deployments",
     domain: "vercel.com",
   },
@@ -350,7 +364,7 @@ export const INTEGRATIONS = {
     displayName: "Sentry",
     brand: "sentry",
     sourceRoutes: ["tools_only"],
-    actions: [],
+    tools: [],
   },
   notion: {
     kind: "provider",
@@ -358,7 +372,7 @@ export const INTEGRATIONS = {
     displayName: "Notion",
     brand: "notion",
     sourceRoutes: ["tools_only"],
-    actions: [],
+    tools: [],
   },
   railway: {
     kind: "provider",
@@ -366,7 +380,7 @@ export const INTEGRATIONS = {
     displayName: "Railway",
     brand: "railway",
     sourceRoutes: ["tools_only"],
-    actions: [],
+    tools: [],
   },
   polylane: {
     kind: "provider",
@@ -374,7 +388,7 @@ export const INTEGRATIONS = {
     displayName: "Polylane",
     brand: "polylane",
     sourceRoutes: ["tools_only"],
-    actions: [],
+    tools: [],
   },
   clickup: {
     kind: "provider",
@@ -382,13 +396,13 @@ export const INTEGRATIONS = {
     displayName: "ClickUp",
     brand: "clickup",
     sourceRoutes: ["tools_only"],
-    actions: [],
+    tools: [],
   },
   imessage: {
     kind: "channel",
     displayName: "iMessage",
     sourceRoutes: ["tools_only"],
-    actions: [],
+    tools: [],
   },
 } as const satisfies Record<string, IntegrationEntry>;
 

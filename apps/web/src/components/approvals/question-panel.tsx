@@ -8,7 +8,7 @@ import { cn } from "~/lib/utils";
 import { answersOf, isAnswerEmpty, withAnswers } from "./ask-user";
 
 /**
- * Answer sheet for a parked `system.ask_user` approval (ADR-0099). The answers are
+ * Answer sheet for a parked `alfred.run.ask` approval (ADR-0099). The answers are
  * the tool input, so "approve with edits" carries them back. Two or more questions page.
  */
 export function AskUserQuestionPanel({
@@ -148,7 +148,7 @@ function QuestionPager({
       <span className="flex items-center gap-1">
         {answers.map((answer, i) => (
           <PagerDot
-            // oxlint-disable-next-line react/no-array-index-key -- one dot for each ask_user question; the list is frozen and has no id, so the position is the identity.
+            // oxlint-disable-next-line react/no-array-index-key -- one dot for each alfred.run.ask question; the list is frozen and has no id, so the position is the identity.
             key={i}
             index={i}
             total={total}

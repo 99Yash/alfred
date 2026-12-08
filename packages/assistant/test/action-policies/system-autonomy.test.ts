@@ -38,10 +38,10 @@ describe("resolvePolicyMode — the system.* autonomy rule", () => {
 
     assert.equal(await resolvePolicyMode(USER_ID, "system.read_user_context"), "autonomy");
     // Correct: the ADR-0069 tier floor stages this tool, not the policy.
-    assert.equal(await resolvePolicyMode(USER_ID, "system.activate_workflow"), "autonomy");
+    assert.equal(await resolvePolicyMode(USER_ID, "alfred.workflows.activate"), "autonomy");
 
     // The rule must not swallow non-`system` tools.
-    assert.equal(await resolvePolicyMode(USER_ID, "contacts.search"), "gated");
+    assert.equal(await resolvePolicyMode(USER_ID, "integrations.contacts.search"), "gated");
   });
 
   test("answers without reading the policy row — the check precedes the read", async () => {
@@ -51,7 +51,7 @@ describe("resolvePolicyMode — the system.* autonomy rule", () => {
 
     // Negative control: this process really cannot read a policy row.
     await assert.rejects(
-      () => resolvePolicyMode(USER_ID, "contacts.search"),
+      () => resolvePolicyMode(USER_ID, "integrations.contacts.search"),
       "a non-system resolution must fail with no DATABASE_URL, or this process is not read-free",
     );
   });

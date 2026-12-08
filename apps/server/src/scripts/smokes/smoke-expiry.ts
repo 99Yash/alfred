@@ -143,7 +143,7 @@ async function parkRunOnApproval(runId: string, stagingId: string): Promise<void
         kind: "hil",
         approvalId: stagingId,
         approvalKind: "action_staging",
-        prompt: "Approve sheets.append_values",
+        prompt: "Approve integrations.sheets.appendValues",
       },
     })
     .where(eq(agentRuns.id, runId));
@@ -177,8 +177,8 @@ async function stageGatedAppend(
     runId,
     stepId: "turn-1",
     toolCallId,
-    toolName: "sheets.append_values",
-    activeTools: ["sheets.append_values"],
+    toolName: "integrations.sheets.appendValues",
+    activeTools: ["integrations.sheets.appendValues"],
     input: APPEND_INPUT,
     userId,
     timezone,
@@ -206,7 +206,7 @@ async function main(): Promise<void> {
   registerTools([
     liveTool({
       integration: "sheets",
-      action: "append_values",
+      name: "integrations.sheets.appendValues",
       riskTier: "high",
       replay: "unsafe",
       lifetime: "thread",
@@ -308,8 +308,8 @@ async function main(): Promise<void> {
     runId: runId1,
     stepId: "turn-1",
     toolCallId: "tc_expire_1",
-    toolName: "sheets.append_values",
-    activeTools: ["sheets.append_values"],
+    toolName: "integrations.sheets.appendValues",
+    activeTools: ["integrations.sheets.appendValues"],
     input: APPEND_INPUT,
     userId,
     timezone,

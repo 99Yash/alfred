@@ -8,7 +8,7 @@ import { collapseWhitespace, MODEL_RESULT_MAX_BYTES } from "@alfred/contracts";
 import { z } from "zod";
 import type { RegisteredTool } from "../internal/registry";
 import { GUEST_OUTPUT_TYPES } from "./guest-index.generated";
-import { MCP_READ_PATH, TIME_NOW_PATH } from "./host-bindings";
+import { MCP_READ_PATH, RUN_NOW_PATH } from "./host-bindings";
 import { HOST_READ_DELIVERY_MAX_BYTES } from "./result-budget";
 import { RESULT_HANDLE_TTL_DAYS } from "../result-handle-store";
 import { HOST_READS_IN_FLIGHT, READ_PROGRAM_LIMITS } from "./run-read-program";
@@ -19,10 +19,10 @@ type GuestPath = keyof typeof GUEST_OUTPUT_TYPES;
  * The host paths that every index lists: the clock is not a read and needs no connection.
  * `mcp.read` is listed with the MCP discovery reads (`codeRunIndexPaths`).
  */
-const ALWAYS_LISTED_PATHS: ReadonlySet<string> = new Set([TIME_NOW_PATH]);
+const ALWAYS_LISTED_PATHS: ReadonlySet<string> = new Set([RUN_NOW_PATH]);
 
 /**
- * The paths that one run's index lists (ADR-0130 decision 6): `time.now`, the read tools that
+ * The paths that one run's index lists (ADR-0130 decision 6): `alfred.run.now`, the read tools that
  * the run can call, and `mcp.read` when the run can call the MCP discovery reads. Sorted, so the
  * same reads give the same description, and the prompt cache holds.
  */
@@ -45,7 +45,7 @@ export function codeRunDescription(
   listed?: ReadonlySet<string>,
 ): string {
   const indexed = new Set<string>(Object.keys(GUEST_OUTPUT_TYPES));
-  const hostPaths = [MCP_READ_PATH, TIME_NOW_PATH];
+  const hostPaths = [MCP_READ_PATH, RUN_NOW_PATH];
   const declared = new Set<string>([...readTools.map((tool) => tool.name), ...hostPaths]);
   const missing = [...declared].filter((path) => !indexed.has(path));
   const extra = [...indexed].filter((path) => !declared.has(path));
@@ -83,12 +83,7 @@ export function codeRunDescription(
   }
 
   lines.push(
-    indexLine(
-      TIME_NOW_PATH,
-      "The time now, in the user's timezone.",
-      "",
-      outputType(TIME_NOW_PATH),
-    ),
+    indexLine(RUN_NOW_PATH, "The time now, in the user's timezone.", "", outputType(RUN_NOW_PATH)),
   );
 
   return [
@@ -104,7 +99,7 @@ export function codeRunDescription(
       "start, and its `truncation` names each cut with the kept and total counts.",
     `- Alfred stores each value that a script returns, for ${RESULT_HANDLE_TTL_DAYS} days, and ` +
       "gives its `handle`. A later " +
-      "script reads the whole value with `system.load_result({ handle })`, so do not read the " +
+      "script reads the whole value with `alfred.run.result({ handle })`, so do not read the " +
       "same data again. Each earlier turn ends with a line for each stored result: its handle, " +
       "the input that made it, the item count, and the fetch time. Fetch again only when the data " +
       "is too old for the question.",
@@ -118,7 +113,7 @@ export function codeRunDescription(
     `- The script stops after ${READ_PROGRAM_LIMITS.timeoutMs / 1000} s and ` +
       `${READ_PROGRAM_LIMITS.maxBridgeRequests} reads. It has no network, no imports, and no ` +
       "timers. `Date.now()` and `Math.random()` are fixed for the run, and `Date` uses the server's " +
-      "timezone: get the user's date and time from `time.now()`.",
+      "timezone: get the user's date and time from `alfred.run.now()`.",
     ...(isListed(MCP_READ_PATH)
       ? [
           "- MCP tools: find one with `mcp.list_tools({ query })`, read its schemas with " +

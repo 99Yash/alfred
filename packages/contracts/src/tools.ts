@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { enumGuard, isIndexable } from "./guards";
+import { enumGuard, isIndexable, keyGuard } from "./guards";
+import { typedKeys } from "./records";
 import {
-  INTEGRATION_ACTIONS,
   INTEGRATION_DISPLAY_NAMES,
   INTEGRATION_SLUGS,
+  INTEGRATION_TOOLS,
   isIntegrationSlug,
   type IntegrationSlug,
   type ToolReadClass,
@@ -13,12 +14,14 @@ export const POLICY_MODES = ["autonomy", "gated"] as const;
 
 export type PolicyMode = (typeof POLICY_MODES)[number];
 
-/** `${slug}.${action}` is the tool name. */
-export type ActionSlug<I extends IntegrationSlug> = (typeof INTEGRATION_ACTIONS)[I][number];
+/** The tool names that integration `I` declares. Each name is a path on the run surface. */
+export type ToolNameOf<I extends IntegrationSlug> = (typeof INTEGRATION_TOOLS)[I][number];
 
-export type ToolName = {
-  [K in IntegrationSlug]: ActionSlug<K> extends never ? never : `${K}.${ActionSlug<K>}`;
-}[IntegrationSlug];
+/**
+ * The name of a tool, which is its path on the run surface (`docs/theory/run-surface.md` decision
+ * 16). The registry, dispatch, the provider, and Code Mode use this one name.
+ */
+export type ToolName = ToolNameOf<IntegrationSlug>;
 
 /**
  * Run facts that change which tools are allowed. Only a live chat can use
@@ -59,7 +62,7 @@ export const cancellationEnvelopeSchema = z.object({
 export type CancellationEnvelope = z.infer<typeof cancellationEnvelopeSchema>;
 
 /** Many surfaces compare against these names. `satisfies` makes a rename fail here. */
-export const SPAWN_SUB_AGENT_TOOL = "system.spawn_sub_agent" satisfies ToolName;
+export const SPAWN_SUB_AGENT_TOOL = "alfred.run.agents.spawn" satisfies ToolName;
 
 /** The one read tool of a `code_run` run (ADR-0124). */
 export const CODE_RUN_TOOL = "system.code_run" satisfies ToolName;
@@ -68,11 +71,11 @@ export const CODE_RUN_TOOL = "system.code_run" satisfies ToolName;
  * Parks a chat turn on a `question` approval (ADR-0099). Readers without the
  * registry key on this name. The registry checks at boot that it owns the arm.
  */
-export const ASK_USER_TOOL = "system.ask_user" satisfies ToolName;
+export const ASK_USER_TOOL = "alfred.run.ask" satisfies ToolName;
 
 /** True when a staged row holds a question, not a write. Takes `string`: callers read stored names. */
 export function isQuestionApproval(toolName: string): boolean {
-  return toolName === ASK_USER_TOOL;
+  return currentToolName(toolName) === ASK_USER_TOOL;
 }
 
 export const TOOL_RISK_TIERS = ["no_risk", "low", "medium", "high"] as const;
@@ -162,13 +165,15 @@ export interface ServerToolRule {
 
 /**
  * `mode` is absent when a rule only holds exceptions; the user default then applies.
- * - `toolOverrides`: the rule on one tool of the integration.
+ * - `toolOverrides`: the rule on one tool of the integration. Until the contract migration rewrites
+ *   the stored rules, a rule saved before the rename keys an override by the old name
+ *   (run-surface.md decision 16).
  * - `serverToolOverrides`: the rule on one server tool, keyed by connection id, then by remote
  *   tool name. A connection has one integration (a built-in's provider, else `mcp`).
  */
 export interface IntegrationRule {
   mode?: PolicyMode;
-  toolOverrides?: Partial<Record<ToolName, PolicyMode>>;
+  toolOverrides?: Partial<Record<ToolName | LegacyToolName, PolicyMode>>;
   serverToolOverrides?: Record<string, Record<string, ServerToolRule>>; // drift-ok: keyed by connection id and remote tool name, both open
 }
 
@@ -263,11 +268,36 @@ export function resolveToolModeDecision(
   defaultMode: PolicyMode,
 ): ToolModeDecision {
   const integration = integrationFromToolName(toolName);
-  const override = rules[integration]?.toolOverrides?.[toolName];
+  const override = toolOverrideOf(rules[integration], toolName);
 
   if (override !== undefined) return { mode: override, source: "tool_override" };
 
   return resolveIntegrationModeDecision(rules, integration, defaultMode);
+}
+
+/**
+ * The override on one tool. A rule saved before the rename can key it by an old name, so the
+ * lookup also reads each old name of the tool. The current name wins.
+ */
+export function toolOverrideOf(
+  rule: IntegrationRule | undefined,
+  toolName: ToolName,
+): PolicyMode | undefined {
+  const overrides = rule?.toolOverrides;
+
+  if (overrides === undefined) return undefined;
+
+  const own = overrides[toolName];
+
+  if (own !== undefined) return own;
+
+  for (const legacy of LEGACY_NAMES_OF_TOOL.get(toolName) ?? []) {
+    const mode = overrides[legacy];
+
+    if (mode !== undefined) return mode;
+  }
+
+  return undefined;
 }
 
 /** The mode of `resolveToolModeDecision`, for a caller that does not name the setting. */
@@ -282,6 +312,7 @@ export function resolveToolMode(
 /**
  * Set or clear (`null`) one tool's override. An override equal to the integration's mode is
  * dropped, so `toolOverrides` holds only real exceptions. The client and server mutators share it.
+ * The override under an old name of the tool drops too, so it cannot come back after a clear.
  */
 export function withToolOverride(
   rules: IntegrationRules,
@@ -292,6 +323,8 @@ export function withToolOverride(
   const integration = integrationFromToolName(toolName);
   const rule = rules[integration];
   const overrides = { ...rule?.toolOverrides };
+
+  for (const legacy of LEGACY_NAMES_OF_TOOL.get(toolName) ?? []) delete overrides[legacy];
 
   if (mode === null || mode === resolveIntegrationMode(rules, integration, defaultMode)) {
     delete overrides[toolName];
@@ -355,52 +388,135 @@ function withIntegrationRule(
   return Object.keys(next).length > 0 ? { ...rest, [integration]: next } : rest;
 }
 
-export function integrationFromToolName(toolName: ToolName): IntegrationSlug {
-  const integration = toolName.slice(0, toolName.indexOf("."));
+/** The integration that declares each tool. Built once from the registry. */
+const INTEGRATION_OF_TOOL: ReadonlyMap<string, IntegrationSlug> = new Map(
+  INTEGRATION_SLUGS.flatMap((integration) =>
+    INTEGRATION_TOOLS[integration].map((name): [string, IntegrationSlug] => [name, integration]),
+  ),
+);
 
-  if (isIntegrationSlug(integration)) return integration;
+export function integrationFromToolName(toolName: ToolName): IntegrationSlug {
+  const integration = INTEGRATION_OF_TOOL.get(toolName);
+
+  if (integration) return integration;
   throw new Error(`Unknown integration in tool name '${toolName}'`);
 }
 
-export function buildToolName<I extends IntegrationSlug, A extends ActionSlug<I> & string>(
-  integration: I,
-  action: A,
-): ToolName {
-  const name = `${integration}.${action}`;
-
-  if (isToolName(name)) return name;
-  throw new Error(`Unknown tool name '${name}'`);
+export function isToolName(value: unknown): value is ToolName {
+  return typeof value === "string" && INTEGRATION_OF_TOOL.has(value);
 }
 
-export function isToolName(value: unknown): value is ToolName {
-  if (typeof value !== "string") return false;
-  const separator = value.indexOf(".");
+/**
+ * The words of a tool name, verb first: `alfred.todos.list` gives `list todos`, and
+ * `integrations.vercel.listDeployments` gives `list deployments`. The root, and the service slug
+ * under `integrations`, are not words of the action. Discovery and the name repair of dispatch
+ * read them.
+ */
+export function toolActionWords(name: ToolName): string[] {
+  const [root, ...segments] = name.split(".");
+  const path = root === "integrations" ? segments.slice(1) : segments;
+  const verb = path.at(-1) ?? "";
+  const nouns = path.slice(0, -1).toReversed();
 
-  if (separator <= 0 || separator !== value.lastIndexOf(".")) return false;
+  return [verb, ...nouns].flatMap(pathWords);
+}
 
-  const integration = value.slice(0, separator);
-
-  if (!isIntegrationSlug(integration)) return false;
-
-  const action = value.slice(separator + 1);
-  const actions: readonly string[] = INTEGRATION_ACTIONS[integration];
-
-  return actions.includes(action);
+/** `listDeployments` and `list_deployments` both give `list`, `deployments`. */
+export function pathWords(segment: string): string[] {
+  return segment
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 0);
 }
 
 /** For model-facing JSON Schema enums. */
-export const TOOL_NAMES: readonly ToolName[] = INTEGRATION_SLUGS.flatMap((integration) =>
-  INTEGRATION_ACTIONS[integration].map((action) => {
-    const name = `${integration}.${action}`;
-
-    if (!isToolName(name)) throw new Error(`Invalid declared tool name '${name}'`);
-
-    return name;
-  }),
+export const TOOL_NAMES: readonly ToolName[] = INTEGRATION_SLUGS.flatMap(
+  (integration) => INTEGRATION_TOOLS[integration],
 );
+
+/**
+ * The old name of each renamed tool, mapped to its path (run-surface.md decision 16). A stored row
+ * of history keeps its old name: a tool call, a script ledger, a chat message. A reader of such a
+ * row maps the name here. Until the contract migration rewrites them, a stored row that a run
+ * reads to act (an action policy, a workflow revision, an approval that waits) can also hold an
+ * old name, so its parse maps the name here too.
+ */
+export const LEGACY_TOOL_NAMES = {
+  "system.current_time": "alfred.run.now",
+  "system.author_workflow": "alfred.workflows.draft",
+  "system.recover_workflow": "alfred.workflows.recheck",
+  "system.activate_workflow": "alfred.workflows.activate",
+  "system.spawn_sub_agent": "alfred.run.agents.spawn",
+  "system.read_scratch": "alfred.run.scratch.read",
+  "system.load_result": "alfred.run.result",
+  "system.write_scratch": "alfred.run.scratch.write",
+  "system.promote": "alfred.run.scratch.promote",
+  "system.remember": "alfred.instructions.save",
+  "system.list_instructions": "alfred.instructions.list",
+  "system.forget_instruction": "alfred.instructions.retire",
+  "system.edit_instruction": "alfred.instructions.edit",
+  "system.list_todos": "alfred.todos.list",
+  "system.resolve_todo": "alfred.todos.dismiss",
+  "system.suggest_todo": "alfred.todos.suggest",
+  "system.web_search": "integrations.web.search",
+  "system.fetch_url": "integrations.web.fetch",
+  "system.create_artifact": "alfred.artifacts.create",
+  "system.update_artifact": "alfred.artifacts.update",
+  "system.ask_user": "alfred.run.ask",
+  "sheets.append_values": "integrations.sheets.appendValues",
+  "contacts.search": "integrations.contacts.search",
+  "contacts.list": "integrations.contacts.list",
+  "contacts.get": "integrations.contacts.get",
+  "vercel.list_projects": "integrations.vercel.listProjects",
+  "vercel.list_deployments": "integrations.vercel.listDeployments",
+  "vercel.redeploy": "integrations.vercel.redeploy",
+  "vercel.request": "integrations.vercel.request",
+} as const satisfies Record<string, ToolName>;
+
+export type LegacyToolName = keyof typeof LEGACY_TOOL_NAMES;
+
+/** The old names of each renamed tool: the reverse of {@link LEGACY_TOOL_NAMES}. */
+const LEGACY_NAMES_OF_TOOL: ReadonlyMap<ToolName, readonly LegacyToolName[]> = Map.groupBy(
+  typedKeys(LEGACY_TOOL_NAMES),
+  (legacy) => LEGACY_TOOL_NAMES[legacy],
+);
+
+/**
+ * Every name a stored row can hold for this tool: its path and its old names. A query of history
+ * rows by tool name uses it until the contract migration rewrites the rows.
+ */
+export function storedNamesOfTool(toolName: ToolName): readonly (ToolName | LegacyToolName)[] {
+  return [toolName, ...(LEGACY_NAMES_OF_TOOL.get(toolName) ?? [])];
+}
+
+const isLegacyToolName = keyGuard(LEGACY_TOOL_NAMES);
+
+/**
+ * The current name of a stored name: the name itself, or the path of an old name. `null` for a
+ * name that no tool has now, for example a retired name.
+ */
+export function currentToolName(value: string): ToolName | null {
+  if (isToolName(value)) return value;
+
+  return isLegacyToolName(value) ? LEGACY_TOOL_NAMES[value] : null;
+}
 
 /** `z.custom`, not `.refine`: only `z.custom` keeps the narrowed type in `z.infer`. */
 export const toolNameSchema = z.custom<ToolName>((value) => isToolName(value), "Invalid tool name");
+
+/**
+ * A tool name in a stored row: a current name, or an old name that maps to its path (decision
+ * 16). Only a parse of a stored row uses it. New input stays strict ({@link toolNameSchema}).
+ */
+export const storedToolNameSchema = z.string().transform((value, ctx): ToolName => {
+  const name = currentToolName(value);
+
+  if (name !== null) return name;
+  ctx.addIssue({ code: "custom", message: "Invalid tool name" });
+
+  return z.NEVER;
+});
 
 /**
  * Names of removed tools that a saved row can still hold, for example a workflow revision that
@@ -435,9 +551,29 @@ function isKeptEntry<T>(entry: T): entry is Exclude<T, symbol> {
  */
 export function savedToolNameList(max: number) {
   return z
-    .array(z.union([retiredToolNameSchema.transform(retiredEntry), toolNameSchema]))
+    .array(z.union([retiredToolNameSchema.transform(retiredEntry), storedToolNameSchema]))
     .max(max)
     .transform((names) => names.filter(isKeptEntry));
+}
+
+/**
+ * An entry whose `tool` holds an old name: the parse gives it the path (decision 16), then parses
+ * it with `entry`.
+ */
+function legacyToolEntry<Entry extends z.ZodType<{ tool: string }>>(entry: Entry) {
+  return z
+    .looseObject({ tool: z.custom<LegacyToolName>((value) => isLegacyToolName(value)) })
+    .transform((value, ctx): z.output<Entry> => {
+      const parsed = entry.safeParse({ ...value, tool: LEGACY_TOOL_NAMES[value.tool] });
+
+      if (parsed.success) return parsed.data;
+
+      for (const issue of parsed.error.issues) {
+        ctx.addIssue({ code: "custom", message: issue.message, path: issue.path, input: value });
+      }
+
+      return z.NEVER;
+    });
 }
 
 /**
@@ -450,7 +586,13 @@ export function savedToolEntryList<Entry extends z.ZodType<{ tool: string }>>(
   max: number,
 ) {
   return z
-    .array(z.union([z.looseObject({ tool: retiredToolNameSchema }).transform(retiredEntry), entry]))
+    .array(
+      z.union([
+        z.looseObject({ tool: retiredToolNameSchema }).transform(retiredEntry),
+        legacyToolEntry(entry),
+        entry,
+      ]),
+    )
     .max(max)
     .transform((entries) => entries.filter(isKeptEntry));
 }
@@ -564,27 +706,27 @@ export const TOOL_LABELS = {
     done: "Loaded a tool",
     title: "load a tool",
   },
-  "system.current_time": {
+  "alfred.run.now": {
     running: "Checking the current time",
     done: "Checked the current time",
     title: "check the current time",
   },
-  "system.author_workflow": {
+  "alfred.workflows.draft": {
     running: "Saving a workflow draft",
     done: "Saved a workflow draft",
     title: "save a workflow draft",
   },
-  "system.recover_workflow": {
+  "alfred.workflows.recheck": {
     running: "Recovering a workflow draft",
     done: "Recovered a workflow draft",
     title: "recover a workflow draft",
   },
-  "system.activate_workflow": {
+  "alfred.workflows.activate": {
     running: "Activating a workflow",
     done: "Activated a workflow",
     title: "activate a workflow",
   },
-  "system.spawn_sub_agent": {
+  "alfred.run.agents.spawn": {
     running: "Delegating a sub-task",
     done: "Delegated a sub-task",
     title: "delegate a sub-task",
@@ -599,8 +741,8 @@ export const TOOL_LABELS = {
     done: "Searched conversation history",
     title: "search conversation history",
   },
-  "system.read_scratch": { running: "Reading notes", done: "Read notes", title: "read notes" },
-  "system.load_result": {
+  "alfred.run.scratch.read": { running: "Reading notes", done: "Read notes", title: "read notes" },
+  "alfred.run.result": {
     running: "Reading an earlier result",
     done: "Read an earlier result",
     title: "read an earlier result",
@@ -610,53 +752,53 @@ export const TOOL_LABELS = {
     done: "Read with a script",
     title: "read with a script",
   },
-  "system.write_scratch": { running: "Saving notes", done: "Saved notes", title: "save notes" },
-  "system.promote": {
+  "alfred.run.scratch.write": { running: "Saving notes", done: "Saved notes", title: "save notes" },
+  "alfred.run.scratch.promote": {
     running: "Recording a finding",
     done: "Recorded a finding",
     title: "record a finding",
   },
-  "system.remember": {
+  "alfred.instructions.save": {
     running: "Remembering an instruction",
     done: "Remembered an instruction",
     title: "remember an instruction",
   },
-  "system.list_instructions": {
+  "alfred.instructions.list": {
     running: "Reviewing your standing instructions",
     done: "Reviewed your standing instructions",
     title: "review standing instructions",
   },
-  "system.forget_instruction": {
+  "alfred.instructions.retire": {
     running: "Removing a standing instruction",
     done: "Removed a standing instruction",
     title: "remove a standing instruction",
   },
-  "system.edit_instruction": {
+  "alfred.instructions.edit": {
     running: "Updating a standing instruction",
     done: "Updated a standing instruction",
     title: "update a standing instruction",
   },
-  "system.list_todos": {
+  "alfred.todos.list": {
     running: "Reviewing your to-dos",
     done: "Reviewed your to-dos",
     title: "review to-dos",
   },
-  "system.resolve_todo": {
+  "alfred.todos.dismiss": {
     running: "Resolving a to-do",
     done: "Resolved a to-do",
     title: "resolve a to-do",
   },
-  "system.suggest_todo": {
+  "alfred.todos.suggest": {
     running: "Suggesting a to-do",
     done: "Suggested a to-do",
     title: "suggest a to-do",
   },
-  "system.web_search": {
+  "integrations.web.search": {
     running: "Searching the web",
     done: "Searched the web",
     title: "search the web",
   },
-  "system.fetch_url": {
+  "integrations.web.fetch": {
     running: "Reading a web page",
     done: "Read a web page",
     title: "read a web page",
@@ -671,7 +813,7 @@ export const TOOL_LABELS = {
     done: "Gathered context",
     title: "search across your context",
   },
-  "system.create_artifact": {
+  "alfred.artifacts.create": {
     running: "Creating an artifact",
     done: "Created an artifact",
     title: "create an artifact",
@@ -686,12 +828,12 @@ export const TOOL_LABELS = {
     done: "Wrote a section",
     title: "write a document section",
   },
-  "system.update_artifact": {
+  "alfred.artifacts.update": {
     running: "Updating an artifact",
     done: "Updated an artifact",
     title: "update an artifact",
   },
-  "system.ask_user": {
+  "alfred.run.ask": {
     running: "Waiting for your answer",
     // Also used for a dismissed or expired question, so it must not claim an answer.
     done: "Asked you a question",
@@ -714,36 +856,44 @@ export const TOOL_LABELS = {
     title: "inspect a connected tool",
   },
 
-  "sheets.append_values": {
+  "integrations.sheets.appendValues": {
     running: "Appending spreadsheet rows",
     done: "Appended spreadsheet rows",
     title: "append spreadsheet rows",
   },
 
-  "contacts.search": {
+  "integrations.contacts.search": {
     running: "Searching contacts",
     done: "Searched contacts",
     title: "search contacts",
   },
-  "contacts.list": { running: "Listing contacts", done: "Listed contacts", title: "list contacts" },
-  "contacts.get": { running: "Reading a contact", done: "Read a contact", title: "read a contact" },
+  "integrations.contacts.list": {
+    running: "Listing contacts",
+    done: "Listed contacts",
+    title: "list contacts",
+  },
+  "integrations.contacts.get": {
+    running: "Reading a contact",
+    done: "Read a contact",
+    title: "read a contact",
+  },
 
-  "vercel.list_projects": {
+  "integrations.vercel.listProjects": {
     running: "Listing Vercel projects",
     done: "Listed Vercel projects",
     title: "list Vercel projects",
   },
-  "vercel.list_deployments": {
+  "integrations.vercel.listDeployments": {
     running: "Checking Vercel deployments",
     done: "Checked Vercel deployments",
     title: "check Vercel deployments",
   },
-  "vercel.redeploy": {
+  "integrations.vercel.redeploy": {
     running: "Redeploying on Vercel",
     done: "Triggered a Vercel redeploy",
     title: "redeploy a Vercel deployment",
   },
-  "vercel.request": {
+  "integrations.vercel.request": {
     running: "Querying the Vercel API",
     done: "Queried the Vercel API",
     title: "run a read-only Vercel API request",
@@ -752,7 +902,9 @@ export const TOOL_LABELS = {
 
 /** `null` for an unregistered name. */
 export function toolLabel(toolName: string): ToolLabel | null {
-  return isToolName(toolName) ? TOOL_LABELS[toolName] : null;
+  const name = currentToolName(toolName);
+
+  return name === null ? null : TOOL_LABELS[name];
 }
 
 /**
@@ -764,54 +916,56 @@ export type ToolCategory = "source" | "action" | "system";
 export const TOOL_CATEGORIES = {
   "system.search_tools": "system",
   "system.load_tool": "system",
-  "system.current_time": "system",
-  "system.author_workflow": "action",
-  "system.recover_workflow": "action",
-  "system.activate_workflow": "action",
-  "system.spawn_sub_agent": "system",
+  "alfred.run.now": "system",
+  "alfred.workflows.draft": "action",
+  "alfred.workflows.recheck": "action",
+  "alfred.workflows.activate": "action",
+  "alfred.run.agents.spawn": "system",
   "system.read_user_context": "system",
   "system.read_chat_history": "source",
-  "system.read_scratch": "system",
-  "system.load_result": "system",
-  "system.write_scratch": "system",
-  "system.promote": "action",
-  "system.remember": "action",
-  "system.list_instructions": "source",
-  "system.forget_instruction": "action",
-  "system.edit_instruction": "action",
-  "system.list_todos": "source",
-  "system.resolve_todo": "action",
-  "system.suggest_todo": "action",
-  "system.web_search": "source",
-  "system.fetch_url": "source",
+  "alfred.run.scratch.read": "system",
+  "alfred.run.result": "system",
+  "alfred.run.scratch.write": "system",
+  "alfred.run.scratch.promote": "action",
+  "alfred.instructions.save": "action",
+  "alfred.instructions.list": "source",
+  "alfred.instructions.retire": "action",
+  "alfred.instructions.edit": "action",
+  "alfred.todos.list": "source",
+  "alfred.todos.dismiss": "action",
+  "alfred.todos.suggest": "action",
+  "integrations.web.search": "source",
+  "integrations.web.fetch": "source",
   "system.corpus_search": "source",
   "system.search_context": "source",
-  "system.create_artifact": "action",
+  "alfred.artifacts.create": "action",
   "system.append_artifact_page": "action",
   "system.append_artifact_section": "action",
-  "system.update_artifact": "action",
-  "system.ask_user": "system",
+  "alfred.artifacts.update": "action",
+  "alfred.run.ask": "system",
   "system.code_run": "source",
 
   "mcp.call": "action",
   "mcp.list_tools": "system",
   "mcp.inspect_tool": "system",
 
-  "sheets.append_values": "action",
+  "integrations.sheets.appendValues": "action",
 
-  "contacts.search": "source",
-  "contacts.list": "source",
-  "contacts.get": "source",
+  "integrations.contacts.search": "source",
+  "integrations.contacts.list": "source",
+  "integrations.contacts.get": "source",
 
-  "vercel.list_projects": "source",
-  "vercel.list_deployments": "source",
-  "vercel.redeploy": "action",
-  "vercel.request": "source",
+  "integrations.vercel.listProjects": "source",
+  "integrations.vercel.listDeployments": "source",
+  "integrations.vercel.redeploy": "action",
+  "integrations.vercel.request": "source",
 } satisfies Record<ToolName, ToolCategory>;
 
 /** `null` for an unregistered name. */
 export function toolCategoryOf(toolName: string): ToolCategory | null {
-  return isToolName(toolName) ? TOOL_CATEGORIES[toolName] : null;
+  const name = currentToolName(toolName);
+
+  return name === null ? null : TOOL_CATEGORIES[name];
 }
 
 /**
@@ -830,7 +984,9 @@ export function isActionTool(toolName: string): boolean {
  * after it is an action, never an integration.
  */
 export function humanizeToolName(toolName: string): string {
-  if (isToolName(toolName)) return TOOL_LABELS[toolName].title;
+  const name = currentToolName(toolName);
+
+  if (name !== null) return TOOL_LABELS[name].title;
   const separator = toolName.indexOf(".");
   const integration = separator > 0 ? toolName.slice(0, separator) : toolName;
   const action = separator > 0 ? toolName.slice(separator + 1) : "";

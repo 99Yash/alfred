@@ -36,7 +36,7 @@ describe("liveTool resolveRiskTier wiring", () => {
   test("preserves the static riskTier as the floor on the registry entry", () => {
     const tool = liveTool({
       integration: "mcp",
-      action: "call",
+      name: "mcp.call",
       riskTier: "high",
       replay: "safe",
       lifetime: "thread",
@@ -54,7 +54,7 @@ describe("liveTool resolveRiskTier wiring", () => {
   test("a tool without the hook does not resolve its tier from input (static fallback)", () => {
     const tool = liveTool({
       integration: "mcp",
-      action: "call",
+      name: "mcp.call",
       riskTier: "high",
       replay: "safe",
       lifetime: "thread",
@@ -73,7 +73,7 @@ describe("liveTool resolveRiskTier wiring", () => {
 
     const tool = liveTool({
       integration: "mcp",
-      action: "call",
+      name: "mcp.call",
       riskTier: "high",
       replay: "safe",
       lifetime: "thread",
@@ -98,7 +98,7 @@ describe("liveTool resolveRiskTier wiring", () => {
   test("centrally clamps an undeclared downgrade to the static tier", async () => {
     const tool = liveTool({
       integration: "mcp",
-      action: "call",
+      name: "mcp.call",
       riskTier: "high",
       replay: "safe",
       lifetime: "thread",
@@ -116,7 +116,7 @@ describe("liveTool resolveRiskTier wiring", () => {
   test("allows a declared reviewed downgrade", async () => {
     const tool = liveTool({
       integration: "mcp",
-      action: "call",
+      name: "mcp.call",
       riskTier: "high",
       replay: "safe",
       lifetime: "thread",
@@ -135,7 +135,7 @@ describe("liveTool resolveRiskTier wiring", () => {
   test("an invalid resolver result fails closed to the static tier", async () => {
     const tool = liveTool({
       integration: "mcp",
-      action: "call",
+      name: "mcp.call",
       riskTier: "high",
       replay: "safe",
       lifetime: "thread",

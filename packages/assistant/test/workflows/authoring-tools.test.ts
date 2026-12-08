@@ -25,11 +25,11 @@ const SKIP = dbBackedSkip("database");
 
 const builtinTools = registerBuiltinTools();
 
-const authorTool = builtinTools.get("system.author_workflow");
+const authorTool = builtinTools.get("alfred.workflows.draft");
 
-const recoverTool = builtinTools.get("system.recover_workflow");
+const recoverTool = builtinTools.get("alfred.workflows.recheck");
 
-const activateTool = builtinTools.get("system.activate_workflow");
+const activateTool = builtinTools.get("alfred.workflows.activate");
 
 before(() => {
   // Without the adapter, `execute` throws the boot-order error.
@@ -54,7 +54,7 @@ describe("workflow authoring tool contracts (#556)", () => {
     const base = {
       name: "Inbox summary",
       brief: "Summarize new inbox messages.",
-      capabilities: [{ tool: "sheets.append_values" as const }],
+      capabilities: [{ tool: "integrations.sheets.appendValues" as const }],
       intent: "Summarize my inbox.",
       assumptions: [],
       externalEffects: [],
@@ -102,8 +102,8 @@ describe("workflow authoring tool contracts (#556)", () => {
           brief: "Run on an internal signal.",
           trigger: { kind: "on_signal", name: "cold-start.ready" },
           allowedIntegrations: ["system"],
-          allowedTools: ["system.current_time"],
-          requiredCapabilities: [{ tool: "system.current_time" }],
+          allowedTools: ["alfred.run.now"],
+          requiredCapabilities: [{ tool: "alfred.run.now" }],
         },
         schedule: {
           summary: "On signal: cold-start.ready",
@@ -114,7 +114,7 @@ describe("workflow authoring tool contracts (#556)", () => {
           intent: "Run internally.",
           assumptions: [],
           externalEffects: [],
-          requestedCapabilities: [{ tool: "system.current_time" }],
+          requestedCapabilities: [{ tool: "alfred.run.now" }],
         },
       }).success,
       false,
@@ -127,7 +127,10 @@ describe("workflow authoring tool contracts (#556)", () => {
       name: "Inbox summary",
       brief: "Summarize every new inbox message.",
       trigger: { kind: "event", source: "gmail", type: "message_received" },
-      capabilities: [{ tool: "sheets.append_values" }, { tool: "sheets.append_values" }],
+      capabilities: [
+        { tool: "integrations.sheets.appendValues" },
+        { tool: "integrations.sheets.appendValues" },
+      ],
       intent: "Summarize my inbox.",
       assumptions: [],
       externalEffects: [],
@@ -135,8 +138,10 @@ describe("workflow authoring tool contracts (#556)", () => {
 
     const definition = definitionFromProposal(input);
     assert.deepEqual(definition.allowedIntegrations, ["sheets", "gmail"]);
-    assert.deepEqual(definition.allowedTools, ["sheets.append_values"]);
-    assert.deepEqual(definition.requiredCapabilities, [{ tool: "sheets.append_values" }]);
+    assert.deepEqual(definition.allowedTools, ["integrations.sheets.appendValues"]);
+    assert.deepEqual(definition.requiredCapabilities, [
+      { tool: "integrations.sheets.appendValues" },
+    ]);
   });
 
   test("accepts an unsupported requested capability so readiness can preserve the draft", () => {
@@ -176,7 +181,7 @@ describe("workflow authoring and activation acceptance (#556)", { skip: SKIP }, 
         description: "A concise inbox brief.",
         brief: "Every weekday, summarize unread messages that need my attention.",
         trigger: { kind: "cron", schedule: "0 8 * * 1-5", timezone: "Asia/Kolkata" },
-        capabilities: [{ tool: "system.current_time" }],
+        capabilities: [{ tool: "alfred.run.now" }],
         intent: "Brief me on important unread mail before work.",
         assumptions: [],
         externalEffects: [],
@@ -190,9 +195,9 @@ describe("workflow authoring and activation acceptance (#556)", { skip: SKIP }, 
     const proposal = activateWorkflowInputSchema.parse(getPath(authorResult, "activationProposal"));
     assert.equal(proposal.schedule.summary, "Every weekday at 8:00 AM (Asia/Kolkata)");
     assert.match(proposal.schedule.nextRunAt ?? "", /^\d{4}-\d{2}-\d{2}T/);
-    assert.deepEqual(proposal.definition.allowedTools, ["system.current_time"]);
+    assert.deepEqual(proposal.definition.allowedTools, ["alfred.run.now"]);
     assert.deepEqual(proposal.resolvedCapabilities, [
-      { tool: "system.current_time", title: "check the current time" },
+      { tool: "alfred.run.now", title: "check the current time" },
     ]);
     assert.deepEqual(proposal.resolvedAccounts, []);
     assert.deepEqual(proposal.authoringProposal.assumptions, []);
@@ -325,7 +330,7 @@ describe("workflow authoring and activation acceptance (#556)", { skip: SKIP }, 
         name: "Manual review",
         brief: "Review the current inbox when I ask.",
         trigger: { kind: "manual" },
-        capabilities: [{ tool: "system.current_time" }],
+        capabilities: [{ tool: "alfred.run.now" }],
         intent: "Save a manual inbox review.",
         assumptions: [],
         externalEffects: [],
@@ -364,7 +369,7 @@ describe("workflow authoring and activation acceptance (#556)", { skip: SKIP }, 
         name: "Editable morning check",
         brief: "Check the current time every weekday morning.",
         trigger: { kind: "cron", schedule: "0 8 * * 1-5", timezone: "Asia/Kolkata" },
-        capabilities: [{ tool: "system.current_time" }],
+        capabilities: [{ tool: "alfred.run.now" }],
         intent: "Run a weekday morning check.",
         assumptions: [],
         externalEffects: [],
@@ -419,7 +424,7 @@ describe("workflow authoring and activation acceptance (#556)", { skip: SKIP }, 
         name: "Protected proposal",
         brief: "Check the current time on request.",
         trigger: { kind: "manual" },
-        capabilities: [{ tool: "system.current_time" }],
+        capabilities: [{ tool: "alfred.run.now" }],
         intent: "Run a manual check.",
         assumptions: [],
         externalEffects: [],
@@ -450,7 +455,7 @@ describe("workflow authoring and activation acceptance (#556)", { skip: SKIP }, 
       name: "Manual review",
       brief: "Review the current inbox when I ask.",
       trigger: { kind: "manual" as const },
-      capabilities: [{ tool: "system.current_time" as const }],
+      capabilities: [{ tool: "alfred.run.now" as const }],
       intent: "Save a manual inbox review.",
       assumptions: ["Use the current timezone."],
       externalEffects: [] as string[],
@@ -487,7 +492,7 @@ describe("workflow authoring and activation acceptance (#556)", { skip: SKIP }, 
         name: "Disconnected inbox review",
         brief: "Review Gmail.",
         trigger: { kind: "manual" },
-        capabilities: [{ tool: "sheets.append_values" }],
+        capabilities: [{ tool: "integrations.sheets.appendValues" }],
         intent: "Review my inbox.",
         assumptions: [],
         externalEffects: [],

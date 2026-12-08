@@ -52,8 +52,8 @@ function definition(brief: string): WorkflowRevisionDefinition {
     brief,
     trigger: { kind: "manual" as const },
     allowedIntegrations: ["system" as const],
-    allowedTools: ["system.current_time"],
-    requiredCapabilities: [{ tool: "system.current_time" }],
+    allowedTools: ["alfred.run.now"],
+    requiredCapabilities: [{ tool: "alfred.run.now" }],
   };
 }
 
@@ -497,8 +497,8 @@ describe("workflow revision invariants (#555)", { skip: SKIP }, () => {
         brief: "Append the weekly rows.",
         trigger: { kind: "manual" },
         allowedIntegrations: ["sheets"],
-        allowedTools: ["sheets.append_values"],
-        requiredCapabilities: [{ tool: "sheets.append_values", accountRef }],
+        allowedTools: ["integrations.sheets.appendValues"],
+        requiredCapabilities: [{ tool: "integrations.sheets.appendValues", accountRef }],
       },
       tx: "own",
     });
@@ -578,8 +578,8 @@ describe("workflow revision invariants (#555)", { skip: SKIP }, () => {
         brief: "Append the weekly rows.",
         trigger: { kind: "manual" },
         allowedIntegrations: ["sheets"],
-        allowedTools: ["sheets.append_values"],
-        requiredCapabilities: [{ tool: "sheets.append_values", accountRef }],
+        allowedTools: ["integrations.sheets.appendValues"],
+        requiredCapabilities: [{ tool: "integrations.sheets.appendValues", accountRef }],
       },
       tx: "own",
     });
@@ -651,7 +651,7 @@ describe("workflow revision invariants (#555)", { skip: SKIP }, () => {
         intent: "Report the current time.",
         assumptions: [],
         externalEffects: [],
-        requestedCapabilities: [{ tool: "system.current_time" }],
+        requestedCapabilities: [{ tool: "alfred.run.now" }],
         scheduleSummary: "Run manually",
       },
       tx: "own",
@@ -705,7 +705,7 @@ describe("workflow revision invariants (#555)", { skip: SKIP }, () => {
         intent: "Report the current time.",
         assumptions: [],
         externalEffects: [],
-        requestedCapabilities: [{ tool: "system.current_time" }],
+        requestedCapabilities: [{ tool: "alfred.run.now" }],
       },
       tx: "own",
     });
@@ -798,27 +798,27 @@ describe("workflow revision content hash (#555)", () => {
       brief: "Report new inbox messages.",
       trigger: { kind: "manual" },
       allowedIntegrations: ["contacts", "system"],
-      allowedTools: ["contacts.search", "system.current_time"],
+      allowedTools: ["integrations.contacts.search", "alfred.run.now"],
       requiredCapabilities: [
         {
-          tool: "contacts.search",
+          tool: "integrations.contacts.search",
           accountRef: "primary",
           resourceScope: { label: "inbox", unreadOnly: true },
         },
-        { tool: "system.current_time" },
+        { tool: "alfred.run.now" },
       ],
     };
 
     const second: WorkflowRevisionDefinition = {
       requiredCapabilities: [
-        { tool: "system.current_time" },
+        { tool: "alfred.run.now" },
         {
           resourceScope: { unreadOnly: true, label: "inbox" },
           accountRef: "primary",
-          tool: "contacts.search",
+          tool: "integrations.contacts.search",
         },
       ],
-      allowedTools: ["system.current_time", "contacts.search"],
+      allowedTools: ["alfred.run.now", "integrations.contacts.search"],
       allowedIntegrations: ["system", "contacts"],
       trigger: { kind: "manual" },
       brief: "Report new inbox messages.",

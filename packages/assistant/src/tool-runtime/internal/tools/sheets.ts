@@ -9,7 +9,7 @@ import { liveTool, type RegisteredTool } from "@alfred/assistant/tool-runtime";
 export const sheetsTools: readonly RegisteredTool[] = [
   liveTool({
     integration: "sheets",
-    action: "append_values",
+    name: "integrations.sheets.appendValues",
     riskTier: "medium",
     replay: "unsafe",
     lifetime: "thread",
