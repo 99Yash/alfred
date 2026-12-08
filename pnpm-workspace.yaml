@@ -202,7 +202,7 @@ patchedDependencies:
 # that were upgraded instead.
 auditConfig:
   ignoreGhsas:
-    # node-tar, fixed only in tar 8 (published as high on 2026-12-01 and 12-02). The only copy
+    # node-tar, fixed only in tar 8 (published as high on 2026-12-01, 12-02, and 12-08). The only copy
     # rides re2 > node-gyp, and node-gyp 13.1.0 (latest) requires tar ^7.5.7. No Alfred code
     # imports tar. node-gyp runs tar only in `node-gyp install`, which re2's install step reaches
     # only when its prebuilt binary download fails. It then unpacks only the Node headers
@@ -228,6 +228,8 @@ auditConfig:
     - GHSA-mpg7-vg3p-wc3m # tar: newline injection in PAX records
     - GHSA-ffhw-4r4q-5cwv # tar: global PAX header injects a linkpath
     - GHSA-7c32-79xj-j3jp # tar: path reservation exhausts memory or CPU
+    - GHSA-5qxq-cgm8-6j7r # tar: deep symlink linkpath makes getDirs quadratic, heap exhaustion
+    - GHSA-343g-5v7x-x325 # tar: uncapped linkpath makes getDirs quadratic in async path reservation
     - GHSA-9239-v992-p74f # tar: unbounded memory allocation bypasses maxDecompressionRatio
     - GHSA-72fp-85cc-g945 # tar: uncaught exception on a 4-byte zstd input
     - GHSA-xm6h-2993-3ch9 # tar: path reservation memory grows with symlink linkpath depth
