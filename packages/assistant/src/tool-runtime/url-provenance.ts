@@ -14,6 +14,7 @@
  *   workflow run adds its trigger event.
  */
 
+import { storedNamesOfTool } from "@alfred/contracts";
 import { db, rowsFromExecute } from "@alfred/db";
 import {
   actionStagings,
@@ -155,7 +156,9 @@ function outsideTextTools(): OutsideTextToolNames {
 
   for (const tool of listRegisteredTools()) {
     if (!tool.outsideText) continue;
-    (tool.codeModeRead ? declaredReads : readsByInput).push(tool.name);
+    // A stage or a transcript from before the rename holds the old name (run-surface.md
+    // decision 16), and its result is still evidence.
+    (tool.codeModeRead ? declaredReads : readsByInput).push(...storedNamesOfTool(tool.name));
   }
 
   // `in ()` is not valid SQL, so an empty list holds one name that no tool has.

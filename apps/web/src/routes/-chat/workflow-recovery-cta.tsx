@@ -12,7 +12,8 @@ export function WorkflowRecoveryCta({ tools }: { tools: readonly ResolvedToolCal
     if (
       !tool ||
       tool.status !== "succeeded" ||
-      (tool.toolName !== "alfred.workflows.draft" && tool.toolName !== "alfred.workflows.recheck")
+      (tool.registeredName !== "alfred.workflows.draft" &&
+        tool.registeredName !== "alfred.workflows.recheck")
     ) {
       continue;
     }

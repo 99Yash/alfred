@@ -40,12 +40,24 @@ export type HostBinding = HostReadBinding | HostValueBinding;
 interface HostReadBinding {
   /** `<group>.<name>`. The guest calls it as `group.name(...args)`. */
   path: string;
+  /**
+   * The old guest paths of the same function (run-surface.md decision 16). A run that resumes
+   * after the deploy runs its script again, and that script calls the old paths. The index does
+   * not list them, and the ledger records `path`.
+   */
+  legacyPaths?: readonly string[];
   read: (args: readonly unknown[], requestIndex: number) => Promise<HostReadOutcome>;
 }
 
 interface HostValueBinding {
   path: string;
+  legacyPaths?: readonly string[];
   value: (args: readonly unknown[]) => JsonValue;
+}
+
+/** Every guest path of a binding: its path, then its old paths. */
+function guestPaths(binding: HostBinding): readonly string[] {
+  return [binding.path, ...(binding.legacyPaths ?? [])];
 }
 
 /**
@@ -87,6 +99,8 @@ export const READ_PROGRAM_LIMITS = {
   cpuTimeoutMs: 10_000,
   memoryLimitBytes: 64 * 1024 * 1024,
   maxResultBytes: SCRIPT_VALUE_MAX_BYTES,
+  // `run`'s default, stated here because the script alone gets it: the host adds the prelude.
+  maxSourceBytes: 256 * 1024,
   maxBridgeRequests: 256,
   maxInFlightBridgeRequests: 256,
   // `run`'s default, stated here because the host's delivery cap must stay below it.
@@ -119,11 +133,26 @@ async function runScript(
   const limits = READ_PROGRAM_LIMITS;
   // Outside the `try`: a bad host path is a boot fault, not a run outcome.
   const functions = hostFunctions(args.hosts, args.ledger, slots);
-  // On the first line with no line break, so the line numbers of a guest error stay the same.
-  const source = guestPrelude(args.hosts.map((binding) => binding.path)) + args.source;
+
+  // The prelude adds bytes, so the cap applies to the script alone, as it did before the paths.
+  if (Buffer.byteLength(args.source, "utf8") > limits.maxSourceBytes) {
+    return failure("source_too_large", "The script source is too long.", args.ledger.freeze());
+  }
+
+  const source = guestSource(args.source, args.hosts);
 
   try {
-    const result = await run({ source, hostFunctions: functions, limits });
+    const result = await run({
+      source,
+      hostFunctions: functions,
+      limits: {
+        ...limits,
+        maxSourceBytes:
+          limits.maxSourceBytes +
+          Buffer.byteLength(source, "utf8") -
+          Buffer.byteLength(args.source, "utf8"),
+      },
+    });
 
     const ledger = args.ledger.freeze();
 
@@ -172,33 +201,43 @@ function hostFunctions(
   const members = new Map<string, (...guestArgs: never[]) => Promise<JsonValue>>();
 
   for (const binding of bindings) {
-    const key = hostKey(binding.path);
+    const member = hostMember(binding, ledger, slots);
 
-    if (binding.path.split(".").length < 2 || binding.path.includes("$")) {
-      throw new Error(
-        `[code-mode] host path must be '<root>.<name>' with no '$': '${binding.path}'`,
-      );
+    for (const path of guestPaths(binding)) {
+      const key = hostKey(path);
+
+      if (path.split(".").length < 2 || path.includes("$")) {
+        throw new Error(`[code-mode] host path must be '<root>.<name>' with no '$': '${path}'`);
+      }
+
+      if (members.has(key)) throw new Error(`[code-mode] two host functions at '${path}'`);
+
+      members.set(key, member);
     }
-
-    if (members.has(key)) throw new Error(`[code-mode] two host functions at '${binding.path}'`);
-
-    if ("value" in binding) {
-      const { value } = binding;
-
-      members.set(key, async (...guestArgs: unknown[]) => value(guestArgs));
-      continue;
-    }
-
-    members.set(key, async (...guestArgs: unknown[]) => {
-      // The entry exists from the request, also for a read that waits for a slot.
-      const { requestIndex } = getHostFunctionContext();
-      const settle = ledger.begin(requestIndex, binding.path);
-
-      return slots.run(() => callHost(binding, guestArgs, requestIndex, settle));
-    });
   }
 
   return { [SURFACE_HOST]: Object.fromEntries(members) };
+}
+
+/** The one host function of a binding. A read records its entry under the binding's `path`. */
+function hostMember(
+  binding: HostBinding,
+  ledger: HostCallLedger,
+  slots: HostReadSlots,
+): (...guestArgs: never[]) => Promise<JsonValue> {
+  if ("value" in binding) {
+    const { value } = binding;
+
+    return async (...guestArgs: unknown[]) => value(guestArgs);
+  }
+
+  return async (...guestArgs: unknown[]) => {
+    // The entry exists from the request, also for a read that waits for a slot.
+    const { requestIndex } = getHostFunctionContext();
+    const settle = ledger.begin(requestIndex, binding.path);
+
+    return slots.run(() => callHost(binding, guestArgs, requestIndex, settle));
+  };
 }
 
 /** A node of the guest tree: a branch of named children, or a leaf that is one host path. */
@@ -252,6 +291,20 @@ function guestPrelude(paths: readonly string[]): string {
     .join(" ");
 
   return `(() => { const h = globalThis.${SURFACE_HOST}; ${globals} })();`;
+}
+
+/**
+ * The source that `run` gets: the prelude, then the script in its own async function. The script's
+ * own scope keeps its directives (`"use strict"`) and its own names (`const Object`) away from the
+ * prelude, so the script runs as it did before the paths. `return` and `await` work the same in the
+ * inner function. The prelude and the start of the function are on the first line with no line
+ * break, so the line numbers of a guest error stay the same. The end is on its own line, so a
+ * last-line comment cannot hide it.
+ */
+function guestSource(script: string, hosts: readonly HostBinding[]): string {
+  const prelude = guestPrelude(hosts.flatMap(guestPaths));
+
+  return `${prelude} return await (async () => {${script}\n})();`;
 }
 
 function nodeSource(node: GuestNode): string {

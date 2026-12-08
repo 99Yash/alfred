@@ -25,6 +25,7 @@ import {
   type RegisteredTool,
 } from "./internal/registry";
 import { codeRunDescription } from "./code-mode/index-text";
+import { currentGuestPath } from "./code-mode/host-bindings";
 import { estimateToolSurfaceBudget } from "./schema-budget";
 
 const sdkSurfaceCache = new Map<string, ResolvedToolSurface>();
@@ -184,7 +185,8 @@ function pinnedCodeRunDescription(paths: readonly string[]): string {
   if (cached !== undefined) return cached;
 
   const readTools = listRegisteredTools().filter((definition) => definition.codeModeRead);
-  const description = codeRunDescription(readTools, new Set(paths));
+  // A run pinned before the rename holds old paths (run-surface.md decision 16).
+  const description = codeRunDescription(readTools, new Set(paths.map(currentGuestPath)));
   pinnedCodeRunDescriptions.set(key, description);
 
   return description;

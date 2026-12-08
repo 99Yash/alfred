@@ -31,8 +31,11 @@ import {
  * can be null, and `factConfirm` carries `seenRowVersion`.
  * 3 (2026-12-05, ADR-0137): standing instructions leave `fact` for their own `instruction` entity,
  * with the `instructionForget` mutator.
+ * 4 (2026-12-08, run-surface.md decision 16): a tool name on the wire is its path, for example
+ * `alfred.run.ask`. A tab from before the rename rejects a path and drops the row, so it must
+ * reload, not parse the new rows.
  */
-export const REPLICACHE_SCHEMA_VERSION = "3";
+export const REPLICACHE_SCHEMA_VERSION = "4";
 
 /**
  * One synced entity: its key prefix, its schema, and its key builders.

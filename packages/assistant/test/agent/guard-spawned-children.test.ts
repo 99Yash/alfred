@@ -134,6 +134,34 @@ describe("guardSpawnedChildren (ADR-0073 runtime invariant)", () => {
     assert.deepEqual(state.foldedChildRunIds, []);
   });
 
+  // An old checkpoint on the new worker: the call log holds the name from before the rename.
+  test("a checkpoint from before the rename still parks on its running child", async () => {
+    const state = baseState({
+      toolCallsLog: [
+        {
+          toolCallId: "tc_1",
+          toolName: "system.spawn_sub_agent",
+          status: "succeeded",
+          segmentIndex: 0,
+        },
+      ],
+    });
+
+    const rec = recorder({
+      children: [{ id: "child_a" }],
+      outcomes: {
+        child_a: {
+          kind: "live",
+          status: "running",
+          deadlineAt: new Date(Date.now() + AWAIT_SUB_AGENT_CEILING_MS),
+        },
+      },
+    });
+
+    const result = await guardSpawnedChildren(baseCtx(state), state, [], rec.deps);
+    assert.equal(result?.kind, "interrupt", "the parent waits for the child to report");
+  });
+
   test("a child past the wait-ceiling → folds, never re-parks (no infinite re-park)", async () => {
     const state = baseState();
 

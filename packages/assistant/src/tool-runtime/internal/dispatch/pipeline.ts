@@ -22,6 +22,7 @@ import {
   hashToolRequest,
   INTEGRATION_TOOLS,
   currentToolName,
+  toolNameOfStored,
   pathWords,
   toolActionWords,
   INTEGRATION_SLUGS,
@@ -29,7 +30,6 @@ import {
   inputMatchesWorkflowResourceScope,
   isIntegrationSlug,
   isTerminalStatus,
-  isToolName,
   getStringPath,
   jsonValueSchema,
   sanitizeErrorMessage,
@@ -1736,7 +1736,7 @@ async function waitForStagingApproval(
       kind: "hil",
       approvalId: row.id,
       approvalKind: arm.approvalKind,
-      prompt: arm.wakePrompt(row.toolName),
+      prompt: arm.wakePrompt(toolNameOfStored(row.toolName)),
     },
   };
 }
@@ -1746,15 +1746,16 @@ const dispatchToolCallRoundAdapter: DispatchToolCallRoundAdapter = {
   dispatchUnlessGated: dispatchToolCallUnlessGated,
   forecastApproval: forecastToolApproval,
   readFullAutonomy,
-  executionLane(toolName) {
-    if (!isToolName(toolName)) return null;
+  // Each lookup maps an old name as dispatch does, so an old call keeps its lane.
+  executionLane(calledName) {
+    const toolName = currentToolName(calledName);
 
-    return getTool(toolName)?.executionLane ?? null;
+    return toolName === null ? null : (getTool(toolName)?.executionLane ?? null);
   },
-  artifactStreamMode(toolName) {
-    if (!isToolName(toolName)) return null;
+  artifactStreamMode(calledName) {
+    const toolName = currentToolName(calledName);
 
-    return getTool(toolName)?.artifactStream ?? null;
+    return toolName === null ? null : (getTool(toolName)?.artifactStream ?? null);
   },
 };
 

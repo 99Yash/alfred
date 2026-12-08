@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { z } from "zod";
 import {
+  hashToolInput,
+  hashToolRequest,
   savedToolEntryList,
   savedToolNameList,
   storedToolNameSchema,
@@ -106,5 +108,23 @@ describe("a tool override under an old key", () => {
     const set = withToolOverride(legacyRules, "integrations.vercel.redeploy", "autonomy", "gated");
 
     assert.deepEqual(set.vercel?.toolOverrides, { "integrations.vercel.redeploy": "autonomy" });
+  });
+});
+
+// A retry key must not change when a tool is renamed: the old server wrote the row, and the new
+// server must find it (AWS, "Making retries safe with idempotent APIs").
+describe("a retry key across the rename", () => {
+  const input = { spreadsheetId: "sheet_1", range: "Sheet1!A1", values: [["x"]] };
+
+  test("the hashes of a renamed tool equal the hashes that the old server wrote", () => {
+    // `main` at 44ac953e8 gave these values for `sheets.append_values`.
+    assert.equal(
+      hashToolInput("integrations.sheets.appendValues", input),
+      "fnv1a64:a9978ff37b956ba8",
+    );
+    assert.equal(
+      hashToolRequest("integrations.sheets.appendValues", input, "acct_1"),
+      "req:fnv1a64:cad53765e67111e3",
+    );
   });
 });

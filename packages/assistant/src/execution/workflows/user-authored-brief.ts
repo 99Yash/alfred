@@ -18,7 +18,7 @@ import {
   parseDocumentMetadata,
   parseIntegrationMentions,
   isIntegrationSlug,
-  isToolName,
+  currentToolName,
   savedToolEntryList,
   storedWorkflowRevisionDefinitionSchema,
   workflowRequiredCapabilitySchema,
@@ -152,7 +152,8 @@ function briefToolRunIdentity(
     approvalThreadId: state.subAgent?.chat?.threadId,
     timezone: state.timezone,
     allowedIntegrations: state.allowedIntegrations,
-    allowedTools: state.allowedTools?.filter(isToolName),
+    // A checkpoint from before the rename holds old names, and the owner approved those tools.
+    allowedTools: state.allowedTools?.flatMap((name) => currentToolName(name) ?? []),
     requiredCapabilities: state.requiredCapabilities,
   };
 

@@ -4,7 +4,7 @@
  * visible `budget_exhausted` result, not a silent drop.
  */
 
-import { PASSTHROUGH_TOOL_NAMES } from "@alfred/contracts";
+import { PASSTHROUGH_TOOL_NAMES, storedNamesOfTool } from "@alfred/contracts";
 // oxlint-disable-next-line no-restricted-imports -- the per-run call count reads action_stagings; no run-context bind carries it yet.
 import { db } from "@alfred/db";
 // oxlint-disable-next-line no-restricted-imports -- the per-run call count reads action_stagings; no run-context bind carries it yet.
@@ -46,7 +46,12 @@ export async function countRunPassthroughCalls(runId: string): Promise<number> {
       and(
         eq(actionStagings.runId, runId),
         eq(actionStagings.status, "executed"),
-        inArray(actionStagings.toolName, [...PASSTHROUGH_TOOL_NAMES]),
+        // A call from before the rename holds the old name (run-surface.md decision 16). The
+        // column type names only paths, so compare it as text.
+        inArray(
+          sql<string>`${actionStagings.toolName}`,
+          PASSTHROUGH_TOOL_NAMES.flatMap(storedNamesOfTool),
+        ),
       ),
     );
 

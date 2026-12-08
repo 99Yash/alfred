@@ -476,6 +476,13 @@ export const LEGACY_TOOL_NAMES = {
 
 export type LegacyToolName = keyof typeof LEGACY_TOOL_NAMES;
 
+/**
+ * A tool name in a stored row: a path, or an old name from before the rename (decision 16). A
+ * column of history has this type, so a reader must map the name ({@link currentToolName}) before
+ * it compares the name with a path.
+ */
+export type StoredToolName = ToolName | LegacyToolName;
+
 /** The old names of each renamed tool: the reverse of {@link LEGACY_TOOL_NAMES}. */
 const LEGACY_NAMES_OF_TOOL: ReadonlyMap<ToolName, readonly LegacyToolName[]> = Map.groupBy(
   typedKeys(LEGACY_TOOL_NAMES),
@@ -500,6 +507,11 @@ export function currentToolName(value: string): ToolName | null {
   if (isToolName(value)) return value;
 
   return isLegacyToolName(value) ? LEGACY_TOOL_NAMES[value] : null;
+}
+
+/** The current name of a name from a stored row. Each old name has a path, so the map is total. */
+export function toolNameOfStored(name: StoredToolName): ToolName {
+  return isLegacyToolName(name) ? LEGACY_TOOL_NAMES[name] : name;
 }
 
 /** `z.custom`, not `.refine`: only `z.custom` keeps the narrowed type in `z.infer`. */
@@ -597,8 +609,18 @@ export function savedToolEntryList<Entry extends z.ZodType<{ tool: string }>>(
     .transform((entries) => entries.filter(isKeptEntry));
 }
 
+/**
+ * The name that a hash of a tool call holds: the first name of the tool. A rename must not change
+ * a retry key, or a retry after the deploy misses the row that the old server wrote: a rejected
+ * write runs again, and a saved read runs again (AWS, "Making retries safe with idempotent APIs").
+ * So a renamed tool hashes under its old name, and the old server and the new server agree.
+ */
+function hashNameOfTool(toolName: ToolName): string {
+  return LEGACY_NAMES_OF_TOOL.get(toolName)?.[0] ?? toolName;
+}
+
 export function hashToolInput(toolName: ToolName, input: unknown): string {
-  return `fnv1a64:${fnv1a64(`${toolName}:${canonicalJson(input)}`)}`;
+  return `fnv1a64:${fnv1a64(`${hashNameOfTool(toolName)}:${canonicalJson(input)}`)}`;
 }
 
 /**
@@ -612,7 +634,7 @@ export function hashToolRequest(
 ): string {
   const binding = target === undefined ? "" : `:${target}`;
 
-  return `req:fnv1a64:${fnv1a64(`${toolName}${binding}:${canonicalJson(input)}`)}`;
+  return `req:fnv1a64:${fnv1a64(`${hashNameOfTool(toolName)}${binding}:${canonicalJson(input)}`)}`;
 }
 
 /**
