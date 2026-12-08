@@ -9,6 +9,7 @@
 import type { IntegrationSlug, McpServerToolRef, PolicyMode, ToolName } from "@alfred/contracts";
 import {
   integrationFromToolName,
+  legacyToolOverrideKeys,
   resolveIntegrationModeDecision,
   resolveServerToolModeDecision,
   resolveToolModeDecision,
@@ -69,6 +70,17 @@ async function loadPolicy(userId: string): Promise<ResolvedPolicy> {
   const row = rows[0];
 
   if (row) {
+    // Refuse a rule that breaks the deploy precondition. The lookup by path would skip an override
+    // under an old name, so a call would run in another mode than the owner chose.
+    const legacy = legacyToolOverrideKeys(row.integrationRules);
+
+    if (legacy.length > 0) {
+      throw new Error(
+        `The action policy keys a tool override by an old tool name (${legacy.join(", ")}). ` +
+          "Rewrite the keys to paths (run-surface.md decision 16).",
+      );
+    }
+
     return {
       userId: row.userId,
       defaultMode: row.defaultMode,

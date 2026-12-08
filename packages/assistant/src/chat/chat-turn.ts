@@ -34,6 +34,7 @@ import {
   chatTurnCap,
   chatTurnCapVerdict,
   openChatTurnRetries,
+  pendingToolName,
   resetChatTurnRetryBudgets,
   systemToolKernel,
   type ChatTurnRetries,
@@ -770,7 +771,7 @@ const chatTurnStep: Step<ChatRunState> = {
         state.pendingToolCalls = toolCalls.map(
           (call): PendingToolCall => ({
             toolCallId: call.toolCallId,
-            toolName: call.toolName,
+            toolName: pendingToolName(call.toolName),
             input: call.input,
             segmentIndex: state.segmentIndex,
             modelId: response.modelId,

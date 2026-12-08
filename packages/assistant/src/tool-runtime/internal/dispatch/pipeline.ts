@@ -499,8 +499,10 @@ const resolveRegistryStage: DispatchStage<
   ToolCallDispatchArgs,
   Omit<ResolvedDispatch, "deferIfGated" | "approval">
 > = async (args) => {
-  // A call that a run staged before the rename carries an old name, and its re-dispatch after the
-  // approval must find the same tool (run-surface.md decision 16).
+  // A checkpoint saves a path for an old name (`pendingToolName`), and a card that waits holds a
+  // path (migration 0194). The map stays for a name from a row that the column types as history:
+  // a server from before this release can still have saved the model's old name in a checkpoint
+  // (run-surface.md decision 16).
   const declaredName = currentToolName(args.toolName);
 
   if (declaredName === null) {
