@@ -51,7 +51,7 @@ The CC BY-NC sources are permitted only while Alfred is not commercial. Items fr
 | A step over the escalation cap runs on Haiku and the record says why | The escalation route reads the month's spend before it chooses the model |
 | A background run calls a high-risk tool only when its revision approved that exact descriptor (decision 23) | Dispatch reads the approval on the revision and compares the descriptor hash before the call |
 
-## 2. Owner decisions, 2026-12-02 to 2026-12-07
+## 2. Owner decisions, 2026-12-02 to 2026-12-08
 
 1. **Workflows and the harness come first.** They go before triage, the journal, and memory in the README order. This lifts core-agent.md's "not now".
 2. **The read-only Context layer is on by default for every run**, including the workflows the owner writes. Fine-grained permission composition comes later. Alfred has one user, so scopes are not a concern now.
@@ -99,6 +99,15 @@ Owner decisions, 2026-12-07:
 26. **Each Instruction has two texts: the user's words and Alfred's reading.** The reading is one sentence that the model writes at save, in the shape "what it is; when it applies". The index searches both texts, and a run sees both. The user's words win when the two disagree, and then the model reads the source thread. No separate title. Section 4.1 and [memory.md §5.3](./memory.md#53-instructions) have the detail ([research](../research/2026-12-07-memory-entry-shape-and-retrieval.md)).
 27. **The order of work follows the dependencies, not the fastest path.** A step comes after each step whose data or shape it reads. One list in section 11 holds the order for the harness, the run surface, workflows, and memory.
 
+Owner decisions, 2026-12-08:
+
+28. **Every run has web search, and tools are composed, not removed.** `web_search` and `fetch_url` are in the core of each run kind: chat, a built-in workflow, and a workflow that the owner wrote (section 3.1). A revision can remove a tool that its job does not need. The default is the full set. Safety is in dispatch, not in a tool that is not there: the egress rules of ADR-0136 and the `fetch_url` cap for each run, with no repeat (#1885). This replaces the old rule of the briefing toolset, "a tool that does not exist cannot be misused" (`briefings/agent/tools.ts`), and it extends decision 22 from built-in workflows to every run.
+29. **A failed read is a fact that the run gets. It does not stop the run.** The model can try another path with the tools that it has. Code still records the failure on the run, so the run is not silent (worst error 1). A result from another path cites its source. Example: on 2026-12-08 the GDACS read of the briefing failed, so the briefing could only say "may be missing". With decision 28, it can search the web for the warnings for the user's place. A web result is an official warning only when a named agency issued it. A news report is not an official warning.
+30. **An open repair has no record of its own, and no sub-agent owns it.** A repair stays in the transcript of the surface where it happened: the tool call in chat, the input row of a briefing, or the outcome of a workflow run. The integrations page shows the state of each credential, by its address. When the owner asks in chat what needs attention, chat reads the briefings, the workflow history, and the chat turns on the user-scoped surface ([evidence-map.md §2](./evidence-map.md)). The rest of this decision:
+    - **One repair shape.** The briefing, the alert email, and a workflow name a credential by its slug today. They move to the repair of ADR-0138: the address and the need. The recoveries that are not about a credential (`choose_account`, `grant_resource`, `enable_feature`, `retry`) do not change.
+    - **A blocked run does not start again by itself.** The next scheduled run reads the source again, and the run view has a "Run now" button.
+    - **An approval is not a repair.** An approval stays an ADR-0132 proposal. How often Alfred can ask the owner for anything is the open attention budget of [memory.md §12](./memory.md#12-not-settled).
+
 ## 3. The harness
 
 ### 3.1 Context (read-only, on by default)
@@ -118,7 +127,7 @@ Every run gets three things, in this order:
 | The run's own output | `create_artifact`, `append_artifact_page`, `append_artifact_section`, `update_artifact` | Yes | Yes |
 | Memory | `suggest_todo`, `resolve_todo`. No Note write: only the thread worker and the nightly pass write Notes (memory.md §5, ADR-0137) | Yes | Todos only. A run writes no Note (section 3.5) |
 | Standing instructions | `remember` (it stores only standing instructions), `edit_instruction`, `forget_instruction` | Yes. `forget_instruction` already needs no card | No |
-| Outbound web | `web_search`, `fetch_url` | Yes | Only if the revision lists it. A built-in revision lists it (decision 22) |
+| Outbound web | `web_search`, `fetch_url` | Yes | Yes (decision 28). A revision can remove it |
 | Delegation | `spawn_sub_agent` | Yes | Not until the measurement of section 7 |
 | Questions and authoring | `ask_user`, `author_workflow`, `activate_workflow`, `recover_workflow` | Yes | No. A question becomes a proposal in the run's view (ADR-0099, ADR-0132) |
 
@@ -126,7 +135,7 @@ The table uses the tool names of today. [run-surface.md §3](./run-surface.md#3-
 
 Code Mode reads. A write is one typed call through dispatch, so each write has a tool-call row with its run and step.
 
-Gaps today: chat sees standing instructions only by chance; a workflow that the owner wrote gets only its `allowedTools`; memory (today the claim rows of `user_facts`) can be read but not searched; only the briefing can read the activity record and past briefings.
+Gaps today: chat sees standing instructions only by chance; a workflow that the owner wrote gets only its `allowedTools`; the briefing has a fixed set of tools with no web search (`briefings/agent/tools.ts`); memory (today the claim rows of `user_facts`) can be read but not searched; only the briefing can read the activity record and past briefings.
 
 ### 3.2 Reach (integrations)
 
@@ -380,7 +389,7 @@ Each new primitive is checked against these workflows:
 | Context layer on by default, the core, the day block | Settled (owner review 2026-12-02; the last three briefings, decision 24) | Not built | Three loops, each with its own context path; an authored workflow gets only its `allowedTools` |
 | Gather: recall and selection | Settled (owner review 2026-12-02) | Partly (reply drafting only) | Four designs, one built |
 | Recall for Instructions (section 4.1) | Settled (decision 25, 2026-12-07) | Not built | The briefing reads every Instruction in words (`briefings/workflow-operations.ts`). A run reads only the user's words, so "do that for briefings too" loses its "that" (`instructionText` in `knowledge/instructions-in-words.ts`). The `directive` field already holds a reading, but not in the shape of decision 26. The `instructions` table has no embedding and no full-text column. Search today is vector only (`knowledge/chunks.ts`, `knowledge/chat-exchanges.ts`) |
-| Refusals | Settled (ADR-0138, amendment 2026-12-07) | Partly | A refusal inside a script is still an exception, not the value of run-surface.md §4 rule 4 (step 3): the script sees the catalog code, not the fix. The floor never produces `missing_scope` |
+| Refusals | Settled (ADR-0138, amendment 2026-12-07; decision 30) | Partly | A refusal inside a script is still an exception, not the value of run-surface.md §4 rule 4 (step 3): the script sees the catalog code, not the fix. The floor never produces `missing_scope`. The briefing (`connectRecoverySchema`), the alert email (`BrokenConnection`), and workflow recovery (`WorkflowRecoveryAction`) name a credential by its slug. Chat cannot read briefings or workflow history |
 | Run memory | Settled | Not built | No run reads its earlier runs |
 | No memory writes from a background run, no instruction writes | Settled (owner review 2026-12-02; amended by ADR-0137, 2026-12-03) | Not built | Only the thread worker and the nightly pass write Notes; neither exists yet |
 | Run record, budget, dry run | Settled shape (owner review 2026-12-02); the values are a trial | Partly | No record for a quiet or skipped run; step caps only; no cost cap |
@@ -396,10 +405,10 @@ Each new primitive is checked against these workflows:
 
 1. **The eval cases of section 1 are written** (2026-12-02, decision 20). Next: the owner's redacted traces for case 5, checked against all sources of each briefing. The change-gate case needs a week of real poll results, so it is finished when the first watch runs (step 10).
 2. **Typed-failures PR 2** (ADR-0138, 2026-12-05; the repair contract settled 2026-12-07). On a direct call, a dead refresh token or a missing scope inside a native Google tool reaches the model as a catalog code, and the chat offers the repair on the same turn. The amendment adds: an offer that points at the credential by its address and states its need, a server check that confirms a repair, the offer from the ledger of a Code Mode run, a grant for each Contacts source, the removal of old stored offers, and a button that repairs its target directly and refuses another account. No theory is open. Step 3 makes a refusal a value with its catalog code (run-surface.md §4 rule 4).
-3. **The run surface on Effect** (run-surface.md §3 and §4): the two roots, one dispatch, and one Effect layer for each capability. The `system.*` reads and the briefing tools move onto the `alfred` nouns, for example `record`, `instructions`, and `run`. Behavior does not change. Each later reader is a noun on this surface, not one more `system.*` tool. The briefing gets its Code Mode reads in this step (ADR-0122 decision 4). The names of the nouns and their verbs are settled (run-surface.md decisions 10 to 13).
+3. **The run surface on Effect** (run-surface.md §3 and §4): the two roots, one dispatch, and one Effect layer for each capability. The `system.*` reads and the briefing tools move onto the `alfred` nouns, for example `record`, `instructions`, and `run`. Behavior does not change. Each later reader is a noun on this surface, not one more `system.*` tool. The briefing gets its Code Mode reads in this step (ADR-0122 decision 4), and it gets `web_search` and `fetch_url` (decision 28). Its input rows move to the repair shape of ADR-0138 (decision 30). The names of the nouns and their verbs are settled (run-surface.md decisions 10 to 13).
 4. **The stores of the context graph and memory.** Things get `kind` and `owner` (run-surface.md §6). The `notes` table gets stable statement ids. It comes after the demo table and the `/notes` page go, and its first rows come from what the user said or confirmed. The `links` table comes with it (memory.md §6.2). The stores come before the readers, because the name lookup matches the names in Note headers, and each link cites a Note statement.
 5. **The readers**: `alfred.things` (`match`, `kinds`, `list`, `get`), `alfred.notes`, `alfred.links.of`, and the user Note in the cached prompt (memory.md §13 step 4).
-6. **The workflow mechanics, run memory, and the run record.** Built-in runs get revision ids, and the runner puts the destination on the revision (workflows.md §9). The briefing and memory-extraction ticks move onto the generic dispatch. Each built-in revision lists the full set of capabilities that a background run can have (decision 22). Run memory and the run record come with a budget and a dry run.
+6. **The workflow mechanics, run memory, and the run record.** Built-in runs get revision ids, and the runner puts the destination on the revision (workflows.md §9). The briefing and memory-extraction ticks move onto the generic dispatch. Each built-in revision lists the full set of capabilities that a background run can have (decisions 22 and 28). Workflow recovery moves to the repair shape of ADR-0138, and the run view gets a "Run now" button (decision 30). Run memory and the run record come with a budget and a dry run.
 7. **Gather** (section 4), built one time with all of its sources. Its recall reads the name lookup, Notes, Instructions, the record, and run memory, so it comes after steps 4 to 6. It has the author tier, the citation check, the rerank, and the foreground and subtext of the pack (run-surface.md §7). The reply-drafting gather moves onto it. The selection and the focus input are settled (run-surface.md decisions 14 and 15).
 8. **The memory writers** (memory.md §13 steps 5 and 6): the thread worker, then the nightly pass. The nightly pass is a workflow on this harness, and it calls Gather for each candidate.
 9. **Typed MCP paths, catalog search, and accounts by address** (run-surface.md decisions 2, 3, and 5). They need only step 3. They come before step 10, because "watch a read" and a Code Mode write call an integration path.
