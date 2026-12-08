@@ -10,7 +10,7 @@ import { QuestionSheet } from "./question-sheet";
 import type { QuestionStaging } from "./ask-user";
 
 /**
- * A parked `system.ask_user` question in the approvals queue (ADR-0099).
+ * A parked `alfred.run.ask` question in the approvals queue (ADR-0099).
  * Shares {@link QuestionSheet} with the chat card; leads with row metadata,
  * since a queue has no transcript to say where the question came from.
  * No tool chip: it would repeat the headline.

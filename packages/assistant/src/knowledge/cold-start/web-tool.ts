@@ -4,7 +4,7 @@ import { runWebSearch } from "../web-search";
 
 /**
  * A local `web_search` tool for cold-start's capped agent loops. It calls `runWebSearch`,
- * so each search logs its own `api_call_log` row. It avoids `system.spawn_sub_agent`,
+ * so each search logs its own `api_call_log` row. It avoids `alfred.run.agents.spawn`,
  * which is too slow for a signup callback. `citations` grows in place across the loop.
  */
 export interface ColdStartWebTool {

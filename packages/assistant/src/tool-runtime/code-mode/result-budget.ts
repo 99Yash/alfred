@@ -26,7 +26,7 @@ export const HOST_READ_DELIVERY_MAX_BYTES = 1024 * 1024;
 
 /**
  * The most JSON bytes of a stored result copy (a handle, or a direct read's own copy). It leaves
- * room under {@link HOST_READ_DELIVERY_MAX_BYTES} for the fields that `system.load_result` adds
+ * room under {@link HOST_READ_DELIVERY_MAX_BYTES} for the fields that `alfred.run.result` adds
  * (the handle, the tool, a query of at most 300 characters, and the fetch time), so one load
  * always delivers the whole stored copy.
  */

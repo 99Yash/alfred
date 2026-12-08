@@ -4,7 +4,7 @@ import type {
   IntegrationSlug,
   JsonValue,
   PolicyMode,
-  ToolName,
+  StoredToolName,
   ToolRiskTier,
 } from "@alfred/contracts";
 import type { ActionStagingStatus, ApprovalReason } from "@alfred/contracts";
@@ -56,7 +56,7 @@ export const actionStagings = pgTable(
       .references(() => agentRuns.id, { onDelete: "cascade" }),
     stepId: text("step_id").notNull(),
     toolCallId: text("tool_call_id").notNull(),
-    toolName: text("tool_name").$type<ToolName>().notNull(),
+    toolName: text("tool_name").$type<StoredToolName>().notNull(),
     integration: text("integration").$type<IntegrationSlug>().notNull(),
     riskTier: text("risk_tier").$type<ToolRiskTier>().notNull(),
     proposedInput: jsonb("proposed_input").$type<JsonValue>().notNull(),

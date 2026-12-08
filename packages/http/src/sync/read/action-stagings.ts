@@ -7,9 +7,9 @@ import {
   type ActionStaging,
   type AgentRunTrigger,
 } from "@alfred/db/schemas";
-import { isQuestionApproval } from "@alfred/contracts";
+import { currentToolName, isQuestionApproval, storedNamesOfTool } from "@alfred/contracts";
 import { SYNC_MODEL, type SyncedActionStaging } from "@alfred/sync";
-import { and, asc, desc, eq, gte, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { SerializationError } from "./entity-row";
 import { syncEntity } from "./sync-entity";
 
@@ -52,8 +52,15 @@ async function loadRecentRejectionsByTool(
   if (pendingRows.length === 0) return new Map();
 
   // Skip questions: they share one tool name, so a dismissal would warn on every card (ADR-0099).
+  // A row from before the rename holds the old name, so the query reads every name of the tool.
   const toolNames = Array.from(
-    new Set(pendingRows.map((r) => r.staging.toolName).filter((name) => !isQuestionApproval(name))),
+    new Set(
+      pendingRows.flatMap(({ staging }) => {
+        const toolName = currentToolName(staging.toolName);
+
+        return toolName === null || isQuestionApproval(toolName) ? [] : storedNamesOfTool(toolName);
+      }),
+    ),
   );
 
   if (toolNames.length === 0) return new Map();
@@ -71,7 +78,8 @@ async function loadRecentRejectionsByTool(
       and(
         eq(actionStagings.userId, userId),
         eq(actionStagings.status, "rejected"),
-        inArray(actionStagings.toolName, toolNames),
+        // The column type names only paths, but a row from before the rename holds an old name.
+        inArray(sql<string>`${actionStagings.toolName}`, toolNames),
         isNotNull(actionStagings.decidedAt),
         gte(actionStagings.decidedAt, cutoff),
       ),
@@ -81,8 +89,10 @@ async function loadRecentRejectionsByTool(
   const byTool = new Map<string, RecentRejection>();
 
   for (const row of rows) {
-    if (byTool.has(row.toolName) || !(row.decidedAt instanceof Date)) continue;
-    byTool.set(row.toolName, {
+    const toolName = currentToolName(row.toolName) ?? row.toolName;
+
+    if (byTool.has(toolName) || !(row.decidedAt instanceof Date)) continue;
+    byTool.set(toolName, {
       runId: row.runId,
       reason: row.reason,
       decidedAt: row.decidedAt,
@@ -150,7 +160,9 @@ export const fetchActionStagings = syncEntity(SYNC_MODEL.actionstaging, {
     return rows.map(
       (row): ActionStagingRow => ({
         ...row,
-        recentRejection: recentRejections.get(row.staging.toolName) ?? null,
+        recentRejection:
+          recentRejections.get(currentToolName(row.staging.toolName) ?? row.staging.toolName) ??
+          null,
       }),
     );
   },

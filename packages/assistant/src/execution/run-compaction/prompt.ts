@@ -51,15 +51,15 @@ Schema (fill every section; use an empty element when there is nothing to record
   </decisions>
 
   <actions_completed>
-    <action tool="integration.action" key_output="short summary of result; include IDs" />
+    <action tool="full.tool.path" key_output="short summary of result; include IDs" />
   </actions_completed>
 
   <actions_rejected>
-    <action tool="integration.action" reason="why the user rejected" />
+    <action tool="full.tool.path" reason="why the user rejected" />
   </actions_rejected>
 
   <actions_failed>
-    <action tool="integration.action" error="short error description" />
+    <action tool="full.tool.path" error="short error description" />
   </actions_failed>
 
   <sub_agent_findings>

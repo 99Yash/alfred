@@ -164,7 +164,7 @@ export async function streamModelTurn(args: {
   };
 
   // Stream a document's `markdown` argument from its partial JSON, so the sidebar fills live.
-  // Keyed by toolCallId: create_artifact has no artifact id until it runs.
+  // Keyed by toolCallId: alfred.artifacts.create has no artifact id until it runs.
   interface ArtifactInputStream {
     mode: "replace" | "append";
     buf: string;

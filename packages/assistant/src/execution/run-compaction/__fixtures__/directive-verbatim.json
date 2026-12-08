@@ -57,7 +57,7 @@
         {
           "type": "tool-result",
           "toolCallId": "call_002",
-          "toolName": "vercel.redeploy",
+          "toolName": "integrations.vercel.redeploy",
           "output": {
             "type": "json",
             "value": {

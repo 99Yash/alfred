@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 function tool(args: {
-  action: "read_scratch" | "web_search";
+  name: "alfred.run.scratch.read" | "integrations.web.search";
   staging?: "fast_path" | "confirm";
   riskTier?: "no_risk" | "high";
   dynamicRisk?: boolean;
@@ -19,7 +19,7 @@ function tool(args: {
 }) {
   return liveTool({
     integration: "system",
-    action: args.action,
+    name: args.name,
     riskTier: args.riskTier ?? "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -36,7 +36,7 @@ function tool(args: {
 function sheetsTool(args: { staging?: "fast_path"; policyGateWaiver?: string }) {
   return liveTool({
     integration: "sheets",
-    action: "append_values",
+    name: "integrations.sheets.appendValues",
     riskTier: "medium",
     replay: "safe",
     lifetime: "thread",
@@ -50,36 +50,49 @@ function sheetsTool(args: { staging?: "fast_path"; policyGateWaiver?: string }) 
 
 describe("the staging policy is declared, and defaults to staged", () => {
   test("an omitted policy resolves to `staged`", () => {
-    assert.equal(tool({ action: "web_search" }).staging, "staged");
+    assert.equal(tool({ name: "integrations.web.search" }).staging, "staged");
   });
 
   test("a declared policy survives the registry boundary", () => {
-    assert.equal(tool({ action: "read_scratch", staging: "fast_path" }).staging, "fast_path");
-    assert.equal(tool({ action: "read_scratch", staging: "confirm" }).staging, "confirm");
+    assert.equal(
+      tool({ name: "alfred.run.scratch.read", staging: "fast_path" }).staging,
+      "fast_path",
+    );
+    assert.equal(tool({ name: "alfred.run.scratch.read", staging: "confirm" }).staging, "confirm");
   });
 });
 
 describe("the fast path may not waive an approval a tool could require", () => {
   test("registering a high-tier fast-path tool throws at boot", () => {
     assert.throws(
-      () => registerTool(tool({ action: "web_search", staging: "fast_path", riskTier: "high" })),
+      () =>
+        registerTool(
+          tool({ name: "integrations.web.search", staging: "fast_path", riskTier: "high" }),
+        ),
       /staging='fast_path'.*riskTier='high'/s,
     );
   });
 
   test("registering a fast-path tool with a dynamic risk tier throws at boot", () => {
     assert.throws(
-      () => registerTool(tool({ action: "web_search", staging: "fast_path", dynamicRisk: true })),
+      () =>
+        registerTool(
+          tool({ name: "integrations.web.search", staging: "fast_path", dynamicRisk: true }),
+        ),
       /resolveRiskTier/,
     );
   });
 
   test("a no-risk fast-path tool registers", () => {
-    assert.doesNotThrow(() => registerTool(tool({ action: "read_scratch", staging: "fast_path" })));
+    assert.doesNotThrow(() =>
+      registerTool(tool({ name: "alfred.run.scratch.read", staging: "fast_path" })),
+    );
   });
 
   test("a high-tier tool on the default staged path registers", () => {
-    assert.doesNotThrow(() => registerTool(tool({ action: "web_search", riskTier: "high" })));
+    assert.doesNotThrow(() =>
+      registerTool(tool({ name: "integrations.web.search", riskTier: "high" })),
+    );
   });
 
   // Only `system` is forced to autonomy, so a non-system fast path would skip a real approval.
@@ -110,7 +123,7 @@ describe("resolveToolAvailability reads the credential snapshot only when it cou
 
   test("a `system.*` tool resolves from the registration with no snapshot read", async () => {
     const result = await resolveToolAvailability({
-      tool: tool({ action: "web_search" }),
+      tool: tool({ name: "integrations.web.search" }),
       allowed: new Set(),
       context: { caller: "boss", interaction: "live_chat" },
       loadSnapshot: exploding,
@@ -124,7 +137,7 @@ describe("resolveToolAvailability reads the credential snapshot only when it cou
     // `not_connected`.
     const mcpListTools = liveTool({
       integration: "mcp",
-      action: "list_tools",
+      name: "mcp.list_tools",
       riskTier: "no_risk",
       replay: "safe",
       lifetime: "thread",
@@ -147,7 +160,7 @@ describe("resolveToolAvailability reads the credential snapshot only when it cou
   test("a context-gate refusal short-circuits before any snapshot read", async () => {
     const contactsSearch = liveTool({
       integration: "contacts",
-      action: "search",
+      name: "integrations.contacts.search",
       riskTier: "no_risk",
       replay: "safe",
       lifetime: "thread",
@@ -172,7 +185,7 @@ describe("resolveToolAvailability reads the credential snapshot only when it cou
   test("a credential-bearing tool DOES read the snapshot, and honors its health", async () => {
     const contactsSearch = liveTool({
       integration: "contacts",
-      action: "search",
+      name: "integrations.contacts.search",
       riskTier: "no_risk",
       replay: "safe",
       lifetime: "thread",

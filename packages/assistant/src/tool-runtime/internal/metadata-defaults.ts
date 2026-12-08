@@ -3,7 +3,7 @@
  * tool is findable by capability without hand-written copy (#413).
  */
 
-import { humanizeSlug, type ActionSlug, type IntegrationSlug } from "@alfred/contracts";
+import { toolActionWords, type ToolName } from "@alfred/contracts";
 import { singularizeWord } from "@alfred/assistant/search-words";
 import { z } from "zod";
 import type { ToolDiscoveryMetadata } from "./registry";
@@ -64,8 +64,8 @@ const PLUMBING_FIELD_TOKENS = new Set([
 
 export interface DeriveToolDiscoveryInput {
   integration: ProviderLabel;
-  /** Any registry action. `liveTool` passes its `ActionSlug<I>`, so the closed union reaches `humanizeSlug`. */
-  action: ActionSlug<IntegrationSlug>;
+  /** The tool's name. Its words, verb first, give the verbs, the nouns, and the title. */
+  name: ToolName;
   description: string;
   /** Read for its top-level field names. */
   inputSchema: z.ZodType;
@@ -83,7 +83,7 @@ export type ResolvedDiscovery = Required<Pick<ToolDiscoveryMetadata, "title" | "
  */
 export function deriveToolDiscovery(input: DeriveToolDiscoveryInput): ResolvedDiscovery {
   const overrides = input.overrides ?? {};
-  const tokens = actionTokens(input.action);
+  const tokens = toolActionWords(input.name);
   const [lead, ...rest] = tokens;
 
   const derivedVerbs = lead
@@ -91,14 +91,16 @@ export function deriveToolDiscovery(input: DeriveToolDiscoveryInput): ResolvedDi
     : [];
 
   const derivedEntities = [...entitiesFromTokens(rest), ...schemaFieldEntities(input.inputSchema)];
-  const humanizedAction = humanizeSlug(input.action).toLowerCase();
+  const humanizedAction = tokens.join(" ");
   const qualifiedAlias = `${input.integration} ${humanizedAction}`;
   // A bare one-word alias ("search") would preload every tool that shares the
   // word on a one-word prompt, so only multi-token actions keep the bare form.
   const derivedAliases = tokens.length > 1 ? [humanizedAction, qualifiedAlias] : [qualifiedAlias];
 
   return {
-    title: overrides.title ?? humanizeSlug(input.action),
+    title:
+      overrides.title ??
+      tokens.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" "),
     summary: overrides.summary ?? input.description,
     aliases: union(overrides.aliases, derivedAliases),
     tags: union(overrides.tags, [input.integration]),
@@ -106,13 +108,6 @@ export function deriveToolDiscovery(input: DeriveToolDiscoveryInput): ResolvedDi
     verbs: union(overrides.verbs, derivedVerbs),
     ...(overrides.relatedTools ? { relatedTools: overrides.relatedTools } : {}),
   };
-}
-
-function actionTokens(action: string): string[] {
-  return action
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((token) => token.length > 0);
 }
 
 /**

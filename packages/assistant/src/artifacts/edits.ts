@@ -6,7 +6,7 @@ import {
 } from "@alfred/contracts";
 
 /**
- * Exact-match edits for `update_artifact`, after fx0's `edit_design`. Each `oldString`
+ * Exact-match edits for `alfred.artifacts.update`, after fx0's `edit_design`. Each `oldString`
  * must occur exactly once in the body as it stands after the edits before it. A model
  * that edits from a stale or partial view therefore gets a mismatch, not a lost update,
  * so this path needs no `baseContentHash`.

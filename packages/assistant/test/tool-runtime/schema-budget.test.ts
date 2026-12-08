@@ -25,7 +25,7 @@ import { registerBuiltinTools } from "../../src/tool-runtime/builtin-tools";
  */
 
 // Measured 2026-10-12: kernel 12,386 B / ~3,097 tok across 10 tools; full 89,881 B across 72 tools.
-// 2026-11-21: kernel 12,800 B / ~3,201 tok across 10 tools, with the short system.current_time
+// 2026-11-21: kernel 12,800 B / ~3,201 tok across 10 tools, with the short alfred.run.now
 // text (275 B).
 // 2026-11-22 (#1806): kernel 10,908 B / ~2,728 tok across 8 tools; the sub-agent tools left it.
 const KERNEL_SCHEMA_BYTES_CEILING = 12_000;
@@ -57,9 +57,9 @@ const FULL_SCHEMA_BYTES_CEILING = 102_000;
 
 /** The artifact/search giants must never bootstrap the kernel. */
 const NON_KERNEL_GIANTS: readonly ToolName[] = [
-  "system.create_artifact",
+  "alfred.artifacts.create",
   "system.append_artifact_page",
-  "system.update_artifact",
+  "alfred.artifacts.update",
 ];
 
 function toolsByName(names: readonly ToolName[]): RegisteredTool[] {
@@ -111,15 +111,19 @@ describe("tool-schema budget", () => {
     const kernel = estimateToolSurfaceBudget(toolsByName(systemToolKernel()));
 
     const preloaded = estimateToolSurfaceBudget(
-      toolsByName([...systemToolKernel(), "contacts.list", "contacts.search"]),
+      toolsByName([
+        ...systemToolKernel(),
+        "integrations.contacts.list",
+        "integrations.contacts.search",
+      ]),
     );
 
     const loaded = estimateToolSurfaceBudget(
       toolsByName([
         ...systemToolKernel(),
-        "contacts.list",
-        "contacts.search",
-        "sheets.append_values",
+        "integrations.contacts.list",
+        "integrations.contacts.search",
+        "integrations.sheets.appendValues",
       ]),
     );
 
@@ -151,8 +155,8 @@ describe("tool-schema budget", () => {
   });
 
   test("per-tool sizes are deterministic and memoized to a stable value", () => {
-    const tool = getTool("system.web_search");
-    assert.ok(tool, "system.web_search should be registered");
+    const tool = getTool("integrations.web.search");
+    assert.ok(tool, "integrations.web.search should be registered");
 
     const first = toolSchemaSize(tool);
     const second = toolSchemaSize(tool);
@@ -165,13 +169,13 @@ describe("tool-schema budget", () => {
     const sharedSchema = z.object({ query: z.string() });
 
     const compact = toolSchemaSize({
-      name: "contacts.search",
+      name: "integrations.contacts.search",
       description: "Search contacts",
       modelInputSchema: sharedSchema,
     });
 
     const verbose = toolSchemaSize({
-      name: "contacts.list",
+      name: "integrations.contacts.list",
       description: "List saved contacts and the people the user emailed across Google Contacts",
       modelInputSchema: sharedSchema,
     });
@@ -182,13 +186,13 @@ describe("tool-schema budget", () => {
 
   test("reports UTF-8 bytes separately from character-based token estimates", () => {
     const ascii = toolSchemaSize({
-      name: "contacts.search",
+      name: "integrations.contacts.search",
       description: "Search contacts - quickly",
       modelInputSchema: z.object({}),
     });
 
     const unicode = toolSchemaSize({
-      name: "contacts.search",
+      name: "integrations.contacts.search",
       description: "Search contacts — quickly",
       modelInputSchema: z.object({}),
     });

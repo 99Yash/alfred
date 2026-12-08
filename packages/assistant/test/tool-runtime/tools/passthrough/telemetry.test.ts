@@ -38,10 +38,10 @@ function truncatedResult(): PassthroughResult {
 
 describe("passthroughSpanFacts + passthroughTruncationTelemetry", () => {
   test("emits the full L0-trigger signal for a truncated http success", () => {
-    const t = telemetryFor("vercel.request", truncatedResult());
+    const t = telemetryFor("integrations.vercel.request", truncatedResult());
     assert.ok(t, "a truncated http result must produce a signal");
     assert.equal(t.integration, "vercel");
-    assert.equal(t.toolName, "vercel.request");
+    assert.equal(t.toolName, "integrations.vercel.request");
     assert.equal(t.runId, RUN_ID);
     assert.equal(t.succeeded, true);
     assert.equal(t.limitBytes, 65_536);
@@ -65,7 +65,7 @@ describe("passthroughSpanFacts + passthroughTruncationTelemetry", () => {
       },
     };
 
-    const t = telemetryFor("vercel.request", result);
+    const t = telemetryFor("integrations.vercel.request", result);
     assert.ok(t);
     assert.equal(t.succeeded, false);
     assert.equal(t.integration, "vercel");
@@ -74,7 +74,7 @@ describe("passthroughSpanFacts + passthroughTruncationTelemetry", () => {
 
   test("returns null for a non-truncated http result", () => {
     const result: PassthroughResult = { outcome: "http", status: 200, succeeded: true, body: [] };
-    assert.equal(telemetryFor("vercel.request", result), null);
+    assert.equal(telemetryFor("integrations.vercel.request", result), null);
   });
 
   test("returns null for rejected / transport outcomes", () => {
@@ -91,7 +91,7 @@ describe("passthroughSpanFacts + passthroughTruncationTelemetry", () => {
       message: "timed out",
     };
 
-    assert.equal(telemetryFor("vercel.request", rejected), null);
-    assert.equal(telemetryFor("vercel.request", transport), null);
+    assert.equal(telemetryFor("integrations.vercel.request", rejected), null);
+    assert.equal(telemetryFor("integrations.vercel.request", transport), null);
   });
 });

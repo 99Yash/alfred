@@ -30,8 +30,8 @@ interface Case {
 const CASES: readonly Case[] = [
   // ── casing family (general normalizer) ──────────────────────────────────
   {
-    name: "sheets.append_values spreadsheet_id/value_input_option → camelCase",
-    tool: "sheets.append_values",
+    name: "integrations.sheets.appendValues spreadsheet_id/value_input_option → camelCase",
+    tool: "integrations.sheets.appendValues",
     input: {
       spreadsheet_id: "sheet_1",
       range: "Sheet1!A1",
@@ -44,8 +44,8 @@ const CASES: readonly Case[] = [
     },
   },
   {
-    name: "contacts.list page_token / page_size casing",
-    tool: "contacts.list",
+    name: "integrations.contacts.list page_token / page_size casing",
+    tool: "integrations.contacts.list",
     input: { page_size: 10, page_token: "tok" },
     expect: (d) => {
       assert.equal(d.pageSize, 10);

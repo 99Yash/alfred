@@ -1,5 +1,5 @@
 import {
-  isToolName,
+  currentToolName,
   jsonObjectSchema,
   parseJsonWith,
   type JsonObject,
@@ -48,7 +48,8 @@ export function resolveToolCall(raw: RawToolCall): ResolvedToolCall {
 
   return {
     ...rest,
-    registeredName: isToolName(raw.toolName) ? raw.toolName : undefined,
+    // A call from before the rename keeps its old name (run-surface.md decision 16).
+    registeredName: currentToolName(raw.toolName) ?? undefined,
     args: parseJsonWith(argsPreview, jsonObjectSchema) ?? undefined,
     result: parseJsonWith(raw.resultPreview, jsonObjectSchema) ?? undefined,
   };

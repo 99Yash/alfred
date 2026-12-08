@@ -72,7 +72,7 @@ interface GmailThreadMetadata {
 
 /**
  * Dismiss live Gmail-sourced todos by source: by `sourceThreadId` (`close-loop-todos`,
- * payment match), by `senderEmail`/`accountId` (`system.resolve_todo`), or a thread plus one
+ * payment match), by `senderEmail`/`accountId` (`alfred.todos.dismiss`), or a thread plus one
  * sender scope. `todoIds` can narrow a thread call further. All dismissals are one write.
  *
  * `attribution` is the ADR-0115 record of the dismissal. It has no default: each caller names
@@ -206,7 +206,7 @@ export interface ResolveTodosByIdsResult {
 }
 
 /**
- * Dismiss the named todos (`system.resolve_todo`, kind `todo_ids`). The UPDATE itself applies
+ * Dismiss the named todos (`alfred.todos.dismiss`, kind `todo_ids`). The UPDATE itself applies
  * the id list, the user scope, and the live statuses, so no prior read is trusted. A read after
  * the write reports each id that the write did not change: `not_live` with the current status
  * for a todo of the user, else `not_found`. A todo that the user promoted after the caller read it

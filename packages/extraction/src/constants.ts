@@ -18,7 +18,7 @@ export interface ExtractionLimits {
 
 const CHAT_PDF_EXTRACTION_CHARACTER_LIMIT = 100_000;
 
-// Parse past the `fetch_url` output cap, so the tool truncates a long PDF instead of failing it.
+// Parse past the `integrations.web.fetch` output cap, so the tool truncates a long PDF instead of failing it.
 const FETCH_URL_PDF_EXTRACTION_CHARACTER_LIMIT = FETCH_URL_MAX_TEXT_CHARS * 2;
 
 // Keep long attachments: truncate at the limit instead of skipping them.

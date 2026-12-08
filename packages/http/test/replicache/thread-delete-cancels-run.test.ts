@@ -69,7 +69,7 @@ async function seedThreadWithParkedRun(): Promise<{
       runId,
       stepId: "dispatch-tools",
       toolCallId,
-      toolName: "vercel.redeploy",
+      toolName: "integrations.vercel.redeploy",
       integration: "gmail",
       riskTier: "high",
       proposedInput: {},

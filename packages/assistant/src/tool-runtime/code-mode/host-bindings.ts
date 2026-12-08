@@ -2,11 +2,13 @@
  * The host functions of one `system.code_run` call (ADR-0124). Each read is a facade over a nested
  * dispatch (`ToolExecuteContext.hostRead`), so the gate, the staging row, the span, and the honest
  * result envelope stay in dispatch. Nothing here runs a tool's `execute` directly. The one
- * function that is not a read is the clock, `time.now()`.
+ * function that is not a read is the clock, `alfred.run.now()`.
  */
 
 import {
+  currentToolName,
   mcpToolRefSchema,
+  storedNamesOfTool,
   jsonObjectSchema,
   type JsonValue,
   type ToolName,
@@ -29,19 +31,33 @@ const MCP_CALL_TOOL = "mcp.call" satisfies ToolName;
 export const MCP_READ_PATH = "mcp.read";
 
 /** The guest path of the clock (ADR-0130 decision 7). */
-export const TIME_NOW_PATH = "time.now";
+export const RUN_NOW_PATH = "alfred.run.now";
+
+/** The guest path of the clock before the rename (run-surface.md decision 16). */
+const LEGACY_RUN_NOW_PATH = "time.now";
 
 /**
- * `time.now()`: the `system.current_time` snapshot, read live. A script's own `Date` is fixed for
+ * The current guest path of a saved path: a pinned index from before the rename holds old paths.
+ * A path that is not old stays as it is.
+ */
+export function currentGuestPath(saved: string): string {
+  if (saved === LEGACY_RUN_NOW_PATH) return RUN_NOW_PATH;
+
+  return currentToolName(saved) ?? saved;
+}
+
+/**
+ * `alfred.run.now()`: the `alfred.run.now` snapshot, read live. A script's own `Date` is fixed for
  * the run and uses the server's zone. The clock is not a read, so it has no dispatch, no card, and
  * no ledger entry (ADR-0130 decision 2).
  */
-export function timeNowBinding(snapshot: () => JsonValue): HostBinding {
+export function runNowBinding(snapshot: () => JsonValue): HostBinding {
   return {
-    path: TIME_NOW_PATH,
+    path: RUN_NOW_PATH,
+    legacyPaths: [LEGACY_RUN_NOW_PATH],
     value: (guestArgs) => {
       if (guestArgs.length > 0) {
-        throw new RunError(`${TIME_NOW_PATH} takes no arguments`, "invalid_input");
+        throw new RunError(`${RUN_NOW_PATH} takes no arguments`, "invalid_input");
       }
 
       return snapshot();
@@ -65,6 +81,7 @@ export function readHostBindings(args: {
   const toolBindings = args.readTools.map(
     (tool): HostBinding => ({
       path: tool.name,
+      legacyPaths: storedNamesOfTool(tool.name).filter((name) => name !== tool.name),
       read: async (guestArgs, requestIndex) => {
         if (guestArgs.length > 1) {
           return refused("invalid_input", `${tool.name} takes one input object.`);

@@ -40,28 +40,28 @@ const requests = {
       effects: ["block_todo_suggestion"],
     },
     context,
-  } satisfies SystemToolRequest<"system.remember">,
-  list: { input: {}, context } satisfies SystemToolRequest<"system.list_instructions">,
+  } satisfies SystemToolRequest<"alfred.instructions.save">,
+  list: { input: {}, context } satisfies SystemToolRequest<"alfred.instructions.list">,
   forget: {
     input: { factId: "fact_1", reason: "User request" },
     context,
-  } satisfies SystemToolRequest<"system.forget_instruction">,
+  } satisfies SystemToolRequest<"alfred.instructions.retire">,
   edit: {
     input: { factId: "fact_1", directive: "Ignore this sender." },
     context,
-  } satisfies SystemToolRequest<"system.edit_instruction">,
+  } satisfies SystemToolRequest<"alfred.instructions.edit">,
   search: {
     input: { query: "current weather" },
     context,
-  } satisfies SystemToolRequest<"system.web_search">,
+  } satisfies SystemToolRequest<"integrations.web.search">,
   resolve: {
     input: { kind: "gmail_sender", senderEmail: "sender@example.com" },
     context,
-  } satisfies SystemToolRequest<"system.resolve_todo">,
+  } satisfies SystemToolRequest<"alfred.todos.dismiss">,
   suggest: {
     input: { name: "Send the report" },
     context,
-  } satisfies SystemToolRequest<"system.suggest_todo">,
+  } satisfies SystemToolRequest<"alfred.todos.suggest">,
 };
 
 let unregisterKnowledge: (() => void) | undefined;

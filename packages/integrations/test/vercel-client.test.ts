@@ -125,7 +125,7 @@ describe("vercel client team scope", () => {
   });
 
   test("the passthrough capability carries the same pinned team scope internally", async () => {
-    // Otherwise a raw `vercel.request` reads personal scope and reports an empty result.
+    // Otherwise a raw `integrations.vercel.request` reads personal scope and reports an empty result.
     const teamCalls = stubFetch({ ok: true });
     await client("team_abc").passthrough.execute({
       method: "GET",

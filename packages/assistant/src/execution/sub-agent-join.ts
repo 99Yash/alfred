@@ -229,7 +229,7 @@ function renderBoundedEvidence(
   const scratchKey = getStringPath(json, "scratchKey");
 
   const whole = scratchKey
-    ? ` The whole result is at scratch key "${scratchKey}". Read it with system.read_scratch.`
+    ? ` The whole result is at scratch key "${scratchKey}". Read it with alfred.run.scratch.read.`
     : " The whole result is not stored.";
 
   const record = {

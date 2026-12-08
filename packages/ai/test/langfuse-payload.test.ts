@@ -239,11 +239,11 @@ describe("buildDispatchRejectionSpanPayload", () => {
 
   const base = {
     runId: "run_1",
-    toolName: "sheets.append_values",
+    toolName: "integrations.sheets.appendValues",
     toolCallId: "tc_1",
     outcome: "invalid_input" as const,
     reason: "Invalid input: expected array, received string",
-    signature: "sheets.append_values:invalid_input:invalid_type@values",
+    signature: "integrations.sheets.appendValues:invalid_input:invalid_type@values",
     userId: "user_1",
     caller: "boss",
     stepId: "dispatch-tools",
@@ -255,13 +255,13 @@ describe("buildDispatchRejectionSpanPayload", () => {
   test("omits input and issue detail when capture is off", () => {
     const payload = buildDispatchRejectionSpanPayload(base, false);
 
-    assert.equal(payload.span.name, "tool:sheets.append_values");
+    assert.equal(payload.span.name, "tool:integrations.sheets.appendValues");
     assert.equal(payload.span.input, undefined);
     assert.deepEqual(payload.span.metadata, {
       kind: "tool",
       outcome: "invalid_input",
-      rejectionSignature: "sheets.append_values:invalid_input:invalid_type@values",
-      toolName: "sheets.append_values",
+      rejectionSignature: "integrations.sheets.appendValues:invalid_input:invalid_type@values",
+      toolName: "integrations.sheets.appendValues",
       candidateToolName: undefined,
       toolCallId: "tc_1",
       caller: "boss",
@@ -272,7 +272,7 @@ describe("buildDispatchRejectionSpanPayload", () => {
     });
     assert.deepEqual(payload.end, {
       level: "WARNING",
-      statusMessage: "sheets.append_values:invalid_input:invalid_type@values",
+      statusMessage: "integrations.sheets.appendValues:invalid_input:invalid_type@values",
     });
   });
 
@@ -479,14 +479,14 @@ describe("v5 emission shape (in-memory exporter)", () => {
 
     const toolCloser = startToolSpan({
       runId: "run_attrib",
-      toolName: "system.list_instructions",
+      toolName: "alfred.instructions.list",
       toolCallId: "tc_attrib",
       startedAt: new Date(),
     });
 
     toolCloser.success({ ok: true });
 
-    const span = (await emittedSpans()).find((s) => s.name === "tool:system.list_instructions");
+    const span = (await emittedSpans()).find((s) => s.name === "tool:alfred.instructions.list");
 
     assert.ok(span, "tool span exported");
     assert.equal(span.attributes[A.TRACE_USER_ID], "user_attrib");
@@ -497,14 +497,14 @@ describe("v5 emission shape (in-memory exporter)", () => {
   test("a span for a run with no generation carries no invented identity", async () => {
     const closer = startToolSpan({
       runId: "run_never_ran",
-      toolName: "system.current_time",
+      toolName: "alfred.run.now",
       toolCallId: "tc_none",
       startedAt: new Date(),
     });
 
     closer.success({ ok: true });
 
-    const span = (await emittedSpans()).find((s) => s.name === "tool:system.current_time");
+    const span = (await emittedSpans()).find((s) => s.name === "tool:alfred.run.now");
 
     assert.ok(span, "tool span exported");
     assert.equal(span.attributes[A.TRACE_SESSION_ID], undefined);
@@ -514,7 +514,7 @@ describe("v5 emission shape (in-memory exporter)", () => {
   test("a tool span exports under the run trace with structural metadata", async () => {
     const closer = startToolSpan({
       runId: "run_tools",
-      toolName: "sheets.append_values",
+      toolName: "integrations.sheets.appendValues",
       toolCallId: "tc_1",
       userId: "user_1",
       caller: "boss",
@@ -523,7 +523,9 @@ describe("v5 emission shape (in-memory exporter)", () => {
 
     closer.success({ ok: true }, { truncated: true });
 
-    const span = (await emittedSpans()).find((s) => s.name === "tool:sheets.append_values");
+    const span = (await emittedSpans()).find(
+      (s) => s.name === "tool:integrations.sheets.appendValues",
+    );
 
     assert.ok(span, "tool span exported");
     assert.equal(span.spanContext().traceId, langfuseTraceId("run_tools"));

@@ -20,7 +20,7 @@ import {
   fullBriefingSchema,
   isIntegrationSlug,
   isRecord,
-  isToolName,
+  currentToolName,
   jsonObjectSchema,
   jsonValueSchema,
   memorySourceSchema,
@@ -30,6 +30,7 @@ import {
   todoKindSchema,
   todoSourcesSchema,
   todoStatusSchema,
+  storedToolNameSchema,
   toolNameSchema,
   triageCategorySchema,
   workflowBlockedSchema,
@@ -184,7 +185,8 @@ export const syncedActionStagingSchema = z.object({
   brief: z.string().nullable(),
   stepId: z.string(),
   toolCallId: z.string(),
-  toolName: toolNameSchema,
+  /** A row that waits from before the rename holds the old name (run-surface.md decision 16). */
+  toolName: storedToolNameSchema,
   integration: z.enum(INTEGRATION_SLUGS),
   riskTier: z.enum(TOOL_RISK_TIERS),
   proposedInput: z.unknown(),
@@ -534,8 +536,14 @@ function normalizeToolOverrides(
 ): IntegrationRule["toolOverrides"] {
   const filtered: Partial<Record<ToolName, PolicyMode>> = {};
 
-  for (const [toolName, mode] of Object.entries(toolOverrides ?? {})) {
-    if (isToolName(toolName)) filtered[toolName] = mode;
+  // A rule saved before the rename keys an override by the old name (run-surface.md decision 16).
+  // The key under the current name wins, whatever the key order.
+  for (const [stored, mode] of Object.entries(toolOverrides ?? {})) {
+    const toolName = currentToolName(stored);
+
+    if (toolName === null) continue;
+
+    if (toolName === stored || filtered[toolName] === undefined) filtered[toolName] = mode;
   }
 
   return Object.keys(filtered).length > 0 ? filtered : undefined;

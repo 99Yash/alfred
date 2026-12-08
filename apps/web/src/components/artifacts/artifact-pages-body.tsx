@@ -29,7 +29,7 @@ export function ArtifactPagesBody({
   className?: string | undefined;
   pageClassName?: string | undefined;
 }) {
-  // Clamp when the list shrinks (an `update_artifact` replace).
+  // Clamp when the list shrinks (an `alfred.artifacts.update` replace).
   const safeIndex = pages.length === 0 ? 0 : Math.min(pageIndex, pages.length - 1);
   const current = pages[safeIndex];
 

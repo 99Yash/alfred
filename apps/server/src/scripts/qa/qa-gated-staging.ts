@@ -1,5 +1,5 @@
 /**
- * Manual QA: start a run that parks on one gated `sheets.append_values`, then exit and
+ * Manual QA: start a run that parks on one gated `integrations.sheets.appendValues`, then exit and
  * leave the pending staging for a human at /approvals.
  *
  * Warning: approving the card appends rows to the spreadsheet in the brief.

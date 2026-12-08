@@ -21,7 +21,7 @@ export type WriteDecision =
   | { decision: "cancel_run"; expectedRowVersion: number; reason: string };
 
 /**
- * A decision on a parked `system.ask_user` question (ADR-0099). A dismissal is the
+ * A decision on a parked `alfred.run.ask` question (ADR-0099). A dismissal is the
  * answer, so it has no reason, and the card has no `cancel_run`.
  * Separate unions keep a reason-less write reject and a question `cancel_run` uncompilable.
  */

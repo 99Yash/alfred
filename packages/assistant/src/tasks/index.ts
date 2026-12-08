@@ -1,4 +1,4 @@
-// Public seam for todos: `suggest` (`system.suggest_todo`, ADR-0050), `list` (`system.list_todos`),
+// Public seam for todos: `suggest` (`alfred.todos.suggest`, ADR-0050), `list` (`alfred.todos.list`),
 // and `resolve` (dismiss by sender, thread, or todo id).
 export { suggestTodo, type SuggestTodoInput, type SuggestTodoResult } from "./suggest";
 

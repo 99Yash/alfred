@@ -40,7 +40,7 @@ describe("buildTrail", () => {
 
   test("segments ascend and narration precedes its own segment's tools", () => {
     const trail = buildTrail(
-      [call("contacts.search", "succeeded", 1)],
+      [call("integrations.contacts.search", "succeeded", 1)],
       [
         { index: 0, text: "First I'll look" },
         { index: 1, text: "Now searching" },
@@ -58,9 +58,9 @@ describe("buildTrail", () => {
   test("consecutive identical calls fold into one row, a failure breaks it", () => {
     const folded = buildTrail(
       [
-        call("contacts.search", "succeeded", 0, "a"),
-        call("contacts.search", "succeeded", 0, "b"),
-        call("contacts.search", "failed", 0, "c"),
+        call("integrations.contacts.search", "succeeded", 0, "a"),
+        call("integrations.contacts.search", "succeeded", 0, "b"),
+        call("integrations.contacts.search", "failed", 0, "c"),
       ],
       [],
     );
@@ -84,7 +84,10 @@ describe("buildTrail", () => {
 
   test("narration between two identical calls breaks the run", () => {
     const trail = buildTrail(
-      [call("contacts.search", "succeeded", 0, "a"), call("contacts.search", "succeeded", 1, "b")],
+      [
+        call("integrations.contacts.search", "succeeded", 0, "a"),
+        call("integrations.contacts.search", "succeeded", 1, "b"),
+      ],
       [{ index: 1, text: "One more pass" }],
     );
 

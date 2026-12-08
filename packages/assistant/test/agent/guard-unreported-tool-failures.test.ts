@@ -89,7 +89,12 @@ describe("guardUnreportedToolFailures", () => {
   test("fires on a failed mutating call: regenerates with a corrective note", async () => {
     const state = baseState({
       toolCallsLog: [
-        { toolCallId: "tc_1", toolName: "sheets.append_values", status: "failed", segmentIndex: 0 },
+        {
+          toolCallId: "tc_1",
+          toolName: "integrations.sheets.appendValues",
+          status: "failed",
+          segmentIndex: 0,
+        },
       ],
     });
 
@@ -106,7 +111,7 @@ describe("guardUnreportedToolFailures", () => {
     assert.ok(last);
     assert.equal(last.role, "user");
     assert.match(toDisplayText(last.content), /\[system\]/);
-    assert.match(toDisplayText(last.content), /sheets\.append_values/);
+    assert.match(toDisplayText(last.content), /sheets\.appendValues/);
     assert.match(toDisplayText(last.content), /did not complete/i);
 
     // Recorded, so the regenerated turn does not fire again.
@@ -127,10 +132,15 @@ describe("guardUnreportedToolFailures", () => {
   test("still fires when another call with the same tool name succeeded", async () => {
     const state = baseState({
       toolCallsLog: [
-        { toolCallId: "tc_1", toolName: "sheets.append_values", status: "failed", segmentIndex: 0 },
+        {
+          toolCallId: "tc_1",
+          toolName: "integrations.sheets.appendValues",
+          status: "failed",
+          segmentIndex: 0,
+        },
         {
           toolCallId: "tc_2",
-          toolName: "sheets.append_values",
+          toolName: "integrations.sheets.appendValues",
           status: "succeeded",
           segmentIndex: 0,
         },
@@ -147,7 +157,7 @@ describe("guardUnreportedToolFailures", () => {
     const last = transcript.at(-1);
     assert.ok(last);
     const note = toDisplayText(last.content);
-    assert.match(note, /sheets\.append_values/);
+    assert.match(note, /sheets\.appendValues/);
     assert.match(note, /completed the user's goal another way/);
   });
 
@@ -158,14 +168,14 @@ describe("guardUnreportedToolFailures", () => {
       toolCallsLog: [
         {
           toolCallId: "tc_1",
-          toolName: "vercel.redeploy",
+          toolName: "integrations.vercel.redeploy",
           status: "failed",
           nonExecution: true,
           segmentIndex: 0,
         },
         {
           toolCallId: "tc_2",
-          toolName: "vercel.redeploy",
+          toolName: "integrations.vercel.redeploy",
           status: "succeeded",
           segmentIndex: 1,
         },
@@ -183,7 +193,7 @@ describe("guardUnreportedToolFailures", () => {
       toolCallsLog: [
         {
           toolCallId: "tc_1",
-          toolName: "vercel.redeploy",
+          toolName: "integrations.vercel.redeploy",
           status: "failed",
           nonExecution: true,
           segmentIndex: 0,
@@ -204,7 +214,12 @@ describe("guardUnreportedToolFailures", () => {
   test("still fires for a real execution failure (no nonExecution flag)", async () => {
     const state = baseState({
       toolCallsLog: [
-        { toolCallId: "tc_1", toolName: "vercel.redeploy", status: "failed", segmentIndex: 0 },
+        {
+          toolCallId: "tc_1",
+          toolName: "integrations.vercel.redeploy",
+          status: "failed",
+          segmentIndex: 0,
+        },
       ],
     });
 
@@ -217,11 +232,16 @@ describe("guardUnreportedToolFailures", () => {
   test("does not fire for a failed read (non-mutating) tool", async () => {
     const state = baseState({
       toolCallsLog: [
-        { toolCallId: "tc_1", toolName: "contacts.search", status: "failed", segmentIndex: 0 },
+        {
+          toolCallId: "tc_1",
+          toolName: "integrations.contacts.search",
+          status: "failed",
+          segmentIndex: 0,
+        },
       ],
     });
 
-    const { deps } = recorder(["contacts.search"]);
+    const { deps } = recorder(["integrations.contacts.search"]);
     const result = await guardUnreportedToolFailures(baseCtx(state), state, [], deps);
     assert.equal(result, null);
   });
@@ -229,7 +249,12 @@ describe("guardUnreportedToolFailures", () => {
   test("does not fire for sensitive read tools that use non-no_risk tiers", async () => {
     const state = baseState({
       toolCallsLog: [
-        { toolCallId: "tc_1", toolName: "contacts.get", status: "failed", segmentIndex: 0 },
+        {
+          toolCallId: "tc_1",
+          toolName: "integrations.contacts.get",
+          status: "failed",
+          segmentIndex: 0,
+        },
       ],
     });
 
@@ -246,7 +271,7 @@ describe("guardUnreportedToolFailures", () => {
       toolCallsLog: [
         {
           toolCallId: "tc_1",
-          toolName: "system.create_artifact",
+          toolName: "alfred.artifacts.create",
           status: "failed",
           segmentIndex: 0,
         },
@@ -266,7 +291,12 @@ describe("guardUnreportedToolFailures", () => {
   test("does not re-fire for an already-noted failure (idempotent / no loop)", async () => {
     const state = baseState({
       toolCallsLog: [
-        { toolCallId: "tc_1", toolName: "sheets.append_values", status: "failed", segmentIndex: 0 },
+        {
+          toolCallId: "tc_1",
+          toolName: "integrations.sheets.appendValues",
+          status: "failed",
+          segmentIndex: 0,
+        },
       ],
       notedFailureToolCallIds: ["tc_1"],
     });
@@ -309,7 +339,7 @@ describe("guardUnreportedToolFailures", () => {
       toolCallsLog: [
         {
           toolCallId: "tc_1",
-          toolName: "contacts.list",
+          toolName: "integrations.contacts.list",
           status: "failed",
           segmentIndex: 0,
         },
@@ -329,11 +359,16 @@ describe("guardUnreportedToolFailures", () => {
       toolCallsLog: [
         {
           toolCallId: "tc_1",
-          toolName: "sheets.append_values",
+          toolName: "integrations.sheets.appendValues",
           status: "succeeded",
           segmentIndex: 0,
         },
-        { toolCallId: "tc_2", toolName: "vercel.redeploy", status: "failed", segmentIndex: 0 },
+        {
+          toolCallId: "tc_2",
+          toolName: "integrations.vercel.redeploy",
+          status: "failed",
+          segmentIndex: 0,
+        },
       ],
     });
 
@@ -347,7 +382,7 @@ describe("guardUnreportedToolFailures", () => {
     assert.ok(last);
     const note = toDisplayText(last.content);
     assert.match(note, /vercel\.redeploy/);
-    assert.ok(!note.includes("append_values"));
+    assert.ok(!note.includes("appendValues"));
     assert.deepEqual(state.notedFailureToolCallIds, ["tc_2"]);
   });
 
@@ -356,7 +391,7 @@ describe("guardUnreportedToolFailures", () => {
       toolCallsLog: [
         {
           toolCallId: "tc_1",
-          toolName: "sheets.append_values",
+          toolName: "integrations.sheets.appendValues",
           status: "succeeded",
           segmentIndex: 0,
         },
@@ -374,14 +409,14 @@ describe("guardUnreportedToolFailures", () => {
         toolCallsLog: [
           {
             toolCallId: "tc_bounce",
-            toolName: "contacts.search",
+            toolName: "integrations.contacts.search",
             status: "failed",
             nonExecution: true,
             segmentIndex: 0,
           },
           {
             toolCallId: "tc_retry",
-            toolName: "contacts.search",
+            toolName: "integrations.contacts.search",
             status: "succeeded",
             segmentIndex: 1,
           },
@@ -401,7 +436,7 @@ describe("guardUnreportedToolFailures", () => {
         toolCallsLog: [
           {
             toolCallId: "tc_connect",
-            toolName: "vercel.redeploy",
+            toolName: "integrations.vercel.redeploy",
             status: "failed",
             nonExecution: true,
             connectNudges: [{ integration: "gmail", action: "connect" }],
@@ -414,7 +449,7 @@ describe("guardUnreportedToolFailures", () => {
     assert.deepEqual(fields.toolCalls, [
       {
         toolCallId: "tc_connect",
-        toolName: "vercel.redeploy",
+        toolName: "integrations.vercel.redeploy",
         status: "failed",
         nonExecution: true,
         connectNudges: [{ integration: "gmail", action: "connect" }],
@@ -424,9 +459,15 @@ describe("guardUnreportedToolFailures", () => {
   });
 
   test("publishes optimistic cards only for active tools", () => {
-    assert.equal(shouldPublishToolStarted(["contacts.search"], "contacts.search"), true);
-    assert.equal(shouldPublishToolStarted([], "contacts.search"), false);
-    assert.equal(shouldPublishToolStarted(["contacts.search"], "contacts.invented"), false);
+    assert.equal(
+      shouldPublishToolStarted(["integrations.contacts.search"], "integrations.contacts.search"),
+      true,
+    );
+    assert.equal(shouldPublishToolStarted([], "integrations.contacts.search"), false);
+    assert.equal(
+      shouldPublishToolStarted(["integrations.contacts.search"], "contacts.invented"),
+      false,
+    );
   });
 });
 
@@ -538,7 +579,12 @@ describe("guardUnreportedToolFailures with an unconfirmed effect", () => {
     const state = baseState({
       assistantText: "Here is what I found.",
       toolCallsLog: [
-        { toolCallId: "tc_1", toolName: "sheets.append_values", status: "failed", segmentIndex: 0 },
+        {
+          toolCallId: "tc_1",
+          toolName: "integrations.sheets.appendValues",
+          status: "failed",
+          segmentIndex: 0,
+        },
       ],
     });
 
@@ -556,7 +602,12 @@ describe("guardUnreportedToolFailures with an unconfirmed effect", () => {
     const state = baseState({
       assistantText: "Here is what I found.",
       toolCallsLog: [
-        { toolCallId: "tc_1", toolName: "sheets.append_values", status: "failed", segmentIndex: 0 },
+        {
+          toolCallId: "tc_1",
+          toolName: "integrations.sheets.appendValues",
+          status: "failed",
+          segmentIndex: 0,
+        },
         { toolCallId: "tc_mcp", toolName: "mcp.call", status: "failed", segmentIndex: 0 },
       ],
     });
@@ -592,7 +643,12 @@ describe("guardUnreportedToolFailures with an unconfirmed effect", () => {
   test("on claims_success a plain failed write gets no unconfirmed sentence", async () => {
     const state = baseState({
       toolCallsLog: [
-        { toolCallId: "tc_1", toolName: "sheets.append_values", status: "failed", segmentIndex: 0 },
+        {
+          toolCallId: "tc_1",
+          toolName: "integrations.sheets.appendValues",
+          status: "failed",
+          segmentIndex: 0,
+        },
       ],
     });
 

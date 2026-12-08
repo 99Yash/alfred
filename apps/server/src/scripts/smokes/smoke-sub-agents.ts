@@ -83,8 +83,11 @@ async function createSmokeWorkflow(userId: string): Promise<void> {
       brief: "Spawn a sub-agent when a subtask needs its own investigation.",
       trigger: { kind: "manual" },
       allowedIntegrations: ["system"],
-      allowedTools: ["system.spawn_sub_agent", "system.write_scratch"],
-      requiredCapabilities: [{ tool: "system.spawn_sub_agent" }, { tool: "system.write_scratch" }],
+      allowedTools: ["alfred.run.agents.spawn", "alfred.run.scratch.write"],
+      requiredCapabilities: [
+        { tool: "alfred.run.agents.spawn" },
+        { tool: "alfred.run.scratch.write" },
+      ],
     },
     tx: "own",
   });
@@ -140,8 +143,8 @@ async function main(): Promise<void> {
     runId: parent.runId,
     stepId: "dispatch-tools",
     toolCallId: "tc_spawn_sub_a",
-    toolName: "system.spawn_sub_agent",
-    activeTools: ["system.spawn_sub_agent"],
+    toolName: "alfred.run.agents.spawn",
+    activeTools: ["alfred.run.agents.spawn"],
     input: {
       subId: "subA",
       brief: SUB_AGENT_BRIEF,
@@ -198,8 +201,8 @@ async function main(): Promise<void> {
     runId: parent.runId,
     stepId: "dispatch-tools",
     toolCallId: "tc_spawn_sub_a",
-    toolName: "system.spawn_sub_agent",
-    activeTools: ["system.spawn_sub_agent"],
+    toolName: "alfred.run.agents.spawn",
+    activeTools: ["alfred.run.agents.spawn"],
     input: {
       subId: "subA",
       brief: "This payload should not create a second child.",
@@ -240,8 +243,8 @@ async function main(): Promise<void> {
     runId: childRunId,
     stepId: "dispatch-tools",
     toolCallId: "tc_nested_spawn",
-    toolName: "system.spawn_sub_agent",
-    activeTools: ["system.spawn_sub_agent"],
+    toolName: "alfred.run.agents.spawn",
+    activeTools: ["alfred.run.agents.spawn"],
     input: { subId: "subB", brief: "Nested spawn should be rejected.", allowedIntegrations: [] },
     userId,
     timezone,
@@ -265,8 +268,8 @@ async function main(): Promise<void> {
     runId: childRunId,
     stepId: "dispatch-tools",
     toolCallId: "tc_child_write",
-    toolName: "system.write_scratch",
-    activeTools: ["system.write_scratch"],
+    toolName: "alfred.run.scratch.write",
+    activeTools: ["alfred.run.scratch.write"],
     input: { key: "scratch.subA.findings", value: { threads: 3 } },
     userId,
     timezone,
@@ -303,7 +306,7 @@ async function main(): Promise<void> {
     .where(
       and(
         eq(actionStagings.runId, parent.runId),
-        eq(actionStagings.toolName, "system.spawn_sub_agent"),
+        eq(actionStagings.toolName, "alfred.run.agents.spawn"),
       ),
     );
 

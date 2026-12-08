@@ -1,6 +1,7 @@
 import {
   collapseWhitespace,
-  isToolName,
+  currentToolName,
+  integrationFromToolName,
   jsonObjectSchema,
   toFiniteNumber,
   toNonEmptyString,
@@ -18,9 +19,9 @@ import { toSource, type Source } from "./sources";
 import type { ResolvedToolCall } from "~/lib/chat/resolved-tool-call";
 
 /** The two live-web tools. `satisfies ToolName` makes a rename fail to compile here. */
-const WEB_SEARCH_TOOL = "system.web_search" satisfies ToolName;
+const WEB_SEARCH_TOOL = "integrations.web.search" satisfies ToolName;
 
-const FETCH_URL_TOOL = "system.fetch_url" satisfies ToolName;
+const FETCH_URL_TOOL = "integrations.web.fetch" satisfies ToolName;
 
 export interface FetchUrlView {
   kind: "fetch_url";
@@ -47,7 +48,7 @@ export type BrowsingView = FetchUrlView | WebSearchView;
 export function presentBrowsing(tool: ResolvedToolCall): BrowsingView | null {
   const { args, result } = tool;
 
-  if (tool.toolName === FETCH_URL_TOOL) {
+  if (tool.registeredName === FETCH_URL_TOOL) {
     // Only `url` exists while the fetch is in flight.
     const finalUrl = toNonEmptyString(result?.finalUrl);
     const requested = toNonEmptyString(result?.url) ?? toNonEmptyString(args?.url);
@@ -65,7 +66,7 @@ export function presentBrowsing(tool: ResolvedToolCall): BrowsingView | null {
     };
   }
 
-  if (tool.toolName === WEB_SEARCH_TOOL) {
+  if (tool.registeredName === WEB_SEARCH_TOOL) {
     const citations = Array.isArray(result?.citations) ? result.citations : [];
     const byDomain = new Map<string, Source>();
 
@@ -142,7 +143,7 @@ const SEARCH_TOOLS = new Set<ToolName>([
   "system.search_tools" satisfies ToolName,
   "system.corpus_search" satisfies ToolName,
   "system.search_context" satisfies ToolName,
-  "system.web_search" satisfies ToolName,
+  "integrations.web.search" satisfies ToolName,
   "system.read_chat_history" satisfies ToolName,
 ]);
 
@@ -159,9 +160,15 @@ export function searchQueryOf(tool: ResolvedToolCall): string | undefined {
 
 function brandOfToolName(name: string | undefined): IntegrationBrand | undefined {
   if (!name) return undefined;
-  const slug = name.includes(".") ? name.slice(0, name.indexOf(".")) : name;
 
-  return getIntegrationPage(slug)?.brand;
+  const registered = currentToolName(name);
+
+  if (registered !== null) return getIntegrationPage(integrationFromToolName(registered))?.brand;
+
+  // An unregistered name: its first segment, as before the paths.
+  const dot = name.indexOf(".");
+
+  return getIntegrationPage(dot === -1 ? name : name.slice(0, dot))?.brand;
 }
 
 /**
@@ -233,7 +240,7 @@ const LIST_SPECS = new Map<ToolName, ListSpec>([
           meta: name,
           brand: brandOfToolName(name),
           // A `system.*` tool has no service, so use its trail icon.
-          icon: brandlessToolIcon(isToolName(name) ? name : undefined),
+          icon: brandlessToolIcon(currentToolName(name) ?? undefined),
           // Explains a search that found a tool and then did nothing.
           badge: unavailable ? { label: "unavailable", tone: "amber" } : undefined,
         };

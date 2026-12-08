@@ -19,7 +19,7 @@ import {
 } from "../../../src/tool-runtime/internal/tools/fetch-url";
 
 /**
- * `system.fetch_url` with a stubbed transport (ADR-0071). `smoke-fetch-url.ts` covers the live
+ * `integrations.web.fetch` with a stubbed transport (ADR-0071). `smoke-fetch-url.ts` covers the live
  * path.
  */
 

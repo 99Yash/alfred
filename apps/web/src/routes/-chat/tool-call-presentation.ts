@@ -1,4 +1,5 @@
 import {
+  integrationFromToolName,
   mcpRemoteToolPhrase,
   SPAWN_SUB_AGENT_TOOL,
   toStringArray,
@@ -130,11 +131,9 @@ export function presentTool(
   const { args } = tool;
   const icon = brandlessToolIcon(tool.registeredName);
 
-  const slug = tool.toolName.includes(".")
-    ? tool.toolName.slice(0, tool.toolName.indexOf("."))
-    : "";
+  const slug = tool.registeredName ? integrationFromToolName(tool.registeredName) : "";
 
-  if (tool.toolName === SPAWN_SUB_AGENT_TOOL) {
+  if (tool.registeredName === SPAWN_SUB_AGENT_TOOL) {
     const allowed = toStringArray(args?.allowedIntegrations);
     const provider = allowed[0] ? getIntegrationPage(allowed[0]) : undefined;
 
@@ -181,9 +180,9 @@ export function presentTool(
     return { icon, fallbackIcon, running: verb, done: verb, failed: `Couldn't ${verb}` };
   }
 
-  // Integration-scoped tool, e.g. `sheets.append_values`.
+  // Integration-scoped tool, e.g. `integrations.sheets.appendValues`.
   const provider = getIntegrationPage(slug);
-  const brand = provider?.brand ?? (slug === "web" ? "web" : undefined);
+  const brand = provider?.brand;
 
   if (label) {
     return {

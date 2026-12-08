@@ -137,8 +137,8 @@ function definition(
     brief: "Report the current time.",
     trigger: { kind: "manual" },
     allowedIntegrations: ["system"],
-    allowedTools: ["system.current_time"],
-    requiredCapabilities: [{ tool: "system.current_time" }],
+    allowedTools: ["alfred.run.now"],
+    requiredCapabilities: [{ tool: "alfred.run.now" }],
     ...overrides,
   };
 }
@@ -161,26 +161,26 @@ describe("workflow readiness", () => {
   test("the pure resolver derives an exact active envelope", () => {
     const result = resolveWorkflowCapabilities({
       definition: definition(),
-      requested: [{ tool: "system.current_time" }],
+      requested: [{ tool: "alfred.run.now" }],
       context: context(unavailable),
       toolCatalog: workflowToolCatalog(),
     });
 
     assert.deepEqual(result.definition.allowedIntegrations, ["system"]);
-    assert.deepEqual(result.definition.allowedTools, ["system.current_time"]);
-    assert.equal(result.definition.requiredCapabilities[0]?.tool, "system.current_time");
+    assert.deepEqual(result.definition.allowedTools, ["alfred.run.now"]);
+    assert.equal(result.definition.requiredCapabilities[0]?.tool, "alfred.run.now");
     assert.deepEqual(result.missing, []);
   });
 
   test("the pure resolver preserves exact resource-access evidence", () => {
     const result = resolveWorkflowCapabilities({
       definition: definition(),
-      requested: [{ tool: "system.current_time", resourceScope: { calendarId: "primary" } }],
+      requested: [{ tool: "alfred.run.now", resourceScope: { calendarId: "primary" } }],
       context: context(unavailable),
       toolCatalog: workflowToolCatalog(),
       resourceAccessFacts: [
         {
-          tool: "system.current_time",
+          tool: "alfred.run.now",
           resourceScope: { calendarId: "primary" },
           granted: true,
         },
@@ -209,13 +209,13 @@ describe("workflow readiness", () => {
   test("a catalog tool without a runtime implementation stays inside the envelope", () => {
     const result = resolveWorkflowCapabilities({
       definition: definition(),
-      requested: [{ tool: "system.current_time" }],
+      requested: [{ tool: "alfred.run.now" }],
       context: context(unavailable),
       toolCatalog: new Map<ToolName, WorkflowToolFacts>(),
     });
 
-    assert.deepEqual(result.definition.allowedTools, ["system.current_time"]);
-    assert.deepEqual(result.definition.requiredCapabilities, [{ tool: "system.current_time" }]);
+    assert.deepEqual(result.definition.allowedTools, ["alfred.run.now"]);
+    assert.deepEqual(result.definition.requiredCapabilities, [{ tool: "alfred.run.now" }]);
     assert.equal(result.missing[0]?.code, "no_tool_surface");
   });
 
@@ -223,8 +223,8 @@ describe("workflow readiness", () => {
     const result = validateWorkflowDefinition(
       definition({
         allowedIntegrations: ["system"],
-        allowedTools: ["system.current_time", "system.read_user_context"],
-        requiredCapabilities: [{ tool: "system.current_time" }],
+        allowedTools: ["alfred.run.now", "system.read_user_context"],
+        requiredCapabilities: [{ tool: "alfred.run.now" }],
       }),
       { timezone: "UTC", requireActivatable: true },
     );
@@ -248,8 +248,8 @@ describe("workflow readiness", () => {
     const problems = resolveWorkflowReadiness({
       definition: definition({
         allowedIntegrations: ["vercel"],
-        allowedTools: ["vercel.request"],
-        requiredCapabilities: [{ tool: "vercel.request" }],
+        allowedTools: ["integrations.vercel.request"],
+        requiredCapabilities: [{ tool: "integrations.vercel.request" }],
       }),
       availability: {
         integrations: new Map([["vercel", { health: "active", accountLabel: null }]]),
@@ -295,7 +295,7 @@ describe("workflow readiness", () => {
     const problems = resolveWorkflowReadiness({
       definition: definition({
         requiredCapabilities: [
-          { tool: "system.current_time", resourceScope: { calendarId: "primary" } },
+          { tool: "alfred.run.now", resourceScope: { calendarId: "primary" } },
         ],
       }),
       availability: unavailable,
@@ -308,13 +308,13 @@ describe("workflow readiness", () => {
     const problems = resolveWorkflowReadiness({
       definition: definition({
         requiredCapabilities: [
-          { tool: "system.current_time", resourceScope: { calendarId: "primary" } },
+          { tool: "alfred.run.now", resourceScope: { calendarId: "primary" } },
         ],
       }),
       availability: unavailable,
       resourceAccessFacts: [
         {
-          tool: "system.current_time",
+          tool: "alfred.run.now",
           resourceScope: { calendarId: "primary" },
           granted: false,
         },
@@ -328,13 +328,13 @@ describe("workflow readiness", () => {
     const problems = resolveWorkflowReadiness({
       definition: definition({
         requiredCapabilities: [
-          { tool: "system.current_time", resourceScope: { calendarId: "primary" } },
+          { tool: "alfred.run.now", resourceScope: { calendarId: "primary" } },
         ],
       }),
       availability: unavailable,
       resourceAccessFacts: [
         {
-          tool: "system.current_time",
+          tool: "alfred.run.now",
           resourceScope: { calendarId: "primary" },
           granted: true,
         },

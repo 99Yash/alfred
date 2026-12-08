@@ -162,7 +162,7 @@ const EVIDENCE_MAP = defineEvidenceMap([
     store: "Instructions",
     tables: [instructions],
     reach:
-      "only the Instructions in force now; `list_instructions` returns at most 100 of them, newest first",
+      "only the Instructions in force now; `alfred.instructions.list` returns at most 100 of them, newest first",
     gaps: "no reader returns a forgotten or edited Instruction; no code applies a stored effect, and triage and the briefing read the words as text",
     answers: ["said"],
     lineage: {

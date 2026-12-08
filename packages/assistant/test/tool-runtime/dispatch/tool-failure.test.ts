@@ -44,7 +44,7 @@ describe("a typed integration failure crosses the tool seam as a catalog code", 
     registerTool(
       liveTool({
         integration: "contacts",
-        action: "get",
+        name: "integrations.contacts.get",
         riskTier: "no_risk",
         replay: "safe",
         lifetime: "thread",
@@ -62,7 +62,7 @@ describe("a typed integration failure crosses the tool seam as a catalog code", 
       }),
     );
 
-    const call = { toolCallId: "tc_1", toolName: "contacts.get" as const, input: {} };
+    const call = { toolCallId: "tc_1", toolName: "integrations.contacts.get" as const, input: {} };
 
     const result = await dispatchToolCall({
       runId: "run_1",

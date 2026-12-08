@@ -91,7 +91,7 @@ async function seedExecutedPassthroughCalls(
         runId,
         stepId: "dispatch-tools",
         toolCallId: `seed_${i}_${randomUUID().slice(0, 8)}`,
-        toolName: "vercel.request" as const,
+        toolName: "integrations.vercel.request" as const,
         integration: "vercel" as const,
         riskTier: "no_risk" as const,
         proposedInput: { method: "GET", path: `/v6/deployments?page=${i}` },
@@ -112,8 +112,8 @@ function dispatchVercelRequest(userId: string, runId: string, page: number) {
     runId,
     stepId: "dispatch-tools",
     toolCallId: `tc_${randomUUID().slice(0, 8)}`,
-    toolName: "vercel.request",
-    activeTools: ["vercel.request"],
+    toolName: "integrations.vercel.request",
+    activeTools: ["integrations.vercel.request"],
     input: { method: "GET", path: `/v6/deployments?page=${page}` },
     userId,
     timezone: UTC,
@@ -130,7 +130,7 @@ describe("passthrough per-run ceiling (DB-backed)", { skip: SKIP }, () => {
     registerTool(
       liveTool({
         integration: "vercel",
-        action: "request",
+        name: "integrations.vercel.request",
         riskTier: "no_risk",
         replay: "safe",
         lifetime: "thread",

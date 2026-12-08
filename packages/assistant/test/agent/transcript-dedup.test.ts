@@ -18,7 +18,7 @@ function toolMessage(...toolCallIds: string[]): TranscriptMessage {
     content: toolCallIds.map((id) => ({
       type: "tool-result",
       toolCallId: id,
-      toolName: "vercel.redeploy",
+      toolName: "integrations.vercel.redeploy",
       output: { type: "json", value: { status: "invalid_input" } },
     })),
   };
@@ -52,7 +52,14 @@ describe("appendModelResponseMessages", () => {
 
     const assistant: TranscriptMessage = {
       role: "assistant",
-      content: [{ type: "tool-call", toolCallId: "tc_1", toolName: "vercel.redeploy", input: {} }],
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "tc_1",
+          toolName: "integrations.vercel.redeploy",
+          input: {},
+        },
+      ],
     };
 
     const messages = [assistant, toolMessage("tc_1")];

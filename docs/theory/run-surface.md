@@ -40,6 +40,15 @@ Read first: [harness.md](./harness.md) (what every run stands on, and Effect lay
 14. **The selection is a part of `gather()`, and the harness owns it** (harness.md decision 12). There is no `select` path, so a program cannot skip the selection or change its order. In a background run, each `gather()` call selects: the call before the loop and each call inside it. Code checks each quote against its source. In chat, the model of the turn selects. The selection uses the model of the run: Haiku 5.5 by default, and Sol in the nightly pass. The recall log keeps what each call found and what it selected (harness.md §4.1).
 15. **`gather(focus?)` takes an optional focus.** With no argument, the harness calls it before the loop, and it returns the day block and the pack (decision 8). Inside the loop, the focus is a ref or text, and the call returns only the pack. Code builds the query from a ref with the same query builder as for a trigger event: the text of the item and the things that it names. Each call counts against the budget of the run. `gather` searches all sources under one budget. `find` searches one noun.
 
+Owner decisions for the build of harness.md §11 step 3, 2026-12-08:
+
+16. **The tool name is the path.** The registry, dispatch, the provider, and Code Mode use one name, for example `alfred.todos.list`. A migration changes the names in the stored rows that a later run reads to act: the action policies, the workflow revisions, and an approval that waits. A stored row of history keeps its old name: a tool call, a script ledger, and a chat message. One table in `@alfred/contracts` maps each old name to its path, for a reader of history.
+17. **A name that a later step removes keeps its old name until that step.** These are `system.search_tools`, `system.load_tool`, `system.code_run`, and `mcp.call`, `mcp.list_tools`, `mcp.inspect_tool`, and `mcp.read` (step 9), and `system.read_user_context` (step 5). No tool gets a name that lives for a few weeks only.
+18. **A path is camelCase**, for example `integrations.vercel.listDeployments` and `integrations.sheets.appendValues`.
+19. **In a briefing run, the gather results are in the input, and the paths read live.** The tools `list_calendar_events`, `list_weather`, and `list_official_warnings` go away. The briefing request states what the gather read, as it states the day shape now. `integrations.calendar` and `integrations.weather` read the source again, so the model can try another read after a read fails (harness.md decision 29).
+20. **Step 3 is three PRs, in this order:** the paths and the two roots in chat; then a refusal as a value with its fix (section 4 rule 4); then the briefing on the surface, with Code Mode reads, `web_search`, `fetch_url`, and the repair shape of ADR-0138.
+21. **The Effect layers come with the briefing, in the third PR.** Chat has no run definition in code, so a layer gives chat no check at compile time. The briefing is the first run definition in code, so its layers are the first real reader of the check.
+
 ## 3. The shape
 
 The tree has two roots. `alfred` holds what Alfred owns. `integrations` holds the services outside Alfred. A built-in tool and an MCP tool have the same shape.
@@ -227,7 +236,7 @@ How a reply in chat uses a subtext item is a rule of the voice, not of retrieval
 
 | Part | Theory | Code | The gap today |
 | --- | --- | --- | --- |
-| Two roots, `alfred` and `integrations` | Settled (decisions 1 and 2) | Not built | Code Mode globals are tool names split on "." (`system.*`, `vercel.list_deployments`, `contacts.*`), in `tool-runtime/code-mode/run-read-program.ts` |
+| Two roots, `alfred` and `integrations` | Settled (decisions 1, 2, and 16 to 18) | Partly | The tool name is the path in the registry, dispatch, the provider, and Code Mode. Code Mode builds the nested paths with a prelude over one flat namespace of host functions (`tool-runtime/code-mode/run-read-program.ts`). The names of decision 17 keep their old form until their step. Stored rows still hold old names until the contract migration, and `LEGACY_TOOL_NAMES` maps them |
 | MCP tools as typed paths, with search | Settled (decisions 2 and 3) | Not built | One generic `mcp.read(ref, args)` after `mcp.list_tools` (`tool-runtime/code-mode/host-bindings.ts`) |
 | Writes in Code Mode | Settled (decision 4; ADR-0116) | Not built | Code Mode reads only. A write is a direct tool call |
 | Accounts by address | Settled (decision 5) | Partly | MCP accounts are `mcp_connections` rows, addressed by `connectionId` |
@@ -235,7 +244,7 @@ How a reply in chat uses a subtext item is a rule of the voice, not of retrieval
 | Things: `kind`, `owner`, and the four calls | Settled (decision 6) | Not built | `entity_nodes` has no kind column. Object state reads exact ids only |
 | Rerank, foreground, and subtext | Settled (decision 7) | Not built | ADR-0021 names the Voyage rerank, but no code calls it. `rankEvidenceCards` is built (ADR-0101) |
 | One `record` noun for what came in | Settled (decision 9) | Not built | Three tools: `system.search_context`, `system.corpus_search`, and `system.read_chat_history` (`tool-runtime/`) |
-| The `alfred` nouns and the shared verbs | Settled (decisions 10 and 11) | Not built | About 30 `system.*` tools and 12 briefing tools (section 3 maps them) |
+| The `alfred` nouns and the shared verbs | Settled (decisions 10 and 11) | Partly | The one-to-one renames of section 3 are built. Not built: the merge into `record.find` and into `artifacts.append`, and the 12 briefing tools (decision 20) |
 | `.propose` on each write, and the reason on a background write | Settled (decisions 12 and 13) | Not built | ADR-0132 is not built. A write has no reason today |
 | Capability = path, through Effect layers | Settled (harness.md §6) | Not built | Effect is used only in the MCP manager and `infra/` |
 

@@ -39,7 +39,7 @@ describe("normalizeEmailAddress", () => {
   });
 });
 
-describe("system.remember input vs persisted standing instruction schema", () => {
+describe("alfred.instructions.save input vs persisted standing instruction schema", () => {
   test("tool input stays lenient so the handler can refuse an unresolved sender", () => {
     assert.equal(
       rememberInput.safeParse({

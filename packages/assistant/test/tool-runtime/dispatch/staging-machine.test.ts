@@ -91,9 +91,9 @@ function baseArgs(overrides: Record<string, unknown> = {}) {
     toolName: "system.load_tool" as const,
     activeTools: [
       "system.load_tool",
-      "system.spawn_sub_agent",
-      "system.fetch_url",
-      "sheets.append_values",
+      "alfred.run.agents.spawn",
+      "integrations.web.fetch",
+      "integrations.sheets.appendValues",
     ] as const,
     input: { slug: "github" },
     userId: USER_ID,
@@ -110,7 +110,7 @@ function registerDoubles(): void {
   registerTool(
     liveTool({
       integration: "system",
-      action: "load_tool",
+      name: "system.load_tool",
       riskTier: "no_risk",
       replay: "safe",
       lifetime: "thread",
@@ -141,7 +141,7 @@ function registerDoubles(): void {
   registerTool(
     liveTool({
       integration: "system",
-      action: "spawn_sub_agent",
+      name: "alfred.run.agents.spawn",
       riskTier: "no_risk",
       replay: "safe",
       lifetime: "thread",
@@ -157,7 +157,7 @@ function registerDoubles(): void {
   registerTool(
     liveTool({
       integration: "system",
-      action: "fetch_url",
+      name: "integrations.web.fetch",
       riskTier: "high",
       replay: "safe",
       lifetime: "thread",
@@ -179,7 +179,7 @@ function registerDoubles(): void {
   registerTool(
     liveTool({
       integration: "sheets",
-      action: "append_values",
+      name: "integrations.sheets.appendValues",
       riskTier: "medium",
       replay: "unsafe",
       lifetime: "thread",
@@ -448,7 +448,7 @@ describe("dispatch staging machine (DB-free)", () => {
     const result = await dispatchToolCall(
       baseArgs({
         toolCallId: "tc_gated",
-        toolName: "system.fetch_url",
+        toolName: "integrations.web.fetch",
         input: { url: "https://example.test" },
       }),
     );
@@ -459,7 +459,7 @@ describe("dispatch staging machine (DB-free)", () => {
       kind: "hil",
       approvalId: result.stagingId,
       approvalKind: "action_staging",
-      prompt: "Approve system.fetch_url",
+      prompt: "Approve integrations.web.fetch",
     });
     const [row] = store.rows();
     assert.equal(row?.status, "pending");
@@ -471,7 +471,7 @@ describe("dispatch staging machine (DB-free)", () => {
     const result = await dispatchToolCall(
       baseArgs({
         toolCallId: "tc_gated_secret",
-        toolName: "system.fetch_url",
+        toolName: "integrations.web.fetch",
         input: { url: "https://example.test/cb?code=topsecret42&page=2" },
       }),
     );
@@ -497,7 +497,7 @@ describe("dispatch staging machine (DB-free)", () => {
     const result = await dispatchToolCall(
       baseArgs({
         toolCallId: "tc_write_no_notify",
-        toolName: "sheets.append_values",
+        toolName: "integrations.sheets.appendValues",
         input,
       }),
     );
@@ -511,7 +511,10 @@ describe("dispatch staging machine (DB-free)", () => {
   });
 
   test("the live-chat hint keeps a dynamic-risk tool in the serial approval lane", async () => {
-    assert.equal(await forecastToolApproval(USER_ID, "sheets.append_values"), "waivable");
+    assert.equal(
+      await forecastToolApproval(USER_ID, "integrations.sheets.appendValues"),
+      "waivable",
+    );
   });
 
   test("a write that notifies people becomes high, stages, and resumes with every person", async () => {
@@ -519,7 +522,7 @@ describe("dispatch staging machine (DB-free)", () => {
 
     const args = baseArgs({
       toolCallId: "tc_write_notify",
-      toolName: "sheets.append_values",
+      toolName: "integrations.sheets.appendValues",
       input,
     });
 
@@ -551,13 +554,13 @@ describe("dispatch staging machine (DB-free)", () => {
       runId: RUN_ID,
       stepId: "dispatch-tools",
       toolCallId,
-      toolName: "sheets.append_values",
+      toolName: "integrations.sheets.appendValues",
       integration: "sheets",
       riskTier: "medium",
       proposedInput: jsonValueSchema.parse(input),
       displayInput: jsonValueSchema.parse(input),
-      proposedInputHash: hashToolInput("sheets.append_values", input),
-      requestHash: hashToolRequest("sheets.append_values", input, undefined),
+      proposedInputHash: hashToolInput("integrations.sheets.appendValues", input),
+      requestHash: hashToolRequest("integrations.sheets.appendValues", input, undefined),
       requiresApproval: false,
       status: "pending",
     });
@@ -565,7 +568,7 @@ describe("dispatch staging machine (DB-free)", () => {
     const result = await dispatchToolCall(
       baseArgs({
         toolCallId,
-        toolName: "sheets.append_values",
+        toolName: "integrations.sheets.appendValues",
         input,
       }),
     );
@@ -587,13 +590,13 @@ describe("dispatch staging machine (DB-free)", () => {
       runId: RUN_ID,
       stepId: "dispatch-tools",
       toolCallId,
-      toolName: "sheets.append_values",
+      toolName: "integrations.sheets.appendValues",
       integration: "sheets",
       riskTier: "medium",
       proposedInput: jsonValueSchema.parse(input),
       displayInput: jsonValueSchema.parse(input),
-      proposedInputHash: hashToolInput("sheets.append_values", input),
-      requestHash: hashToolRequest("sheets.append_values", input, undefined),
+      proposedInputHash: hashToolInput("integrations.sheets.appendValues", input),
+      requestHash: hashToolRequest("integrations.sheets.appendValues", input, undefined),
       requiresApproval: false,
       status: "pending",
     });
@@ -606,7 +609,7 @@ describe("dispatch staging machine (DB-free)", () => {
     const result = await dispatchToolCall(
       baseArgs({
         toolCallId,
-        toolName: "sheets.append_values",
+        toolName: "integrations.sheets.appendValues",
         input,
       }),
     );
@@ -621,7 +624,7 @@ describe("dispatch staging machine (DB-free)", () => {
     // in-flight call.
     const args = baseArgs({
       toolCallId: "tc_sticky",
-      toolName: "system.fetch_url",
+      toolName: "integrations.web.fetch",
       input: { url: "https://example.test" },
     });
 
@@ -716,7 +719,7 @@ describe("dispatch staging machine (DB-free)", () => {
     await dispatchToolCall(baseArgs({ toolCallId }));
 
     await assert.rejects(
-      dispatchToolCall(baseArgs({ toolCallId, toolName: "system.spawn_sub_agent", input: {} })),
+      dispatchToolCall(baseArgs({ toolCallId, toolName: "alfred.run.agents.spawn", input: {} })),
       /toolName mismatch on re-dispatch/,
     );
   });
@@ -783,7 +786,7 @@ describe("dispatch staging machine (DB-free)", () => {
     registerTool(
       liveTool({
         integration: "system",
-        action: "load_tool",
+        name: "system.load_tool",
         riskTier: "no_risk",
         replay: "safe",
         lifetime: "thread",
@@ -828,7 +831,7 @@ describe("dispatch staging machine (DB-free)", () => {
       const result = await dispatchToolCall(
         baseArgs({
           toolCallId: "tc_returned_failure",
-          toolName: "sheets.append_values",
+          toolName: "integrations.sheets.appendValues",
           input: { title: "Focus block", notify: [] },
         }),
       );
@@ -839,9 +842,9 @@ describe("dispatch staging machine (DB-free)", () => {
       assert.equal(row.outcome, "failed", "a returned failure is not a success on the record");
       assert.deepEqual(spans, [
         {
-          toolName: "sheets.append_values",
+          toolName: "integrations.sheets.appendValues",
           closed: "error",
-          message: "sheets.append_values returned failed (status tool_error)",
+          message: "integrations.sheets.appendValues returned failed (status tool_error)",
         },
       ]);
     } finally {
@@ -863,7 +866,7 @@ describe("dispatch staging machine (DB-free)", () => {
       await dispatchToolCall(
         baseArgs({
           toolCallId: "tc_returned_success",
-          toolName: "sheets.append_values",
+          toolName: "integrations.sheets.appendValues",
           input: { title: "Focus block", notify: [] },
         }),
       );

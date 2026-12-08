@@ -30,7 +30,7 @@ afterEach(resetToolFixtures);
 
 const contactsSearch = liveTool({
   integration: "contacts",
-  action: "search",
+  name: "integrations.contacts.search",
   riskTier: "no_risk",
   replay: "safe",
   lifetime: "thread",
@@ -49,7 +49,7 @@ const contactsSearch = liveTool({
 
 const vercelRedeploy = liveTool({
   integration: "vercel",
-  action: "redeploy",
+  name: "integrations.vercel.redeploy",
   riskTier: "medium",
   replay: "safe",
   lifetime: "thread",
@@ -68,7 +68,7 @@ const vercelRedeploy = liveTool({
 
 const vercelList = liveTool({
   integration: "vercel",
-  action: "list_deployments",
+  name: "integrations.vercel.listDeployments",
   riskTier: "no_risk",
   replay: "safe",
   lifetime: "thread",
@@ -87,7 +87,7 @@ const vercelList = liveTool({
 
 const contactsGet = liveTool({
   integration: "contacts",
-  action: "get",
+  name: "integrations.contacts.get",
   riskTier: "low",
   replay: "safe",
   lifetime: "thread",
@@ -99,7 +99,7 @@ const contactsGet = liveTool({
 
 const sheetsAppend = liveTool({
   integration: "sheets",
-  action: "append_values",
+  name: "integrations.sheets.appendValues",
   riskTier: "high",
   replay: "safe",
   lifetime: "thread",
@@ -111,7 +111,7 @@ const sheetsAppend = liveTool({
 
 const systemFetch = liveTool({
   integration: "system",
-  action: "fetch_url",
+  name: "integrations.web.fetch",
   riskTier: "no_risk",
   replay: "safe",
   lifetime: "thread",
@@ -172,12 +172,12 @@ function access(
 describe("tool discovery", () => {
   test("ranks exact canonical names first", () => {
     const found = searchToolCatalog({
-      query: "contacts.search",
+      query: "integrations.contacts.search",
       tools,
       access: access(["contacts", "vercel"]),
     });
 
-    assert.equal(found[0]?.name, "contacts.search");
+    assert.equal(found[0]?.name, "integrations.contacts.search");
     assert.equal(found[0].reason, "exact tool name");
     assert.equal("inputSchema" in found[0], false, "search must not expose schemas");
   });
@@ -189,7 +189,7 @@ describe("tool discovery", () => {
       access: access(["contacts"]),
     });
 
-    assert.equal(found[0]?.name, "contacts.search");
+    assert.equal(found[0]?.name, "integrations.contacts.search");
     assert.match(found[0].reason, /alias/);
   });
 
@@ -197,15 +197,15 @@ describe("tool discovery", () => {
     const catalogAccess = access(["contacts", "vercel"]);
     assert.equal(
       searchToolCatalog({ query: "people", tools, access: catalogAccess })[0]?.name,
-      "contacts.search",
+      "integrations.contacts.search",
     );
     assert.equal(
       searchToolCatalog({ query: "person", tools, access: catalogAccess })[0]?.name,
-      "contacts.search",
+      "integrations.contacts.search",
     );
     assert.equal(
       searchToolCatalog({ query: "ship", tools, access: catalogAccess })[0]?.name,
-      "vercel.redeploy",
+      "integrations.vercel.redeploy",
     );
   });
 
@@ -238,12 +238,12 @@ describe("tool discovery", () => {
       },
     });
 
-    assert.equal(found[0]?.name, "system.fetch_url");
+    assert.equal(found[0]?.name, "integrations.web.fetch");
 
     assert.deepEqual(
       await resolveExactToolLoad({
         userId: "user_1",
-        name: "system.fetch_url",
+        name: "integrations.web.fetch",
         allowedIntegrations: [],
         context: { caller: "boss", interaction: "live_chat" },
         availability: {
@@ -252,7 +252,7 @@ describe("tool discovery", () => {
           passthroughEnabled: new Map(),
         },
       }),
-      { ok: true, name: "system.fetch_url" },
+      { ok: true, name: "integrations.web.fetch" },
     );
   });
 
@@ -262,7 +262,7 @@ describe("tool discovery", () => {
     assert.deepEqual(
       await resolveExactToolLoad({
         userId: "user_1",
-        name: "vercel.list_projects",
+        name: "integrations.vercel.listProjects",
         allowedIntegrations: [],
         context: { caller: "boss", interaction: "live_chat" },
         availability: {
@@ -280,7 +280,7 @@ describe("tool discovery", () => {
     assert.deepEqual(
       await resolveExactToolLoad({
         userId: "user_1",
-        name: "vercel.list_projects",
+        name: "integrations.vercel.listProjects",
         allowedIntegrations: ["gmail"],
         context: { caller: "boss", interaction: "live_chat" },
         availability: {
@@ -321,8 +321,13 @@ describe("tool discovery", () => {
       access: access(["contacts", "vercel"]),
     } as const;
 
-    assert.deepEqual(preloadToolCatalog({ ...args, activeTools: [] }), ["vercel.redeploy"]);
-    assert.deepEqual(preloadToolCatalog({ ...args, activeTools: ["vercel.redeploy"] }), []);
+    assert.deepEqual(preloadToolCatalog({ ...args, activeTools: [] }), [
+      "integrations.vercel.redeploy",
+    ]);
+    assert.deepEqual(
+      preloadToolCatalog({ ...args, activeTools: ["integrations.vercel.redeploy"] }),
+      [],
+    );
   });
 
   test("preloads intent matches without activating a sibling write from a generic noun", () => {
@@ -333,7 +338,7 @@ describe("tool discovery", () => {
     } as const;
 
     assert.deepEqual(preloadToolCatalog({ ...args, prompt: "What's live on Friday?" }), [
-      "vercel.list_deployments",
+      "integrations.vercel.listDeployments",
     ]);
     assert.deepEqual(preloadToolCatalog({ ...args, prompt: "deploys Friday" }), []);
   });
@@ -354,7 +359,7 @@ describe("tool discovery", () => {
           ),
         },
       }),
-      ["sheets.append_values"],
+      ["integrations.sheets.appendValues"],
     );
   });
 });
@@ -364,7 +369,7 @@ describe("evaluateToolAvailability reason codes (#413)", () => {
 
   const search = liveTool({
     integration: "contacts",
-    action: "search",
+    name: "integrations.contacts.search",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -375,7 +380,7 @@ describe("evaluateToolAvailability reason codes (#413)", () => {
 
   const chatOnly = liveTool({
     integration: "system",
-    action: "read_chat_history",
+    name: "system.read_chat_history",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -387,7 +392,7 @@ describe("evaluateToolAvailability reason codes (#413)", () => {
 
   const bossOnly = liveTool({
     integration: "system",
-    action: "spawn_sub_agent",
+    name: "alfred.run.agents.spawn",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -460,7 +465,7 @@ describe("evaluateToolAvailability reason codes (#413)", () => {
 // reason.
 const projectsList = liveTool({
   integration: "vercel",
-  action: "list_projects",
+  name: "integrations.vercel.listProjects",
   riskTier: "medium",
   replay: "safe",
   lifetime: "thread",
@@ -471,7 +476,7 @@ const projectsList = liveTool({
 
 const deploymentsList = liveTool({
   integration: "vercel",
-  action: "list_deployments",
+  name: "integrations.vercel.listDeployments",
   riskTier: "no_risk",
   replay: "safe",
   lifetime: "thread",
@@ -495,18 +500,18 @@ describe("derived-metadata discovery (#413)", () => {
 
     assert.equal(
       searchToolCatalog({ query: "list projects", ...catalog })[0]?.name,
-      "vercel.list_projects",
+      "integrations.vercel.listProjects",
       "matches the derived verb + entity",
     );
     assert.ok(
       searchToolCatalog({ query: "vercel", ...catalog }).some(
-        (c) => c.name === "vercel.list_projects",
+        (c) => c.name === "integrations.vercel.listProjects",
       ),
       "matches the derived identity tag",
     );
     assert.equal(
       searchToolCatalog({ query: "content", ...catalog })[0]?.name,
-      "vercel.list_projects",
+      "integrations.vercel.listProjects",
       "matches a derived schema-field entity",
     );
   });
@@ -530,10 +535,10 @@ describe("derived-metadata discovery (#413)", () => {
       includeUnavailable: true,
     });
 
-    const create = found.find((c) => c.name === "vercel.list_projects");
+    const create = found.find((c) => c.name === "integrations.vercel.listProjects");
     assert.equal(create?.availability, "unavailable");
     assert.equal(create.unavailableReason, "Vercel is not connected.");
-    const get = found.find((c) => c.name === "vercel.list_deployments");
+    const get = found.find((c) => c.name === "integrations.vercel.listDeployments");
     assert.equal(get?.availability, "available");
     assert.ok(
       found.indexOf(get) < found.indexOf(create),
@@ -608,7 +613,7 @@ describe("derived-metadata discovery (#413)", () => {
 describe("preload recall for natural phrasing (#414)", () => {
   const releaseList = liveTool({
     integration: "vercel",
-    action: "list_deployments",
+    name: "integrations.vercel.listDeployments",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -620,7 +625,7 @@ describe("preload recall for natural phrasing (#414)", () => {
 
   const releaseRedeploy = liveTool({
     integration: "vercel",
-    action: "redeploy",
+    name: "integrations.vercel.redeploy",
     riskTier: "high",
     replay: "safe",
     lifetime: "thread",
@@ -644,7 +649,7 @@ describe("preload recall for natural phrasing (#414)", () => {
   test("a plural prompt matches a singular authored entity", () => {
     assert.ok(
       searchToolCatalog({ query: "anything new in my releases", ...catalog }).some(
-        (candidate) => candidate.name === "vercel.list_deployments",
+        (candidate) => candidate.name === "integrations.vercel.listDeployments",
       ),
     );
   });
@@ -657,7 +662,7 @@ describe("preload recall for natural phrasing (#414)", () => {
         activeTools: [],
         ...catalog,
       }),
-      ["vercel.list_deployments"],
+      ["integrations.vercel.listDeployments"],
     );
   });
 

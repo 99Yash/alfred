@@ -17,7 +17,7 @@ type FieldControlSpec = Exclude<FieldSpec, { kind: "boolean" }>;
 
 /**
  * Edit a staged write's input. Controls derive from the tool's zod `inputSchema`
- * (`toolInputFields`), with a raw-JSON fallback. `system.ask_user` never gets here.
+ * (`toolInputFields`), with a raw-JSON fallback. `alfred.run.ask` never gets here.
  */
 export function ApprovalInputEditor({
   toolName,

@@ -38,7 +38,7 @@ function workflowMutatorError(failure: WorkflowServiceFailure): MutatorForbidden
 /**
  * Patch a user workflow through the revision service. An edit to a published
  * workflow makes unpublished changes. Activation is refused here: it needs the
- * `system.activate_workflow` approval.
+ * `alfred.workflows.activate` approval.
  */
 export async function workflowUpdate(
   tx: DbTransaction,

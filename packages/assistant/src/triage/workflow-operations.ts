@@ -495,14 +495,14 @@ export async function runEmailTriageClassify<State extends EmailTriageOperationS
     );
   }
 
-  // Rail todo (ADR-0050). `suggest_todo` merges on source overlap, so a re-run
+  // Rail todo (ADR-0050). `alfred.todos.suggest` merges on source overlap, so a re-run
   // does not duplicate. A failure is non-fatal: the label and row are the contract.
   if (written && todo.outcome.kind === "suppressed") {
     const { suppression } = todo.outcome;
 
     switch (suppression.kind) {
       case "gate":
-        await ctx.log(`suggest_todo: suppressed reason=${suppression.reason}`);
+        await ctx.log(`alfred.todos.suggest: suppressed reason=${suppression.reason}`);
         break;
 
       case "action_items_off":
@@ -547,11 +547,11 @@ export async function runEmailTriageClassify<State extends EmailTriageOperationS
       });
 
       await ctx.log(
-        `suggest_todo: ${suggested.status} todo=${suggested.todoId} category=${classification.category}` +
+        `alfred.todos.suggest: ${suggested.status} todo=${suggested.todoId} category=${classification.category}` +
           (object ? ` ${objectLogField(object, sources)}` : ""),
       );
     } catch (err) {
-      await ctx.log(`suggest_todo failed (non-fatal): ${toMessage(err)}`);
+      await ctx.log(`alfred.todos.suggest failed (non-fatal): ${toMessage(err)}`);
     }
   }
 

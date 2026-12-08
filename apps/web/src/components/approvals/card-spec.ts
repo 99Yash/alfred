@@ -37,7 +37,7 @@ export function cardTitle(toolName: ToolName, input: unknown): string {
   return capitalize(humanizeToolName(toolName));
 }
 
-/** "Append values", never the raw `sheets.append_values`. */
+/** "Append values", never the raw `integrations.sheets.appendValues`. */
 export function toolChipLabel(toolName: ToolName): string {
   return capitalize(humanizeToolName(toolName));
 }
@@ -47,9 +47,9 @@ export function toolChipLabel(toolName: ToolName): string {
  * the generic "Approve". Keep each one short enough for a button.
  */
 const APPROVE_VERBS = new Map<ToolName, string>([
-  ["sheets.append_values", "Add rows"],
-  ["vercel.redeploy", "Redeploy"],
-  ["system.activate_workflow", "Activate"],
+  ["integrations.sheets.appendValues", "Add rows"],
+  ["integrations.vercel.redeploy", "Redeploy"],
+  ["alfred.workflows.activate", "Activate"],
 ]);
 
 /**
@@ -62,7 +62,7 @@ export function approveButtonLabel(
   edited: boolean,
   mayHaveRun: boolean,
 ): string {
-  if (edited && toolName === "system.activate_workflow") return "Review changes";
+  if (edited && toolName === "alfred.workflows.activate") return "Review changes";
 
   // The call started once and did not finish, so approve repeats it.
   if (mayHaveRun) return edited ? "Run changes" : "Run again";

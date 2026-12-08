@@ -26,7 +26,7 @@ import {
 const CONNECTED_LIST_RULES =
   "Treat this list as authoritative: do not offer or attempt an integration that is not on it. A line marks the calls that wait for the user's approval: each one shows the user an approval card, and that card is the confirmation. Any other call may run at once.";
 
-const CONNECTED_HEADER = `You are connected to these integrations right now — call each as integration.action (for example contacts.search), and an MCP server's tools through mcp.call. ${CONNECTED_LIST_RULES}`;
+const CONNECTED_HEADER = `You are connected to these integrations right now — call each tool by its full path (for example integrations.contacts.search), and an MCP server's tools through mcp.call. ${CONNECTED_LIST_RULES}`;
 
 /**
  * ADR-0124: in a `code_run` run, a read is a host function of the script, not a direct call. The
@@ -34,7 +34,7 @@ const CONNECTED_HEADER = `You are connected to these integrations right now — 
  * and dispatch decides the route of each call (amendment 2026-11-18). The write labels below stay
  * as confirmation hints (ADR-0069).
  */
-const CONNECTED_HEADER_CODE_RUN = `You are connected to these integrations right now. Read from them inside system.code_run, where each read tool is an async function with its own name (for example contacts.search) and mcp.read reads an MCP server's tool. Some reads are direct calls: a read that waits for the user's approval (only a direct call shows the approval card), a read that returns file content, and an MCP tool whose read effect or output kind Alfred cannot confirm. Each search hit gives its current route and approval, and a refusal names the route. Call a write directly as integration.action, and an MCP server's write through mcp.call. ${CONNECTED_LIST_RULES}`;
+const CONNECTED_HEADER_CODE_RUN = `You are connected to these integrations right now. Read from them inside system.code_run, where each read tool is an async function with its own name (for example integrations.contacts.search) and mcp.read reads an MCP server's tool. Some reads are direct calls: a read that waits for the user's approval (only a direct call shows the approval card), a read that returns file content, and an MCP tool whose read effect or output kind Alfred cannot confirm. Each search hit gives its current route and approval, and a refusal names the route. Call a write directly by its full path, and an MCP server's write through mcp.call. ${CONNECTED_LIST_RULES}`;
 
 const NO_INTEGRATIONS_TEXT =
   "You have no integrations connected right now. If the user asks about their email, calendar, files, or other connected data, tell them they need to connect it first — never pretend to have access you do not.";

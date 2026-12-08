@@ -7,8 +7,8 @@
 import type { PolicyTarget } from "@alfred/assistant/action-policies";
 import type { ApprovalCause } from "../approval-rule";
 import type {
-  ActionSlug,
   ChatConnectNudge,
+  ToolNameOf,
   HostCallOutcome,
   HostReadRefusal,
   IanaTimezone,
@@ -39,10 +39,8 @@ import {
   credentialSatisfies,
   INTEGRATIONS,
   unmetScopeRule,
-  buildToolName,
   CODE_RUN_TOOL,
   builtInMCPProvidersAdmittedBy,
-  INTEGRATION_ACTIONS,
   INTEGRATION_DISPLAY_NAMES,
   integrationFromToolName,
   isLiveProviderSlug,
@@ -53,7 +51,7 @@ import {
   readEvidenceSchema,
   savedToolNameList,
   scriptSourcesSchema,
-  toolNameSchema,
+  storedToolNameSchema,
   type RetiredToolName,
 } from "@alfred/contracts";
 import type { RedactedToolInput } from "@alfred/ai";
@@ -349,7 +347,7 @@ export const toolEffectsSchema = z.object({
   activation: z
     .union([
       z.discriminatedUnion("kind", [
-        z.object({ kind: z.literal("load"), name: toolNameSchema }),
+        z.object({ kind: z.literal("load"), name: storedToolNameSchema }),
         // Ranked, available, non-`mcp.call` hits. The round applies `run.allowedTools`.
         z.object({
           kind: z.literal("search_fold"),
@@ -410,11 +408,12 @@ type ExecuteContextFor<L extends boolean> = [L] extends [true]
  */
 export interface ToolArgsCommon<
   I extends IntegrationSlug,
-  A extends ActionSlug<I> & string,
+  A extends ToolNameOf<I> & string,
   S extends z.ZodType,
 > {
   integration: I;
-  action: A;
+  /** The tool's full name, its path on the run surface (run-surface.md decision 16). */
+  name: A;
   /** `high` always confirms (ADR-0069). Lower tiers are UX hints. */
   riskTier: ToolRiskTier;
   /**
@@ -458,7 +457,7 @@ export interface ToolArgsCommon<
   /**
    * The result of a read holds text from outside Alfred and the model: a connected service, the
    * web, or the user's synced data. Only such a stored result is a source of a URL for
-   * `system.fetch_url` (ADR-0130 decision 3). Leave it out for a read of what Alfred or the
+   * `integrations.web.fetch` (ADR-0130 decision 3). Leave it out for a read of what Alfred or the
    * model wrote: chat history, scratch, memory, todos, and a script's own return value.
    * Requires a read: `codeModeRead`, or `resolveReadFacts` for a call that reads by its input.
    */
@@ -481,7 +480,7 @@ export interface ToolArgsCommon<
   inputSchema: S;
   /**
    * The narrower schema the model sees, for a field only the runtime writes
-   * (`answers` on `system.ask_user`, ADR-0099). Must be a subset of `inputSchema`.
+   * (`answers` on `alfred.run.ask`, ADR-0099). Must be a subset of `inputSchema`.
    */
   modelInputSchema?: z.ZodType;
   /**
@@ -532,7 +531,7 @@ export interface ToolArgsCommon<
  */
 export interface LiveToolArgs<
   I extends IntegrationSlug,
-  A extends ActionSlug<I> & string,
+  A extends ToolNameOf<I> & string,
   S extends z.ZodType,
   L extends boolean = false,
   O = unknown,
@@ -583,7 +582,7 @@ export function readResult<O>(output: O, evidence: ReadEvidence): ReadResult<O> 
  */
 export interface PassthroughToolArgs<
   I extends IntegrationSlug,
-  A extends ActionSlug<I> & string,
+  A extends ToolNameOf<I> & string,
   S extends z.ZodType,
   L extends boolean = false,
 > extends ToolArgsCommon<I, A, S> {
@@ -653,7 +652,6 @@ export type ToolInputBinding =
 export interface RegisteredTool {
   name: ToolName;
   integration: IntegrationSlug;
-  action: string;
   riskTier: ToolRiskTier;
   /** Whether the tool declares {@link LiveToolArgs.resolveRiskTier}, so its tier depends on input. */
   resolvesRiskTier: boolean;
@@ -961,7 +959,7 @@ export function evaluateToolCatalog(
  */
 function isPassthroughToolArgs<
   I extends IntegrationSlug,
-  A extends ActionSlug<I> & string,
+  A extends ToolNameOf<I> & string,
   S extends z.ZodType,
   O,
 >(
@@ -1053,13 +1051,13 @@ function markRedacted(value: unknown): RedactedToolInput {
 /** Build a registry entry. Call `registerTool` at boot to register it. */
 export function liveTool<
   I extends IntegrationSlug,
-  A extends ActionSlug<I> & string,
+  A extends ToolNameOf<I> & string,
   S extends z.ZodType,
   L extends boolean = false,
 >(args: PassthroughToolArgs<I, A, S, L>): RegisteredTool;
 export function liveTool<
   I extends IntegrationSlug,
-  A extends ActionSlug<I> & string,
+  A extends ToolNameOf<I> & string,
   S extends z.ZodType,
   L extends boolean = false,
   O = unknown,
@@ -1067,11 +1065,11 @@ export function liveTool<
 // `L = boolean` resolves `execute` to the plain context, so the body needs no cast.
 export function liveTool<
   I extends IntegrationSlug,
-  A extends ActionSlug<I> & string,
+  A extends ToolNameOf<I> & string,
   S extends z.ZodType,
   O,
 >(args: LiveToolArgs<I, A, S, boolean, O> | PassthroughToolArgs<I, A, S, boolean>): RegisteredTool {
-  const name = buildToolName(args.integration, args.action);
+  const name: ToolName = args.name;
 
   const {
     redactInput,
@@ -1129,7 +1127,6 @@ export function liveTool<
   const tool: RegisteredTool = {
     name,
     integration: args.integration,
-    action: args.action,
     riskTier: args.riskTier,
     resolvesRiskTier: resolveRiskTier !== undefined,
     riskTierDowngradeReason: args.riskTierDowngradeReason,
@@ -1147,7 +1144,7 @@ export function liveTool<
     description: args.description,
     discovery: deriveToolDiscovery({
       integration: args.integration,
-      action: args.action,
+      name,
       description: args.description,
       // Model-facing: a field the model cannot write is not a search keyword.
       inputSchema: args.modelInputSchema ?? args.inputSchema,
@@ -1462,16 +1459,6 @@ export function registerTool(tool: RegisteredTool): void {
   }
 
   assertModelSchemaIsSubset(tool);
-  // Repeats the `liveTool` compile-time check for a hand-built `RegisteredTool`.
-  // SAFETY: widens the readonly tuple only to type the .includes receiver.
-  const knownActions = INTEGRATION_ACTIONS[tool.integration] as readonly string[];
-
-  if (!knownActions.includes(tool.action)) {
-    throw new Error(
-      `[tools] '${tool.name}' action '${tool.action}' is not declared in @alfred/contracts INTEGRATION_ACTIONS['${tool.integration}']`,
-    );
-  }
-
   REGISTRY.set(tool.name, tool);
   cachedSortedTools = null;
 }

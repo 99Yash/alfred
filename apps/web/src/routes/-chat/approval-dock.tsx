@@ -744,7 +744,7 @@ function questionDecisionToast(decision: QuestionDecision): DecisionToast | null
 }
 
 /**
- * A parked `system.ask_user` question (ADR-0099). Same staged row and route as a write approval.
+ * A parked `alfred.run.ask` question (ADR-0099). Same staged row and route as a write approval.
  * {@link QuestionSheet} owns the sheet and its actions, so the `/approvals` card draws the same body.
  * Continue with no answers sends a plain approval, reported to the model as `no_answers`.
  */

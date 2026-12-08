@@ -1,5 +1,6 @@
 import {
   canonicalJson,
+  currentToolName,
   hashToolInput,
   jsonValueSchema,
   storedActivateWorkflowInputSchema,
@@ -36,7 +37,11 @@ export async function prepareStagedApproval(args: {
     .from(actionStagings)
     .where(and(eq(actionStagings.id, args.stagingId), eq(actionStagings.userId, args.userId)));
 
-  if (candidate?.toolName !== "system.activate_workflow") {
+  // A card that waits from before the rename holds the old name (run-surface.md decision 16).
+  if (
+    candidate === undefined ||
+    currentToolName(candidate.toolName) !== "alfred.workflows.activate"
+  ) {
     return { kind: "prepared", approval: { kind: "decide", decidedInput: args.editedInput } };
   }
 
@@ -94,7 +99,7 @@ export async function prepareStagedApproval(args: {
         proposedInput: input,
         // There is no redactor for workflow activation yet; add one here if needed.
         displayInput: input,
-        proposedInputHash: hashToolInput("system.activate_workflow", refreshed.input),
+        proposedInputHash: hashToolInput("alfred.workflows.activate", refreshed.input),
       },
     },
   };

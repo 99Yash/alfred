@@ -65,7 +65,7 @@ describe("runtime.tool_surface", () => {
         activeCount: 10,
         kernelCount: 8,
         loadedCount: 2,
-        loadedTools: ["contacts.list", "contacts.list"],
+        loadedTools: ["integrations.contacts.list", "integrations.contacts.list"],
         schemaBytes: 7878,
         schemaTokens: 1970,
         schemaRebuildMs: 3,
@@ -80,7 +80,7 @@ describe("runtime.tool_surface", () => {
           activeCount: 10,
           kernelCount: 8,
           loadedCount: 2,
-          loadedTools: "contacts.list,contacts.list",
+          loadedTools: "integrations.contacts.list,integrations.contacts.list",
           schemaBytes: 7878,
           schemaTokens: 1970,
           schemaRebuildMs: 3,
@@ -113,7 +113,7 @@ describe("runtime.tool_surface", () => {
         activeCount: 40,
         kernelCount: 8,
         loadedCount: 32,
-        loadedTools: ["contacts.search"],
+        loadedTools: ["integrations.contacts.search"],
         schemaBytes: 40_000,
         schemaTokens: 10_000,
         schemaRebuildMs: 250,
@@ -142,7 +142,7 @@ describe("runtime.tool_surface", () => {
   });
 
   test("a real turn surface reports the actual projected registry tools", () => {
-    const activeTools = [...systemToolKernel(), "contacts.list" as const];
+    const activeTools = [...systemToolKernel(), "integrations.contacts.list" as const];
     let returnedToolNames: string[] = [];
 
     const { opened, ended } = capture(() => {
@@ -159,12 +159,12 @@ describe("runtime.tool_surface", () => {
       ).toSorted();
     });
 
-    assert.ok(returnedToolNames.includes("contacts.list"));
+    assert.ok(returnedToolNames.includes("integrations.contacts.list"));
     assert.equal(opened[0]?.name, RUNTIME_TOOL_SURFACE);
     assert.equal(ended[0]?.metadata?.activeCount, returnedToolNames.length);
     assert.equal(ended[0].metadata.kernelCount, returnedToolNames.length - 1);
     assert.equal(ended[0].metadata.loadedCount, 1);
-    assert.equal(ended[0].metadata.loadedTools, "contacts.list");
+    assert.equal(ended[0].metadata.loadedTools, "integrations.contacts.list");
     assert.ok(Number(ended[0].metadata.schemaBytes) > 0);
     assert.ok(Number(ended[0].metadata.schemaTokens) > 0);
   });

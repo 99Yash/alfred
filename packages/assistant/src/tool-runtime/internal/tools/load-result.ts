@@ -1,5 +1,5 @@
 /**
- * `system.load_result`: a script reads a stored result by its handle (ADR-0087 points 1 and 3,
+ * `alfred.run.result`: a script reads a stored result by its handle (ADR-0087 points 1 and 3,
  * ADR-0130 decision 5). It is a `codeModeRead` tool, so in a chat that reads through scripts it runs
  * only inside `system.code_run`. The read is scoped to the user and the chat thread of the call.
  */
@@ -55,7 +55,7 @@ function loadResultEvidence(output: LoadResultOutput): ReadEvidence {
 
 export const loadResultTool: RegisteredTool = liveTool({
   integration: "system",
-  action: "load_result",
+  name: "alfred.run.result",
   riskTier: "no_risk",
   replay: "safe",
   lifetime: "thread",

@@ -2,7 +2,7 @@ import type { WriteTransaction } from "replicache";
 import { z } from "zod";
 import { SYNC_MODEL } from "../sync-model";
 
-// Instruction mutators (ADR-0137 decision 4). Edit stays in chat (`edit_instruction`).
+// Instruction mutators (ADR-0137 decision 4). Edit stays in chat (`alfred.instructions.edit`).
 
 export const instructionForgetArgsSchema = z.object({
   /** The `id` of the synced Instruction: its entry id, not a row id. */

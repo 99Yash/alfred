@@ -25,12 +25,12 @@ export interface VercelListDeploymentsResult {
 export const vercelTools: readonly RegisteredTool[] = [
   liveTool({
     integration: "vercel",
-    action: "list_projects",
+    name: "integrations.vercel.listProjects",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
     codeModeRead: "ordinary",
-    // Its result is text from outside Alfred, so a URL in it is a fetch_url source (ADR-0130).
+    // Its result is text from outside Alfred, so a URL in it is an integrations.web.fetch source (ADR-0130).
     outsideText: true,
     description:
       "List Vercel projects for the connected account/team, with framework and latest deployment state.",
@@ -43,12 +43,12 @@ export const vercelTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "vercel",
-    action: "list_deployments",
+    name: "integrations.vercel.listDeployments",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
     codeModeRead: "ordinary",
-    // Its result is text from outside Alfred, so a URL in it is a fetch_url source (ADR-0130).
+    // Its result is text from outside Alfred, so a URL in it is an integrations.web.fetch source (ADR-0130).
     outsideText: true,
     description:
       "List recent Vercel deployments, optionally scoped to a project, with state, target, and url. Use the returned uid as the deploymentId for redeploy.",
@@ -64,7 +64,7 @@ export const vercelTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "vercel",
-    action: "redeploy",
+    name: "integrations.vercel.redeploy",
     riskTier: "high",
     replay: "unsafe",
     lifetime: "thread",
@@ -80,13 +80,13 @@ export const vercelTools: readonly RegisteredTool[] = [
   }),
   liveTool({
     integration: "vercel",
-    action: "request",
+    name: "integrations.vercel.request",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
     // A GET can return environment variable data, which gives access (ADR-0130 decision 1).
     codeModeRead: "secret",
-    // Its result is text from outside Alfred, so a URL in it is a fetch_url source (ADR-0130).
+    // Its result is text from outside Alfred, so a URL in it is an integrations.web.fetch source (ADR-0130).
     outsideText: true,
     availability: { passthrough: true },
     description:
@@ -96,7 +96,7 @@ export const vercelTools: readonly RegisteredTool[] = [
       tags: ["vercel", "deployment", "hosting"],
       entities: ["project", "deployment", "domain", "alias", "environment variable"],
       verbs: ["read", "list", "get", "inspect", "query"],
-      relatedTools: ["vercel.list_projects", "vercel.list_deployments"],
+      relatedTools: ["integrations.vercel.listProjects", "integrations.vercel.listDeployments"],
     },
     inputSchema: restPassthroughInput,
     execute: async (input, ctx) =>

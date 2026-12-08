@@ -2,7 +2,7 @@
  * The park step (ADR-0087 points 1 and 2, ADR-0130 decision 5). From a new turn, an earlier result
  * is outside the transcript, so it is an overflow too. Thus a chat turn on the script read path
  * stores each script value, and each other result whose model copy the bound cut. A later script
- * reads a stored result with `system.load_result`, and the next turn gets one line for each.
+ * reads a stored result with `alfred.run.result`, and the next turn gets one line for each.
  */
 import {
   boundForModel,

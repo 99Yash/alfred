@@ -16,7 +16,7 @@
         {
           "type": "tool-result",
           "toolCallId": "call_spawn",
-          "toolName": "system.spawn_sub_agent",
+          "toolName": "alfred.run.agents.spawn",
           "output": {
             "type": "json",
             "value": {
@@ -42,7 +42,7 @@
         {
           "type": "tool-result",
           "toolCallId": "call_read",
-          "toolName": "system.read_scratch",
+          "toolName": "alfred.run.scratch.read",
           "output": {
             "type": "json",
             "value": {

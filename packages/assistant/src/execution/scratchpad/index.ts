@@ -146,7 +146,7 @@ function admitPromote(
   fromKey: string,
   toKey: string,
 ): Admission<{ from: SubAgentTarget; to: SharedTarget }> {
-  // The `system.promote` caller floor already keeps a sub-agent from reaching this.
+  // The `alfred.run.scratch.promote` caller floor already keeps a sub-agent from reaching this.
   if (writer !== "boss") return refuse(`Sub-agent '${writer.subId}' cannot promote scratch keys`);
 
   const from = parseLogicalKey(fromKey);
@@ -157,10 +157,11 @@ function admitPromote(
   if (!to.ok) return to;
 
   if (from.target.zone !== "scratch") {
-    return refuse("system.promote fromKey must be scratch.<subId>.<path>");
+    return refuse("alfred.run.scratch.promote fromKey must be scratch.<subId>.<path>");
   }
 
-  if (to.target.zone !== "shared") return refuse("system.promote toKey must be shared.<path>");
+  if (to.target.zone !== "shared")
+    return refuse("alfred.run.scratch.promote toKey must be shared.<path>");
 
   return { ok: true, target: { from: from.target, to: to.target } };
 }

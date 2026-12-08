@@ -9,7 +9,12 @@ import assert from "node:assert/strict";
 import { publicAppError } from "@alfred/contracts/app-errors";
 import { describe, test } from "node:test";
 
-import type { ActionStagingStatus, EffectOutcome, RunStatus } from "@alfred/contracts";
+import {
+  hashToolInput,
+  type ActionStagingStatus,
+  type EffectOutcome,
+  type RunStatus,
+} from "@alfred/contracts";
 
 import type {
   StagingInsertValues,
@@ -235,7 +240,7 @@ export function runStagingStoreContract(
 
       // Same run + hash, different tool.
       const otherTool = await h.store.upsertStaging(
-        stagingValues(run, { proposedInputHash: hash, toolName: "system.spawn_sub_agent" }),
+        stagingValues(run, { proposedInputHash: hash, toolName: "alfred.run.agents.spawn" }),
       );
 
       await h.decide(otherTool.row.id, { status: "rejected", rejectReason: "other tool" });
@@ -259,6 +264,39 @@ export function runStagingStoreContract(
         null,
         "a different input hash is a different proposal",
       );
+    });
+
+    // The old server claimed the write, died before it saved the result, and the owner chose not
+    // to run it again. After the deploy, the run proposes the same write under its path.
+    test("findPriorRejection finds a refused write that the old server saved under the old name", async () => {
+      const h = harness();
+      const run = await h.seedRun("running");
+      const input = { spreadsheetId: "sheet_1", range: "Sheet1!A1", values: [["x"]] };
+
+      const refused = await h.store.upsertStaging(
+        stagingValues(run, {
+          toolName: "sheets.append_values",
+          integration: "sheets",
+          riskTier: "medium",
+          proposedInput: input,
+          displayInput: input,
+          proposedInputHash: hashToolInput("integrations.sheets.appendValues", input),
+          dispatchClaimedAt: new Date(),
+        }),
+      );
+
+      await h.decide(refused.row.id, { status: "rejected", rejectReason: "Don't run again" });
+
+      const prior = await h.store.findPriorRejection({
+        runId: run.runId,
+        toolName: "integrations.sheets.appendValues",
+        proposedInputHash: hashToolInput("integrations.sheets.appendValues", input),
+        input,
+        statuses: ["rejected"],
+      });
+
+      assert.equal(prior?.status, "rejected", "the old row suppresses the repeat");
+      assert.equal(prior.reason, "Don't run again");
     });
 
     test("findPriorRejection returns the MOST RECENT rejection", async () => {

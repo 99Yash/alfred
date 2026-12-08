@@ -132,7 +132,7 @@ const serverEnvSchema = z
     VOYAGE_API_KEY: z.string().optional(),
     /** Overrides the in-code Voyage price used by the embed cost cap. */
     VOYAGE_INPUT_PRICE_PER_MTOK_USD: z.coerce.number().positive().optional(),
-    /** Fallback renderer for JS pages that `fetch_url` reads back empty. */
+    /** Fallback renderer for JS pages that `integrations.web.fetch` reads back empty. */
     FIRECRAWL_API_KEY: z.string().optional(),
     FIRECRAWL_BASE_URL: z.url().default("https://api.firecrawl.dev"),
     /**

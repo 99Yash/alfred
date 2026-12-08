@@ -40,13 +40,13 @@ describe("splitPersistedToolCalls", () => {
     const { cards, nudges } = splitPersistedToolCalls([
       {
         toolCallId: "t1",
-        toolName: "contacts.search",
+        toolName: "integrations.contacts.search",
         status: "succeeded",
         segmentIndex: 0,
       },
       {
         toolCallId: "t2",
-        toolName: "contacts.search",
+        toolName: "integrations.contacts.search",
         status: "failed",
         segmentIndex: 0,
         nonExecution: true,
@@ -54,7 +54,7 @@ describe("splitPersistedToolCalls", () => {
       },
       {
         toolCallId: "t3",
-        toolName: "contacts.get",
+        toolName: "integrations.contacts.get",
         status: "failed",
         segmentIndex: 0,
         connectNudges: [CONTACTS_REAUTH],
@@ -72,7 +72,7 @@ describe("splitPersistedToolCalls", () => {
     const { cards, nudges } = splitPersistedToolCalls([
       {
         toolCallId: "a",
-        toolName: "contacts.search",
+        toolName: "integrations.contacts.search",
         status: "failed",
         segmentIndex: 0,
         nonExecution: true,
@@ -80,7 +80,7 @@ describe("splitPersistedToolCalls", () => {
       },
       {
         toolCallId: "b",
-        toolName: "vercel.list_projects",
+        toolName: "integrations.vercel.listProjects",
         status: "failed",
         segmentIndex: 1,
         nonExecution: true,
@@ -88,7 +88,7 @@ describe("splitPersistedToolCalls", () => {
       },
       {
         toolCallId: "c",
-        toolName: "contacts.get",
+        toolName: "integrations.contacts.get",
         status: "failed",
         segmentIndex: 2,
         nonExecution: true,

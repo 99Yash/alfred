@@ -44,7 +44,7 @@ const baseDispatch = {
 function bossOnlyTool(onExecute: () => void) {
   return liveTool({
     integration: "system",
-    action: "spawn_sub_agent",
+    name: "alfred.run.agents.spawn",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -64,7 +64,7 @@ function bossOnlyTool(onExecute: () => void) {
 function threadOnlyTool(onExecute: () => void) {
   return liveTool({
     integration: "system",
-    action: "read_chat_history",
+    name: "system.read_chat_history",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -87,9 +87,9 @@ describe("the declared tool contract is enforced at the dispatch floor", () => {
 
     const result = await dispatchToolCall({
       ...baseDispatch,
-      toolName: "system.spawn_sub_agent",
+      toolName: "alfred.run.agents.spawn",
       input: {},
-      activeTools: ["system.spawn_sub_agent"],
+      activeTools: ["alfred.run.agents.spawn"],
       caller: { subId: "sub_a" },
       runContext: { caller: "sub_agent", interaction: "background" },
     });
@@ -106,9 +106,9 @@ describe("the declared tool contract is enforced at the dispatch floor", () => {
 
     const result = await dispatchToolCall({
       ...baseDispatch,
-      toolName: "system.spawn_sub_agent",
+      toolName: "alfred.run.agents.spawn",
       input: {},
-      activeTools: ["system.spawn_sub_agent"],
+      activeTools: ["alfred.run.agents.spawn"],
       caller: "boss" as const,
     });
 
@@ -156,7 +156,7 @@ describe("the declared tool contract is enforced at the dispatch floor", () => {
     registerTool(
       liveTool({
         integration: "system",
-        action: "promote",
+        name: "alfred.run.scratch.promote",
         riskTier: "no_risk",
         replay: "safe",
         lifetime: "thread",
@@ -170,11 +170,11 @@ describe("the declared tool contract is enforced at the dispatch floor", () => {
 
     const result = await dispatchToolCall({
       ...baseDispatch,
-      toolName: "system.promote",
+      toolName: "alfred.run.scratch.promote",
       // Bad input: the caller gate must win, or the model fixes arguments for a call it cannot
       // make.
       input: { nonsense: true },
-      activeTools: ["system.promote"],
+      activeTools: ["alfred.run.scratch.promote"],
       caller: { subId: "sub_a" },
       runContext: { caller: "sub_agent", interaction: "background" },
     });
@@ -192,9 +192,9 @@ describe("the declared tool contract is enforced at the dispatch floor", () => {
 
     const result = await dispatchToolCall({
       ...baseDispatch,
-      toolName: "system.spawn_sub_agent",
+      toolName: "alfred.run.agents.spawn",
       input: {},
-      activeTools: ["system.spawn_sub_agent"],
+      activeTools: ["alfred.run.agents.spawn"],
       caller: { subId: "sub_a" },
       runContext: { caller: "sub_agent", interaction: "background" },
     });
@@ -208,7 +208,7 @@ describe("the declared tool contract is enforced at the dispatch floor", () => {
     registerTool(
       liveTool({
         integration: "system",
-        action: "read_scratch",
+        name: "alfred.run.scratch.read",
         riskTier: "no_risk",
         replay: "safe",
         lifetime: "thread",
@@ -225,9 +225,9 @@ describe("the declared tool contract is enforced at the dispatch floor", () => {
 
     const result = await dispatchToolCall({
       ...baseDispatch,
-      toolName: "system.read_scratch",
+      toolName: "alfred.run.scratch.read",
       input: { key: "shared.test" },
-      activeTools: ["system.read_scratch"],
+      activeTools: ["alfred.run.scratch.read"],
       caller: "boss" as const,
     });
 

@@ -1,5 +1,5 @@
 /**
- * Smoke test for `system.web_search`, with no server process: the tool registers,
+ * Smoke test for `integrations.web.search`, with no server process: the tool registers,
  * and a live grounded-Gemini call returns an answer with citations.
  *
  *   $ pnpm --filter server tsx --env-file=.env src/scripts/smokes/smoke-web-search.ts
@@ -14,7 +14,7 @@ import {
   unregisterSystemToolProductAdapters,
 } from "@alfred/assistant/runtime/test-support";
 
-/** The fields of the `system.web_search` result that this smoke reads. */
+/** The fields of the `integrations.web.search` result that this smoke reads. */
 const webSearchResultSchema = z.object({
   ok: z.boolean(),
   answer: z.string(),
@@ -25,9 +25,9 @@ async function main(): Promise<void> {
   const registry = registerBuiltinTools();
   registerSystemToolProductAdapters();
 
-  const tool = registry.get("system.web_search");
+  const tool = registry.get("integrations.web.search");
 
-  if (!tool) throw new Error("system.web_search did not register");
+  if (!tool) throw new Error("integrations.web.search did not register");
   console.log(`✓ registered: ${tool.name} (riskTier=${tool.riskTier})`);
 
   const binding = tool.bind({ query: "What are Cloudflare Durable Object facets?" });

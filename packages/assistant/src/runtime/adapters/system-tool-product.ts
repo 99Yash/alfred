@@ -37,7 +37,7 @@ import {
 } from "@alfred/assistant/tasks";
 import { gmailThreadIdsFromSources } from "@alfred/assistant/tasks/resolve";
 
-type ToolCallContext = SystemToolRequest<"system.resolve_todo">["context"];
+type ToolCallContext = SystemToolRequest<"alfred.todos.dismiss">["context"];
 
 /**
  * A todo write from a chat tool call. Dispatch does not pass the user message yet, so the
@@ -59,7 +59,7 @@ function chatToolAttribution(
   };
 }
 
-type RememberRequest = SystemToolRequest<"system.remember">;
+type RememberRequest = SystemToolRequest<"alfred.instructions.save">;
 
 /** The refusal when no user chat turn of this thread started the run: an instruction is the user's claim. */
 const NOT_SAID_IN_CHAT = {
@@ -135,7 +135,7 @@ async function instructionProvenance(
 async function rememberStandingInstruction({ input, context }: RememberRequest) {
   const { kind: _kind, ...fields } = input;
 
-  const provenance = await instructionProvenance(context, "system.remember", {
+  const provenance = await instructionProvenance(context, "alfred.instructions.save", {
     words: input.phrasing,
     names: [...(input.targets ?? []), ...(input.senderFilter ?? [])],
   });
@@ -204,7 +204,7 @@ const instructionAdapter: SystemToolInstructionAdapter = {
     return findUserWordsInThread({ userId, threadId, words, names }).then((id) => id !== null);
   },
   async editInstruction({ input, context }) {
-    const provenance = await instructionProvenance(context, "system.edit_instruction", {
+    const provenance = await instructionProvenance(context, "alfred.instructions.edit", {
       words: input.directive,
       names: [],
     });

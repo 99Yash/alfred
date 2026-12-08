@@ -59,15 +59,19 @@ describe("systemToolKernel", () => {
     // joins the child, so spawn stays lazy too (ADR-0130 decision 6). Add any other exception
     // here on purpose.
     const intentionallyLazy = new Set<ToolName>([
-      "system.spawn_sub_agent",
-      "system.create_artifact",
+      "alfred.run.agents.spawn",
+      "alfred.artifacts.create",
       "system.append_artifact_page",
       "system.append_artifact_section",
-      "system.update_artifact",
+      "alfred.artifacts.update",
     ]);
 
     const prompt = buildChatSystemPrompt("Thursday, July 16, 2026", "", "");
-    const namedSystemTools = new Set(prompt.match(/\bsystem\.[a-z_]+\b/g) ?? []);
+
+    const namedSystemTools = new Set(
+      prompt.match(/\b(?:system|alfred)(?:\.[A-Za-z_]+)+|\bintegrations\.web\.[A-Za-z]+/g) ?? [],
+    );
+
     const kernel = new Set<string>(systemToolKernel());
 
     for (const name of namedSystemTools) {
@@ -79,8 +83,8 @@ describe("systemToolKernel", () => {
       );
     }
 
-    assert.ok(namedSystemTools.has("system.spawn_sub_agent"));
-    assert.ok(!kernel.has("system.spawn_sub_agent"));
+    assert.ok(namedSystemTools.has("alfred.run.agents.spawn"));
+    assert.ok(!kernel.has("alfred.run.agents.spawn"));
   });
 });
 
@@ -113,7 +117,7 @@ describe("buildSdkToolSet caller/interaction projection", () => {
 
     assert.equal(sub.length, 6);
     assert.ok(!sub.includes("system.read_chat_history"));
-    assert.ok(!sub.includes("system.spawn_sub_agent"), `[${sub.toSorted().join(", ")}]`);
+    assert.ok(!sub.includes("alfred.run.agents.spawn"), `[${sub.toSorted().join(", ")}]`);
   });
 
   test("the ladder (search_tools + load_tool) is projected in every context", () => {
@@ -164,7 +168,7 @@ describe("preloadToolCatalog against the real registry", () => {
 
     assert.ok(selected.length > 0, "expected at least one preloaded tool");
     assert.ok(
-      selected.every((n) => n.startsWith("vercel.")),
+      selected.every((n) => n.startsWith("integrations.vercel.")),
       `selected [${selected.join(", ")}]`,
     );
   });
@@ -197,23 +201,23 @@ describe("preloadToolCatalog against the real registry", () => {
 describe("migrateActiveTools", () => {
   test("new-format checkpoint drops a retired tool and keeps + sorts the rest", () => {
     const migrated = migrateActiveTools(
-      [RETIRED_TOOL, "system.load_tool", "contacts.search"],
+      [RETIRED_TOOL, "system.load_tool", "integrations.contacts.search"],
       undefined,
       [],
     );
 
-    assert.deepEqual(migrated, ["contacts.search", "system.load_tool"]);
+    assert.deepEqual(migrated, ["integrations.contacts.search", "system.load_tool"]);
     assert.ok(!(migrated as string[]).includes(RETIRED_TOOL));
   });
 
   test("new-format checkpoint dedupes repeated names", () => {
     const migrated = migrateActiveTools(
-      ["contacts.search", "contacts.search", "system.load_tool"],
+      ["integrations.contacts.search", "integrations.contacts.search", "system.load_tool"],
       undefined,
       [],
     );
 
-    assert.deepEqual(migrated, ["contacts.search", "system.load_tool"]);
+    assert.deepEqual(migrated, ["integrations.contacts.search", "system.load_tool"]);
   });
 
   test("an empty new-format checkpoint is authoritative — it does not re-seed the kernel", () => {
@@ -248,8 +252,8 @@ describe("migrateActiveTools", () => {
   });
 
   test("legacy expansion unions a valid pending tool from outside the active integrations", () => {
-    const migrated = migrateActiveTools(undefined, ["gmail"], ["contacts.search"]);
-    assert.ok(migrated.includes("contacts.search"));
+    const migrated = migrateActiveTools(undefined, ["gmail"], ["integrations.contacts.search"]);
+    assert.ok(migrated.includes("integrations.contacts.search"));
   });
 
   test("empty legacy state yields exactly the kernel", () => {

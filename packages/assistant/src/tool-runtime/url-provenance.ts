@@ -1,5 +1,5 @@
 /**
- * Where a URL came from (ADR-0130 decision 3). `system.fetch_url` fetches a URL only when it
+ * Where a URL came from (ADR-0130 decision 3). `integrations.web.fetch` fetches a URL only when it
  * appears in the user's words or in an earlier tool result, so an injected instruction cannot
  * make the model put private text into a URL and send it out. Text that the model wrote never
  * counts: its replies, a compaction summary, a sub-agent brief, and a result that echoes the
@@ -14,6 +14,7 @@
  *   workflow run adds its trigger event.
  */
 
+import { storedNamesOfTool } from "@alfred/contracts";
 import { db, rowsFromExecute } from "@alfred/db";
 import {
   actionStagings,
@@ -139,7 +140,7 @@ export async function urlAppearsInPriorContext(
 
 const appearsRowSchema = z.object({ appears: z.boolean() });
 
-/** Tool names for the fetch_url sources. Each list holds at least one name, so `in (...)` is valid. */
+/** Tool names for the integrations.web.fetch sources. Each list holds at least one name, so `in (...)` is valid. */
 interface OutsideTextToolNames {
   declaredReads: string[];
   readsByInput: string[];
@@ -155,7 +156,9 @@ function outsideTextTools(): OutsideTextToolNames {
 
   for (const tool of listRegisteredTools()) {
     if (!tool.outsideText) continue;
-    (tool.codeModeRead ? declaredReads : readsByInput).push(tool.name);
+    // A stage or a transcript from before the rename holds the old name (run-surface.md
+    // decision 16), and its result is still evidence.
+    (tool.codeModeRead ? declaredReads : readsByInput).push(...storedNamesOfTool(tool.name));
   }
 
   // `in ()` is not valid SQL, so an empty list holds one name that no tool has.

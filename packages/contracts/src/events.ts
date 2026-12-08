@@ -141,7 +141,7 @@ export const chatReasoningSchema = z.object({
  * so the child's own runId would look like a new turn and reset the bubble.
  */
 export const chatToolSubAgentSchema = z.object({
-  /** The parent's `system.spawn_sub_agent` call this nests under. */
+  /** The parent's `alfred.run.agents.spawn` call this nests under. */
   parentToolCallId: z.string().min(1).max(200),
   /** The sub-agent id within the parent turn (`sub_a`). */
   subId: z.string().min(1).max(64),
@@ -195,7 +195,7 @@ export const chatToolSchema = z.object({
 
 /**
  * Live growth of a `document` artifact's `markdown` argument while the model writes it.
- * Keyed by `toolCallId`, because `create_artifact` has no artifact id until it runs.
+ * Keyed by `toolCallId`, because `alfred.artifacts.create` has no artifact id until it runs.
  * Ephemeral, like `chat.delta`. `pages`/HTML artifacts do not stream here.
  */
 export const artifactDeltaSchema = z.object({

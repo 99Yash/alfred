@@ -1875,7 +1875,7 @@ const LINE_CASES = [
     name: "as-tool-name — a string asserted to a tool name",
     caught: true,
     rule: "as-tool-name",
-    code: `    const toolName = "system.fetch_url" as ToolName;`,
+    code: `    const toolName = "integrations.web.fetch" as ToolName;`,
   },
   {
     name: "as-tool-name — narrowing with isToolName is the intended form",
@@ -1886,7 +1886,7 @@ const LINE_CASES = [
     name: "as-tool-name — a test fixture is outside the gate's path filter",
     caught: false,
     file: TEST_TREE_FILE,
-    code: `    const toolName = "system.fetch_url" as ToolName;`,
+    code: `    const toolName = "integrations.web.fetch" as ToolName;`,
   },
   {
     // `raw-process-env` — the env invariant.

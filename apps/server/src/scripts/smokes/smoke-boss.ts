@@ -144,15 +144,15 @@ async function createSmokeWorkflow(userId: string, selfEmail: string): Promise<v
     "reading work to a sub-agent. Do NOT read the email yourself — that is the",
     "sub-agent's job. Follow these steps exactly and in order:",
     "",
-    `1. Call contacts.search with query '${selfEmail}' to confirm Google access. (Search only — do not read email.)`,
-    "2. You MUST call system.spawn_sub_agent with subId 'inbox', allowedIntegrations ['gmail'], and",
+    `1. Call integrations.contacts.search with query '${selfEmail}' to confirm Google access. (Search only — do not read email.)`,
+    "2. You MUST call alfred.run.agents.spawn with subId 'inbox', allowedIntegrations ['gmail'], and",
     "   this EXACT brief for the sub-agent (copy it verbatim):",
     `     "Read the Gmail thread '${doc.sourceThreadId}' through the Gmail MCP server (find its get_thread`,
     "      tool with mcp.list_tools, then call it with mcp.call), then write a one-sentence summary",
     '      of that email to the scratch key scratch.inbox.summary."',
-    "3. Then call system.read_scratch for 'scratch.inbox.summary'. If it is empty, the sub-agent",
-    "   has not finished yet — call system.read_scratch again on your next turn until it returns content.",
-    "4. Once you have the finding, call system.promote to copy 'scratch.inbox.summary' to 'shared.summary'.",
+    "3. Then call alfred.run.scratch.read for 'scratch.inbox.summary'. If it is empty, the sub-agent",
+    "   has not finished yet — call alfred.run.scratch.read again on your next turn until it returns content.",
+    "4. Once you have the finding, call alfred.run.scratch.promote to copy 'scratch.inbox.summary' to 'shared.summary'.",
     "5. Finish with one sentence confirming you delegated to a sub-agent and promoted its finding.",
   ].join("\n");
 
@@ -320,19 +320,19 @@ async function main(): Promise<void> {
       console.log(`   - ${s.toolName} status=${s.status} requiresApproval=${s.requiresApproval}`);
     }
 
-    // 1. contacts.search executed via autonomy (no approval needed).
-    const search = stagings.find((s) => s.toolName === "contacts.search");
-    assert(search !== undefined, "expected a contacts.search staging");
+    // 1. integrations.contacts.search executed via autonomy (no approval needed).
+    const search = stagings.find((s) => s.toolName === "integrations.contacts.search");
+    assert(search !== undefined, "expected an integrations.contacts.search staging");
     assert(
       search.status === "executed" && search.requiresApproval === false,
-      `expected contacts.search executed via autonomy, got status=${search.status} requiresApproval=${search.requiresApproval}`,
+      `expected integrations.contacts.search executed via autonomy, got status=${search.status} requiresApproval=${search.requiresApproval}`,
     );
 
     // 2. The boss spawned a sub-agent → a child run row exists.
-    const spawn = stagings.find((s) => s.toolName === "system.spawn_sub_agent");
+    const spawn = stagings.find((s) => s.toolName === "alfred.run.agents.spawn");
     assert(
       spawn !== undefined && spawn.status === "executed",
-      `expected an executed system.spawn_sub_agent staging, got ${JSON.stringify(spawn)}`,
+      `expected an executed alfred.run.agents.spawn staging, got ${JSON.stringify(spawn)}`,
     );
 
     const childRows = await db()

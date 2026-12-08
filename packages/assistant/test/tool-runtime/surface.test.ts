@@ -23,7 +23,7 @@ function registerSurfaceFixtures(): void {
   registerTools([
     liveTool({
       integration: "system",
-      action: "search_tools",
+      name: "system.search_tools",
       riskTier: "no_risk",
       replay: "safe",
       lifetime: "thread",
@@ -34,7 +34,7 @@ function registerSurfaceFixtures(): void {
     }),
     liveTool({
       integration: "system",
-      action: "read_chat_history",
+      name: "system.read_chat_history",
       riskTier: "no_risk",
       replay: "safe",
       lifetime: "thread",
@@ -45,7 +45,7 @@ function registerSurfaceFixtures(): void {
     }),
     liveTool({
       integration: "contacts",
-      action: "search",
+      name: "integrations.contacts.search",
       riskTier: "low",
       replay: "safe",
       lifetime: "thread",
@@ -65,7 +65,7 @@ test("restores a legacy surface through the registered tool catalog", () => {
       integrationNames: ["contacts", "system"],
       pendingNames: ["retired.tool"],
     }),
-    ["contacts.search", "system.read_chat_history", "system.search_tools"],
+    ["integrations.contacts.search", "system.read_chat_history", "system.search_tools"],
   );
 });
 
@@ -73,12 +73,16 @@ test("projects the exact caller-visible schemas and matching metrics", () => {
   registerSurfaceFixtures();
 
   const surface = resolveToolSurface({
-    activeNames: ["contacts.search", "system.read_chat_history", "system.search_tools"],
+    activeNames: [
+      "integrations.contacts.search",
+      "system.read_chat_history",
+      "system.search_tools",
+    ],
     context: { caller: "boss", interaction: "background" },
   });
 
-  assert.deepEqual(surface.surfacedNames, ["contacts.search", "system.search_tools"]);
-  assert.deepEqual(surface.loadedNames, ["contacts.search"]);
+  assert.deepEqual(surface.surfacedNames, ["integrations.contacts.search", "system.search_tools"]);
+  assert.deepEqual(surface.loadedNames, ["integrations.contacts.search"]);
   assert.deepEqual(Object.keys(surface.tools).toSorted(), surface.surfacedNames);
   assert.equal(surface.kernelCount, 1);
   assert.ok(surface.schemaBytes > 0);
@@ -89,17 +93,17 @@ test("resets cached projections with the shared tool fixture lifecycle", () => {
   registerSurfaceFixtures();
 
   const first = resolveToolSurface({
-    activeNames: ["contacts.search"],
+    activeNames: ["integrations.contacts.search"],
     context: { caller: "boss", interaction: "live_chat" },
   });
 
-  assert.equal(first.tools["contacts.search"]?.description, "Search contacts.");
+  assert.equal(first.tools["integrations.contacts.search"]?.description, "Search contacts.");
 
   resetToolFixtures();
   registerTools([
     liveTool({
       integration: "contacts",
-      action: "search",
+      name: "integrations.contacts.search",
       riskTier: "low",
       replay: "safe",
       lifetime: "thread",
@@ -110,18 +114,21 @@ test("resets cached projections with the shared tool fixture lifecycle", () => {
   ]);
 
   const second = resolveToolSurface({
-    activeNames: ["contacts.search"],
+    activeNames: ["integrations.contacts.search"],
     context: { caller: "boss", interaction: "live_chat" },
   });
 
-  assert.equal(second.tools["contacts.search"]?.description, "Search a different fixture.");
+  assert.equal(
+    second.tools["integrations.contacts.search"]?.description,
+    "Search a different fixture.",
+  );
 });
 
 test("lists integration tools without requiring a kernel", () => {
   registerTools([
     liveTool({
       integration: "contacts",
-      action: "search",
+      name: "integrations.contacts.search",
       riskTier: "low",
       replay: "safe",
       lifetime: "thread",
@@ -131,7 +138,9 @@ test("lists integration tools without requiring a kernel", () => {
     }),
   ]);
 
-  assert.deepEqual(toolNamesForIntegrations(["contacts", "system"]), ["contacts.search"]);
+  assert.deepEqual(toolNamesForIntegrations(["contacts", "system"]), [
+    "integrations.contacts.search",
+  ]);
 });
 
 test("groups available tool names by integration, sorted, honoring the allowlist", () => {
@@ -139,7 +148,7 @@ test("groups available tool names by integration, sorted, honoring the allowlist
     // Register search before get so a lost sort reorders the output.
     liveTool({
       integration: "contacts",
-      action: "search",
+      name: "integrations.contacts.search",
       riskTier: "low",
       replay: "safe",
       lifetime: "thread",
@@ -149,7 +158,7 @@ test("groups available tool names by integration, sorted, honoring the allowlist
     }),
     liveTool({
       integration: "contacts",
-      action: "get",
+      name: "integrations.contacts.get",
       riskTier: "low",
       replay: "safe",
       lifetime: "thread",
@@ -159,7 +168,7 @@ test("groups available tool names by integration, sorted, honoring the allowlist
     }),
     liveTool({
       integration: "vercel",
-      action: "list_projects",
+      name: "integrations.vercel.listProjects",
       riskTier: "low",
       replay: "safe",
       lifetime: "thread",
@@ -187,8 +196,11 @@ test("groups available tool names by integration, sorted, honoring the allowlist
     context,
   });
 
-  assert.deepEqual(grouped.get("contacts"), ["contacts.get", "contacts.search"]);
-  assert.deepEqual(grouped.get("vercel"), ["vercel.list_projects"]);
+  assert.deepEqual(grouped.get("contacts"), [
+    "integrations.contacts.get",
+    "integrations.contacts.search",
+  ]);
+  assert.deepEqual(grouped.get("vercel"), ["integrations.vercel.listProjects"]);
 
   // The allowlist removes Vercel even though its credentials are healthy.
   const contactsOnly = availableToolNamesByIntegration({
@@ -197,7 +209,10 @@ test("groups available tool names by integration, sorted, honoring the allowlist
     context,
   });
 
-  assert.deepEqual(contactsOnly.get("contacts"), ["contacts.get", "contacts.search"]);
+  assert.deepEqual(contactsOnly.get("contacts"), [
+    "integrations.contacts.get",
+    "integrations.contacts.search",
+  ]);
   assert.equal(contactsOnly.has("vercel"), false);
 });
 
@@ -210,7 +225,9 @@ test("selects an exact available preload through the workflow allowlist", async 
     passthroughEnabled: new Map(),
   };
 
-  const transcript: TranscriptMessage[] = [{ role: "user", content: "contacts.search" }];
+  const transcript: TranscriptMessage[] = [
+    { role: "user", content: "integrations.contacts.search" },
+  ];
 
   const allowed = await selectToolPreload({
     userId: "user_1",
@@ -222,7 +239,7 @@ test("selects an exact available preload through the workflow allowlist", async 
   });
 
   assert.equal(allowed.promptChars, transcript[0]?.content.length);
-  assert.deepEqual(allowed.selectedNames, ["contacts.search"]);
+  assert.deepEqual(allowed.selectedNames, ["integrations.contacts.search"]);
 
   const disallowed = await selectToolPreload({
     userId: "user_1",

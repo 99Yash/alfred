@@ -15,7 +15,7 @@ import type { ResultTruncation } from "./bound";
 import { recordFromKeys } from "./records";
 import { isToolName, type ToolName } from "./tools";
 
-/** Tool action per transport: `<slug>.request` or `<slug>.graphql`. */
+/** Tool action per transport: `integrations.<slug>.request` or `integrations.<slug>.graphql`. */
 export const PASSTHROUGH_TOOL_ACTION = {
   rest: "request",
   graphql: "graphql",
@@ -24,7 +24,7 @@ export const PASSTHROUGH_TOOL_ACTION = {
 /** Every passthrough tool name. The per-run passthrough ceiling counts calls against this set. */
 export const PASSTHROUGH_TOOL_NAMES: readonly ToolName[] = SUPPORTED_PASSTHROUGH_SLUGS.map(
   (slug) => {
-    const name = `${slug}.${PASSTHROUGH_TOOL_ACTION[INTEGRATIONS[slug].passthrough.transport]}`;
+    const name = `integrations.${slug}.${PASSTHROUGH_TOOL_ACTION[INTEGRATIONS[slug].passthrough.transport]}`;
 
     // Validate, not cast, so an unregistered name fails at module load.
     if (!isToolName(name)) throw new Error(`Passthrough tool name is not registered: ${name}`);

@@ -8,7 +8,7 @@ test("hashToolInput canonicalizes own enumerable object properties", () => {
   }
 
   assert.equal(
-    hashToolInput("contacts.search", new Box()),
-    hashToolInput("contacts.search", { value: 1 }),
+    hashToolInput("integrations.contacts.search", new Box()),
+    hashToolInput("integrations.contacts.search", { value: 1 }),
   );
 });

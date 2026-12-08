@@ -5,6 +5,7 @@ import {
   isQuestionApproval,
   isJsonObject,
   jsonValueSchema,
+  toolNameOfStored,
   toDisplayText,
   toolInputFields,
   type JsonValue,
@@ -89,7 +90,8 @@ async function processApprovalNotificationJob({
     runId: row.runId,
     stepId: row.stepId,
     workflowSlug: row.workflowSlug,
-    toolName: row.toolName,
+    // A card that waits from before the rename holds the old name (run-surface.md decision 16).
+    toolName: toolNameOfStored(row.toolName),
     integration: row.integration,
     riskTier: row.riskTier,
     displayInput,

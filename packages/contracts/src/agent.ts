@@ -95,7 +95,7 @@ export function isParkedAgentStepStatus(status: AgentStepStatus): boolean {
 
 /**
  * What a `hil` wake waits on: a workflow step gate (ADR-0017), a gated tool call (ADR-0034),
- * or a `system.ask_user` question (ADR-0099). All share the `action_stagings` row and route.
+ * or a `alfred.run.ask` question (ADR-0099). All share the `action_stagings` row and route.
  */
 export const approvalKindSchema = z.enum(["step", "action_staging", "question"]);
 
@@ -490,7 +490,7 @@ export const authorableWorkflowTriggerSchema = z.discriminatedUnion("kind", [
 
 export type AuthorableWorkflowTrigger = z.infer<typeof authorableWorkflowTriggerSchema>;
 
-/** Model-facing proposal accepted by `system.author_workflow`. */
+/** Model-facing proposal accepted by `alfred.workflows.draft`. */
 export const authorWorkflowInputSchema = z
   .object({
     workflowId: z.string().min(1).optional(),
@@ -560,7 +560,7 @@ export const authorableWorkflowDefinitionSchema = workflowRevisionDefinitionSche
 
 export type AuthorableWorkflowDefinition = z.infer<typeof authorableWorkflowDefinitionSchema>;
 
-/** Staged by `system.activate_workflow`: base identity plus the full definition, not bare ids. */
+/** Staged by `alfred.workflows.activate`: base identity plus the full definition, not bare ids. */
 export const activateWorkflowInputSchema = z
   .object({
     workflowId: z.string().min(1).meta({ readOnly: true }),

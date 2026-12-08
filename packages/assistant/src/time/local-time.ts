@@ -214,7 +214,7 @@ export function formatDay(key: LocalDateKey, style: LocalDayStyle): string {
 
 // ─── The zone clock: every reading that needs a zone ──────────────────────
 
-/** Every field the `system.current_time` tool reports. */
+/** Every field the `alfred.run.now` tool reports. */
 export interface LocalWallClock {
   localDate: LocalDateKey;
   /** 24-hour `HH:MM:SS`. */

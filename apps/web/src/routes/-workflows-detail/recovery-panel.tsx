@@ -111,7 +111,7 @@ export function RecoveryPanel({ workflowId, revisionId }: RecoveryPanelProps) {
 
     const result = await send(
       undefined,
-      `Resume workflow activation for workflow ${workflowId}, revision ${revisionId}. Call system.recover_workflow with these exact IDs. If it returns ready_to_activate, copy its activationProposal directly into system.activate_workflow without reconstructing it.`,
+      `Resume workflow activation for workflow ${workflowId}, revision ${revisionId}. Call alfred.workflows.recheck with these exact IDs. If it returns ready_to_activate, copy its activationProposal directly into alfred.workflows.activate without reconstructing it.`,
       "standard",
     );
 

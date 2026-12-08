@@ -2099,7 +2099,7 @@ function V2QuestionAnswersSection() {
     <Section
       id="v2-question-answers"
       title="Chat question, settled"
-      recipe="components/approvals/question-answers-card.tsx: what a `system.ask_user` call leaves in the transcript once it settles. Rendered from the tool result, so a reload shows the same thing. Left: answered. Right: dismissed."
+      recipe="components/approvals/question-answers-card.tsx: what a `alfred.run.ask` call leaves in the transcript once it settles. Rendered from the tool result, so a reload shows the same thing. Left: answered. Right: dismissed."
     >
       <ThemePanes
         stacked

@@ -1,4 +1,4 @@
-import { INTEGRATION_ACTIONS, typedKeys } from "@alfred/contracts";
+import { TOOL_NAMES, typedKeys } from "@alfred/contracts";
 
 type ToolNameEncoding = "double-underscore" | "identity";
 
@@ -39,28 +39,25 @@ function assertToolNameRegistry(): void {
     const spec = CODEC_BY_PROVIDER[provider];
     const codec = codecForProvider(provider);
 
-    for (const integration of typedKeys(INTEGRATION_ACTIONS)) {
-      const actions = INTEGRATION_ACTIONS[integration];
+    // A name is a path with two or more segments (`alfred.run.scratch.read`). Each `.` becomes
+    // `__`, so a segment must not hold `__` or start or end with `_`.
+    for (const name of TOOL_NAMES) {
+      const encoded = codec.encode(name);
 
-      for (const action of actions) {
-        const name = `${integration}.${action}`;
-        const encoded = codec.encode(name);
+      if (
+        codec.encoding === "double-underscore" &&
+        (name.split(".").length < 2 || name.includes("__") || /(^|\.)_|_(\.|$)/.test(name))
+      ) {
+        throw new Error(`${name} cannot round-trip through the provider tool-name encoding`);
+      }
 
-        if (
-          codec.encoding === "double-underscore" &&
-          (name.split(".").length !== 2 || name.includes("__"))
-        ) {
-          throw new Error(`${name} cannot round-trip through the provider tool-name encoding`);
-        }
+      if (!/^[a-zA-Z0-9_.-]+$/.test(encoded) || encoded.length > codec.maxLen) {
+        throw new Error(`${name} exceeds provider ${provider} tool-name policy`);
+      }
 
-        if (!/^[a-zA-Z0-9_.-]+$/.test(encoded) || encoded.length > codec.maxLen) {
-          throw new Error(`${name} exceeds provider ${provider} tool-name policy`);
-        }
-
-        // decode(encode(name)) must equal name.
-        if (codec.decode(encoded) !== name) {
-          throw new Error(`${name} failed tool-name codec round-trip for ${provider}`);
-        }
+      // decode(encode(name)) must equal name.
+      if (codec.decode(encoded) !== name) {
+        throw new Error(`${name} failed tool-name codec round-trip for ${provider}`);
       }
     }
 

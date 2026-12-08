@@ -14,7 +14,7 @@ function buildArtifactDesignPrompt(): string {
 
   return [
     "## Authoring artifact pages",
-    `When you author a \`pages\` artifact (create_artifact + append_artifact_page), each page is wrapped in the Alfred house shell at render time. The shell provides a house typography stack (Open Runde when available, then system sans), a color/spacing/type token system, a CSS reset, and a class vocabulary. You write only the page BODY.`,
+    `When you author a \`pages\` artifact (alfred.artifacts.create + append_artifact_page), each page is wrapped in the Alfred house shell at render time. The shell provides a house typography stack (Open Runde when available, then system sans), a color/spacing/type token system, a CSS reset, and a class vocabulary. You write only the page BODY.`,
     [
       "Hard rules:",
       "- Write body-level HTML only. Never emit <html>, <head>, <body>, <!doctype>, <script>, or external <link>/CDN tags. Scripts do not run (the page is sandboxed).",

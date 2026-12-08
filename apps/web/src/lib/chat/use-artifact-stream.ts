@@ -6,7 +6,7 @@ import { openEventStream } from "~/lib/events/stream";
 
 /**
  * A `document` artifact body as the boss writes it, from `artifact.delta` frames.
- * Keyed by `toolCallId`: `create_artifact` has no artifact id until the tool succeeds.
+ * Keyed by `toolCallId`: `alfred.artifacts.create` has no artifact id until the tool succeeds.
  */
 export interface LiveArtifactStream {
   toolCallId: string;

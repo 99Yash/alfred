@@ -3,7 +3,7 @@ import type { DbTransaction } from "@alfred/db";
 import type { InstructionForgetArgs } from "@alfred/sync";
 
 /**
- * The memory page's forget. It takes the same path as the chat tool `forget_instruction`: the
+ * The memory page's forget. It takes the same path as the chat tool `alfred.instructions.retire`: the
  * capture lock, every active row of the Instruction, and one observation for each retired row.
  * An Instruction that is no longer in force is a no-op.
  */

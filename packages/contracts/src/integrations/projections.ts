@@ -18,12 +18,12 @@ import {
   type LiveProviderSlug,
 } from "./slugs";
 
-/** Literal action tuples by slug. `ActionSlug` and `ToolName` derive from this. */
-export type IntegrationActions = {
-  readonly [K in IntegrationSlug]: IntegrationEntryOf<K>["actions"];
+/** Literal tool-name tuples by slug. `ToolNameOf` and `ToolName` derive from this. */
+export type IntegrationTools = {
+  readonly [K in IntegrationSlug]: IntegrationEntryOf<K>["tools"];
 };
 
-export const INTEGRATION_ACTIONS: IntegrationActions = pluckField(INTEGRATIONS, "actions");
+export const INTEGRATION_TOOLS: IntegrationTools = pluckField(INTEGRATIONS, "tools");
 
 /** For an unchecked string, call `integrationDisplayName` from `../tools`. */
 export const INTEGRATION_DISPLAY_NAMES: Readonly<Record<IntegrationSlug, string>> = recordFromKeys(

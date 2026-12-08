@@ -23,6 +23,7 @@ import {
   approvalReasonSchema,
   effectOutcomeSchema,
   jsonValueSchema,
+  storedNamesOfTool,
   toJsonValue,
 } from "@alfred/contracts";
 import { db, type DbTransaction } from "@alfred/db";
@@ -418,7 +419,9 @@ export const postgresStagingStore: StagingStore = {
       .where(
         and(
           eq(actionStagings.runId, query.runId),
-          eq(actionStagings.toolName, query.toolName),
+          // A row from before the rename holds the old name, and its hash agrees with the new
+          // one (`hashToolInput`). The column type names only paths, so compare it as text.
+          inArray(sql<string>`${actionStagings.toolName}`, storedNamesOfTool(query.toolName)),
           or(
             eq(actionStagings.proposedInputHash, query.proposedInputHash),
             query.input === undefined ? undefined : eq(actionStagings.proposedInput, query.input),

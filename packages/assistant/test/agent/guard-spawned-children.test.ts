@@ -40,7 +40,7 @@ function baseState(overrides: Partial<ChatRunState> = {}): ChatRunState {
     toolCallsLog: [
       {
         toolCallId: "tc_1",
-        toolName: "system.spawn_sub_agent",
+        toolName: "alfred.run.agents.spawn",
         status: "succeeded",
         segmentIndex: 0,
       },
@@ -132,6 +132,34 @@ describe("guardSpawnedChildren (ADR-0073 runtime invariant)", () => {
     assert.equal(result.wake.kind, "signal", "parks on the child's completion signal");
     // No result yet, so nothing to fold.
     assert.deepEqual(state.foldedChildRunIds, []);
+  });
+
+  // An old checkpoint on the new worker: the call log holds the name from before the rename.
+  test("a checkpoint from before the rename still parks on its running child", async () => {
+    const state = baseState({
+      toolCallsLog: [
+        {
+          toolCallId: "tc_1",
+          toolName: "system.spawn_sub_agent",
+          status: "succeeded",
+          segmentIndex: 0,
+        },
+      ],
+    });
+
+    const rec = recorder({
+      children: [{ id: "child_a" }],
+      outcomes: {
+        child_a: {
+          kind: "live",
+          status: "running",
+          deadlineAt: new Date(Date.now() + AWAIT_SUB_AGENT_CEILING_MS),
+        },
+      },
+    });
+
+    const result = await guardSpawnedChildren(baseCtx(state), state, [], rec.deps);
+    assert.equal(result?.kind, "interrupt", "the parent waits for the child to report");
   });
 
   test("a child past the wait-ceiling → folds, never re-parks (no infinite re-park)", async () => {
@@ -256,7 +284,7 @@ describe("guardSpawnedChildren (ADR-0073 runtime invariant)", () => {
     { role: "user", content: "summarize my open PRs" },
     {
       role: "assistant",
-      content: [{ type: "tool-call", toolCallId: "tc_spawn", toolName: "system.spawn_sub_agent" }],
+      content: [{ type: "tool-call", toolCallId: "tc_spawn", toolName: "alfred.run.agents.spawn" }],
     },
     {
       role: "tool",

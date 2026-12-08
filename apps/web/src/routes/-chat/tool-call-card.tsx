@@ -339,7 +339,7 @@ export function ToolCallCard({
   );
 }
 
-/** `fetch_url` panel: a linked page card and a peek at the text Alfred read. */
+/** `integrations.web.fetch` panel: a linked page card and a peek at the text Alfred read. */
 function FetchUrlDetail({ view, spaced }: { view: FetchUrlView; spaced: boolean }) {
   return (
     <div className={cn("rounded-control bg-app-bg-a1 p-2.5", spaced && "mt-1.5")}>
@@ -365,7 +365,7 @@ function FetchUrlDetail({ view, spaced }: { view: FetchUrlView; spaced: boolean 
   );
 }
 
-/** `web_search` panel: source rows that open in a new tab. */
+/** `integrations.web.search` panel: source rows that open in a new tab. */
 function WebSearchDetail({ view, spaced }: { view: WebSearchView; spaced: boolean }) {
   return (
     <div

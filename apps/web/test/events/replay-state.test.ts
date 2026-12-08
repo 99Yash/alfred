@@ -47,7 +47,7 @@ const CHAT_TOOL: EventPayload<"chat.tool"> = {
   threadId: "thread-1",
   messageId: "msg-1",
   toolCallId: "call-1",
-  toolName: "system.fetch_url",
+  toolName: "integrations.web.fetch",
   status: "started",
   segmentIndex: 0,
 };

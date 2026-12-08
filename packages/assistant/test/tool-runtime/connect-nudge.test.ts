@@ -13,7 +13,7 @@ import {
  * names the row that the floor found (ADR-0138 amendment 2026-12-07).
  */
 
-const SHEETS_APPEND: ToolName = "sheets.append_values";
+const SHEETS_APPEND: ToolName = "integrations.sheets.appendValues";
 
 const call = { toolCallId: "call_1", toolName: SHEETS_APPEND, input: {} };
 

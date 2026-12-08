@@ -20,13 +20,16 @@ import {
   assertNever,
   hashToolInput,
   hashToolRequest,
-  INTEGRATION_ACTIONS,
+  INTEGRATION_TOOLS,
+  currentToolName,
+  toolNameOfStored,
+  pathWords,
+  toolActionWords,
   INTEGRATION_SLUGS,
   integrationFromToolName,
   inputMatchesWorkflowResourceScope,
   isIntegrationSlug,
   isTerminalStatus,
-  isToolName,
   getStringPath,
   jsonValueSchema,
   sanitizeErrorMessage,
@@ -496,7 +499,11 @@ const resolveRegistryStage: DispatchStage<
   ToolCallDispatchArgs,
   Omit<ResolvedDispatch, "deferIfGated" | "approval">
 > = async (args) => {
-  if (!isToolName(args.toolName)) {
+  // A call that a run staged before the rename carries an old name, and its re-dispatch after the
+  // approval must find the same tool (run-surface.md decision 16).
+  const declaredName = currentToolName(args.toolName);
+
+  if (declaredName === null) {
     const message = undeclaredToolMessage(args.toolName, args.allowedIntegrations);
     recordRejection({
       dispatch: args,
@@ -516,7 +523,7 @@ const resolveRegistryStage: DispatchStage<
     };
   }
 
-  const toolName = args.toolName;
+  const toolName = declaredName;
   const tool = getTool(toolName);
 
   if (!tool) {
@@ -621,7 +628,7 @@ const resumeSavedStagingStage: DispatchStage<ResolvedDispatch, ResolvedDispatch>
 
   if (row === null) return continueWith(resolved);
 
-  if (row.toolName !== toolName) {
+  if (currentToolName(row.toolName) !== toolName) {
     throw new Error(
       `[dispatch] toolName mismatch on re-dispatch (run=${args.runId}, toolCallId=${args.toolCallId})`,
     );
@@ -1055,7 +1062,7 @@ async function bindServerFields(
 const validateInputStage: DispatchStage<ResolvedDispatch, ValidatedDispatch> = async (resolved) => {
   const { args, toolName, tool, integration, workflowCapabilities } = resolved;
   // Fix key casing (`max_results` -> `maxResults`). Use the model-facing schema:
-  // the runtime one for `system.ask_user` also has the user's `answers` (ADR-0099).
+  // the runtime one for `alfred.run.ask` also has the user's `answers` (ADR-0099).
   const normalized = normalizeToolInputKeys(args.input, tool.modelInputSchema);
 
   if (normalized.renamed.length > 0) {
@@ -1505,7 +1512,7 @@ const stageOrResumeStage: DispatchStage<SuppressedDispatch, never> = async (supp
   const insertedNew = upserted.wasInserted;
 
   // Two tools under one call id is a bug. Do not execute one against the other's row.
-  if (row.toolName !== toolName) {
+  if (currentToolName(row.toolName) !== toolName) {
     throw new Error(
       `[dispatch] toolName mismatch on re-dispatch (run=${args.runId}, toolCallId=${args.toolCallId}, stored='${row.toolName}', got='${toolName}')`,
     );
@@ -1729,7 +1736,7 @@ async function waitForStagingApproval(
       kind: "hil",
       approvalId: row.id,
       approvalKind: arm.approvalKind,
-      prompt: arm.wakePrompt(row.toolName),
+      prompt: arm.wakePrompt(toolNameOfStored(row.toolName)),
     },
   };
 }
@@ -1739,15 +1746,16 @@ const dispatchToolCallRoundAdapter: DispatchToolCallRoundAdapter = {
   dispatchUnlessGated: dispatchToolCallUnlessGated,
   forecastApproval: forecastToolApproval,
   readFullAutonomy,
-  executionLane(toolName) {
-    if (!isToolName(toolName)) return null;
+  // Each lookup maps an old name as dispatch does, so an old call keeps its lane.
+  executionLane(calledName) {
+    const toolName = currentToolName(calledName);
 
-    return getTool(toolName)?.executionLane ?? null;
+    return toolName === null ? null : (getTool(toolName)?.executionLane ?? null);
   },
-  artifactStreamMode(toolName) {
-    if (!isToolName(toolName)) return null;
+  artifactStreamMode(calledName) {
+    const toolName = currentToolName(calledName);
 
-    return getTool(toolName)?.artifactStream ?? null;
+    return toolName === null ? null : (getTool(toolName)?.artifactStream ?? null);
   },
 };
 
@@ -1764,17 +1772,20 @@ export function undeclaredToolMessage(
 
   if (!suggestion) return `Tool '${toolName}' is not declared`;
 
+  // An old Alfred name maps to one path, and the list of Alfred's own tools would be long.
   const validActions =
     suggestion.validActions.length > 0
-      ? `${suggestion.integration} exposes: ${suggestion.validActions.map((action) => `\`${action}\``).join(", ")}.`
-      : `${suggestion.integration} exposes no callable actions yet.`;
+      ? `${suggestion.integration} exposes: ${suggestion.validActions.map((name) => `\`${name}\``).join(", ")}.`
+      : suggestion.integration === "system"
+        ? null
+        : `${suggestion.integration} exposes no callable actions yet.`;
 
   const retry =
     suggestion.toolName === null
       ? null
       : suggestion.inputWasQualified
         ? `Use '${suggestion.toolName}' instead.`
-        : `Integration tools use qualified names like '${suggestion.toolName}'.`;
+        : `Tools use their full path, like '${suggestion.toolName}'.`;
 
   // With no exact name, the search top hit can be a write the model did not
   // mean, so the hint tells it to choose by intent.
@@ -1803,6 +1814,26 @@ function integrationActionSuggestion(
   validActions: readonly string[];
   inputWasQualified: boolean;
 } | null {
+  const admits = (integration: IntegrationSlug): boolean =>
+    allowedIntegrations.length === 0 || allowedIntegrations.includes(integration);
+
+  // An old name (`contacts.search`, `system.list_todos`) maps to its path (run-surface.md
+  // decision 16). The model can copy one from an old transcript.
+  const renamed = currentToolName(input);
+
+  if (renamed !== null && renamed !== input) {
+    const integration = integrationFromToolName(renamed);
+
+    if (!admits(integration)) return null;
+
+    return {
+      integration,
+      toolName: renamed,
+      validActions: integration === "system" ? [] : INTEGRATION_TOOLS[integration],
+      inputWasQualified: true,
+    };
+  }
+
   const qualified = parseQualifiedToolName(input);
 
   if (qualified) {
@@ -1810,123 +1841,114 @@ function integrationActionSuggestion(
 
     if (integration === "system") return null;
 
-    if (allowedIntegrations.length > 0 && !allowedIntegrations.includes(integration)) {
-      return null;
-    }
+    if (!admits(integration)) return null;
 
-    const actions: readonly string[] = INTEGRATION_ACTIONS[integration];
-    const closest = closestAction(action, actions);
-    const toolName = closest ? toolNameForAction(integration, closest) : null;
+    const names: readonly ToolName[] = INTEGRATION_TOOLS[integration];
+    const toolName = closestToolName(action, names);
 
-    return { integration, toolName, validActions: actions, inputWasQualified: true };
+    return { integration, toolName, validActions: names, inputWasQualified: true };
   }
 
-  // A bare slug (`calendar`): the action was in the rejected args, so list the integration's actions.
+  // A bare slug (`calendar`): the action was in the rejected args, so list the integration's tools.
   if (isIntegrationSlug(input) && input !== "system") {
-    if (allowedIntegrations.length > 0 && !allowedIntegrations.includes(input)) {
-      return null;
-    }
+    if (!admits(input)) return null;
 
-    // No actions: a hint would loop the boss through discovery for nothing.
-    if (INTEGRATION_ACTIONS[input].length === 0) return null;
+    // No tools: a hint would loop the boss through discovery for nothing.
+    if (INTEGRATION_TOOLS[input].length === 0) return null;
 
     return {
       integration: input,
       toolName: null,
-      validActions: INTEGRATION_ACTIONS[input],
+      validActions: INTEGRATION_TOOLS[input],
       inputWasQualified: false,
     };
   }
 
-  const matches = INTEGRATION_SLUGS.filter((integration) => {
-    if (integration === "system") return false;
+  // A bare action (`listDeployments`): the one tool outside `system` whose words match it.
+  const inputWords = pathWords(input).join(" ");
 
-    if (allowedIntegrations.length > 0 && !allowedIntegrations.includes(integration)) {
-      return false;
-    }
-
-    const actions: readonly string[] = INTEGRATION_ACTIONS[integration];
-
-    return actions.includes(input);
-  });
+  const matches = INTEGRATION_SLUGS.flatMap((integration): ToolName[] =>
+    integration === "system" || !admits(integration)
+      ? []
+      : INTEGRATION_TOOLS[integration].filter(
+          (name) => toolActionWords(name).join(" ") === inputWords,
+        ),
+  );
 
   if (matches.length !== 1) return null;
 
-  const integration = matches[0];
-
-  if (!integration) return null;
-  const toolName = toolNameForAction(integration, input);
+  const toolName = matches[0];
 
   if (!toolName) return null;
+
+  const integration = integrationFromToolName(toolName);
 
   return {
     integration,
     toolName,
-    validActions: INTEGRATION_ACTIONS[integration],
+    validActions: INTEGRATION_TOOLS[integration],
     inputWasQualified: false,
   };
 }
 
+/**
+ * `integrations.<slug>.<action>`, or `<slug>.<action>` with no root, split into the slug and the
+ * rest. A name with no known slug gives `null`.
+ */
 function parseQualifiedToolName(
   toolName: string,
 ): { integration: IntegrationSlug; action: string } | null {
-  const separator = toolName.indexOf(".");
+  const segments = toolName.split(".");
+  const [slug, ...rest] = segments[0] === "integrations" ? segments.slice(1) : segments;
 
-  if (separator <= 0 || separator !== toolName.lastIndexOf(".")) return null;
-  const integration = toolName.slice(0, separator);
+  if (!slug || rest.length === 0 || !isIntegrationSlug(slug)) return null;
 
-  if (!isIntegrationSlug(integration)) return null;
-  const action = toolName.slice(separator + 1);
+  const action = rest.join(".");
 
-  if (!action) return null;
-
-  return { integration, action };
-}
-
-function toolNameForAction(integration: IntegrationSlug, action: string): ToolName | null {
-  const name = `${integration}.${action}`;
-
-  return isToolName(name) ? name : null;
+  return action ? { integration: slug, action } : null;
 }
 
 /**
  * Tokens that mean "list many". Token overlap alone would send
- * `list_threads` to `get_thread`; `search` is the right hint.
+ * `listThreads` to `getThread`; `search` is the right hint.
  */
 const ENUMERATION_TOKENS = new Set(["list", "find", "all", "search"]);
 
-function closestAction(input: string, actions: readonly string[]): string | null {
-  if (actions.length === 0) return null;
+/** The tool of `names` whose action words best match `input`, or `null` with no match. */
+function closestToolName(input: string, names: readonly ToolName[]): ToolName | null {
+  if (names.length === 0) return null;
 
-  if (actions.includes(input)) return input;
+  if (names.length === 1) return names[0] ?? null;
 
-  if (actions.length === 1) return actions[0] ?? null;
+  const inputTokens = pathWords(input);
+  const joined = inputTokens.join(" ");
+  const exact = names.find((name) => toolActionWords(name).join(" ") === joined);
 
-  const inputTokens = actionTokens(input);
+  if (exact) return exact;
 
-  if (actions.includes("search") && inputTokens.some((t) => ENUMERATION_TOKENS.has(t))) {
-    return "search";
-  }
+  const search = names.find((name) => toolActionWords(name).join(" ") === "search");
 
-  let best: { action: string; score: number } | null = null;
+  if (search && inputTokens.some((t) => ENUMERATION_TOKENS.has(t))) return search;
 
-  for (const action of actions) {
-    const actionTokenSet = new Set(actionTokens(action));
+  let best: { name: ToolName; score: number } | null = null;
+
+  for (const name of names) {
+    const words = toolActionWords(name);
+    const action = words.join("_");
+    const actionTokenSet = new Set(words);
     const common = inputTokens.filter((token) => actionTokenSet.has(token)).length;
-    const substring = action.includes(input) || input.includes(action) ? 1 : 0;
-    const score = common * 10 + substring * 5 - Math.abs(action.length - input.length) / 10;
 
-    if (!best || score > best.score) best = { action, score };
+    const substring =
+      action.includes(joined.replaceAll(" ", "_")) || joined.replaceAll(" ", "_").includes(action)
+        ? 1
+        : 0;
+
+    const score = common * 10 + substring * 5 - Math.abs(action.length - joined.length) / 10;
+
+    if (!best || score > best.score) best = { name, score };
   }
 
-  return best && best.score > 0 ? best.action : null;
-}
-
-function actionTokens(action: string): string[] {
-  return action
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((token) => token.length > 0);
+  return best && best.score > 0 ? best.name : null;
 }
 
 /**

@@ -38,7 +38,7 @@ export type StreamingToolCall = ResolvedToolCall & {
  * `execution/sub-agents.ts`). A second child would merge into the first trail unnoticed.
  */
 export interface SubAgentTrail {
-  /** The parent's `system.spawn_sub_agent` call. */
+  /** The parent's `alfred.run.agents.spawn` call. */
   parentToolCallId: string;
   /** Write-once at trail creation. */
   subId: string;
@@ -110,7 +110,7 @@ interface StreamRef {
   tools: Map<string, StreamingToolCall>;
   /** Keyed by `connectNudgeKey`. */
   connectNudges: Map<string, ChatConnectNudge>;
-  /** Keyed by the parent's `spawn_sub_agent` toolCallId. */
+  /** Keyed by the parent's `alfred.run.agents.spawn` toolCallId. */
   subAgents: Map<string, SubAgentTrailRef>;
   /** childRunId to parentToolCallId. `agent.run` frames carry only the child's run id. */
   subAgentRuns: Map<string, string>;

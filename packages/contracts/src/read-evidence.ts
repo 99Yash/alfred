@@ -201,7 +201,7 @@ export type HostCallOutcome = (typeof HOST_CALL_OUTCOMES)[number];
 /** The most web pages that a script's sources keep (ADR-0124 amendment 2026-11-18). */
 export const SCRIPT_SOURCES_MAX = 20;
 
-/** One web page that a script's reads returned. The shape of a `system.web_search` citation. */
+/** One web page that a script's reads returned. The shape of a `integrations.web.search` citation. */
 export const scriptSourceSchema = z
   .object({
     url: z.string().min(1).max(EVIDENCE_CITATION_URL_MAX_CHARS),
