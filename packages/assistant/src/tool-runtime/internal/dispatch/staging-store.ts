@@ -23,6 +23,7 @@ import {
   approvalReasonSchema,
   effectOutcomeSchema,
   jsonValueSchema,
+  storedNamesOfTool,
   toJsonValue,
 } from "@alfred/contracts";
 import { db, type DbTransaction } from "@alfred/db";
@@ -418,7 +419,9 @@ export const postgresStagingStore: StagingStore = {
       .where(
         and(
           eq(actionStagings.runId, query.runId),
-          eq(actionStagings.toolName, query.toolName),
+          // A row that the next build wrote holds the run-surface path (run-surface.md decision
+          // 16), and its hash agrees with this build (`hashToolInput` hashes the current name).
+          inArray(actionStagings.toolName, storedNamesOfTool(query.toolName)),
           or(
             eq(actionStagings.proposedInputHash, query.proposedInputHash),
             query.input === undefined ? undefined : eq(actionStagings.proposedInput, query.input),

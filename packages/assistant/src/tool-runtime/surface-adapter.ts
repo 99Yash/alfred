@@ -3,7 +3,7 @@ import {
   assertNever,
   CODE_RUN_TOOL,
   isIntegrationSlug,
-  isToolName,
+  currentToolName,
   type ToolName,
   type ToolRunContext,
 } from "@alfred/contracts";
@@ -25,6 +25,7 @@ import {
   type RegisteredTool,
 } from "./internal/registry";
 import { codeRunDescription } from "./code-mode/index-text";
+import { currentGuestPath } from "./code-mode/host-bindings";
 import { estimateToolSurfaceBudget } from "./schema-budget";
 
 const sdkSurfaceCache = new Map<string, ResolvedToolSurface>();
@@ -184,7 +185,8 @@ function pinnedCodeRunDescription(paths: readonly string[]): string {
   if (cached !== undefined) return cached;
 
   const readTools = listRegisteredTools().filter((definition) => definition.codeModeRead);
-  const description = codeRunDescription(readTools, new Set(paths));
+  // A run that the next build pinned holds run-surface paths (run-surface.md decision 16).
+  const description = codeRunDescription(readTools, new Set(paths.map(currentGuestPath)));
   pinnedCodeRunDescriptions.set(key, description);
 
   return description;
@@ -200,9 +202,14 @@ function requiredToolKernelNames(): ToolName[] {
   return kernel.map((definition) => definition.name);
 }
 
+/** A stored list of the next build holds run-surface paths, so each maps to its tool (decision 16). */
 function registeredToolNames(names: readonly string[]): ToolName[] {
   return uniqueToolNames(
-    names.filter((name): name is ToolName => isToolName(name) && getTool(name) !== undefined),
+    names.flatMap((stored): ToolName[] => {
+      const name = currentToolName(stored);
+
+      return name !== null && getTool(name) !== undefined ? [name] : [];
+    }),
   );
 }
 

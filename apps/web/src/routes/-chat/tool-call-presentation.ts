@@ -130,11 +130,11 @@ export function presentTool(
   const { args } = tool;
   const icon = brandlessToolIcon(tool.registeredName);
 
-  const slug = tool.toolName.includes(".")
-    ? tool.toolName.slice(0, tool.toolName.indexOf("."))
-    : "";
+  // A call of the next build holds the run-surface path, so read the registered name first.
+  const name = tool.registeredName ?? tool.toolName;
+  const slug = name.includes(".") ? name.slice(0, name.indexOf(".")) : "";
 
-  if (tool.toolName === SPAWN_SUB_AGENT_TOOL) {
+  if (tool.registeredName === SPAWN_SUB_AGENT_TOOL) {
     const allowed = toStringArray(args?.allowedIntegrations);
     const provider = allowed[0] ? getIntegrationPage(allowed[0]) : undefined;
 

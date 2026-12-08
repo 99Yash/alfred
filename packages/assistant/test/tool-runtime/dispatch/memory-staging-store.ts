@@ -6,6 +6,7 @@
 import {
   assertNever,
   cancellationFenceSchema,
+  currentToolName,
   hashToolInput,
   isTerminalStatus,
   toJsonValue,
@@ -154,12 +155,13 @@ export function memoryStagingStore(): MemoryStagingStore {
       const candidates = [...byId.values()].filter(
         (row) =>
           row.runId === query.runId &&
-          row.toolName === query.toolName &&
+          // Mirrors the query: a row that the next build wrote holds the run-surface path.
+          currentToolName(row.toolName) === query.toolName &&
           (row.proposedInputHash === query.proposedInputHash ||
             (query.input !== undefined &&
-              (hashToolInput(row.toolName, row.proposedInput) === query.proposedInputHash ||
+              (hashToolInput(query.toolName, row.proposedInput) === query.proposedInputHash ||
                 (row.decidedInput !== null &&
-                  hashToolInput(row.toolName, row.decidedInput) === query.proposedInputHash)))) &&
+                  hashToolInput(query.toolName, row.decidedInput) === query.proposedInputHash)))) &&
           (query.statuses.some((status) => status === row.status) ||
             (row.status === "expired" && stagingMayHaveRun(row))),
       );

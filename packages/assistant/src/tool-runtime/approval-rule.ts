@@ -15,7 +15,7 @@ import {
   INTEGRATION_DISPLAY_NAMES,
   integrationFromToolName,
   isCatalogSlug,
-  isToolName,
+  currentToolName,
   approvalSettings,
   type ApprovalCauseKind,
   type ApprovalModeSource,
@@ -342,9 +342,12 @@ export type ApprovalForecast = "none" | "waivable" | "always";
  */
 export async function forecastToolApproval(
   userId: string,
-  toolName: string,
+  calledName: string,
 ): Promise<ApprovalForecast> {
-  if (!isToolName(toolName)) return "none";
+  // Dispatch maps a run-surface path the same way, so the forecast and the dispatch agree.
+  const toolName = currentToolName(calledName);
+
+  if (toolName === null) return "none";
   const policyMode = await resolvePolicyMode(userId, toolName);
   const tool = getTool(toolName);
 

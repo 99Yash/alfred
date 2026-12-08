@@ -7,7 +7,7 @@
 import { db } from "@alfred/db";
 import { agentRuns } from "@alfred/db/schemas";
 import { eq } from "drizzle-orm";
-import { isRecord, isToolName, type ToolName } from "@alfred/contracts";
+import { currentToolName, isRecord, type ToolName } from "@alfred/contracts";
 import { parseStoredTranscript, type TranscriptMessage } from "@alfred/ai";
 
 import { uniqueToolNames } from "@alfred/assistant/tool-runtime";
@@ -59,7 +59,12 @@ export function invokedToolNamesFromTranscript(
     if (message.role !== "assistant" || !Array.isArray(message.content)) continue;
 
     for (const part of message.content) {
-      if (part.type === "tool-call" && isToolName(part.toolName)) names.add(part.toolName);
+      if (part.type !== "tool-call") continue;
+
+      // A transcript of the next build holds run-surface paths (run-surface.md decision 16).
+      const name = currentToolName(part.toolName);
+
+      if (name !== null) names.add(name);
     }
   }
 

@@ -1,6 +1,6 @@
 import {
   collapseWhitespace,
-  isToolName,
+  currentToolName,
   jsonObjectSchema,
   toFiniteNumber,
   toNonEmptyString,
@@ -47,7 +47,7 @@ export type BrowsingView = FetchUrlView | WebSearchView;
 export function presentBrowsing(tool: ResolvedToolCall): BrowsingView | null {
   const { args, result } = tool;
 
-  if (tool.toolName === FETCH_URL_TOOL) {
+  if (tool.registeredName === FETCH_URL_TOOL) {
     // Only `url` exists while the fetch is in flight.
     const finalUrl = toNonEmptyString(result?.finalUrl);
     const requested = toNonEmptyString(result?.url) ?? toNonEmptyString(args?.url);
@@ -65,7 +65,7 @@ export function presentBrowsing(tool: ResolvedToolCall): BrowsingView | null {
     };
   }
 
-  if (tool.toolName === WEB_SEARCH_TOOL) {
+  if (tool.registeredName === WEB_SEARCH_TOOL) {
     const citations = Array.isArray(result?.citations) ? result.citations : [];
     const byDomain = new Map<string, Source>();
 
@@ -159,7 +159,10 @@ export function searchQueryOf(tool: ResolvedToolCall): string | undefined {
 
 function brandOfToolName(name: string | undefined): IntegrationBrand | undefined {
   if (!name) return undefined;
-  const slug = name.includes(".") ? name.slice(0, name.indexOf(".")) : name;
+
+  // A run-surface path of the next build maps to its tool first (run-surface.md decision 16).
+  const current = currentToolName(name) ?? name;
+  const slug = current.includes(".") ? current.slice(0, current.indexOf(".")) : current;
 
   return getIntegrationPage(slug)?.brand;
 }
@@ -233,7 +236,7 @@ const LIST_SPECS = new Map<ToolName, ListSpec>([
           meta: name,
           brand: brandOfToolName(name),
           // A `system.*` tool has no service, so use its trail icon.
-          icon: brandlessToolIcon(isToolName(name) ? name : undefined),
+          icon: brandlessToolIcon(currentToolName(name) ?? undefined),
           // Explains a search that found a tool and then did nothing.
           badge: unavailable ? { label: "unavailable", tone: "amber" } : undefined,
         };

@@ -4,7 +4,7 @@ import {
   type JsonValue,
   type ReadEvidenceRef,
   type ReadCoverage,
-  type ToolName,
+  type StoredToolName,
 } from "@alfred/contracts";
 import { sql } from "drizzle-orm";
 import {
@@ -55,7 +55,7 @@ export const codeRunHostCalls = pgTable(
     /** The guest path, for example `contacts.search` or `mcp.read`. */
     path: text("path").notNull(),
     /** The nested dispatch's tool. Null when the call did not reach dispatch (bad guest arguments). */
-    toolName: text("tool_name").$type<ToolName>(),
+    toolName: text("tool_name").$type<StoredToolName>(),
     /** The nested call id, `<parent>#<hash>.<n>`. A nested staging row has it as `tool_call_id`. */
     callId: text("call_id"),
     /**

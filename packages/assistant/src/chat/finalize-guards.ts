@@ -5,6 +5,7 @@ import {
   isActionTool,
   leavesEffectUnconfirmed,
   mcpBoundCallInput,
+  currentToolName,
   SPAWN_SUB_AGENT_TOOL,
   withDefaults,
 } from "@alfred/contracts";
@@ -108,7 +109,10 @@ export async function guardSpawnedChildren(
   transcript: TranscriptMessage[],
   deps: GuardSpawnedChildrenDeps = defaultGuardSpawnedChildrenDeps,
 ): Promise<StepResult<ChatRunState> | null> {
-  if (!state.toolCallsLog.some((t) => t.toolName === SPAWN_SUB_AGENT_TOOL)) return null;
+  // A checkpoint of the next build logs the run-surface path (run-surface.md decision 16).
+  if (!state.toolCallsLog.some((t) => currentToolName(t.toolName) === SPAWN_SUB_AGENT_TOOL)) {
+    return null;
+  }
 
   const join = await joinSpawnedChildren(
     { parentRunId: ctx.runId, userId: ctx.userId, foldedChildRunIds: state.foldedChildRunIds },
@@ -242,9 +246,16 @@ function nonExecutionRecoveredByLaterSuccess(
 
   if (!entry?.nonExecution) return false;
 
+  // A checkpoint of the next build logs the run-surface path, and a later call logs the name.
+  const tool = currentToolName(entry.toolName) ?? entry.toolName;
+
   return log
     .slice(index + 1)
-    .some((later) => later.toolName === entry.toolName && later.status === "succeeded");
+    .some(
+      (later) =>
+        (currentToolName(later.toolName) ?? later.toolName) === tool &&
+        later.status === "succeeded",
+    );
 }
 
 /**

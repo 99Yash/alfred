@@ -3,7 +3,7 @@ import {
   INTEGRATION_SLUGS,
   mcpServerToolRefSchema,
   POLICY_MODES,
-  toolNameSchema,
+  storedToolNameSchema,
   toolTakesOverride,
   withServerToolOverride,
   withToolOverride,
@@ -46,7 +46,9 @@ export async function policySetIntegrationModeClient(
 
 export const policySetToolModeArgsSchema = z.object({
   // `system.*` never gates, and `mcp.call` stands for every MCP tool, so neither takes an override.
-  toolName: toolNameSchema.refine(toolTakesOverride, "Tool has no approval policy"),
+  // A tab of the next build can push a queued mutation with the run-surface path (run-surface.md
+  // decision 16). The parse maps it, so the owner's choice is not lost.
+  toolName: storedToolNameSchema.refine(toolTakesOverride, "Tool has no approval policy"),
   /** `null` clears the override. */
   mode: z.enum(POLICY_MODES).nullable(),
 });

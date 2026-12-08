@@ -18,7 +18,7 @@ import {
   parseDocumentMetadata,
   parseIntegrationMentions,
   isIntegrationSlug,
-  isToolName,
+  currentToolName,
   savedToolEntryList,
   storedWorkflowRevisionDefinitionSchema,
   workflowRequiredCapabilitySchema,
@@ -152,7 +152,8 @@ function briefToolRunIdentity(
     approvalThreadId: state.subAgent?.chat?.threadId,
     timezone: state.timezone,
     allowedIntegrations: state.allowedIntegrations,
-    allowedTools: state.allowedTools?.filter(isToolName),
+    // A checkpoint of the next build holds run-surface paths, and the owner approved those tools.
+    allowedTools: state.allowedTools?.flatMap((name) => currentToolName(name) ?? []),
     requiredCapabilities: state.requiredCapabilities,
   };
 

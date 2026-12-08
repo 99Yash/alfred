@@ -1,5 +1,6 @@
 import {
   canonicalJson,
+  currentToolName,
   hashToolInput,
   jsonValueSchema,
   storedActivateWorkflowInputSchema,
@@ -36,7 +37,11 @@ export async function prepareStagedApproval(args: {
     .from(actionStagings)
     .where(and(eq(actionStagings.id, args.stagingId), eq(actionStagings.userId, args.userId)));
 
-  if (candidate?.toolName !== "system.activate_workflow") {
+  // A card that the next build staged holds the run-surface path (run-surface.md decision 16).
+  if (
+    candidate === undefined ||
+    currentToolName(candidate.toolName) !== "system.activate_workflow"
+  ) {
     return { kind: "prepared", approval: { kind: "decide", decidedInput: args.editedInput } };
   }
 

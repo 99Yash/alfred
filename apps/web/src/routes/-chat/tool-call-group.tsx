@@ -72,7 +72,7 @@ export function ToolCallGroup({
   ): { tool: ResolvedToolCall; childTrail: SubAgentTrail } | undefined => {
     const [tool] = item;
 
-    if (item.length !== 1 || tool?.toolName !== SPAWN_SUB_AGENT_TOOL) return undefined;
+    if (item.length !== 1 || tool?.registeredName !== SPAWN_SUB_AGENT_TOOL) return undefined;
     const childTrail = subAgents.find((s) => s.parentToolCallId === tool.toolCallId);
 
     return childTrail ? { tool, childTrail } : undefined;

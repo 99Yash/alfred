@@ -21,6 +21,8 @@ import {
   hashToolInput,
   hashToolRequest,
   INTEGRATION_ACTIONS,
+  currentToolName,
+  toolNameOfStored,
   INTEGRATION_SLUGS,
   integrationFromToolName,
   inputMatchesWorkflowResourceScope,
@@ -496,7 +498,11 @@ const resolveRegistryStage: DispatchStage<
   ToolCallDispatchArgs,
   Omit<ResolvedDispatch, "deferIfGated" | "approval">
 > = async (args) => {
-  if (!isToolName(args.toolName)) {
+  // A call that the next build staged carries a run-surface path, and its re-dispatch after a
+  // rollback must find the same tool (run-surface.md decision 16, two-phase deploy).
+  const declaredName = currentToolName(args.toolName);
+
+  if (declaredName === null) {
     const message = undeclaredToolMessage(args.toolName, args.allowedIntegrations);
     recordRejection({
       dispatch: args,
@@ -516,7 +522,7 @@ const resolveRegistryStage: DispatchStage<
     };
   }
 
-  const toolName = args.toolName;
+  const toolName = declaredName;
   const tool = getTool(toolName);
 
   if (!tool) {
@@ -621,7 +627,8 @@ const resumeSavedStagingStage: DispatchStage<ResolvedDispatch, ResolvedDispatch>
 
   if (row === null) return continueWith(resolved);
 
-  if (row.toolName !== toolName) {
+  // A row that the next build wrote holds the run-surface path (run-surface.md decision 16).
+  if (currentToolName(row.toolName) !== toolName) {
     throw new Error(
       `[dispatch] toolName mismatch on re-dispatch (run=${args.runId}, toolCallId=${args.toolCallId})`,
     );
@@ -1505,7 +1512,7 @@ const stageOrResumeStage: DispatchStage<SuppressedDispatch, never> = async (supp
   const insertedNew = upserted.wasInserted;
 
   // Two tools under one call id is a bug. Do not execute one against the other's row.
-  if (row.toolName !== toolName) {
+  if (currentToolName(row.toolName) !== toolName) {
     throw new Error(
       `[dispatch] toolName mismatch on re-dispatch (run=${args.runId}, toolCallId=${args.toolCallId}, stored='${row.toolName}', got='${toolName}')`,
     );
@@ -1729,7 +1736,7 @@ async function waitForStagingApproval(
       kind: "hil",
       approvalId: row.id,
       approvalKind: arm.approvalKind,
-      prompt: arm.wakePrompt(row.toolName),
+      prompt: arm.wakePrompt(toolNameOfStored(row.toolName)),
     },
   };
 }
@@ -1739,15 +1746,16 @@ const dispatchToolCallRoundAdapter: DispatchToolCallRoundAdapter = {
   dispatchUnlessGated: dispatchToolCallUnlessGated,
   forecastApproval: forecastToolApproval,
   readFullAutonomy,
-  executionLane(toolName) {
-    if (!isToolName(toolName)) return null;
+  // Each lookup maps a run-surface path as dispatch does, so a call of the next build keeps its lane.
+  executionLane(calledName) {
+    const toolName = currentToolName(calledName);
 
-    return getTool(toolName)?.executionLane ?? null;
+    return toolName === null ? null : (getTool(toolName)?.executionLane ?? null);
   },
-  artifactStreamMode(toolName) {
-    if (!isToolName(toolName)) return null;
+  artifactStreamMode(calledName) {
+    const toolName = currentToolName(calledName);
 
-    return getTool(toolName)?.artifactStream ?? null;
+    return toolName === null ? null : (getTool(toolName)?.artifactStream ?? null);
   },
 };
 

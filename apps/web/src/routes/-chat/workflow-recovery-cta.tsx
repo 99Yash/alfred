@@ -12,7 +12,8 @@ export function WorkflowRecoveryCta({ tools }: { tools: readonly ResolvedToolCal
     if (
       !tool ||
       tool.status !== "succeeded" ||
-      (tool.toolName !== "system.author_workflow" && tool.toolName !== "system.recover_workflow")
+      (tool.registeredName !== "system.author_workflow" &&
+        tool.registeredName !== "system.recover_workflow")
     ) {
       continue;
     }

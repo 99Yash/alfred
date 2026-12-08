@@ -2,7 +2,7 @@ import type { TranscriptMessage } from "@alfred/ai";
 import {
   CODE_RUN_TOOL,
   type IntegrationSlug,
-  isToolName,
+  currentToolName,
   isWriteRiskTier,
   MCP_LIST_TOOLS_MAX_LIMIT,
   type IntegrationAvailabilitySnapshot,
@@ -392,11 +392,14 @@ export async function resolveExactToolLoad(args: {
   | { ok: true; name: ToolName }
   | { ok: false; status: "unknown_tool" | ToolUnavailabilityCode; reason: string }
 > {
-  if (!isToolName(args.name)) {
+  // Dispatch maps a run-surface path the same way: a transcript of the next build teaches it.
+  const name = currentToolName(args.name);
+
+  if (name === null) {
     return { ok: false, status: "unknown_tool", reason: `Tool '${args.name}' is not registered.` };
   }
 
-  const tool = getTool(args.name);
+  const tool = getTool(name);
 
   if (!tool) {
     return { ok: false, status: "unknown_tool", reason: `Tool '${args.name}' is not registered.` };
@@ -416,7 +419,7 @@ export async function resolveExactToolLoad(args: {
     return { ok: false, status: result.code, reason: result.reason };
   }
 
-  return { ok: true, name: args.name };
+  return { ok: true, name };
 }
 
 /** An unavailable tool surfaces only on clear intent, the same bar as preload. */

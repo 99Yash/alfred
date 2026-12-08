@@ -7,6 +7,7 @@ import {
   jsonValueSchema,
   toDisplayText,
   toolInputFields,
+  toolNameOfStored,
   type JsonValue,
   type ToolName,
 } from "@alfred/contracts";
@@ -89,7 +90,8 @@ async function processApprovalNotificationJob({
     runId: row.runId,
     stepId: row.stepId,
     workflowSlug: row.workflowSlug,
-    toolName: row.toolName,
+    // A card that the next build staged holds the run-surface path (run-surface.md decision 16).
+    toolName: toolNameOfStored(row.toolName),
     integration: row.integration,
     riskTier: row.riskTier,
     displayInput,

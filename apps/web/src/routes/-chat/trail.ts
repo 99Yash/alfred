@@ -62,7 +62,7 @@ export function buildTrail(
         foldIdentity(head) === foldIdentity(tool) &&
         foldClass(head.status) === foldClass(tool.status) &&
         // Never fold spawns or questions (ADR-0099): each owns its own trail or answers.
-        tool.toolName !== SPAWN_SUB_AGENT_TOOL &&
+        tool.registeredName !== SPAWN_SUB_AGENT_TOOL &&
         !isQuestionApproval(tool.toolName)
       ) {
         prev.tools.push(tool);

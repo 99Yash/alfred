@@ -53,7 +53,7 @@ import {
   readEvidenceSchema,
   savedToolNameList,
   scriptSourcesSchema,
-  toolNameSchema,
+  storedToolNameSchema,
   type RetiredToolName,
 } from "@alfred/contracts";
 import type { RedactedToolInput } from "@alfred/ai";
@@ -349,7 +349,7 @@ export const toolEffectsSchema = z.object({
   activation: z
     .union([
       z.discriminatedUnion("kind", [
-        z.object({ kind: z.literal("load"), name: toolNameSchema }),
+        z.object({ kind: z.literal("load"), name: storedToolNameSchema }),
         // Ranked, available, non-`mcp.call` hits. The round applies `run.allowedTools`.
         z.object({
           kind: z.literal("search_fold"),

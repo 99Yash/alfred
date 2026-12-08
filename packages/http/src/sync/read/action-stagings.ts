@@ -7,7 +7,7 @@ import {
   type ActionStaging,
   type AgentRunTrigger,
 } from "@alfred/db/schemas";
-import { isQuestionApproval } from "@alfred/contracts";
+import { currentToolName, isQuestionApproval, storedNamesOfTool } from "@alfred/contracts";
 import { SYNC_MODEL, type SyncedActionStaging } from "@alfred/sync";
 import { and, asc, desc, eq, gte, inArray, isNotNull } from "drizzle-orm";
 import { SerializationError } from "./entity-row";
@@ -52,8 +52,16 @@ async function loadRecentRejectionsByTool(
   if (pendingRows.length === 0) return new Map();
 
   // Skip questions: they share one tool name, so a dismissal would warn on every card (ADR-0099).
+  // A row that the next build wrote holds the run-surface path, so the query reads every name of
+  // the tool (run-surface.md decision 16).
   const toolNames = Array.from(
-    new Set(pendingRows.map((r) => r.staging.toolName).filter((name) => !isQuestionApproval(name))),
+    new Set(
+      pendingRows.flatMap(({ staging }) => {
+        const toolName = currentToolName(staging.toolName);
+
+        return toolName === null || isQuestionApproval(toolName) ? [] : storedNamesOfTool(toolName);
+      }),
+    ),
   );
 
   if (toolNames.length === 0) return new Map();
@@ -81,8 +89,10 @@ async function loadRecentRejectionsByTool(
   const byTool = new Map<string, RecentRejection>();
 
   for (const row of rows) {
-    if (byTool.has(row.toolName) || !(row.decidedAt instanceof Date)) continue;
-    byTool.set(row.toolName, {
+    const toolName = currentToolName(row.toolName) ?? row.toolName;
+
+    if (byTool.has(toolName) || !(row.decidedAt instanceof Date)) continue;
+    byTool.set(toolName, {
       runId: row.runId,
       reason: row.reason,
       decidedAt: row.decidedAt,
@@ -150,7 +160,9 @@ export const fetchActionStagings = syncEntity(SYNC_MODEL.actionstaging, {
     return rows.map(
       (row): ActionStagingRow => ({
         ...row,
-        recentRejection: recentRejections.get(row.staging.toolName) ?? null,
+        recentRejection:
+          recentRejections.get(currentToolName(row.staging.toolName) ?? row.staging.toolName) ??
+          null,
       }),
     );
   },

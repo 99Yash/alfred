@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { enumGuard, isIndexable } from "./guards";
+import { enumGuard, isIndexable, keyGuard } from "./guards";
+import { typedEntries } from "./records";
 import {
   INTEGRATION_ACTIONS,
   INTEGRATION_DISPLAY_NAMES,
@@ -72,7 +73,7 @@ export const ASK_USER_TOOL = "system.ask_user" satisfies ToolName;
 
 /** True when a staged row holds a question, not a write. Takes `string`: callers read stored names. */
 export function isQuestionApproval(toolName: string): boolean {
-  return toolName === ASK_USER_TOOL;
+  return currentToolName(toolName) === ASK_USER_TOOL;
 }
 
 export const TOOL_RISK_TIERS = ["no_risk", "low", "medium", "high"] as const;
@@ -162,13 +163,14 @@ export interface ServerToolRule {
 
 /**
  * `mode` is absent when a rule only holds exceptions; the user default then applies.
- * - `toolOverrides`: the rule on one tool of the integration.
+ * - `toolOverrides`: the rule on one tool of the integration. A build after the rename keys an
+ *   override by the tool's run-surface path (run-surface.md decision 16), so a rule can hold one.
  * - `serverToolOverrides`: the rule on one server tool, keyed by connection id, then by remote
  *   tool name. A connection has one integration (a built-in's provider, else `mcp`).
  */
 export interface IntegrationRule {
   mode?: PolicyMode;
-  toolOverrides?: Partial<Record<ToolName, PolicyMode>>;
+  toolOverrides?: Partial<Record<StoredToolName, PolicyMode>>;
   serverToolOverrides?: Record<string, Record<string, ServerToolRule>>; // drift-ok: keyed by connection id and remote tool name, both open
 }
 
@@ -263,11 +265,30 @@ export function resolveToolModeDecision(
   defaultMode: PolicyMode,
 ): ToolModeDecision {
   const integration = integrationFromToolName(toolName);
-  const override = rules[integration]?.toolOverrides?.[toolName];
+  const override = toolOverrideOf(rules[integration], toolName);
 
   if (override !== undefined) return { mode: override, source: "tool_override" };
 
   return resolveIntegrationModeDecision(rules, integration, defaultMode);
+}
+
+/**
+ * The override on one tool. A build after the rename keys it by the tool's run-surface path
+ * (run-surface.md decision 16), so the lookup also reads that key. The current name wins.
+ */
+export function toolOverrideOf(
+  rule: IntegrationRule | undefined,
+  toolName: ToolName,
+): PolicyMode | undefined {
+  const overrides = rule?.toolOverrides;
+
+  if (overrides === undefined) return undefined;
+
+  const own = overrides[toolName];
+
+  if (own !== undefined) return own;
+
+  return isRenamedTool(toolName) ? overrides[RUN_SURFACE_PATHS[toolName]] : undefined;
 }
 
 /** The mode of `resolveToolModeDecision`, for a caller that does not name the setting. */
@@ -282,6 +303,7 @@ export function resolveToolMode(
 /**
  * Set or clear (`null`) one tool's override. An override equal to the integration's mode is
  * dropped, so `toolOverrides` holds only real exceptions. The client and server mutators share it.
+ * The override under the tool's run-surface path drops too, so it cannot come back after a clear.
  */
 export function withToolOverride(
   rules: IntegrationRules,
@@ -292,6 +314,8 @@ export function withToolOverride(
   const integration = integrationFromToolName(toolName);
   const rule = rules[integration];
   const overrides = { ...rule?.toolOverrides };
+
+  if (isRenamedTool(toolName)) delete overrides[RUN_SURFACE_PATHS[toolName]];
 
   if (mode === null || mode === resolveIntegrationMode(rules, integration, defaultMode)) {
     delete overrides[toolName];
@@ -399,8 +423,105 @@ export const TOOL_NAMES: readonly ToolName[] = INTEGRATION_SLUGS.flatMap((integr
   }),
 );
 
+/**
+ * The run-surface path of each renamed tool (run-surface.md decision 16). The next build names
+ * each tool by its path and writes the path into stored rows: a staged call, a policy override, a
+ * workflow revision, a transcript. This build still writes the current name, but each reader of
+ * such a row also accepts the path and maps it here, so a rollback from the next build is safe
+ * (a two-phase deploy).
+ */
+export const RUN_SURFACE_PATHS = {
+  "system.current_time": "alfred.run.now",
+  "system.author_workflow": "alfred.workflows.draft",
+  "system.recover_workflow": "alfred.workflows.recheck",
+  "system.activate_workflow": "alfred.workflows.activate",
+  "system.spawn_sub_agent": "alfred.run.agents.spawn",
+  "system.read_scratch": "alfred.run.scratch.read",
+  "system.load_result": "alfred.run.result",
+  "system.write_scratch": "alfred.run.scratch.write",
+  "system.promote": "alfred.run.scratch.promote",
+  "system.remember": "alfred.instructions.save",
+  "system.list_instructions": "alfred.instructions.list",
+  "system.forget_instruction": "alfred.instructions.retire",
+  "system.edit_instruction": "alfred.instructions.edit",
+  "system.list_todos": "alfred.todos.list",
+  "system.resolve_todo": "alfred.todos.dismiss",
+  "system.suggest_todo": "alfred.todos.suggest",
+  "system.web_search": "integrations.web.search",
+  "system.fetch_url": "integrations.web.fetch",
+  "system.create_artifact": "alfred.artifacts.create",
+  "system.update_artifact": "alfred.artifacts.update",
+  "system.ask_user": "alfred.run.ask",
+  "sheets.append_values": "integrations.sheets.appendValues",
+  "contacts.search": "integrations.contacts.search",
+  "contacts.list": "integrations.contacts.list",
+  "contacts.get": "integrations.contacts.get",
+  "vercel.list_projects": "integrations.vercel.listProjects",
+  "vercel.list_deployments": "integrations.vercel.listDeployments",
+  "vercel.redeploy": "integrations.vercel.redeploy",
+  "vercel.request": "integrations.vercel.request",
+} as const satisfies Partial<Record<ToolName, string>>;
+
+/** The run-surface path of a renamed tool. No current tool name has this form. */
+export type RunSurfacePath = (typeof RUN_SURFACE_PATHS)[keyof typeof RUN_SURFACE_PATHS];
+
+/**
+ * A tool name in a stored row: a current name, or the run-surface path that the next build
+ * writes (decision 16). A reader must map the name ({@link currentToolName}) before it compares
+ * the name with a current name.
+ */
+export type StoredToolName = ToolName | RunSurfacePath;
+
+const isRenamedTool = keyGuard(RUN_SURFACE_PATHS);
+
+/** The tool of each run-surface path: the reverse of {@link RUN_SURFACE_PATHS}. */
+const TOOL_OF_RUN_SURFACE_PATH: ReadonlyMap<string, ToolName> = new Map(
+  typedEntries(RUN_SURFACE_PATHS).map(([name, path]): [string, ToolName] => [path, name]),
+);
+
+/**
+ * Every name a stored row can hold for this tool: its current name and its run-surface path. A
+ * query of stored rows by tool name uses it, so a row that the next build wrote still matches.
+ */
+export function storedNamesOfTool(toolName: ToolName): readonly StoredToolName[] {
+  return isRenamedTool(toolName) ? [toolName, RUN_SURFACE_PATHS[toolName]] : [toolName];
+}
+
+/**
+ * The current name of a stored name: the name itself, or the tool of a run-surface path. `null`
+ * for a name that no tool has now, for example a retired name.
+ */
+export function currentToolName(value: string): ToolName | null {
+  if (isToolName(value)) return value;
+
+  return TOOL_OF_RUN_SURFACE_PATH.get(value) ?? null;
+}
+
+/** The current name of a name from a stored row. Each path has a tool, so the map is total. */
+export function toolNameOfStored(name: StoredToolName): ToolName {
+  const toolName = currentToolName(name);
+
+  if (toolName === null) throw new Error(`[tools] no tool has the stored name '${name}'`);
+
+  return toolName;
+}
+
 /** `z.custom`, not `.refine`: only `z.custom` keeps the narrowed type in `z.infer`. */
 export const toolNameSchema = z.custom<ToolName>((value) => isToolName(value), "Invalid tool name");
+
+/**
+ * A tool name in a stored row: a current name, or a run-surface path that maps to its tool
+ * (decision 16). Only a parse of a stored row uses it. New input stays strict
+ * ({@link toolNameSchema}).
+ */
+export const storedToolNameSchema = z.string().transform((value, ctx): ToolName => {
+  const name = currentToolName(value);
+
+  if (name !== null) return name;
+  ctx.addIssue({ code: "custom", message: "Invalid tool name" });
+
+  return z.NEVER;
+});
 
 /**
  * Names of removed tools that a saved row can still hold, for example a workflow revision that
@@ -435,9 +556,32 @@ function isKeptEntry<T>(entry: T): entry is Exclude<T, symbol> {
  */
 export function savedToolNameList(max: number) {
   return z
-    .array(z.union([retiredToolNameSchema.transform(retiredEntry), toolNameSchema]))
+    .array(z.union([retiredToolNameSchema.transform(retiredEntry), storedToolNameSchema]))
     .max(max)
     .transform((names) => names.filter(isKeptEntry));
+}
+
+const isRunSurfacePath = (value: unknown): value is RunSurfacePath =>
+  typeof value === "string" && TOOL_OF_RUN_SURFACE_PATH.has(value);
+
+/**
+ * An entry whose `tool` holds a run-surface path: the parse gives it the current name (decision
+ * 16), then parses it with `entry`.
+ */
+function runSurfacePathEntry<Entry extends z.ZodType<{ tool: string }>>(entry: Entry) {
+  return z
+    .looseObject({ tool: z.custom<RunSurfacePath>((value) => isRunSurfacePath(value)) })
+    .transform((value, ctx): z.output<Entry> => {
+      const parsed = entry.safeParse({ ...value, tool: toolNameOfStored(value.tool) });
+
+      if (parsed.success) return parsed.data;
+
+      for (const issue of parsed.error.issues) {
+        ctx.addIssue({ code: "custom", message: issue.message, path: issue.path, input: value });
+      }
+
+      return z.NEVER;
+    });
 }
 
 /**
@@ -450,7 +594,13 @@ export function savedToolEntryList<Entry extends z.ZodType<{ tool: string }>>(
   max: number,
 ) {
   return z
-    .array(z.union([z.looseObject({ tool: retiredToolNameSchema }).transform(retiredEntry), entry]))
+    .array(
+      z.union([
+        z.looseObject({ tool: retiredToolNameSchema }).transform(retiredEntry),
+        runSurfacePathEntry(entry),
+        entry,
+      ]),
+    )
     .max(max)
     .transform((entries) => entries.filter(isKeptEntry));
 }
@@ -752,7 +902,9 @@ export const TOOL_LABELS = {
 
 /** `null` for an unregistered name. */
 export function toolLabel(toolName: string): ToolLabel | null {
-  return isToolName(toolName) ? TOOL_LABELS[toolName] : null;
+  const name = currentToolName(toolName);
+
+  return name === null ? null : TOOL_LABELS[name];
 }
 
 /**
@@ -811,7 +963,9 @@ export const TOOL_CATEGORIES = {
 
 /** `null` for an unregistered name. */
 export function toolCategoryOf(toolName: string): ToolCategory | null {
-  return isToolName(toolName) ? TOOL_CATEGORIES[toolName] : null;
+  const name = currentToolName(toolName);
+
+  return name === null ? null : TOOL_CATEGORIES[name];
 }
 
 /**
@@ -830,7 +984,9 @@ export function isActionTool(toolName: string): boolean {
  * after it is an action, never an integration.
  */
 export function humanizeToolName(toolName: string): string {
-  if (isToolName(toolName)) return TOOL_LABELS[toolName].title;
+  const name = currentToolName(toolName);
+
+  if (name !== null) return TOOL_LABELS[name].title;
   const separator = toolName.indexOf(".");
   const integration = separator > 0 ? toolName.slice(0, separator) : toolName;
   const action = separator > 0 ? toolName.slice(separator + 1) : "";
