@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { z } from "zod";
 import {
+  historyToolNameList,
   hashToolInput,
   hashToolRequest,
   savedToolEntryList,
@@ -39,7 +40,7 @@ describe("a saved list of tool names", () => {
 
   test("a list in a row of history maps an old name to its path", () => {
     assert.deepEqual(
-      savedToolNameList(3, storedToolNameSchema).parse([
+      historyToolNameList(3).parse([
         "system.list_todos",
         "system.await_sub_agent",
         "alfred.run.ask",

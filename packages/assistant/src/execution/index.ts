@@ -38,6 +38,7 @@ export {
   toolCardTerminal,
   toolEventOutcome,
   pendingToolCallSchema,
+  pendingToolName,
   CHAT_TURN_CAP_LANDING_NOTE,
   chatTurnCap,
   chatTurnCapVerdict,

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { enumGuard, isIndexable, keyGuard } from "./guards";
+import { enumGuard, isIndexable, isRecord, keyGuard } from "./guards";
 import { typedKeys } from "./records";
 import {
   INTEGRATION_DISPLAY_NAMES,
@@ -281,6 +281,18 @@ export function toolOverrideOf(
   return rule?.toolOverrides?.[toolName];
 }
 
+/**
+ * The old names that key a tool override in these rules. A stored rule holds only paths, and
+ * migration 0194 checks it at deploy (run-surface.md decision 16). The type cannot prove that for
+ * a JSON column, so a reader that acts on the rules refuses them when this list is not empty: the
+ * lookup by path would skip the override under the old name, and the call would get another mode.
+ */
+export function legacyToolOverrideKeys(rules: IntegrationRules): LegacyToolName[] {
+  return Object.values(rules).flatMap((rule) =>
+    Object.keys(rule.toolOverrides ?? {}).filter(isLegacyToolName),
+  );
+}
+
 /** The mode of `resolveToolModeDecision`, for a caller that does not name the setting. */
 export function resolveToolMode(
   rules: IntegrationRules,
@@ -534,13 +546,7 @@ function isKeptEntry<T>(entry: T): entry is Exclude<T, symbol> {
   return entry !== RETIRED_ENTRY;
 }
 
-/**
- * A saved list of tool names. Each entry must be a tool name or a retired name, and the list keeps
- * the max of its saved schema, so an object or a list over the max still fails. Then each retired
- * name drops. A list in a row of history also maps an old name: it passes
- * {@link storedToolNameSchema} as `name`.
- */
-export function savedToolNameList(max: number, name: z.ZodType<ToolName> = toolNameSchema) {
+function toolNameList(max: number, name: z.ZodType<ToolName>) {
   return z
     .array(z.union([retiredToolNameSchema.transform(retiredEntry), name]))
     .max(max)
@@ -548,16 +554,47 @@ export function savedToolNameList(max: number, name: z.ZodType<ToolName> = toolN
 }
 
 /**
+ * A saved list of tool names in a row that a run reads to act, for example the allowed tools of a
+ * workflow revision. Each entry must be a path or a retired name, and the list keeps the max of
+ * its saved schema, so an object, an old name, or a list over the max still fails. Then each
+ * retired name drops.
+ */
+export function savedToolNameList(max: number) {
+  return toolNameList(max, toolNameSchema);
+}
+
+/**
+ * A saved list of tool names in a row of history, for example the persisted effects of a call. It
+ * is {@link savedToolNameList}, but an old name maps to its path (decision 16). A replay reads such
+ * a row, and the old server wrote it, so one old name must not fail the list.
+ */
+export function historyToolNameList(max: number) {
+  return toolNameList(max, storedToolNameSchema);
+}
+
+/**
  * A saved list of entries that name a tool in `tool`, for example the capabilities of a workflow.
- * Each entry must be an object with a retired name in `tool`, or match `entry`. The list keeps the
- * max of its saved schema. Then each entry with a retired name drops.
+ * Each entry must be an object with a retired name in `tool`, or match `entry`. An entry with an
+ * old name in `tool` fails, also when `entry` takes any string there (a requested capability), so
+ * the list never passes an old name on unchanged. The list keeps the max of its saved schema. Then
+ * each entry with a retired name drops.
  */
 export function savedToolEntryList<Entry extends z.ZodType<{ tool: string }>>(
   entry: Entry,
   max: number,
 ) {
   return z
-    .array(z.union([z.looseObject({ tool: retiredToolNameSchema }).transform(retiredEntry), entry]))
+    .array(
+      z
+        .unknown()
+        .refine(
+          (value) => !(isRecord(value) && isLegacyToolName(value.tool)),
+          "Old tool name: a row that a run reads to act holds only paths",
+        )
+        .pipe(
+          z.union([z.looseObject({ tool: retiredToolNameSchema }).transform(retiredEntry), entry]),
+        ),
+    )
     .max(max)
     .transform((entries) => entries.filter(isKeptEntry));
 }

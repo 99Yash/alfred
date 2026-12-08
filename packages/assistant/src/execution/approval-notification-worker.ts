@@ -90,7 +90,9 @@ async function processApprovalNotificationJob({
     runId: row.runId,
     stepId: row.stepId,
     workflowSlug: row.workflowSlug,
-    // A card that waits from before the rename holds the old name (run-surface.md decision 16).
+    // A card that waits holds a path (migration 0194). The column holds rows of history too, so its
+    // type is `StoredToolName`, and the map makes the path. The map is total and cannot fail
+    // (run-surface.md decision 16).
     toolName: toolNameOfStored(row.toolName),
     integration: row.integration,
     riskTier: row.riskTier,

@@ -3,7 +3,7 @@ import {
   INTEGRATION_SLUGS,
   mcpServerToolRefSchema,
   POLICY_MODES,
-  toolNameSchema,
+  storedToolNameSchema,
   toolTakesOverride,
   withServerToolOverride,
   withToolOverride,
@@ -46,7 +46,10 @@ export async function policySetIntegrationModeClient(
 
 export const policySetToolModeArgsSchema = z.object({
   // `system.*` never gates, and `mcp.call` stands for every MCP tool, so neither takes an override.
-  toolName: toolNameSchema.refine(toolTakesOverride, "Tool has no approval policy"),
+  // A push is input at a boundary, not a stored row. A tab from before the rename can push a queued
+  // mutation with an old name, and the server acknowledges each push it reads. So the parse maps the
+  // old name, and the mutator writes the path (run-surface.md decision 16).
+  toolName: storedToolNameSchema.refine(toolTakesOverride, "Tool has no approval policy"),
   /** `null` clears the override. */
   mode: z.enum(POLICY_MODES).nullable(),
 });

@@ -37,7 +37,10 @@ export async function prepareStagedApproval(args: {
     .from(actionStagings)
     .where(and(eq(actionStagings.id, args.stagingId), eq(actionStagings.userId, args.userId)));
 
-  // A card that waits from before the rename holds the old name (run-surface.md decision 16).
+  // The lookup reads a row of any status, and a decided row of history can hold an old name, so the
+  // column type is `StoredToolName`. A card that waits holds a path (migration 0194). The map keeps
+  // an activation card from an approval as sent, also on a row of history (run-surface.md
+  // decision 16).
   if (
     candidate === undefined ||
     currentToolName(candidate.toolName) !== "alfred.workflows.activate"
