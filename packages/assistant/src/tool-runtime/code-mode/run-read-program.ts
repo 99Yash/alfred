@@ -213,7 +213,7 @@ type GuestNode =
  * functions in the guest, and the guest cannot remove it. It holds only the same bindings, so it
  * gives a script no more reach than the paths.
  */
-export function guestPrelude(paths: readonly string[]): string {
+function guestPrelude(paths: readonly string[]): string {
   const roots = new Map<string, GuestNode>();
 
   for (const path of paths) {
