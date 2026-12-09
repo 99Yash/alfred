@@ -60,6 +60,7 @@ The usual pattern: the owner states the principle early, and the agent applies i
    - A patch changes the behavior of nearby rules.
    - The same input gets different results with no new evidence.
    - Each fix opens more follow-up work than it closes.
+   A count proves the first trigger: `pnpm check:pr-body` asks a fix PR for a `Rethink` section when two earlier fixes in 30 days changed the same main file most. The other triggers stay a judgement.
    *(Late: the chess.com streak mail got 4 labels. A campaign grew from 3 items to 53, which the owner called "spiralling".)*
    Touches: every area. It applies most to triage and to campaigns.
 3. **Reuse before you make.** Before you design, read `decisions.md`, these theory pages, and `sessions search`. Before you write a parser, a field, or a table, find the existing one. *(Early, two times: on 2026-11-04 a new loop object duplicated the context graph. On 2026-11-10 two sessions designed ADR-0121 again, and triage parses recipients again when `knowledge/gmail-reducer.ts` already parses them.)*

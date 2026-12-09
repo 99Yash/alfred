@@ -392,6 +392,127 @@ export function proseFailure(body) {
 }
 
 /**
+ * Principle 2 of `docs/theory/README.md`: when an area gets its third patch, stop and
+ * rethink. This is the part of that principle that a count can prove.
+ *
+ * The area is the MAIN file of a fix: the source file with the most changed lines. A
+ * count over every touched file fired on 163 of 258 fix PRs on `main` in the 60 days to
+ * 2026-12-09, because shared files such as `packages/sync/src/schemas.ts` take small
+ * edits from unrelated fixes. The main-file count fired on 131 of 522 fix PRs in the 90
+ * days to 2026-12-09. Its most frequent files were `triage/workflow-operations.ts` and
+ * `knowledge/entity-graph.ts`, and both areas later got a new theory (ADR-0121, ADR-0137).
+ */
+export const RETHINK_WINDOW_DAYS = 30;
+
+/** Two earlier fixes to the same main file make this PR the third patch. */
+export const RETHINK_PRIOR_FIXES = 2;
+
+/** The section a third patch must carry. */
+export const RETHINK_SECTION = "Rethink";
+
+/**
+ * A conventional-commit fix title: `fix: …`, `fix(scope): …`, `fix(scope)!: …`.
+ *
+ * @param {string} title
+ * @returns {boolean}
+ */
+export function isFixTitle(title) {
+  return /^fix(?:\([^)]*\))?!?:/u.test(title);
+}
+
+const SOURCE_PATH_RE = /^(?:apps|packages)\/.+\.tsx?$/u;
+
+const TEST_PATH_RE = /(?:^|\/)(?:test|tests|__tests__|fixtures?)\/|\.(?:test|spec)\.tsx?$/u;
+
+/**
+ * The source file with the most changed lines, or null when the change has no source
+ * file. A test, a fixture, a doc, or a script is never the main file, because the fault
+ * is in the product code that the fix changes.
+ *
+ * @param {{path: string, changes: number}[]} files
+ * @returns {string|null}
+ */
+export function mainSourceFile(files) {
+  /** @type {{path: string, changes: number}|null} */
+  let main = null;
+
+  for (const file of files) {
+    if (!SOURCE_PATH_RE.test(file.path) || TEST_PATH_RE.test(file.path)) continue;
+
+    if (main === null || file.changes > main.changes) main = file;
+  }
+
+  return main === null ? null : main.path;
+}
+
+/**
+ * The `git log` arguments that list each commit on `base` in the window, as a record
+ * separator, the subject, and its `--numstat` rows.
+ *
+ * @param {string} base
+ * @returns {string[]}
+ */
+export function fixLogArguments(base) {
+  return ["log", base, `--since=${RETHINK_WINDOW_DAYS}.days`, "--format=%x1e%s", "--numstat"];
+}
+
+/**
+ * The subjects of the fix commits in `logText` whose main file is `mainFile`.
+ *
+ * @param {string} logText the output of `git` with `fixLogArguments`
+ * @param {string} mainFile
+ * @returns {string[]}
+ */
+export function priorFixesOf(logText, mainFile) {
+  return logText
+    .split("\u001e")
+    .slice(1)
+    .flatMap((record) => {
+      const [subject = "", ...rows] = record.split("\n");
+
+      if (!isFixTitle(subject)) return [];
+
+      const files = rows
+        .filter((row) => row.trim() !== "")
+        .map((row) => {
+          const [added = "", deleted = "", path = ""] = row.split("\t");
+
+          // `git` writes `-` for the line counts of a binary file.
+          return { path, changes: (Number(added) || 0) + (Number(deleted) || 0) };
+        });
+
+      return mainSourceFile(files) === mainFile ? [subject] : [];
+    });
+}
+
+/**
+ * Why a fix PR must stop and rethink, or null.
+ *
+ * Null when the PR is not a fix, has no main file, has fewer than
+ * `RETHINK_PRIOR_FIXES` earlier fixes to that file, or carries a `Rethink` section.
+ *
+ * @param {{title: string, body: string, mainFile: string|null, priorFixes: string[]}} pr
+ * @returns {string|null}
+ */
+export function rethinkFailure({ title, body, mainFile, priorFixes }) {
+  if (!isFixTitle(title) || mainFile === null) return null;
+
+  if (priorFixes.length < RETHINK_PRIOR_FIXES) return null;
+
+  if (statesSection(body, RETHINK_SECTION)) return null;
+
+  const listed = priorFixes.map((subject) => `  ${subject}`).join("\n");
+
+  return [
+    `This PR is fix ${priorFixes.length + 1} to \`${mainFile}\` in ${RETHINK_WINDOW_DAYS} days. The earlier fixes:`,
+    listed,
+    "Principle 2 of docs/theory/README.md says: at the third patch to one area, stop and rethink.",
+    `Add a \`${RETHINK_SECTION}\` section. Name the theory page or the ADR that settles this area, or say why this fix is not a patch to the same fault.`,
+    "If no settled theory covers the area, stop and take it to the owner.",
+  ].join("\n");
+}
+
+/**
  * What a pull request's body is missing, or why it could not be judged.
  *
  * Three refusals rather than an empty list, because a checker that cannot see the body
@@ -404,15 +525,16 @@ export function proseFailure(body) {
  * A body that lists several issues after one closing keyword also fails, with that
  * reason, because the merge would close only the first. A body whose prose has a
  * sentence over `MAX_SENTENCE_WORDS` words, or a word from `PROCESS_WORDS`, fails last,
- * with the lines to fix.
+ * with the lines to fix. Before the prose, a fix that is the third patch to its main
+ * file fails when the body has no `Rethink` section (`rethinkFailure`).
  *
  * `kind` names the refusal, so the consumer adds the four-sections note only where a
  * section is the fault.
  *
- * @param {{title: string|null, body: string|null, readError?: string|null}} pr
- * @returns {{ok: boolean, kind: "unreadable"|"missing"|"thin"|"closing"|"prose"|null, missing: string[], reason: string|null}}
+ * @param {{title: string|null, body: string|null, readError?: string|null, rethink?: {mainFile: string|null, priorFixes: string[]}|null}} pr
+ * @returns {{ok: boolean, kind: "unreadable"|"missing"|"thin"|"closing"|"rethink"|"prose"|null, missing: string[], reason: string|null}}
  */
-export function prBodyFailures({ title, body, readError = null }) {
+export function prBodyFailures({ title, body, readError = null, rethink = null }) {
   if (readError !== null && readError !== "") {
     return {
       ok: false,
@@ -451,6 +573,10 @@ export function prBodyFailures({ title, body, readError = null }) {
 
   if (closing !== null) return { ok: false, kind: "closing", missing: [], reason: closing };
 
+  const patch = rethink === null ? null : rethinkFailure({ title: title ?? "", body, ...rethink });
+
+  if (patch !== null) return { ok: false, kind: "rethink", missing: [], reason: patch };
+
   const prose = proseFailure(body);
 
   if (prose !== null) return { ok: false, kind: "prose", missing: [], reason: prose };
@@ -470,5 +596,5 @@ export function prBodyFailures({ title, body, readError = null }) {
  * @returns {string[]}
  */
 export function viewArguments(ref) {
-  return ["pr", "view", ref, "--json", "number,title,body,headRefName,state"];
+  return ["pr", "view", ref, "--json", "number,title,body,headRefName,state,baseRefName,files"];
 }
