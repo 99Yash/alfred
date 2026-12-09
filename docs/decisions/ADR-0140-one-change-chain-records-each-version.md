@@ -11,7 +11,7 @@ Amends:
 - [ADR-0116](./ADR-0116-code-mode-writes-are-host-calls-under-adr-0115-attribution.md) (each write names a base version; code checks the base; a stale base fails the write).
 - [ADR-0118](./ADR-0118-alfred-keeps-one-activity-record-across-every-source.md) decisions 1 and 3. Each source ingests activity by default. A mutable body stays live. Each connection carries a source declaration. A state-watch poll covers a target with no event feed.
 - [ADR-0130](./ADR-0130-chat-reads-ask-only-for-secrets-with-one-size-rule-and-discovery-in-the-sandbox.md) amendment (g) (`artifact_versions` becomes a read view over the chain; a turn context keeps the same reference).
-- [ADR-0139](./ADR-0139-the-unit-is-the-ask-and-evidence-joins-it-by-a-ladder.md) decision 2 step 3 (the judge also sees the bounded subgraph that stated links give from the keys of the ask).
+- [ADR-0139](./ADR-0139-the-unit-is-the-ask-and-evidence-joins-it-by-a-ladder.md) decision 2 steps 0, 2, and 3, and decision 9. Step 0 reads the proof of origin from the source declaration. Step 2 blocks on the party or the thing, and a merchant is one kind of party. The judge also sees the bounded subgraph that stated links give from the keys of the ask (decisions 9 and 11 here).
 
 Keeps: [ADR-0104](./ADR-0104-drive-is-a-live-context-search-source-not-an-ingestion-lane.md), [ADR-0115](./ADR-0115-every-state-change-names-its-actor-and-authority.md) rules 1 to 5 for a write, [ADR-0117](./ADR-0117-the-briefing-states-what-it-cannot-see-and-what-touches-the-user.md), and [ADR-0122](./ADR-0122-sources-state-facts-and-pointers-and-a-loop-carries-its-proof.md) decisions 2, 3b, and 3c. Keeps also [ADR-0048](./ADR-0048-briefing-v3-open-loop-unit-discretionary.md) (absence never closes) and [ADR-0067](./ADR-0067-multi-source-user-model-substrate-an-event.md) (an append-only log is the system of record). The line in [stores.md](../theory/stores.md) for document bodies stays. This ADR adds one exception for change bodies.
 
@@ -110,14 +110,16 @@ Rules for the tables:
 
 - An `alfred_write` row requires a full ADR-0115 record. Code rejects a row with no authority.
 - An `observed` row carries no authority. The actor can stay `unknown`.
-- Code never derives `user` from a provider author field alone.
+- Code never derives `user` from a provider author field alone. Code never derives `user` from the owner's credential alone.
 
 Code resolves the actor for an observed change in this order:
 
 1. A run wrote the object in the window: actor `agent`, with `runId` and `authority`.
-2. The credential is the owner's own and no run matches: actor `user`.
-3. The account names a known person: actor `third_party`, with that person.
+2. The source declaration names a field that separates the owner's own hand from an app on the owner's credential, and that field names the owner: actor `user`.
+3. The account names a known person other than the owner: actor `third_party`, with that person.
 4. Each other case: actor `unknown`.
+
+The owner's credential is not the owner's hand. A coding agent, a CI job, a mail filter, a sync tool, or another client can act with that credential. A provider then reports the owner as the author. Without a declared field that separates these cases, the actor stays `unknown` (owner, 2026-12-09: "unknown unless the source is Alfred or someone we know of").
 
 A provider event can match an `alfred_write` row by object and time. A reader labels the event as the echo of Alfred's write. The reader never labels it as a user act. A shared account is not an actor. It needs a named person in the payload, or the actor is `unknown`. An authority of `user_request` does not make the actor `user`. The user asked. Alfred acted. Both facts stay.
 
@@ -166,7 +168,8 @@ Each connection carries one source declaration. The declaration holds:
 | Field | Values |
 | --- | --- |
 | Mechanism | `push`, `poll` with a cursor, `snapshot`, `state_watch` |
-| Actor mapping | The field that names the person, and the meaning of the field |
+| Proof of origin | How code proves that a receipt came from this source: a mail authentication result with a tie, a webhook signature over the raw body, a read with Alfred's own credential, or the user's word in chat |
+| Actor mapping | The field that names the person, the field that separates the owner's own hand from an app on the owner's credential, and the meaning of each field |
 | Body rule | `mutable` or `fixed` |
 | Link fields | The fields that name a thing in a stated link |
 | Read-back | `read_back` or `asserted` for a write tool |
@@ -174,7 +177,7 @@ Each connection carries one source declaration. The declaration holds:
 
 The declaration comes from three origins, in this order: the provider surface, the owner review at connect, and observed evidence. Code pins the declaration to the descriptor hash and the policy revision. A changed descriptor reopens the declaration. Code reads the declaration. It does not branch on the slug for an actor rule, a body rule, or a link rule.
 
-A declaration that code cannot find fails closed. Code writes no `user` actor. Code stores no mutable body. Coverage reports `no_record` for the source (ADR-0117, ADR-0118).
+A declaration that code cannot find fails closed. Code writes no `user` actor. Code stores no mutable body. Step 0 of the ladder gives tier D (decision 11). Coverage reports `no_record` for the source (ADR-0117, ADR-0118).
 
 When an actor mapping is absent or ambiguous, Alfred researches the provider. He reads the audit log, the version history, the blame view, or the provider docs. He records the finding as a claim with a cite (ADR-0122). A research result with no cite leaves the actor at `unknown`. A local vault gives a file time, not an author. The record can state the change time. It cannot state that the user made the edit.
 
@@ -233,6 +236,27 @@ This store holds bodies with no fixed shape: file text and provider JSON. Typed 
 
 `artifact_versions` becomes a read view over `changes` and `change_blobs`. One row exists for each `(artifactId, rowVersion)`, as today. The view adds the actor. A turn context keeps the same reference (ADR-0130 amendment (g)).
 
+### 11. The ladder reads the source, not the mail
+
+ADR-0139 decision 2 wrote step 0 and step 2 for mail and payments. Its sample was 14 payment mails from three merchants. The two steps now read the source declaration (decision 6), so they apply to each source:
+
+- **Step 0.** The tier comes from the proof of origin. Mail keeps the ADR-0139 rule: `dmarc=pass` is necessary, and a tie to the party must be older than the ask. A webhook needs a valid signature over the raw body. A poll or an MCP read needs Alfred's own credential for the account. A chat turn is the user's word (ADR-0139 decision 4). A source with no declared proof is tier D. Its evidence can be shown. It never closes an ask.
+- **Step 2.** The block is the party or the thing. A party is the other side of the ask: a merchant, a person, a team, or a service. A thing is a target with a key: a PR, an issue, a deploy target, or a file. A merchant is one kind of party. The compared fields stay. An amount is a field only where the source states one.
+- **ADR-0139 decision 9.** "A tie to the merchant" becomes "a tie to the party". Tier D stays: with no proof of origin, evidence never closes.
+
+Code reads the declaration for both steps. It does not branch on the slug. A new MCP server gets the same ladder as Gmail on the day it connects.
+
+## Across sources
+
+| Source class | Example | What this ADR gives |
+| --- | --- | --- |
+| Mail | A dunning notice and its Stripe receipt. A GitHub notification mail. | A fixed body. The ingest writes the activity. Step 0 reads DMARC and a tie. |
+| Event or API | A GitHub webhook. A teammate edits a Linear issue. Alfred sets a Vercel env var. | A push or a poll with a cursor. The actor comes from the declared fields. An Alfred write is `read_back` or `asserted`. |
+| Unknown MCP | A Cloudflare MCP server with no event feed. | The declaration comes from the provider surface and the owner's review. A state-watch poll finds changes. Evidence is tier D until the declaration names a proof of origin. |
+| Local file | A Code Mode file. An Obsidian vault. | One transaction for a file that Alfred owns. A vault gives a change time, and the actor stays `unknown`. |
+| Chat | "I paid it." | The user's word closes the ask (ADR-0139 decision 4). |
+| Owner's credential, other hand | Claude Code pushes with the owner's token. A Gmail filter adds a label. | Actor `unknown` unless a declared field shows the owner's own hand (decision 3). |
+
 ## Read and verify
 
 - The state at time T for one target is the row with the highest `target_seq` at or before T. A reader takes the body at `after_hash`.
@@ -284,6 +308,15 @@ R2 holds 365 digest writes each year plus rare large bodies. The free tier cover
 - **Provider history as the rule.** Rejected. Most providers keep no history. A provider author field credits the owner for a write that Alfred made.
 - **Search as the join proof.** Rejected. Search ranks candidates. It states no fact. A close needs a key, a link, or a cite that code checks.
 
+## Not settled
+
+The 2026-12-09 session asked how evidence from any source joins the correct ask. This ADR answers the actor, the version, and the ladder steps 0, 2, and 3. These parts of the question stay open:
+
+- **Mirror receipts.** One event can reach Alfred two times: a GitHub webhook and the notification mail for the same PR, or a Vercel event and its mail. ADR-0122 decision 2 merges a fact for a thing with a key. No rule merges two activity rows. No rule names which receipt counts first. Agent recommendation, not decided: the direct receipt from the source ranks above the mail copy, and the mail copy attaches as a second receipt of the same row (ADR-0103).
+- **Two asks for one obligation.** A Linear issue imported from a GitHub issue, or two mail threads for one bill, can open two asks. ADR-0139 has no merge when an ask opens. A stated link between the two things is a candidate for a merge. Not decided.
+- **The owner's words outside chat.** "Done" in a Slack reply or in a Linear comment by the owner can end an ask. ADR-0139 decision 4 closes an ask on a chat reply only. Not decided.
+- **The tamper threat.** The hash chain and the R2 anchor detect a rewrite of history. Only the owner can write the database, so this ADR names no attacker. The owner's goal is to debug and verify what Alfred did. Versions, the base, and the actor meet that goal. Build step 4 stays last. The owner can drop the chain hash and the anchor before step 4 builds.
+
 ## Residual risk
 
 - **A lost HMAC key breaks comparisons.** Old markers and new markers no longer compare. The `keyId` in each marker shows the key. Rotation needs a re-redaction plan.
@@ -299,4 +332,4 @@ R2 holds 365 digest writes each year plus rare large bodies. The free tier cover
 1. Tables, the writer for a target that Alfred owns, and the `artifact_versions` view.
 2. The ADR-0115 actor values for observed changes, and the external write path with a read-back declaration.
 3. The source declaration on each connection, the state-watch poll, and the connect run for a late integration.
-4. The nightly verify, the R2 anchor, and the optional one-way git export.
+4. The nightly verify, the R2 anchor, and the optional one-way git export. This step is optional (see Not settled, the tamper threat).
