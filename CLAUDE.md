@@ -14,4 +14,10 @@ Alfred is a single-user personal assistant on a system that the owner controls. 
 - Reuse before you write. Search for the existing helper, schema, or constant first.
 - Use the words in [CONTEXT.md](./CONTEXT.md).
 
-The design record is in [docs/](./docs/README.md). Open a page only when your change needs it.
+## Before you discuss design
+
+- Read [docs/theory/README.md](./docs/theory/README.md) §1 to §3 before you answer a product question, propose a design, write a research brief, or write an ADR.
+- When the owner states a rule, name the principle in §2 that covers it. If no principle covers it, propose a change to §2.
+- After two failed tries of one approach, stop. Tell the owner what you tried, what you learned, and the options.
+
+The design record is in [docs/](./docs/README.md). Open other pages only when your work needs them.

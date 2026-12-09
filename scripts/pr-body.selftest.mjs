@@ -11,8 +11,11 @@
 
 import {
   closingListFailure,
+  isFixTitle,
   longSentences,
+  mainSourceFile,
   prBodyFailures,
+  priorFixesOf,
   processWords,
   statesCondition,
 } from "./pr-body.mjs";
@@ -59,8 +62,15 @@ function dropSection(body, heading) {
   return [...lines.slice(0, at), ...(end === -1 ? [] : lines.slice(end))].join("\n");
 }
 
-function drive(label, { body, title = "feat(sync): read only the changed rows", ok, missing }) {
-  const result = prBodyFailures({ title, body });
+/**
+ * @param {string} label
+ * @param {{body: string, title?: string, ok: boolean, missing?: string[], rethink?: {mainFile: string|null, priorFixes: string[]}|null}} options
+ */
+function drive(
+  label,
+  { body, title = "feat(sync): read only the changed rows", ok, missing, rethink = null },
+) {
+  const result = prBodyFailures({ title, body, rethink });
   const failures = [];
 
   if (result.ok !== ok) {
@@ -441,6 +451,85 @@ function proseFaultsFailTheBody() {
   ];
 }
 
+/**
+ * The third-patch rule (theory principle 2). The mutation is a REMOVED `Rethink`
+ * section on a fix whose main file already had two fixes in the window.
+ */
+function thirdPatchAsksForARethink() {
+  const main = "packages/assistant/src/triage/workflow-operations.ts";
+
+  const log = [
+    "\u001efix(triage): keep the label of a muted thread (#1)",
+    "",
+    `40\t12\t${main}`,
+    "3\t1\tpackages/sync/src/schemas.ts",
+    "\u001efeat(triage): add the profile reader (#2)",
+    "",
+    `90\t0\t${main}`,
+    "\u001efix(sync): parse the old category keys (#3)",
+    "",
+    `2\t1\t${main}`,
+    "30\t4\tpackages/sync/src/schemas.ts",
+    "\u001efix(triage): read the sender from the mail facts (#4)",
+    "",
+    `-\t-\tdocs/diagram.png`,
+    "200\t0\tpackages/assistant/test/triage.test.ts",
+    `25\t9\t${main}`,
+  ].join("\n");
+
+  const priorFixes = priorFixesOf(log, main);
+  const title = "fix(triage): drop the stale prior";
+  const rethink = { mainFile: main, priorFixes };
+  const section = "### Rethink\n\nADR-0121 settles triage. This fix builds slice 1 of its plan.";
+
+  return [
+    ...equal(
+      priorFixes,
+      [
+        "fix(triage): keep the label of a muted thread (#1)",
+        "fix(triage): read the sender from the mail facts (#4)",
+      ],
+      "only the fixes whose main file is this file count",
+    ),
+    ...equal(
+      mainSourceFile([
+        { path: "packages/assistant/test/triage.test.ts", changes: 300 },
+        { path: "docs/theory/README.md", changes: 200 },
+        { path: "packages/assistant/src/triage/classify.ts", changes: 5 },
+        { path: main, changes: 40 },
+      ]),
+      main,
+      "a test or a doc is never the main file",
+    ),
+    ...equal(mainSourceFile([{ path: "docs/README.md", changes: 9 }]), null, "no source file"),
+    ...equal(
+      prBodyFailures({ title, body: fullBody(), rethink }).kind,
+      "rethink",
+      "a third patch with no Rethink section is refused",
+    ),
+    ...drive("a third patch with a Rethink section is accepted", {
+      title,
+      body: `${fullBody()}\n\n${section}`,
+      rethink,
+      ok: true,
+    }),
+    ...drive("a second patch needs no Rethink section", {
+      title,
+      body: fullBody(),
+      rethink: { mainFile: main, priorFixes: priorFixes.slice(0, 1) },
+      ok: true,
+    }),
+    ...drive("a change that is not a fix needs no Rethink section", {
+      title: "feat(triage): add the profile reader",
+      body: fullBody(),
+      rethink,
+      ok: true,
+    }),
+    ...equal(isFixTitle("fix(web)!: drop the old route"), true, "a breaking fix is a fix"),
+    ...equal(isFixTitle("fixture(web): add a case"), false, "a word that starts with fix is not"),
+  ];
+}
+
 export function prBodySelfTestFailures() {
   return [
     ...completeBodyIsAccepted(),
@@ -456,5 +545,6 @@ export function prBodySelfTestFailures() {
     ...nonProseIsSkipped(),
     ...processWordsAreRefused(),
     ...proseFaultsFailTheBody(),
+    ...thirdPatchAsksForARethink(),
   ];
 }

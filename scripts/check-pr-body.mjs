@@ -1,6 +1,8 @@
 // Fails when the pull request for this branch does not carry the four sections
 // `CLAUDE.md` asks for, when one closing keyword lists several issues
-// (`Closes #1, #2`), which closes only the first on merge, when a prose sentence has
+// (`Closes #1, #2`), which closes only the first on merge, when a fix is the third
+// patch to its main file in 30 days and has no `Rethink` section (theory principle 2),
+// when a prose sentence has
 // more than 25 words (the ASD-STE100 limit), or when the body uses a review-process
 // word such as `Round 1`, `r2`, `item 36` or `as on main`.
 //
@@ -22,7 +24,14 @@
 
 import { spawnSync } from "node:child_process";
 
-import { prBodyFailures, viewArguments } from "./pr-body.mjs";
+import {
+  fixLogArguments,
+  isFixTitle,
+  mainSourceFile,
+  prBodyFailures,
+  priorFixesOf,
+  viewArguments,
+} from "./pr-body.mjs";
 import { prBodySelfTestFailures } from "./pr-body.selftest.mjs";
 
 // A clean run of a scan that read nothing is indistinguishable from a clean run of a
@@ -104,7 +113,48 @@ if (typeof pr.body !== "string" || typeof pr.title !== "string") {
   process.exit(1);
 }
 
-const result = prBodyFailures({ title: pr.title, body: pr.body });
+// The third-patch rule (principle 2) needs the changed files and the history of the
+// base. Both reads fail closed, like the body read above.
+// oxlint-disable-next-line anti-slop/no-runtime-typeof -- walks gh pr view --json output; fails closed
+if (!Array.isArray(pr.files) || typeof pr.baseRefName !== "string") {
+  console.error(
+    `PR #${pr.number} carries no readable files or base branch (files is ${Array.isArray(pr.files) ? "a list" : JSON.stringify(pr.files)}), so the third-patch rule would pass over a change nobody examined.`,
+  );
+  process.exit(1);
+}
+
+const mainFile = mainSourceFile(
+  pr.files.map((file) => ({
+    path: String(file?.path),
+    changes: Number(file?.additions) + Number(file?.deletions),
+  })),
+);
+
+/** @type {{mainFile: string|null, priorFixes: string[]}|null} */
+let rethink = null;
+
+if (isFixTitle(pr.title) && mainFile !== null) {
+  const base = `origin/${pr.baseRefName}`;
+
+  const log = spawnSync("git", fixLogArguments(base), {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+
+  if (log.error !== undefined || log.status !== 0) {
+    console.error(
+      `git ${fixLogArguments(base).join(" ")} failed (${log.error?.message ?? log.stderr.trim()}).`,
+    );
+    console.error(
+      "Without the history of the base, this check cannot count the earlier fixes to the main file. Run `git fetch origin` and run it again.\n",
+    );
+    process.exit(1);
+  }
+
+  rethink = { mainFile, priorFixes: priorFixesOf(log.stdout, mainFile) };
+}
+
+const result = prBodyFailures({ title: pr.title, body: pr.body, rethink });
 
 if (result.ok) {
   console.log(
