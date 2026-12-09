@@ -36,6 +36,7 @@ The owner's words, 2026-11-10, in short:
 - The owner controls the system. No assistant company that the owner does not trust holds the mail.
 - Many teams build personal agents, and some do it well. Alfred must find the areas where it is behind and improve them.
 - One product at a time, made good. Work on other projects waits.
+- Alfred sees the activity of every source that the user connects, as a human assistant would. Gmail is the first source. It is not the frame of a feature (owner, 2026-12-09; principle 8).
 
 **The privacy boundary, as built.** The data stays in the owner's own deployment (Postgres and the workers). The model providers and the AI gateway see the content of each model call. "No untrusted assistant company holds the mail" is true. "No third party sees any mail" is not true. [outbound-data.md](./outbound-data.md) states what each destination may get.
 
@@ -71,6 +72,8 @@ The usual pattern: the owner states the principle early, and the agent applies i
    Touches: every new feature and ADR.
 7. **The fewest moving parts.** Use the fewest functions, interfaces, and lines that do the job. Do not overload the model: send what it needs, in a clear shape. *(Early, 2026-11-10: send a trimmed object of mail facts, not a second model call and not the full raw message.)*
    Touches: triage input, chat prompt, tool surface.
+8. **A feature covers every source. Gmail is one instance.** Design each feature for each source that the user can connect: mail, an event or API source, a local file, chat, and an MCP server that Alfred has never seen. One incident in one source is a test case, not the scope. Code reads what a source declares about itself. It does not branch on the slug, and it keeps no list of integrations or their scopes. A research brief lists scenarios from at least three source classes before it states a conclusion. An ADR from ADR-0140 on has an `## Across sources` section, and `pnpm check:decision-index` fails without it. When a design stops before it answers its first question, it lists the open parts under "Not settled". *(Early and repeated: "work flawlessly across integrations" on 07-14, "not hand-patching this for every integration" on 10-20, "gather should be one function" on 11-07, "I have said countless times" on 11-15, "even when we dont know lifecycle or purpose of said MCP server" on 12-02. Late: ADR-0139 checked its ladder on 14 payment mails only, and ADR-0140 first left steps 0 and 2 shaped for mail, 2026-12-09.)*
+   Touches: asks and loops, triage, briefing gather, memory, the activity record, the source declaration, research briefs, ADRs.
 
 ---
 

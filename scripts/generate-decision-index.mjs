@@ -27,6 +27,11 @@
 // a status only from the ADR's own text or from the owner, then delete the number
 // from the list: the list may only get shorter.
 //
+// An ADR from ACROSS_SOURCES_FROM on has an `## Across sources` section that names
+// mail, an event or API source, and an MCP server (docs/theory/README.md principle 8).
+// The script checks that the section exists and names each class. A reviewer judges
+// what the section says.
+//
 // Usage:
 //   node scripts/generate-decision-index.mjs          write the region
 //   node scripts/generate-decision-index.mjs --check  fail when the region is stale or an ADR fails
@@ -62,6 +67,18 @@ const NO_STATUS_BASELINE = `
 `
   .trim()
   .split(/\s+/);
+
+// The first ADR that must state its scope across sources. Older ADRs keep their text.
+const ACROSS_SOURCES_FROM = 140;
+
+const ACROSS_SOURCES_HEADING = "## Across sources";
+
+/** @type {ReadonlyArray<readonly [string, RegExp]>} */
+const SOURCE_CLASSES = [
+  ["mail", /\bmail\b/i],
+  ["an event or API source", /\b(?:event|api|webhook)\b/i],
+  ["an MCP server", /\bMCP\b/],
+];
 
 const CHECK = process.argv.includes("--check");
 
@@ -133,6 +150,32 @@ function parseFrontMatter(text) {
   return { kind: "valid", front, length: block[0].length };
 }
 
+/**
+ * Why an ADR body fails the scope rule, or null when its `## Across sources`
+ * section exists and names each source class.
+ *
+ * @param {string} body
+ * @returns {string | null}
+ */
+function acrossSourcesGap(body) {
+  const lines = body.split("\n");
+  const start = lines.findIndex((line) => line.trim() === ACROSS_SOURCES_HEADING);
+
+  if (start < 0)
+    return `no \`${ACROSS_SOURCES_HEADING}\` section (docs/theory/README.md principle 8)`;
+
+  const next = lines.findIndex((line, index) => index > start && /^#{1,2} /.test(line));
+  const section = lines.slice(start + 1, next < 0 ? undefined : next).join("\n");
+
+  const missing = SOURCE_CLASSES.filter(([, pattern]) => !pattern.test(section)).map(
+    ([name]) => name,
+  );
+
+  return missing.length === 0
+    ? null
+    : `the \`${ACROSS_SOURCES_HEADING}\` section does not name ${missing.join(", ")}`;
+}
+
 // A parser that accepts everything passes a clean tree like one that works.
 // Drive it on fixtures first, so "no failures" means the rule was applied.
 const FIXTURES = [
@@ -150,11 +193,27 @@ const FIXTURES = [
   ["---\nstatus: accepted\n", "invalid"],
 ];
 
-const selfTest = FIXTURES.flatMap(([text, want], index) => {
-  const got = parseFrontMatter(text).kind;
+const SCOPE_FIXTURES = [
+  ["# ADR\n\n## Why\n", "gap"],
+  ["## Across sources\n\nMail, a webhook event, and an MCP server.\n", "ok"],
+  ["## Across sources\n\n| Mail | API | MCP |\n\n## Why\n", "ok"],
+  ["## Across sources\n\nMail and a webhook.\n", "gap"],
+  ["## Across sources\n\nMail only.\n\n## Why\n\nAn event and an MCP server.\n", "gap"],
+  ["### Across sources\n\nMail, an event, and an MCP server.\n", "gap"],
+];
 
-  return got === want ? [] : [`fixture ${index} should be ${want}, got ${got}`];
-});
+const selfTest = [
+  ...FIXTURES.flatMap(([text, want], index) => {
+    const got = parseFrontMatter(text).kind;
+
+    return got === want ? [] : [`fixture ${index} should be ${want}, got ${got}`];
+  }),
+  ...SCOPE_FIXTURES.flatMap(([text, want], index) => {
+    const got = acrossSourcesGap(text) === null ? "ok" : "gap";
+
+    return got === want ? [] : [`scope fixture ${index} should be ${want}, got ${got}`];
+  }),
+];
 
 if (selfTest.length > 0) {
   console.error("decision-index self-test failed:\n");
@@ -214,6 +273,10 @@ for (const file of readdirSync(join(ROOT, ADR_DIR)).toSorted()) {
     failures.push(`${ADR_DIR}/${file}: the banner and the front matter state two statuses`);
     continue;
   }
+
+  const scopeGap = Number(name[1]) >= ACROSS_SOURCES_FROM ? acrossSourcesGap(body) : null;
+
+  if (scopeGap !== null) failures.push(`${ADR_DIR}/${file}: ${scopeGap}`);
 
   adrs.push({
     number: name[1],

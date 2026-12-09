@@ -23,7 +23,7 @@ This file says which docs are current and which are historical.
 ## Maintenance
 
 - Update `reference/` when shipped behavior changes. Fold a `done` plan with durable value into `reference/`.
-- New design decision -> add `decisions/ADR-NNNN-<slug>.md` and a row in `decisions.md`'s index; add/adjust vocabulary when needed.
+- New design decision -> add `decisions/ADR-NNNN-<slug>.md` and a row in `decisions.md`'s index; add/adjust vocabulary when needed. The ADR has an `## Across sources` section that names mail, an event or API source, and an MCP server ([theory principle 8](./theory/README.md#2-the-principles)).
 - When code moves, repoint the path in each doc that describes the system today. `pnpm check:prose-locators` checks `reference/` and this file. You must check `runbooks/` and each accepted ADR yourself. An ADR is accepted unless the `decisions.md` index records it as superseded.
 - Leave a dead path in a dated doc: `plans/`, `plans/archive/`, `research/`, `blogs/`, `roadmap.md`, `rfc-triage-tags.md`, and a superseded ADR. Each records what was true on its date.
 - A path that names the intended layout, such as a target tree in an `in-progress` plan or in `roadmap.md`, stays as written.
