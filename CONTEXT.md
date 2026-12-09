@@ -419,6 +419,9 @@ _Avoid_: loop item, `BriefingLoop`
 **Check log.** The record of each change of a loop proof, one family for each loop key.
 _Avoid_: run log
 
+**Change (designed, not built).** One version step of one target: a body hash before, a body hash after, one actor, and one time. The actor belongs to the change. A reader derives blame from two changes in a row. A change that Alfred did not write is an observed change. Its actor can stay `unknown` (ADR-0140).
+_Avoid_: version row, audit row
+
 ## Memory (docs/theory/memory.md, ADR-0137, settled, designed, not built)
 
 Five words name the layers of memory. They replace claim, name link, journal entry, and the check job. The sections _Long-term memory_ and _Workspace memory_ above describe the old model; where they disagree with this section, this section wins.
