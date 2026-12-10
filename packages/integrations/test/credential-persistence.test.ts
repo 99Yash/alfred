@@ -364,7 +364,7 @@ describe("credential backfill (DB-backed)", { skip: SKIP }, () => {
     // The boot gate must refuse a half-converted table.
     await assert.rejects(assertPersistedCredentialsSealed, CredentialVaultError);
 
-    const first = await encryptPersistedOAuthCredentials();
+    const first = await encryptPersistedOAuthCredentials({ sealPlaintext: true });
     assert.ok(rowsUpdated(first, "account") >= 1);
     assert.ok(rowsUpdated(first, "integration_credentials") >= 2);
     assert.equal(first.plaintextRemaining, 0);
