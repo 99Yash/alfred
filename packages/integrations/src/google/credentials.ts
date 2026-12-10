@@ -6,7 +6,7 @@ import {
   type ScopeRule,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
-import { credentialVault } from "@alfred/db/credential-vault";
+import { credentialBinding, credentialVault } from "@alfred/db/credential-vault";
 import { integrationCredentials, type IntegrationCredential } from "@alfred/db/schemas";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { upsertIntegrationCredential } from "../shared/credential-upsert";
@@ -121,8 +121,14 @@ async function loadCredential(
     userId: row.userId,
     accountId: row.accountId,
     accountLabel: row.accountLabel,
-    accessToken: vault.open(row.accessToken),
-    refreshToken: vault.open(row.refreshToken),
+    accessToken: vault.open(
+      row.accessToken,
+      credentialBinding(integrationCredentials.accessToken, row),
+    ),
+    refreshToken: vault.open(
+      row.refreshToken,
+      credentialBinding(integrationCredentials.refreshToken, row),
+    ),
     expiresAt: row.expiresAt,
     scopes: row.scopes,
     status: row.status,
@@ -310,8 +316,14 @@ async function freshAccessToken(current: StoredCredentialRow): Promise<string> {
     await tx
       .update(integrationCredentials)
       .set({
-        accessToken: credentialVault().seal(refreshed.accessToken),
-        refreshToken: credentialVault().seal(refreshed.refreshToken ?? cred.refreshToken),
+        accessToken: credentialVault().seal(
+          refreshed.accessToken,
+          credentialBinding(integrationCredentials.accessToken, cred),
+        ),
+        refreshToken: credentialVault().seal(
+          refreshed.refreshToken ?? cred.refreshToken,
+          credentialBinding(integrationCredentials.refreshToken, cred),
+        ),
         expiresAt: refreshed.expiresAt,
         // Google sometimes omits scopes on refresh.
         scopes: refreshed.scopes.length ? refreshed.scopes : cred.scopes,

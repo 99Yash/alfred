@@ -1,11 +1,14 @@
 /**
- * One-time encryption of stored OAuth tokens.
+ * Seals stored credential secrets: plaintext, and envelopes under a previous key (#1872).
+ * Each one is sealed again under `OAUTH_CREDENTIAL_KEK`, in the version that `seal` writes.
  *
  *   pnpm db:encrypt-credentials:check   # report, write nothing
  *   pnpm db:encrypt-credentials         # convert, then verify
  *
- * Stop every server and worker first. An old process reads the tokens as plaintext.
- * Not part of `db:predeploy` for that reason. See `docs/runbooks/oauth-credential-vault-rollout.md`.
+ * The pass locks each row it reads, so a writer that runs the current code waits for it.
+ * For plaintext from before #453, stop every server and worker first: an old process reads
+ * the tokens as plaintext. See `docs/runbooks/oauth-credential-vault-rollout.md` and
+ * `docs/runbooks/credential-key-rotation.md`.
  */
 import { toMessage } from "@alfred/contracts";
 import { closeConnections } from "../index";
@@ -17,10 +20,16 @@ async function main() {
   console.log(`[encrypt-oauth-credentials] mode=${mode}`);
 
   const result = await encryptPersistedOAuthCredentials({ checkOnly });
-  console.log(`  account rows updated:                ${result.accountsUpdated}`);
-  console.log(`  integration_credentials rows updated: ${result.integrationsUpdated}`);
-  console.log(`  plaintext token fields remaining:     ${result.plaintextRemaining}`);
-  console.log(`  unopenable token fields remaining:    ${result.unopenableRemaining}`);
+
+  for (const report of result.tables) {
+    console.log(
+      `  ${report.table}: rows updated ${report.rowsUpdated}, plaintext ${report.plaintext}, stale ${report.stale}, unopenable ${report.unopenable}`,
+    );
+  }
+
+  console.log(`  plaintext token fields remaining:  ${result.plaintextRemaining}`);
+  console.log(`  stale envelopes remaining:         ${result.staleRemaining}`);
+  console.log(`  unopenable token fields remaining: ${result.unopenableRemaining}`);
 
   if (result.plaintextRemaining > 0) {
     console.error(
@@ -34,16 +43,27 @@ async function main() {
   }
 
   if (result.unopenableRemaining > 0) {
-    // Sealed under another key. A conversion would skip them, so the fix is different.
+    // A key that is not in the ring, or a value at the wrong row. A conversion cannot fix it.
     console.error(
-      "  → sealed under a different key. Restore the key that wrote them, or rewrap; see the runbook's rotation section.",
+      "  → does not open with the key ring at its own row. Add the key that wrote it to OAUTH_CREDENTIAL_KEK_PREVIOUS, or clear the field; see docs/runbooks/credential-key-rotation.md.",
     );
     process.exitCode = 1;
 
     return;
   }
 
-  console.log("  → every persisted OAuth token is sealed and opens with the configured key.");
+  if (result.staleRemaining > 0) {
+    console.error(
+      checkOnly
+        ? "  → stale envelopes remain. Run without --check to seal them again."
+        : "  → the pass left stale envelopes. Do NOT remove a previous key.",
+    );
+    process.exitCode = 1;
+
+    return;
+  }
+
+  console.log("  → every persisted secret is sealed in the current version under the current key.");
 }
 
 try {

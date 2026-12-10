@@ -169,17 +169,19 @@ railway run \
 ```
 
 The whole pass is one transaction, so a malformed row rolls the run back rather
-than leaving the table half-converted. It skips rows that already open with the
-configured key, so running it twice is safe. It converts plaintext only: a row
-sealed under a _different_ key aborts the run instead of being skipped as done,
-because rewrapping needs both keys.
+than leaving the table half-converted. It skips values that are already in the
+current version under the configured key, so running it twice is safe. A row
+sealed under a key that is not in the key ring aborts the run instead of being
+skipped as done ([key rotation](./credential-key-rotation.md) adds the old key to
+the ring).
 
 Expect:
 
 ```
-  plaintext token fields remaining:     0
-  unopenable token fields remaining:    0
-  → every persisted OAuth token is sealed and opens with the configured key.
+  plaintext token fields remaining:  0
+  stale envelopes remaining:         0
+  unopenable token fields remaining: 0
+  → every persisted secret is sealed in the current version under the current key.
 ```
 
 ## Step 7. Deploy, verify, then start
@@ -293,24 +295,8 @@ reconnect rather than a rewrap.
 
 ## Key rotation
 
-Rotation is the same maintenance window, not an online operation.
-
-1. Generate a new key. Do **not** delete the old one yet.
-2. Stop every writer.
-3. Rewrap: read each row with the old key and write it with the new one.
-   **No command does this yet.** `db:encrypt-credentials` converts plaintext; it
-   holds one key, so it cannot read the old envelope and write the new one, and
-   it aborts rather than pretend. Until the rewrap pass exists, rotation means a
-   throwaway script holding both keys — or, at single-user scale, a reconnect of
-   every integration plus a fresh sign-in, which mints new tokens under the new
-   key and needs no rewrap at all. Step 8's two statements are how you clear the
-   old envelopes so the gate lets the process boot far enough to reconnect.
-4. Swap `OAUTH_CREDENTIAL_KEK`, verify through the Step 5 database connection with
-   `db:encrypt-credentials:check`, restart. That check catches a missed rewrap:
-   it opens every envelope, so a row still sealed under the old key is reported
-   as an unopenable field and exits `1`. The boot gate refuses the same table,
-   so a missed row cannot reach traffic.
-5. Destroy the old key only after a verified boot.
+See [credential-key-rotation.md](./credential-key-rotation.md). The vault accepts a
+key ring (#1872), so a rotation does not need a reconnect.
 
 Never reuse a nonce. `seal` draws fresh random nonces per call, so the only way
 to break this is to hand-write an envelope. Do not.

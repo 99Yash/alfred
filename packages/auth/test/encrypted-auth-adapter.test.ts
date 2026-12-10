@@ -3,7 +3,13 @@ import { randomBytes } from "node:crypto";
 import { beforeEach, describe, test } from "node:test";
 
 import { encryptedAuthAdapter, type AuthAdapter } from "../src/credential-adapter";
-import { createCredentialVault, CredentialVaultError } from "@alfred/db/credential-vault";
+import {
+  type ACCOUNT_SECRET_FIELDS,
+  createCredentialVault,
+  credentialBinding,
+  CredentialVaultError,
+} from "@alfred/db/credential-vault";
+import { account } from "@alfred/db/schemas";
 import { isRecord } from "@alfred/contracts";
 import { asTestDouble } from "./support/test-double";
 
@@ -12,7 +18,20 @@ import { asTestDouble } from "./support/test-double";
  * Each case asserts both halves, or a decorator that seals but never opens would pass.
  */
 
-const vault = createCredentialVault(randomBytes(32));
+const vault = createCredentialVault({ current: randomBytes(32) });
+
+/** The row the fake store holds. Each envelope is bound to its row id and owner. */
+const PLACE = { id: "acc_1", userId: "usr_1" };
+
+type AccountSecretField = (typeof ACCOUNT_SECRET_FIELDS)[number];
+
+function sealAt(field: AccountSecretField, plaintext: string) {
+  return vault.seal(plaintext, credentialBinding(account[field], PLACE));
+}
+
+function openAt(field: AccountSecretField, persisted: unknown, place = PLACE) {
+  return vault.open(persisted, credentialBinding(account[field], place));
+}
 
 const ACCESS = "ya29.access-token";
 
@@ -139,10 +158,19 @@ describe("encryptedAuthAdapter: account writes are sealed", () => {
   test("create seals all three token fields and returns plaintext", async () => {
     const created = await harness.outer.create<Record<string, unknown>, Record<string, unknown>>({
       model: "account",
-      data: { accountId: "goog_1", accessToken: ACCESS, refreshToken: REFRESH, idToken: ID_TOKEN },
+      data: {
+        userId: "usr_1",
+        accountId: "goog_1",
+        accessToken: ACCESS,
+        refreshToken: REFRESH,
+        idToken: ID_TOKEN,
+      },
     });
 
     const written = payloadOf(harness.inner, "create");
+
+    assert.equal(typeof written.id, "string", "the adapter must make the row id before the seal");
+    const place = { id: String(written.id), userId: "usr_1" };
 
     for (const [field, plaintext] of [
       ["accessToken", ACCESS],
@@ -150,6 +178,7 @@ describe("encryptedAuthAdapter: account writes are sealed", () => {
       ["idToken", ID_TOKEN],
     ] as const) {
       assert.ok(vault.isSealed(written[field]), `${field} reached the database unsealed`);
+      assert.equal(openAt(field, written[field], place), plaintext);
       assert.notEqual(written[field], plaintext);
       assert.equal(created[field], plaintext, `${field} was not opened for the caller`);
     }
@@ -157,7 +186,9 @@ describe("encryptedAuthAdapter: account writes are sealed", () => {
     assert.equal(written.accountId, "goog_1");
   });
 
-  test("update and updateMany seal the fields they carry", async () => {
+  test("update seals the fields it carries, and updateMany refuses a token", async () => {
+    harness.inner.setStored({ ...PLACE });
+
     await harness.outer.update({
       model: "account",
       where: [{ field: "id", value: "acc_1" }],
@@ -165,21 +196,27 @@ describe("encryptedAuthAdapter: account writes are sealed", () => {
     });
     const updated = payloadOf(harness.inner, "update");
     assert.ok(vault.isSealed(updated.accessToken));
-    assert.equal(vault.open(updated.accessToken), "ya29.rotated");
+    assert.equal(openAt("accessToken", updated.accessToken), "ya29.rotated");
 
-    await harness.outer.updateMany({
-      model: "account",
-      where: [{ field: "userId", value: "usr_1" }],
-      update: { refreshToken: "1//rotated", scope: "email" },
-    });
-    const many = payloadOf(harness.inner, "updateMany");
-    assert.ok(vault.isSealed(many.refreshToken));
-    assert.equal(vault.open(many.refreshToken), "1//rotated");
-    assert.equal(many.scope, "email", "a non-secret field must not be touched");
+    // One envelope is bound to one row, so a bulk token write is refused.
+    await assert.rejects(
+      () =>
+        harness.outer.updateMany({
+          model: "account",
+          where: [{ field: "userId", value: "usr_1" }],
+          update: { refreshToken: "1//rotated", scope: "email" },
+        }),
+      CredentialVaultError,
+    );
+    assert.ok(!harness.inner.calls.some((c) => c.op === "updateMany"));
   });
 
   test("update returns the opened row", async () => {
-    harness.inner.setStored({ id: "acc_1", accessToken: vault.seal(ACCESS) });
+    harness.inner.setStored({
+      id: "acc_1",
+      userId: "usr_1",
+      accessToken: sealAt("accessToken", ACCESS),
+    });
 
     const result = await harness.outer.update<Record<string, unknown>>({
       model: "account",
@@ -193,7 +230,7 @@ describe("encryptedAuthAdapter: account writes are sealed", () => {
   test("omitted and null token fields stay omitted and null", async () => {
     const created = await harness.outer.create<Record<string, unknown>, Record<string, unknown>>({
       model: "account",
-      data: { accountId: "goog_1", accessToken: ACCESS, refreshToken: null },
+      data: { userId: "usr_1", accountId: "goog_1", accessToken: ACCESS, refreshToken: null },
     });
 
     const written = payloadOf(harness.inner, "create");
@@ -207,10 +244,11 @@ describe("encryptedAuthAdapter: account reads are opened", () => {
   beforeEach(() => {
     harness.inner.setStored({
       id: "acc_1",
+      userId: "usr_1",
       accountId: "goog_1",
-      accessToken: vault.seal(ACCESS),
-      refreshToken: vault.seal(REFRESH),
-      idToken: vault.seal(ID_TOKEN),
+      accessToken: sealAt("accessToken", ACCESS),
+      refreshToken: sealAt("refreshToken", REFRESH),
+      idToken: sealAt("idToken", ID_TOKEN),
       scope: "email profile",
     });
   });
@@ -289,7 +327,11 @@ describe("encryptedAuthAdapter: scope of the boundary", () => {
 
   /** Nothing routes these at `account` today; the cases pin the boundary, not a live path. */
   test("consumeOne opens the row it deletes", async () => {
-    harness.inner.setStored({ id: "acc_1", accessToken: vault.seal(ACCESS) });
+    harness.inner.setStored({
+      id: "acc_1",
+      userId: "usr_1",
+      accessToken: sealAt("accessToken", ACCESS),
+    });
 
     const consumed = await harness.outer.consumeOne<{ accessToken: string }>({
       model: "account",
@@ -304,6 +346,8 @@ describe("encryptedAuthAdapter: scope of the boundary", () => {
   });
 
   test("incrementOne seals its `set` map and opens the result", async () => {
+    harness.inner.setStored({ ...PLACE });
+
     const bumped = await harness.outer.incrementOne<{ accessToken: string }>({
       model: "account",
       where: [{ field: "id", value: "acc_1" }],
@@ -413,7 +457,7 @@ describe("encryptedAuthAdapter: transactions", () => {
     const linked = await harness.outer.transaction(async (trx) =>
       trx.create<Record<string, unknown>, Record<string, unknown>>({
         model: "account",
-        data: { accountId: "goog_1", accessToken: ACCESS },
+        data: { userId: "usr_1", accountId: "goog_1", accessToken: ACCESS },
       }),
     );
 
@@ -424,7 +468,11 @@ describe("encryptedAuthAdapter: transactions", () => {
   });
 
   test("reads inside a transaction are opened", async () => {
-    harness.inner.setStored({ id: "acc_1", accessToken: vault.seal(ACCESS) });
+    harness.inner.setStored({
+      id: "acc_1",
+      userId: "usr_1",
+      accessToken: sealAt("accessToken", ACCESS),
+    });
 
     const row = await harness.outer.transaction(async (trx) =>
       trx.findOne<Record<string, unknown>>({
@@ -442,7 +490,7 @@ describe("encryptedAuthAdapter: declared joins", () => {
     harness.inner.setStored({
       id: "ses_1",
       token: "sess_plain",
-      account: [{ id: "acc_1", accessToken: vault.seal(ACCESS) }],
+      account: [{ id: "acc_1", userId: "usr_1", accessToken: sealAt("accessToken", ACCESS) }],
     });
 
     const row = await harness.outer.findOne<{
@@ -462,7 +510,7 @@ describe("encryptedAuthAdapter: declared joins", () => {
     harness.inner.setStored({
       id: "ses_1",
       accessToken: "session-index-value",
-      account: [{ id: "acc_1", accessToken: vault.seal(ACCESS) }],
+      account: [{ id: "acc_1", userId: "usr_1", accessToken: sealAt("accessToken", ACCESS) }],
     });
 
     const row = await harness.outer.findOne<{
@@ -479,7 +527,7 @@ describe("encryptedAuthAdapter: declared joins", () => {
   test("a one-to-one join yields an object, and is opened", async () => {
     harness.inner.setStored({
       id: "ses_1",
-      account: { id: "acc_1", accessToken: vault.seal(ACCESS) },
+      account: { id: "acc_1", userId: "usr_1", accessToken: sealAt("accessToken", ACCESS) },
     });
 
     const row = await harness.outer.findOne<{ account: { accessToken: string } }>({

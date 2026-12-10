@@ -4,14 +4,18 @@ import { after, describe, test } from "node:test";
 
 import { closeConnections, db, rowsFromExecute } from "@alfred/db";
 import {
+  type ACCOUNT_SECRET_FIELDS,
   createCredentialVault,
+  credentialBinding,
   credentialVault,
   CredentialVaultError,
 } from "@alfred/db/credential-vault";
 import {
   assertPersistedCredentialsSealed,
   encryptPersistedOAuthCredentials,
+  type CredentialBackfillResult,
 } from "@alfred/db/credential-vault-maintenance";
+import { createId } from "@alfred/db/helpers";
 import { account, integrationCredentials, user } from "@alfred/db/schemas";
 import { upsertGithubCredential } from "../src/github/index";
 import { getFreshAccessToken, upsertCredential } from "../src/google/index";
@@ -56,6 +60,30 @@ function ensureCredentialTestEnv(): void {
   ).toString("base64url");
 }
 
+/** Open an `integration_credentials` token at its own row and owner (#1872). */
+function openIntegration(
+  field: "accessToken" | "refreshToken",
+  row: { id: string; userId: string; accessToken: unknown; refreshToken: unknown },
+): string {
+  return credentialVault().open(row[field], credentialBinding(integrationCredentials[field], row));
+}
+
+type AccountSecretField = (typeof ACCOUNT_SECRET_FIELDS)[number];
+
+type SealedTableName = CredentialBackfillResult["tables"][number]["table"];
+
+/** Open an `account` token at its own row and owner (#1872). */
+function openAccount(
+  field: AccountSecretField,
+  row: { id: string; userId: string } & Record<AccountSecretField, unknown>,
+): string {
+  return credentialVault().open(row[field], credentialBinding(account[field], row));
+}
+
+function rowsUpdated(result: CredentialBackfillResult, table: SealedTableName): number {
+  return result.tables.find((report) => report.table === table)?.rowsUpdated ?? 0;
+}
+
 /** Seeded `user` rows for teardown. A leaked row draws real cron LLM work and email. */
 const seededUserIds: string[] = [];
 
@@ -73,6 +101,8 @@ async function seedUser(prefix: string): Promise<string> {
 async function rawIntegrationTokens(credentialId: string) {
   const rows = await db()
     .select({
+      id: integrationCredentials.id,
+      userId: integrationCredentials.userId,
       accessToken: integrationCredentials.accessToken,
       refreshToken: integrationCredentials.refreshToken,
     })
@@ -191,7 +221,7 @@ describe("credential persistence is sealed at rest (DB-backed)", { skip: SKIP },
       "ya29.refreshed",
       "the column must not equal the refreshed plaintext",
     );
-    assert.equal(vault.open(raw.accessToken), "ya29.refreshed");
+    assert.equal(openIntegration("accessToken", raw), "ya29.refreshed");
   });
 
   test("google: listCredentials reports connectedness without moving ciphertext", async () => {
@@ -235,7 +265,7 @@ describe("credential persistence is sealed at rest (DB-backed)", { skip: SKIP },
     assert.ok(vault.isSealed(raw.accessToken));
     // The GitHub MCP connection holds the App user grant, so this row holds no token (ADR-0125).
     assert.equal(raw.refreshToken, null);
-    assert.equal(vault.open(raw.accessToken), "ghu_placeholder_12345");
+    assert.equal(openIntegration("accessToken", raw), "ghu_placeholder_12345");
   });
 
   test("shared bearer: a Vercel-style token is sealed and read back", async () => {
@@ -266,7 +296,6 @@ describe("credential persistence is sealed at rest (DB-backed)", { skip: SKIP },
 describe("credential backfill (DB-backed)", { skip: SKIP }, () => {
   test("converts all five columns, is idempotent, and reports honestly", async () => {
     ensureCredentialTestEnv();
-    const vault = credentialVault();
     const userId = await seedUser("test-vault-backfill");
 
     // Seed plaintext the way the pre-#453 code did: straight into the columns,
@@ -322,8 +351,8 @@ describe("credential backfill (DB-backed)", { skip: SKIP }, () => {
     // Check-only must report the plaintext without writing anything.
     const reported = await encryptPersistedOAuthCredentials({ checkOnly: true });
     assert.ok(reported.plaintextRemaining >= 6, "the report undercounted the seeded plaintext");
-    assert.equal(reported.accountsUpdated, 0, "check-only must not write");
-    assert.equal(reported.integrationsUpdated, 0, "check-only must not write");
+    assert.equal(rowsUpdated(reported, "account"), 0, "check-only must not write");
+    assert.equal(rowsUpdated(reported, "integration_credentials"), 0, "check-only must not write");
 
     const stillPlain = await db()
       .select({ accessToken: account.accessToken })
@@ -336,13 +365,15 @@ describe("credential backfill (DB-backed)", { skip: SKIP }, () => {
     await assert.rejects(assertPersistedCredentialsSealed, CredentialVaultError);
 
     const first = await encryptPersistedOAuthCredentials();
-    assert.ok(first.accountsUpdated >= 1);
-    assert.ok(first.integrationsUpdated >= 2);
+    assert.ok(rowsUpdated(first, "account") >= 1);
+    assert.ok(rowsUpdated(first, "integration_credentials") >= 2);
     assert.equal(first.plaintextRemaining, 0);
 
     const accountRow = (
       await db()
         .select({
+          id: account.id,
+          userId: account.userId,
           accessToken: account.accessToken,
           refreshToken: account.refreshToken,
           idToken: account.idToken,
@@ -352,25 +383,25 @@ describe("credential backfill (DB-backed)", { skip: SKIP }, () => {
     )[0];
 
     assert.ok(accountRow);
-    assert.equal(vault.open(accountRow.accessToken), "plain-account-access");
-    assert.equal(vault.open(accountRow.refreshToken), "plain-account-refresh");
-    assert.equal(vault.open(accountRow.idToken), "plain-account-id");
+    assert.equal(openAccount("accessToken", accountRow), "plain-account-access");
+    assert.equal(openAccount("refreshToken", accountRow), "plain-account-refresh");
+    assert.equal(openAccount("idToken", accountRow), "plain-account-id");
 
     const integrationRow = await rawIntegrationTokens(seededIntegration.id);
-    assert.equal(vault.open(integrationRow.accessToken), "plain-integration-access");
-    assert.equal(vault.open(integrationRow.refreshToken), "plain-integration-refresh");
+    assert.equal(openIntegration("accessToken", integrationRow), "plain-integration-access");
+    assert.equal(openIntegration("refreshToken", integrationRow), "plain-integration-refresh");
     // The owner module now reads it, which is the end-to-end proof.
     assert.equal(await getFreshAccessToken(seededIntegration.id), "plain-integration-access");
 
     const nullableRow = await rawIntegrationTokens(nullableIntegration.id);
-    assert.equal(vault.open(nullableRow.accessToken), "plain-vercel-access");
+    assert.equal(openIntegration("accessToken", nullableRow), "plain-vercel-access");
     assert.equal(nullableRow.refreshToken, null, "a NULL column must stay NULL");
 
     // Second run: nothing left to do, and the already-sealed rows are skipped
     // rather than double-sealed.
     const second = await encryptPersistedOAuthCredentials();
-    assert.equal(second.accountsUpdated, 0);
-    assert.equal(second.integrationsUpdated, 0);
+    assert.equal(rowsUpdated(second, "account"), 0);
+    assert.equal(rowsUpdated(second, "integration_credentials"), 0);
     assert.equal(second.plaintextRemaining, 0);
     const afterSecond = await rawIntegrationTokens(seededIntegration.id);
     assert.equal(
@@ -392,13 +423,24 @@ describe("credential backfill (DB-backed)", { skip: SKIP }, () => {
    */
   test("an envelope from another key is reported, refused, and left alone", async (t) => {
     ensureCredentialTestEnv();
-    const foreign = createCredentialVault(Buffer.from("fedcba9876543210fedcba9876543210", "utf8"));
+
+    const foreign = createCredentialVault({
+      current: Buffer.from("fedcba9876543210fedcba9876543210", "utf8"),
+    });
+
     const userId = await seedUser("test-vault-foreign-key");
-    const foreignEnvelope = foreign.seal("token-from-a-rotated-key");
+    // The id is made first, so the envelope is bound to its own row: only the key is foreign.
+    const rowId = createId("intc");
+
+    const foreignEnvelope = foreign.seal(
+      "token-from-a-rotated-key",
+      credentialBinding(integrationCredentials.accessToken, { id: rowId, userId }),
+    );
 
     const [seeded] = await db()
       .insert(integrationCredentials)
       .values({
+        id: rowId,
         userId,
         provider: "vercel",
         accountId: randomUUID(),
@@ -454,7 +496,13 @@ describe("credential backfill (DB-backed)", { skip: SKIP }, () => {
   test("an unsupported envelope version is never double-sealed as plaintext", async (t) => {
     ensureCredentialTestEnv();
     const userId = await seedUser("test-vault-future-version");
-    const current = credentialVault().seal("token-from-a-future-version");
+
+    // The place does not matter: the version is replaced below, so no read gets that far.
+    const current = credentialVault().seal(
+      "token-from-a-future-version",
+      credentialBinding(integrationCredentials.accessToken, { id: "intc_unused", userId }),
+    );
+
     // oxlint-disable-next-line typescript/no-unsafe-call, typescript/no-unsafe-member-access -- this file sits in the tsconfig.test.json typecheck baseline: a SealedCredentialSecret has no `split`, so the type-aware rules read a compiler error type. Delete this line with the baseline entry.
     const unsupported = `acv0.${current.split(".").slice(1).join(".")}`;
 

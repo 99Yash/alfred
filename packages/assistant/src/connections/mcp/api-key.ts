@@ -5,7 +5,8 @@
 
 import { mcpApiKeyPlacementSchema, redacted, type McpApiKeyPlacement } from "@alfred/contracts";
 import { db } from "@alfred/db";
-import { credentialVault } from "@alfred/db/credential-vault";
+import { credentialBinding, credentialVault } from "@alfred/db/credential-vault";
+import { createId } from "@alfred/db/helpers";
 import { mcpApiKeyCredentials, mcpConnections } from "@alfred/db/schemas";
 import { and, eq } from "drizzle-orm";
 import { HostedEndpointError } from "../hosted-endpoint";
@@ -26,6 +27,8 @@ export async function readApiKeyAuthForConnection(
 ): Promise<McpApiKeyCredentialReader | undefined> {
   const [row] = await db()
     .select({
+      id: mcpApiKeyCredentials.id,
+      userId: mcpApiKeyCredentials.userId,
       placement: mcpApiKeyCredentials.placement,
       secret: mcpApiKeyCredentials.secret,
     })
@@ -57,18 +60,29 @@ export async function readApiKeyAuthForConnection(
 
       return parsed.data;
     },
-    secret: async () => redacted(credentialVault().open(row.secret)),
+    secret: async () =>
+      redacted(
+        credentialVault().open(row.secret, credentialBinding(mcpApiKeyCredentials.secret, row)),
+      ),
   };
 }
 
 /**
  * Seal and bind an API key in one transaction; a re-add replaces it in place.
  * Clears `credentialId`: a CHECK allows one credential pointer. The OAuth store clears the inverse.
+ * The key is sealed to its row (#1872). The id is made here for an insert. A re-add keeps the
+ * old row id, so the key is sealed to that id and written in the same transaction.
  */
 export async function persistApiKeyCredential(
   input: PersistMcpApiKeyCredentialInput,
 ): Promise<void> {
-  const secret = credentialVault().seal(input.value);
+  const id = createId("mcpk");
+
+  const sealTo = (rowId: string) =>
+    credentialVault().seal(
+      input.value,
+      credentialBinding(mcpApiKeyCredentials.secret, { id: rowId, userId: input.userId }),
+    );
 
   await db().transaction(async (tx) => {
     const [owned] = await tx
@@ -84,22 +98,30 @@ export async function persistApiKeyCredential(
     const [credential] = await tx
       .insert(mcpApiKeyCredentials)
       .values({
+        id,
         userId: input.userId,
         connectionId: input.connectionId,
         placement: input.placement,
-        secret,
+        secret: sealTo(id),
       })
       .onConflictDoUpdate({
         target: mcpApiKeyCredentials.connectionId,
+        // No secret here: it is sealed to the row id, which the conflict decides.
         set: {
           placement: input.placement,
-          secret,
           updatedAt: new Date(),
         },
       })
       .returning();
 
     if (!credential) throw new Error("MCP API-key upsert returned no row");
+
+    if (credential.id !== id) {
+      await tx
+        .update(mcpApiKeyCredentials)
+        .set({ secret: sealTo(credential.id) })
+        .where(eq(mcpApiKeyCredentials.id, credential.id));
+    }
 
     await tx
       .update(mcpConnections)

@@ -140,6 +140,18 @@ traffic. Procedure and rotation:
 **Still deferred for content.** Path (b) — a key outside Railway — remains
 unbuilt for both content and credentials. The triggers above still govern it.
 
+**Addendum, 2026-12-10 (#1872): row binding and a key ring.** Envelope version
+`acv2` puts the place of each value in the AAD: table, column, row id, and user
+id. An attacker who can write to the database but has no key cannot move a
+sealed value to another row: it does not open there. `seal` and `open` take the
+binding as a required argument. `acv1` (no binding) stays readable until
+`db:encrypt-credentials` seals each value again as `acv2`. The change ships in
+two deploys. The first opens `acv2` and still seals `acv1`. The second seals
+`acv2`. Thus a process of the previous release never meets a value that it cannot
+open. The vault also opens with the keys in `OAUTH_CREDENTIAL_KEK_PREVIOUS`, so
+a rotation does not end every grant. Procedure:
+[`docs/runbooks/credential-key-rotation.md`](../runbooks/credential-key-rotation.md).
+
 ---
 
 ## Amendment, 2026-11-15 — `documents.raw` is kept

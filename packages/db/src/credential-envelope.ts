@@ -3,7 +3,10 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 const FORMAT = {
   algorithm: "A256GCM",
   cipher: "aes-256-gcm",
-  prefix: "acv1",
+  /** Its AAD holds the binding. `open` reads it. `seal` writes it in the next change (#1872). */
+  prefix: "acv2",
+  /** Its AAD has no binding. `seal` still writes it, so a process of the previous release opens each new value. */
+  legacyPrefix: "acv1",
   keyBytes: 32,
   nonceBytes: 12,
   tagBytes: 16,
@@ -26,6 +29,7 @@ export type CredentialVaultFailure =
   | "authentication_failed"
   | "already_sealed"
   | "invalid_key_length"
+  | "missing_binding"
   | "plaintext_remaining"
   | "unopenable_remaining";
 
@@ -50,11 +54,58 @@ export type SealedCredentialSecret = symbol & {
   readonly [sealedCredentialSecret]: true;
 };
 
+declare const credentialBindingBrand: unique symbol;
+
+/**
+ * The place of one sealed value: table, column, row id, and owner. An `acv2` envelope
+ * authenticates it, so a value copied to another row, column, or user does not open.
+ * Make it with `credentialBinding` in `credential-vault.ts`, from the Drizzle column.
+ */
+export interface CredentialBinding {
+  readonly table: string;
+  readonly column: string;
+  readonly rowId: string;
+  readonly userId: string;
+  readonly [credentialBindingBrand]: true;
+}
+
+type CredentialPlace = Omit<CredentialBinding, typeof credentialBindingBrand>;
+
+/** Each part is set. This guard is the only claim that a place is a {@link CredentialBinding}. */
+function isCompletePlace(place: CredentialPlace): place is CredentialBinding {
+  return [place.table, place.column, place.rowId, place.userId].every((part) => part.length > 0);
+}
+
+/** The one mint of {@link CredentialBinding}. `credential-vault.ts` supplies the names from the schema. */
+export function bindCredential(place: CredentialPlace): CredentialBinding {
+  const binding = {
+    table: place.table,
+    column: place.column,
+    rowId: place.rowId,
+    userId: place.userId,
+  };
+
+  if (!isCompletePlace(binding)) throw new CredentialVaultError("missing_binding");
+
+  return binding;
+}
+
+/** Keys of the vault. `seal` uses `current`. `open` takes any key in the ring, found by key id. */
+export interface CredentialKeyRing {
+  readonly current: Uint8Array;
+  readonly previous?: readonly Uint8Array[];
+}
+
 export interface CredentialVault {
-  seal(plaintext: string): SealedCredentialSecret;
-  open(persisted: unknown): string;
+  seal(plaintext: string, binding: CredentialBinding): SealedCredentialSecret;
+  open(persisted: unknown, binding: CredentialBinding): string;
   /** Marker test only. It does not prove version, format, key, or authenticity. */
   isSealed(persisted: unknown): persisted is SealedCredentialSecret;
+  /**
+   * Format test only: the envelope is the current version under the current key. `false` means
+   * the re-seal pass must write it again. It does not prove that the envelope opens.
+   */
+  isCurrent(persisted: SealedCredentialSecret): boolean;
 }
 
 function encode(bytes: Uint8Array): string {
@@ -88,8 +139,53 @@ function keyId(key: Uint8Array): string {
   return encode(createHash("sha256").update(key).digest().subarray(0, FORMAT.kidBytes));
 }
 
-function additionalData(kid: string, role: "dek" | "payload"): Buffer {
-  return Buffer.from([FORMAT.prefix, FORMAT.algorithm, kid, role].join(FORMAT.separator), "utf8");
+type EnvelopePrefix = typeof FORMAT.prefix | typeof FORMAT.legacyPrefix;
+
+/**
+ * `acv1` binds only the key id and the role. `acv2` also binds the place. A JSON array keeps
+ * the parts apart, so no id that holds a separator can make two places read the same.
+ */
+function additionalData(
+  prefix: EnvelopePrefix,
+  kid: string,
+  role: "dek" | "payload",
+  binding: CredentialBinding,
+): Buffer {
+  if (prefix === FORMAT.legacyPrefix) {
+    return Buffer.from([prefix, FORMAT.algorithm, kid, role].join(FORMAT.separator), "utf8");
+  }
+
+  return Buffer.from(
+    JSON.stringify([
+      prefix,
+      FORMAT.algorithm,
+      kid,
+      role,
+      binding.table,
+      binding.column,
+      binding.rowId,
+      binding.userId,
+    ]),
+    "utf8",
+  );
+}
+
+/**
+ * The version `seal` writes. It stays `acv1` until each running process opens `acv2`: in a
+ * deploy, the old process still runs, and it cannot open an `acv2` value (#1872).
+ */
+const SEAL_PREFIX = FORMAT.legacyPrefix;
+
+function isEnvelopePrefix(value: string | undefined): value is EnvelopePrefix {
+  return value === FORMAT.prefix || value === FORMAT.legacyPrefix;
+}
+
+function toKey(raw: Uint8Array): Buffer {
+  if (raw.length !== FORMAT.keyBytes) {
+    throw new CredentialVaultError("invalid_key_length");
+  }
+
+  return Buffer.from(raw);
 }
 
 /**
@@ -100,17 +196,21 @@ function belongsToEnvelopeFamily(persisted: unknown): persisted is SealedCredent
   return typeof persisted === "string" && ENVELOPE_FAMILY_PATTERN.test(persisted);
 }
 
-/** AES-256-GCM envelope vault. `credential-vault.ts` supplies the production key. */
+/** AES-256-GCM envelope vault. `credential-vault.ts` supplies the production keys. */
 // oxlint-disable-next-line alfred/no-exported-hasher -- digests the raw key bytes into a key id; the parameter is a 32-byte key, never text, and `@alfred/db/credential-envelope` is blocked in package exports
-export function createCredentialVault(kek: Uint8Array): CredentialVault {
-  if (kek.length !== FORMAT.keyBytes) {
-    throw new CredentialVaultError("invalid_key_length");
+export function createCredentialVault(keys: CredentialKeyRing): CredentialVault {
+  const key = toKey(keys.current);
+  const kid = keyId(key);
+  const ring = new Map<string, Buffer>([[kid, key]]);
+
+  for (const previous of keys.previous ?? []) {
+    const previousKey = toKey(previous);
+    const previousKid = keyId(previousKey);
+
+    if (!ring.has(previousKid)) ring.set(previousKid, previousKey);
   }
 
-  const key = Buffer.from(kek);
-  const kid = keyId(key);
-
-  function seal(plaintext: string): SealedCredentialSecret {
+  function seal(plaintext: string, binding: CredentialBinding): SealedCredentialSecret {
     if (belongsToEnvelopeFamily(plaintext)) {
       throw new CredentialVaultError("already_sealed");
     }
@@ -120,19 +220,19 @@ export function createCredentialVault(kek: Uint8Array): CredentialVault {
     try {
       const wrapNonce = randomBytes(FORMAT.nonceBytes);
       const wrapper = createCipheriv(FORMAT.cipher, key, wrapNonce);
-      wrapper.setAAD(additionalData(kid, "dek"));
+      wrapper.setAAD(additionalData(SEAL_PREFIX, kid, "dek", binding));
       const wrappedDek = Buffer.concat([wrapper.update(dek), wrapper.final()]);
       const wrapTag = wrapper.getAuthTag();
 
       const nonce = randomBytes(FORMAT.nonceBytes);
       const cipher = createCipheriv(FORMAT.cipher, dek, nonce);
-      cipher.setAAD(additionalData(kid, "payload"));
+      cipher.setAAD(additionalData(SEAL_PREFIX, kid, "payload", binding));
       const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
       const tag = cipher.getAuthTag();
 
       return toSealedEnvelope(
         [
-          FORMAT.prefix,
+          SEAL_PREFIX,
           FORMAT.algorithm,
           kid,
           encode(wrapNonce),
@@ -148,7 +248,7 @@ export function createCredentialVault(kek: Uint8Array): CredentialVault {
     }
   }
 
-  function open(persisted: unknown): string {
+  function open(persisted: unknown, binding: CredentialBinding): string {
     // oxlint-disable-next-line anti-slop/no-runtime-typeof -- a persisted column value is unknown until checked; a non-string is a typed vault error, not a parse.
     if (typeof persisted !== "string") throw new CredentialVaultError("not_a_string");
     const parts = persisted.split(FORMAT.separator);
@@ -169,7 +269,7 @@ export function createCredentialVault(kek: Uint8Array): CredentialVault {
       rawTag,
     ] = parts;
 
-    if (prefix !== FORMAT.prefix) throw new CredentialVaultError("unsupported_version");
+    if (!isEnvelopePrefix(prefix)) throw new CredentialVaultError("unsupported_version");
 
     if (algorithm !== FORMAT.algorithm) {
       throw new CredentialVaultError("unsupported_algorithm");
@@ -188,8 +288,9 @@ export function createCredentialVault(kek: Uint8Array): CredentialVault {
     }
 
     decode(envelopeKid, FORMAT.kidBytes);
+    const envelopeKey = ring.get(envelopeKid);
 
-    if (envelopeKid !== kid) throw new CredentialVaultError("unknown_key");
+    if (envelopeKey === undefined) throw new CredentialVaultError("unknown_key");
 
     const wrapNonce = decode(rawWrapNonce, FORMAT.nonceBytes);
     const wrappedDek = decode(rawWrappedDek, FORMAT.keyBytes);
@@ -201,8 +302,8 @@ export function createCredentialVault(kek: Uint8Array): CredentialVault {
     let dek: Buffer | undefined;
 
     try {
-      const unwrapper = createDecipheriv(FORMAT.cipher, key, wrapNonce);
-      unwrapper.setAAD(additionalData(kid, "dek"));
+      const unwrapper = createDecipheriv(FORMAT.cipher, envelopeKey, wrapNonce);
+      unwrapper.setAAD(additionalData(prefix, envelopeKid, "dek", binding));
       unwrapper.setAuthTag(wrapTag);
       dek = Buffer.concat([unwrapper.update(wrappedDek), unwrapper.final()]);
 
@@ -211,7 +312,7 @@ export function createCredentialVault(kek: Uint8Array): CredentialVault {
       }
 
       const decipher = createDecipheriv(FORMAT.cipher, dek, nonce);
-      decipher.setAAD(additionalData(kid, "payload"));
+      decipher.setAAD(additionalData(prefix, envelopeKid, "payload", binding));
       decipher.setAuthTag(tag);
 
       return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
@@ -223,9 +324,16 @@ export function createCredentialVault(kek: Uint8Array): CredentialVault {
     }
   }
 
+  function isCurrent(persisted: SealedCredentialSecret): boolean {
+    const [prefix, algorithm, envelopeKid] = String(persisted).split(FORMAT.separator);
+
+    return prefix === SEAL_PREFIX && algorithm === FORMAT.algorithm && envelopeKid === kid;
+  }
+
   return {
     seal,
     open,
     isSealed: belongsToEnvelopeFamily,
+    isCurrent,
   };
 }
