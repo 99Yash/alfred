@@ -64,6 +64,7 @@ export {
 export {
   createPinnedDispatcher,
   hasCredentialQuery,
+  hasUrlUserinfo,
   HostedEndpointError,
   hostedEndpointErrorFrom,
   isBlockedHost,
@@ -74,6 +75,13 @@ export {
   type DnsLookupAll,
   type HostedDispatcherTimeouts,
 } from "./hosted-endpoint";
+
+export {
+  findContactValue,
+  findProvenSecret,
+  OUTBOUND_VALUE_NAMES,
+  type WebSearchRefusal,
+} from "./outbound-values";
 
 export {
   approvedMcpHealthConnectionId,

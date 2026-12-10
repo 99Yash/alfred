@@ -5,15 +5,13 @@
  */
 
 import { route, googleSearchGroundingTools, meteredGenerateText } from "@alfred/ai";
+import { getPath, isNonEmptyString, isRecord } from "@alfred/contracts";
 import {
   findContactValue,
   findProvenSecret,
-  getPath,
-  isNonEmptyString,
-  isRecord,
   OUTBOUND_VALUE_NAMES,
-  type OutboundValue,
-} from "@alfred/contracts";
+  type WebSearchRefusal,
+} from "@alfred/assistant/connections";
 
 export interface WebSearchArgs {
   query: string;
@@ -49,17 +47,6 @@ export interface WebSearchResult {
   results: WebSearchHit[];
   /** The queries Google actually ran, so a follow-up can vary its angle. Empty when not reported. */
   searchQueries: string[];
-}
-
-/**
- * A query that holds a value that code refuses. Nothing left Alfred. The message is the fix hint,
- * so that the model writes the query again (docs/theory/outbound-data.md rule 4).
- */
-export interface WebSearchRefusal {
-  ok: false;
-  status: "private_value_in_query";
-  found: OutboundValue;
-  message: string;
 }
 
 /**

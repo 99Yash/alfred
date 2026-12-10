@@ -13,7 +13,6 @@ import type {
   ChatConnectNudge,
   IanaTimezone,
   IntegrationAvailabilitySnapshot,
-  OutboundValue,
   PersistedWorkflowReadinessProblem,
   ScratchEntry,
   SpawnSubAgentInput,
@@ -31,6 +30,7 @@ import type {
   WorkflowRecoveryNavigation,
   WorkflowRequiredCapability,
 } from "@alfred/contracts";
+import type { WebSearchRefusal } from "@alfred/assistant/connections";
 import type { DbTransaction } from "@alfred/db";
 import type { z } from "zod";
 import { bootPort } from "@alfred/assistant/boot-port";
@@ -563,7 +563,7 @@ export interface WebSearchResultHit {
 }
 
 /**
- * `WebSearchResult` from `knowledge/web-search.ts` plus the `query`, or its `WebSearchRefusal`:
+ * `WebSearchResult` from `knowledge/web-search.ts` plus the `query`, or a `WebSearchRefusal`:
  * the query held a value that code refuses (docs/theory/outbound-data.md rule 4), and nothing was sent.
  */
 export type WebSearchToolResult =
@@ -575,12 +575,7 @@ export type WebSearchToolResult =
       readonly results: readonly WebSearchResultHit[];
       readonly searchQueries: readonly string[];
     }
-  | {
-      readonly ok: false;
-      readonly status: "private_value_in_query";
-      readonly found: OutboundValue;
-      readonly message: string;
-    };
+  | WebSearchRefusal;
 
 /** One related instruction. Mirrors `RelatedStandingInstruction`. */
 export interface RelatedInstructionResult {

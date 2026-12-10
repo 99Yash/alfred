@@ -15,11 +15,9 @@ import {
   FETCH_URL_MAX_TEXT_CHARS,
   collapseWhitespace,
   decodeHtmlEntities,
-  findProvenSecret,
   getPath,
   isNonEmptyString,
   isPdfContentType,
-  OUTBOUND_VALUE_NAMES,
   toMessage,
 } from "@alfred/contracts";
 import { serverEnv } from "@alfred/env/server";
@@ -33,10 +31,13 @@ import {
 import { request as undiciRequest, type Dispatcher } from "undici";
 import {
   createPinnedDispatcher,
+  findProvenSecret,
+  hasUrlUserinfo,
   HostedEndpointError,
   hostedEndpointErrorFrom,
   isBlockedHost,
   isCredentialParamName,
+  OUTBOUND_VALUE_NAMES,
   validatePublicWebUrl,
 } from "../../../connections";
 
@@ -88,6 +89,8 @@ export interface FetchUrlError {
     | "blocked_host"
     | "blocked_port"
     | "credential_url"
+    // A proven secret in the URL, for example a card number or a token (outbound-data.md rule 6).
+    | "secret_in_url"
     | "unsupported_content_type"
     | "too_large"
     | "http_error"
@@ -383,7 +386,7 @@ function validateUrl(raw: string): URL {
     throw new FetchError("fetch_failed", "The URL is malformed.");
   }
 
-  if (parsed.username || parsed.password) {
+  if (hasUrlUserinfo(parsed)) {
     throw new FetchError(
       "blocked_host",
       "URLs that embed credentials are not read.",
@@ -838,6 +841,9 @@ function refusalForSecretInUrl(url: string): FetchUrlError | null {
     // A malformed escape: check the raw text, and `validateUrl` reports the rest.
   }
 
+  // `validateUrl` refuses user info on each hop, before any socket. It keeps that refusal.
+  if (URL.canParse(url) && hasUrlUserinfo(new URL(url))) return null;
+
   const found = findProvenSecret(decoded);
 
   if (found === null) return null;
@@ -845,7 +851,7 @@ function refusalForSecretInUrl(url: string): FetchUrlError | null {
   return {
     ok: false,
     url: redactCredentialUrl(url),
-    reason: "credential_url",
+    reason: "secret_in_url",
     message: `The URL was not read, because it holds ${OUTBOUND_VALUE_NAMES[found]}. Remove it from the URL, or do not read this URL.`,
   };
 }
