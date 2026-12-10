@@ -1,6 +1,6 @@
 # Data that leaves Alfred
 
-Status: settled by the owner, 2026-12-06. Issue: [#1963](https://github.com/99Yash/alfred/issues/1963).
+Status: settled by the owner, 2026-12-06. Amended by the owner, 2026-12-10: rule 4 adds the values that code can prove, and rule 6 covers `fetch_url`. Issue: [#1963](https://github.com/99Yash/alfred/issues/1963).
 
 Read first: [README.md §1](./README.md#1-the-vision) (the privacy boundary, as built) and [untrusted-text.md](./untrusted-text.md).
 
@@ -20,6 +20,7 @@ Facts found on 2026-12-06:
 | ------------------------------------------------------------------------------------ | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Model provider (Anthropic, OpenAI, Google Gemini), through the Cloudflare AI Gateway | The full context of the call   | The gateway uses Unified Billing (no provider keys). Each call sends `cf-aig-collect-log-payload: false` (`gatewayHeaders` in `packages/ai/src/gateway.ts`), so the gateway logs only metadata, not the request and response bodies. Bodies from before that change stay until they are deleted. The setting "100,000 logs, delete oldest" is the Legacy Logs control. Legacy Logs keeps a log until it is deleted, and has no age limit. The Logs view allows no range over 7 days, but that is the range of the view, not the retention. Google AI Studio keeps prompts and output 55 days for abuse monitoring. The terms of Anthropic and OpenAI are not checked. |
 | Search engine (Google Search, through Gemini grounding in `knowledge/web-search.ts`) | Only the subject of the search | Google keeps the grounded prompt, context, and output 30 days. Nobody can turn this off. No Google source states terms for the search queries that Gemini makes from the prompt.                                                                                                                                                                                                                                                                                        |
+| A web host (`fetch_url`, in `tool-runtime/internal/tools/fetch-url.ts`) | The URL that the model asks for | The host keeps its own logs. Alfred cannot know for how long. |
 
 ## 3. The rules
 
@@ -28,8 +29,13 @@ Facts found on 2026-12-06:
 3. **A search engine gets only the subject.** The subject is a public person, company, product, event, or URL. The query never holds the owner's reason for the search or private context: mail text, plans, amounts, or private dates.
    - A person's name stays allowed, because the person is often the subject.
    - In cold start, the owner's name, public handles, and work email domain are allowed. The owner's email address is not.
-4. **Code refuses an email address or a phone number in a query.** The refusal has a fix hint, and the model writes the query again. Code does not remove the value silently, because then the model cannot know that the query changed. The owner rejected the silent removal.
+4. **Code refuses a value that it can prove, in a search query.** The refusal has a fix hint, and the model writes the query again. Code does not remove the value silently, because then the model cannot know that the query changed. The owner rejected the silent removal. Code refuses two groups of values:
+   - **A way to reach a person:** an email address or a phone number.
+   - **A secret or an account number that code can prove:** an API key or a token with a known prefix, a private key, a payment card number (brand prefix and the Luhn check), an IBAN (the mod-97 check), and a URL with a user name and a password.
+
+   A value goes on this list only if code can prove it with a checksum, a known prefix, or a fixed structure, and a date, a year, an ID, a version, or a timestamp never matches it. Other private facts need judgement, so rule 5 covers them (principles 1 and 4). Government IDs that are only digits are not on the list: their checksums pass too many random numbers. A public crypto wallet is not on the list, because it can be the subject of a search.
 5. **The subject rule is guidance in the tool contract that the caller reads.** The model that calls `web_search` writes the query. The Gemini prompt in `runWebSearch` comes too late, because the query has already left Alfred there.
+6. **`fetch_url` refuses only the secrets of rule 4, not a way to reach a person.** A link in a mail often carries the owner's email address, for example an unsubscribe link. The host already has that address, because the sender put it in the link. Thus the fetch tells the host nothing new. `fetch_url` already refuses a URL with a user name and a password, a private host, and a query parameter with a credential name (`validatePublicWebUrl`).
 
 An untrusted element on the query does not help. The query is the task of the Gemini call, so the rule in [untrusted-text.md](./untrusted-text.md) does not apply to it.
 
@@ -44,7 +50,9 @@ The 7 different chat queries held only the owner's public GitHub data and a publ
 
 ## 5. Residual risk and open items
 
-- **Rule 3 is guidance.** A model can still put a private fact in a query. Code catches only email addresses and phone numbers.
+- **Rule 3 is guidance.** A model can still put a private fact in a query. Code catches only the values of rule 4.
+- **Some phone forms pass.** A phone number with no `+`, no 3-3-4 grouping, and no phone word passes, for example `98765 43210`. A rule for that form also refuses other numbers, for example two US ZIP codes. A national form needs the owner's country, and Alfred does not store it reliably. With a guessed country, a unix timestamp parses as a valid phone number.
+- **Not settled: MCP tool arguments.** A tool on an MCP server also sends its arguments outside Alfred. A call to the owner's own service can need the owner's email address, so the rules of this page do not apply to it as written. The MCP `openWorldHint` annotation could mark a tool that looks up the open world, but a server can set it falsely, and Alfred does not read it today. Until the owner settles this, the approval rules of ADR-0136 govern MCP calls.
 - **Outside text can steer a query.** An instruction in a mail or a web page can ask the model to search for a private fact. The untrusted element lowers that chance, but it does not stop it.
 - **The gateway logs have no age limit, but they no longer hold bodies.** Cloudflare Legacy Logs [keeps stored logs until you delete them](https://developers.cloudflare.com/ai-gateway/observability/logging/legacy-logs/#manage-storage). Automatic deletion removes the oldest log only when the account reaches its storage limit. The owner chose to turn off the body logs (2026-12-06). Each call now sends `cf-aig-collect-log-payload: false`, so a new log holds only metadata. Two risks stay. The Cloudflare docs do not state that the header applies to Legacy Logs, so check a new log row after the deploy. The bodies from before the change stay until they are deleted or pushed out by newer logs.
 - **Google AI Studio keeps every Gemini call 55 days**, which is more than rule 1 allows. The gateway setting "Provider Zero Data Retention" is off. Nobody checked how it changes the models and routes. It cannot cover grounding.

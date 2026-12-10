@@ -13,6 +13,7 @@ import type {
   ChatConnectNudge,
   IanaTimezone,
   IntegrationAvailabilitySnapshot,
+  OutboundValue,
   PersistedWorkflowReadinessProblem,
   ScratchEntry,
   SpawnSubAgentInput,
@@ -561,15 +562,25 @@ export interface WebSearchResultHit {
   readonly snippet?: string;
 }
 
-/** `WebSearchResult` from `knowledge/web-search.ts` plus the `ok`/`query` envelope. */
-export interface WebSearchToolResult {
-  readonly ok: true;
-  readonly query: string;
-  readonly answer: string;
-  readonly citations: readonly WebSearchResultSource[];
-  readonly results: readonly WebSearchResultHit[];
-  readonly searchQueries: readonly string[];
-}
+/**
+ * `WebSearchResult` from `knowledge/web-search.ts` plus the `query`, or its `WebSearchRefusal`:
+ * the query held a value that code refuses (docs/theory/outbound-data.md rule 4), and nothing was sent.
+ */
+export type WebSearchToolResult =
+  | {
+      readonly ok: true;
+      readonly query: string;
+      readonly answer: string;
+      readonly citations: readonly WebSearchResultSource[];
+      readonly results: readonly WebSearchResultHit[];
+      readonly searchQueries: readonly string[];
+    }
+  | {
+      readonly ok: false;
+      readonly status: "private_value_in_query";
+      readonly found: OutboundValue;
+      readonly message: string;
+    };
 
 /** One related instruction. Mirrors `RelatedStandingInstruction`. */
 export interface RelatedInstructionResult {

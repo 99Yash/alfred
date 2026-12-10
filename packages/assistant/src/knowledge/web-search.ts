@@ -5,7 +5,15 @@
  */
 
 import { route, googleSearchGroundingTools, meteredGenerateText } from "@alfred/ai";
-import { getPath, isNonEmptyString, isRecord } from "@alfred/contracts";
+import {
+  findContactValue,
+  findProvenSecret,
+  getPath,
+  isNonEmptyString,
+  isRecord,
+  OUTBOUND_VALUE_NAMES,
+  type OutboundValue,
+} from "@alfred/contracts";
 
 export interface WebSearchArgs {
   query: string;
@@ -34,12 +42,47 @@ interface WebSearchHit {
 }
 
 export interface WebSearchResult {
+  ok: true;
   answer: string;
   citations: WebSearchSource[];
   /** Grounding sources, so an agent can pick what to `integrations.web.fetch`. */
   results: WebSearchHit[];
   /** The queries Google actually ran, so a follow-up can vary its angle. Empty when not reported. */
   searchQueries: string[];
+}
+
+/**
+ * A query that holds a value that code refuses. Nothing left Alfred. The message is the fix hint,
+ * so that the model writes the query again (docs/theory/outbound-data.md rule 4).
+ */
+export interface WebSearchRefusal {
+  ok: false;
+  status: "private_value_in_query";
+  found: OutboundValue;
+  message: string;
+}
+
+/**
+ * The parse at the one outbound boundary: a search engine gets only the subject of a search,
+ * never a secret or a way to reach a person (docs/theory/outbound-data.md rules 3 and 4). It names
+ * what it found and never strips it, so that the model knows that the query did not go out.
+ */
+function refusalForQuery(query: string): WebSearchRefusal | null {
+  const found = findProvenSecret(query) ?? findContactValue(query);
+
+  if (found === null) return null;
+
+  const value = OUTBOUND_VALUE_NAMES[found];
+
+  return {
+    ok: false,
+    status: "private_value_in_query",
+    found,
+    message:
+      `The query was not sent, because it holds ${value}. A search query names only the subject: ` +
+      `a public person, company, product, event, or URL. Write the query again without ${value}, ` +
+      "and without the reason for the search.",
+  };
 }
 
 function buildPrompt(query: string): string {
@@ -99,7 +142,13 @@ function extractCitations(
   return out;
 }
 
-export async function runWebSearch(args: WebSearchArgs): Promise<WebSearchResult> {
+export async function runWebSearch(
+  args: WebSearchArgs,
+): Promise<WebSearchResult | WebSearchRefusal> {
+  const refusal = refusalForQuery(args.query);
+
+  if (refusal !== null) return refusal;
+
   const result = await meteredGenerateText(
     {
       model: route("webSearch").model(),
@@ -125,6 +174,7 @@ export async function runWebSearch(args: WebSearchArgs): Promise<WebSearchResult
   const citations = extractCitations(result.sources, result.finalStep.providerMetadata);
 
   return {
+    ok: true,
     answer: result.text.trim(),
     citations,
     results: citations.map((source) => ({

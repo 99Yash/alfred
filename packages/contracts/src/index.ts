@@ -153,6 +153,8 @@ export * from "./api-errors";
 
 export * from "./errors";
 
+export * from "./outbound-values";
+
 export * from "./redacted";
 
 export * from "./log-redaction";

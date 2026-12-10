@@ -15,9 +15,11 @@ import {
   FETCH_URL_MAX_TEXT_CHARS,
   collapseWhitespace,
   decodeHtmlEntities,
+  findProvenSecret,
   getPath,
   isNonEmptyString,
   isPdfContentType,
+  OUTBOUND_VALUE_NAMES,
   toMessage,
 } from "@alfred/contracts";
 import { serverEnv } from "@alfred/env/server";
@@ -821,10 +823,41 @@ async function renderViaFirecrawl(
   };
 }
 
+/**
+ * The URL leaves Alfred for the host, and for Firecrawl on a render, so code refuses a proven
+ * secret in it (docs/theory/outbound-data.md rule 6). A way to reach a person stays allowed: a
+ * link from a mail often carries the owner's address, and the host already has it. Only the URL
+ * that the model asked for is checked; a redirect target comes from the host itself.
+ */
+function refusalForSecretInUrl(url: string): FetchUrlError | null {
+  let decoded = url;
+
+  try {
+    decoded = decodeURIComponent(url);
+  } catch {
+    // A malformed escape: check the raw text, and `validateUrl` reports the rest.
+  }
+
+  const found = findProvenSecret(decoded);
+
+  if (found === null) return null;
+
+  return {
+    ok: false,
+    url: redactCredentialUrl(url),
+    reason: "credential_url",
+    message: `The URL was not read, because it holds ${OUTBOUND_VALUE_NAMES[found]}. Remove it from the URL, or do not read this URL.`,
+  };
+}
+
 export async function runFetchUrl(
   args: FetchUrlArgs,
   deps: FetchUrlDeps = {},
 ): Promise<FetchUrlResult> {
+  const refused = refusalForSecretInUrl(args.url);
+
+  if (refused !== null) return refused;
+
   const direct = await runFetchUrlImpl(args, deps);
 
   // A client-rendered page reads back empty, so try a headless render (#509/#510).
