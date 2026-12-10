@@ -75,8 +75,9 @@ Alfred does not ask the owner to confirm the domains of a custom server at conne
 
 - When a source offers webhooks, the agent writes a webhook handler.
 - When a source offers no webhooks, the agent writes a read-only Code Mode poll program.
+- When the vendor API cannot register a webhook, the source falls back to a poll program. The owner does not register webhooks by hand (owner, 2026-12-10).
 
-Both run as plain code. No model takes part in a run.
+Both run as plain code. No model takes part in a run. The Code Mode sandbox runs both (owner, 2026-12-10). A separate runtime comes only if the sandbox cannot do the job, and that needs a new decision.
 
 ### 5. Push and pull share one path
 
@@ -104,6 +105,8 @@ Before a version goes live, it must pass the replay gate over the stored receipt
 Each version is immutable. Its content hash pins it. Alfred records each version. A rollback to an earlier version is possible.
 
 Webhook registration is an outward write. Thus it gets an approval card.
+
+The model writes the first version and each repair. These model calls share a daily budget of $0.50 to $1 for each user (owner, 2026-12-10). Alfred has two users at most. On a day over budget, a failed handler stays failed until the next day, and the coverage panel shows the failure.
 
 ### 8. Facts are in order of the vendor's event time
 
@@ -164,12 +167,6 @@ The reference has these traps. This design avoids each one:
 - **Generated code that verifies its own signature.** The secret then enters generated code, and a wrong check accepts a forged delivery.
 - **Arrival order.** A late close then overwrites an earlier reopen.
 - **A custom server can never set state for a built-in domain, in all cases.** When no built-in source for the domain is connected, nothing else can own that domain. Decision 9 makes the learned source the owner in that case.
-
-## Not settled
-
-- **The sandbox for a generated handler.** It can be the Code Mode sandbox, or a separate runtime.
-- **The daily budget for model-written repairs.** No number is set.
-- **Webhook registration when a vendor API cannot register a webhook.** Two options: the owner registers it by hand from instructions, or the source falls back to a poll program.
 
 ## Residual risk
 
