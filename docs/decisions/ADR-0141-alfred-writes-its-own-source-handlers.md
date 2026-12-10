@@ -50,6 +50,8 @@ Each fact holds four provenance fields:
 | Receipt | The webhook delivery, the `mcp_invocation` id, or the poll receipt |
 | Handler version | The version that wrote the fact |
 
+A generated handler writes its content hash. A hand-written reducer writes its name and its declared version constant, for example `GITHUB_ACTIVITY_REDUCER_VERSION`. Built-in workflows use the same pattern (`definitionVersion`).
+
 The state row in `integration_objects` names the fact that set its current state. Thus a reader can go from a state to its fact, from the fact to its receipt, and from the receipt to the handler version.
 
 ### 2. One vendor is one source
@@ -66,6 +68,8 @@ The owner of a thing is the source that owns the domain of its `ThingRef`. Alfre
 4. **Two claims.** Two custom servers can claim one domain, and no stored fact can decide which server is official. Then Alfred may run a web search for the official server. The query names only public subjects ([outbound-data.md](../theory/outbound-data.md) rule 3). Alfred stores the result as an observation with the citations as its receipt.
 
 A built-in declaration always wins over a web result.
+
+Alfred does not ask the owner to confirm the domains of a custom server at connect. The owner rejected that option on 2026-12-10, because it adds work for each server, and a wrong domain can be corrected later. This amends ADR-0122 decision 3c.
 
 ### 4. Capture: a webhook handler, or else a poll program
 
@@ -122,7 +126,7 @@ This rule replaces the old guard "a custom mapping cannot override a built-in ve
 
 ### 11. Defaults
 
-- The poll interval is 15 minutes. Each source can change it.
+- The interval of a poll program of this ADR is 15 minutes. Each source can change it. The state-watch poll of ADR-0140 keeps its own rule.
 - The current `mcp` rows in `integration_objects` stay as they are. ADR-0122 slice 4 deletes them.
 
 ## Across sources
@@ -166,9 +170,6 @@ The reference has these traps. This design avoids each one:
 - **The sandbox for a generated handler.** It can be the Code Mode sandbox, or a separate runtime.
 - **The daily budget for model-written repairs.** No number is set.
 - **Webhook registration when a vendor API cannot register a webhook.** Two options: the owner registers it by hand from instructions, or the source falls back to a poll program.
-- **The owner confirmation of custom domains.** ADR-0122 decision 3c says that the owner confirms the domains of a custom server one time at connect. Decision 3 here does not name a confirmation.
-- **The handler version of built-in code.** Decision 1 needs a handler version on each fact. The ADR does not say what value a hand-written reducer (GitHub, Gmail) writes.
-- **The 15-minute default and the ADR-0140 state-watch poll.** ADR-0140 decision 6 sets no global interval for a state-watch poll. This ADR does not say if decision 11 applies to it.
 
 ## Residual risk
 
