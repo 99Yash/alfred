@@ -44,6 +44,7 @@ import {
 import { reconcileThreadLabel } from "./tags";
 import { getThreadState } from "./thread-state";
 import { decideTriageTodo, type TriageTodoDecision } from "./todo-decision";
+import { readSenderCorrections } from "./corrections";
 import { assembleObservations, type Observations } from "./observations";
 import { appendMailObjectLink, proposeMailObjectLinks } from "./object-links";
 import type { StepContext, StepResult } from "@alfred/assistant/execution";
@@ -1033,7 +1034,7 @@ export async function gatherObservations(args: {
   const meta = args.document.metadata;
   const { labelIds } = args.mailFacts;
 
-  const [thread, standingInstructions, userContext] = await Promise.all([
+  const [thread, standingInstructions, senderCorrections, userContext] = await Promise.all([
     getThreadState({
       userId: args.userId,
       sourceThreadId: args.sourceThreadId,
@@ -1047,6 +1048,8 @@ export async function gatherObservations(args: {
     // Every active instruction in the user's words (slice 4a), for every mailbox or for the
     // mailbox of this mail. A blip reads as `read_failed`, so the trace can tell none from unknown.
     readInstructionsInWords(args.userId, { forAccountId: args.document.accountId }),
+    // The user's own labels on mail from this sender (slice 5). Never Alfred's labels.
+    readSenderCorrections(args.userId, args.mailFacts.sender.address),
     // Cold-start prior (ADR-0050 D1). One point read, never a memory search (#435).
     // A flag, because null alone cannot tell a failure from no chunk.
     readUserContextLine(args.userId)
@@ -1070,6 +1073,7 @@ export async function gatherObservations(args: {
     persona: args.persona,
     thread,
     standingInstructions,
+    senderCorrections,
     userContext: userContext.line,
     userContextReadFailed: userContext.readFailed,
     labelIds,

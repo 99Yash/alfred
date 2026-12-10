@@ -86,7 +86,6 @@ export type {
 export {
   ALFRED_SELF_LABEL_NAME,
   applyTriageLabel,
-  categoryFromLabelName,
   ensureAlfredLabels,
   ensureAlfredSelfLabel,
   findThreadSiblingsWithAlfredLabels,

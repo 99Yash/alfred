@@ -1035,6 +1035,165 @@ export async function pollGmailHistory(args: PollHistoryArgs): Promise<PollHisto
 }
 
 // ---------------------------------------------------------------------------
+// Label changes via users.history.list, on their own cursor (triage-theory-v1 slice 5)
+// ---------------------------------------------------------------------------
+
+/**
+ * The two history cursors of a Gmail credential. `pollGmailRecent` moves the `messages` cursor
+ * past every record below the newest message that it stores, so a label record there would never
+ * be read. The label changes keep their own cursor.
+ */
+type GmailHistoryStream = "messages" | "labels";
+
+/** One thread whose labels changed, with every label id that was added or removed. */
+interface GmailLabelChange {
+  threadId: string;
+  labelIds: string[];
+}
+
+export interface PollLabelChangesArgs {
+  credentialId: string;
+  /** Gets the changes of this read. The cursor moves only after it resolves. */
+  apply: (changes: { userId: string; labelChanges: GmailLabelChange[] }) => Promise<void>;
+  /** Page cap, against a runaway walk. The next run continues from the cursor. */
+  maxPages?: number | undefined;
+  /** Test seam. */
+  deps?: { mailbox?: Pick<GmailMailbox, "listHistory"> | undefined } | undefined;
+}
+
+export interface PollLabelChangesResult {
+  pagesFetched: number;
+  threadsChanged: number;
+  cursorBefore: string | null;
+  cursorAfter: string | null;
+  /** No usable cursor: this run set or dropped it and read no change. */
+  reseeded: boolean;
+}
+
+/**
+ * Read the label changes since the `labels` cursor through `users.history.list`. The reader does
+ * not decide what a change means. With no cursor, it starts at the `messages` cursor, so a change
+ * before that is not read. A 404 drops the cursor, and the next run starts again: the changes in
+ * that gap are lost.
+ */
+export async function pollGmailLabelChanges(
+  args: PollLabelChangesArgs,
+): Promise<PollLabelChangesResult> {
+  const cred = await loadCredentialOrThrow(args.credentialId);
+  const mailbox = args.deps?.mailbox ?? gmailMailbox({ credentialId: args.credentialId });
+  const { historyId: cursorBefore } = await loadIngestionState(args.credentialId, "labels");
+
+  if (!cursorBefore) {
+    const { historyId: start } = await loadIngestionState(args.credentialId);
+
+    if (start) await advanceGmailLabelCursor(cred, start);
+
+    return { pagesFetched: 0, threadsChanged: 0, cursorBefore, cursorAfter: start, reseeded: true };
+  }
+
+  const maxPages = args.maxPages ?? 50;
+  let pagesFetched = 0;
+  let pageToken: string | undefined;
+  let latestHistoryId: string = cursorBefore;
+  const byThread = new Map<string, Set<string>>();
+
+  try {
+    while (pagesFetched < maxPages) {
+      const page = await mailbox.listHistory({
+        startHistoryId: cursorBefore,
+        historyTypes: ["labelAdded", "labelRemoved"],
+        pageToken,
+      });
+
+      pagesFetched++;
+
+      for (const entry of page.entries) {
+        for (const change of [...(entry.labelsAdded ?? []), ...(entry.labelsRemoved ?? [])]) {
+          const labelIds = byThread.get(change.message.threadId) ?? new Set<string>();
+
+          for (const id of change.labelIds ?? []) labelIds.add(id);
+          byThread.set(change.message.threadId, labelIds);
+        }
+
+        if (compareHistoryIds(entry.id, latestHistoryId) > 0) latestHistoryId = entry.id;
+      }
+
+      // Quiet period: adopt the mailbox's current `historyId`.
+      if (page.entries.length === 0 && page.historyId) {
+        if (compareHistoryIds(page.historyId, latestHistoryId) > 0) {
+          latestHistoryId = page.historyId;
+        }
+      }
+
+      if (!page.nextPageToken) break;
+      pageToken = page.nextPageToken;
+    }
+  } catch (err) {
+    if (!isHistoryGoneError(err)) throw err;
+
+    logger.warn(
+      `[gmail.ingestor] label cursor stale for ${args.credentialId}; label changes in the gap are lost`,
+    );
+    await db()
+      .delete(ingestionState)
+      .where(
+        and(
+          eq(ingestionState.credentialId, args.credentialId),
+          eq(ingestionState.stream, "labels"),
+        ),
+      );
+
+    return { pagesFetched, threadsChanged: 0, cursorBefore, cursorAfter: null, reseeded: true };
+  }
+
+  const labelChanges = Array.from(byThread, ([threadId, labelIds]) => ({
+    threadId,
+    labelIds: [...labelIds],
+  }));
+
+  if (labelChanges.length > 0) await args.apply({ userId: cred.userId, labelChanges });
+
+  if (latestHistoryId !== cursorBefore) await advanceGmailLabelCursor(cred, latestHistoryId);
+
+  return {
+    pagesFetched,
+    threadsChanged: labelChanges.length,
+    cursorBefore,
+    cursorAfter: latestHistoryId,
+    reseeded: false,
+  };
+}
+
+/** Set the `labels` cursor. It moves only to a higher id, because two polls can race. */
+async function advanceGmailLabelCursor(cred: CredentialContext, historyId: string): Promise<void> {
+  const now = new Date();
+
+  await db()
+    .insert(ingestionState)
+    .values({
+      credentialId: cred.credentialId,
+      userId: cred.userId,
+      provider: "google",
+      stream: "labels",
+      state: { historyId } satisfies GmailIngestionStateInput,
+      lastSyncAt: now,
+    })
+    .onConflictDoUpdate({
+      target: [ingestionState.credentialId, ingestionState.stream],
+      set: {
+        state: sql`CASE
+          WHEN (${ingestionState.state}->>'historyId') IS NULL
+            OR ${historyId}::bigint > (${ingestionState.state}->>'historyId')::bigint
+            THEN jsonb_set(${ingestionState.state}, '{historyId}', to_jsonb(${historyId}::text))
+          ELSE ${ingestionState.state}
+        END`,
+        lastSyncAt: now,
+        updatedAt: now,
+      },
+    });
+}
+
+// ---------------------------------------------------------------------------
 // Realtime sync via users.messages.list (ADR-0037)
 // ---------------------------------------------------------------------------
 
@@ -1365,16 +1524,15 @@ function collectAddedMessageIds(entry: GmailHistoryEntry): string[] {
   return out;
 }
 
-/** History cursor and coverage-gap flag for a credential. */
+/** History cursor and coverage-gap flag for a credential's stream. */
 async function loadIngestionState(
   credentialId: string,
+  stream: GmailHistoryStream = "messages",
 ): Promise<{ historyId: string | null; coverageGap: boolean }> {
   const rows = await db()
     .select({ state: ingestionState.state })
     .from(ingestionState)
-    .where(
-      and(eq(ingestionState.credentialId, credentialId), eq(ingestionState.stream, "messages")),
-    );
+    .where(and(eq(ingestionState.credentialId, credentialId), eq(ingestionState.stream, stream)));
 
   const state = parseGmailIngestionState(rows[0]?.state);
 

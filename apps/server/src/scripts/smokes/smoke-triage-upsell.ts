@@ -20,6 +20,7 @@ const baseObs = (over: Partial<Observations> = {}): Observations => ({
   },
 
   standingInstructions: null,
+  senderCorrections: null,
   userContext: null,
   userContextReadFailed: false,
   gmail: {

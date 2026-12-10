@@ -21,11 +21,12 @@ import {
   ingestRecentGmail,
   installGmailWatchAndSeedCursor,
   pollGmailHistory,
+  pollGmailLabelChanges,
   pollGmailRecent,
   runGmailMediaIngest,
 } from "./gmail-ingest";
 import { formatMediaTally } from "./gmail-media";
-import { runGmailTriageRelabel } from "./gmail-triage";
+import { runGmailLabelCorrections, runGmailTriageRelabel } from "./gmail-triage";
 import { refoldGmailKindProjection, scheduleGmailKindRefoldSweep } from "./gmail-user-model";
 import { deliverInboundReceipt } from "./inbound-deliver";
 import { ingestionQueue } from "./queue";
@@ -91,6 +92,45 @@ async function enqueueGmailMediaIngest(
   args: JobInput<typeof ingestionQueue, "gmail.media_ingest">,
 ): Promise<void> {
   await ingestionQueue.add("gmail.media_ingest", args);
+}
+
+/**
+ * Read the label changes of the Gmail history, and let triage find the user's relabels among them
+ * (triage-theory-v1 slice 5). Best effort: a failure leaves the label cursor, so the next poll
+ * reads the same changes again.
+ */
+async function pollGmailCorrections(credentialId: string): Promise<void> {
+  try {
+    const result = await pollGmailLabelChanges({
+      credentialId,
+      apply: async ({ userId, labelChanges }) => {
+        const corrections = await runGmailLabelCorrections({
+          credentialId,
+          userId,
+          labelChanges,
+        });
+
+        if (corrections.corrected > 0) {
+          logger.info(
+            `[ingestion:worker] gmail.label_corrections credential=${credentialId} ` +
+              `threadsChecked=${corrections.threadsChecked} corrected=${corrections.corrected}`,
+          );
+        }
+      },
+    });
+
+    if (result.reseeded) {
+      logger.info(
+        `[ingestion:worker] gmail.label_changes credential=${credentialId} reseeded ` +
+          `cursor=${result.cursorAfter ?? "-"}`,
+      );
+    }
+  } catch (err) {
+    logger.warn(
+      { err },
+      `[ingestion:worker] gmail.label_changes failed credential=${credentialId}`,
+    );
+  }
 }
 
 /** The `gmail.watch_renew` cadence. It also bounds the delay before a missing watch is installed. */
@@ -190,6 +230,9 @@ export const ingestionWorker = ingestionQueue.consume({
           `skipped=${result.skipped} ignored=${result.ignored} errors=${result.errors} fullResync=${result.fullResync} ` +
           `cursor=${result.cursorBefore ?? "?"}->${result.cursorAfter ?? "?"}`,
       );
+
+      // Before the publish, so a correction pins its thread before triage reads the new mail.
+      await pollGmailCorrections(data.credentialId);
 
       // `fullResync` makes the triage consumer skip back-catalog triage.
       if (hasGmailPostInsertSideEffects(result)) {

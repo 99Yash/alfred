@@ -863,18 +863,15 @@ export const RULES = [
   },
   {
     id: "email-triage-write-outside-owner",
-    // `email_triage` has two writer roles: the classifier and its label and
-    // repoint follow-ups (triage/store.ts), and the user override that a
-    // Replicache push applies in its own tx (triage-tags.ts). A third writer
-    // can skip the thread lock or the `source='user'` pin. A Drizzle builder
-    // puts `.update(emailTriage)` on its own line, so line scope sees it.
+    // `email_triage` has one writer module (triage/store.ts): the classifier,
+    // its label and repoint follow-ups, and the one correction write that the
+    // rail override and a relabel in Gmail share. A second writer can skip the
+    // thread lock or the `source='user'` pin. A Drizzle builder puts
+    // `.update(emailTriage)` on its own line, so line scope sees it.
     re: /\.(?:insert|update|delete)\(\s*emailTriage\s*\)|\b(?:UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+"?email_triage\b/i,
     severity: "gate",
-    owners: [
-      "packages/assistant/src/triage/store.ts",
-      "packages/http/src/sync/write/triage-tags.ts",
-    ],
-    fix: "Write email_triage through a function in packages/assistant/src/triage/store.ts (take a DbTransaction when the caller holds the thread lock). The user override in packages/http/src/sync/write/triage-tags.ts is the one other writer.",
+    owners: ["packages/assistant/src/triage/store.ts"],
+    fix: "Write email_triage through a function in packages/assistant/src/triage/store.ts (take a DbTransaction when the caller holds the thread lock). A user correction goes through writeTriageCorrection.",
   },
   {
     id: "raw-ioredis-construction",

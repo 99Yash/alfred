@@ -2015,7 +2015,7 @@ const LINE_CASES = [
     code: `            .update(emailTriage)`,
   },
   {
-    name: "email-triage-write-outside-owner — an insert outside the two writers",
+    name: "email-triage-write-outside-owner — an insert outside the owner",
     caught: true,
     rule: "email-triage-write-outside-owner",
     code: `  await db().insert(emailTriage).values(row);`,
@@ -2038,8 +2038,9 @@ const LINE_CASES = [
     code: `    .update(emailTriage)`,
   },
   {
-    name: "email-triage-write-outside-owner — the user override owns its write",
-    caught: false,
+    name: "email-triage-write-outside-owner — the rail override calls the store's correction write",
+    caught: true,
+    rule: "email-triage-write-outside-owner",
     file: "packages/http/src/sync/write/triage-tags.ts",
     code: `    .update(emailTriage)`,
   },

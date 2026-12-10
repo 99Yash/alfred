@@ -310,7 +310,8 @@ function compareNewestFirst(a: ReconcileStoredGmailDoc, b: ReconcileStoredGmailD
   return b.id.localeCompare(a.id);
 }
 
-async function loadGoogleCredentialOrThrow(
+/** The Google credential's user and mailbox account. Throws when it is missing or not Google. */
+export async function loadGoogleCredentialOrThrow(
   credentialId: string,
 ): Promise<{ id: string; userId: string; accountId: string }> {
   const { integrationCredentials } = await import("@alfred/db/schemas");

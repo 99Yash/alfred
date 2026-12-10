@@ -12,6 +12,7 @@ import {
   UNCONFIRMED_CLAIM_LABEL,
   clamp01,
   collabActivitySchema,
+  collapseWhitespace,
   confidenceSchema,
   documentAskProposalSchema,
   parseIanaTimezone,
@@ -25,6 +26,7 @@ import {
 } from "@alfred/contracts";
 import { serverEnv } from "@alfred/env/server";
 import { selfIdentityGrounding } from "@alfred/assistant/settings";
+import { inZone } from "@alfred/assistant/time";
 import { TRIAGE_CATEGORIES, type TriageCategory } from "@alfred/integrations/google";
 import { z } from "zod";
 import type { MailFacts, MailRecipient } from "../knowledge";
@@ -153,6 +155,15 @@ export interface ClassifyAudit {
   floors: FloorAudits;
   /** The standing instructions that the prompt carried in words (slice 4a). */
   standing: StandingClassifyAudit;
+  /** The user's corrections on mail from this sender that the prompt carried (slice 5). */
+  corrections: CorrectionsClassifyAudit;
+}
+
+export interface CorrectionsClassifyAudit {
+  /** Corrections in the prompt. */
+  sent: number;
+  /** The correction read failed, so the prompt carried no correction. */
+  readFailed: boolean;
 }
 
 export interface StandingClassifyAudit {
@@ -406,6 +417,7 @@ interface TriagePromptInput {
   subject: UntrustedTextElement | null;
   body: UntrustedTextElement;
   instructionSection: string | null;
+  correctionSection: string | null;
 }
 
 function userPrompt(args: TriagePromptInput): Parameters<RunPass>[0] {
@@ -445,6 +457,11 @@ function userPrompt(args: TriagePromptInput): Parameters<RunPass>[0] {
 
   if (args.instructionSection) {
     lines.push(args.instructionSection);
+    lines.push("");
+  }
+
+  if (args.correctionSection) {
+    lines.push(args.correctionSection);
     lines.push("");
   }
 
@@ -532,6 +549,45 @@ function instructionSection(args: ClassifyEmailArgs): InstructionSection {
   };
 }
 
+/** One line, so a subject cannot forge a `===` section. */
+const CORRECTION_SECTION_HEADER =
+  "=== Yash's corrections: the labels he set himself on earlier mail from this sender (newest first) ===";
+
+interface CorrectionSection {
+  /** Null when no correction is sent. */
+  section: string | null;
+  audit: CorrectionsClassifyAudit;
+}
+
+/**
+ * The user's corrections on mail from this sender (slice 5): his own acts, so evidence
+ * (principle 5). Each line names the label he set, never the label Alfred had given. The model
+ * judges whether this mail is similar. The date is in the user's zone.
+ */
+function correctionSection(args: ClassifyEmailArgs): CorrectionSection {
+  const read = args.observations.senderCorrections;
+
+  if (read === null || read.kind === "read_failed" || read.corrections.length === 0) {
+    return { section: null, audit: { sent: 0, readFailed: read?.kind === "read_failed" } };
+  }
+
+  const zone = inZone(args.mailFacts.arrivedAt?.timezone ?? UTC);
+
+  const lines = read.corrections.map((correction) => {
+    const subject = correction.subject ? collapseWhitespace(correction.subject) : "";
+
+    return (
+      `- ${zone.day(correction.correctedAt)}: Yash set ${correction.category} on the mail ` +
+      (subject ? mailText("corrected_subject", subject) : "(no subject)")
+    );
+  });
+
+  return {
+    section: [CORRECTION_SECTION_HEADER, ...lines].join("\n"),
+    audit: { sent: lines.length, readFailed: false },
+  };
+}
+
 /** One cheap pass, then the floors. No code applies an instruction (slice 4a). */
 export async function classifyEmail(args: ClassifyEmailArgs): Promise<ClassifyEmailResult> {
   const injected = args.runPass;
@@ -542,6 +598,7 @@ export async function classifyEmail(args: ClassifyEmailArgs): Promise<ClassifyEm
 
   const signalText = floorSignalText(args.document);
   const instructions = instructionSection(args);
+  const corrections = correctionSection(args);
 
   const { subject, body, ...mailFacts } = args.mailFacts;
   const trimmedSubject = subject?.trim();
@@ -554,6 +611,7 @@ export async function classifyEmail(args: ClassifyEmailArgs): Promise<ClassifyEm
       subject: trimmedSubject ? mailText("subject", trimmedSubject) : null,
       body: mailText("body", body),
       instructionSection: instructions.section,
+      correctionSection: corrections.section,
     }),
   );
 
@@ -574,6 +632,7 @@ export async function classifyEmail(args: ClassifyEmailArgs): Promise<ClassifyEm
       secondPassFailure: null,
       floors: floors.audits,
       standing: instructions.audit,
+      corrections: corrections.audit,
     },
     modelVerdict: {
       category: classification.category,

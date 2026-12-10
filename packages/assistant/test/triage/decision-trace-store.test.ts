@@ -38,6 +38,8 @@ function traceFixture(senderCorrespondentHistory: string): SenderExtractionEvent
     senderDomain: null,
     persona: null,
     senderCorrespondentHistory,
+    senderCorrectionsSent: null,
+    senderCorrectionsReadFailed: false,
     standingInstructionsSent: null,
     standingInstructionsOmitted: null,
     standingInstructionsReadFailed: false,

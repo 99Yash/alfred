@@ -66,9 +66,36 @@ export const gmailTriageRelabelResultSchema = z.discriminatedUnion("applied", [
 
 export type GmailTriageRelabelResult = z.infer<typeof gmailTriageRelabelResultSchema>;
 
+const gmailLabelCorrectionsRequestSchema = z
+  .object({
+    credentialId: identifierSchema,
+    userId: identifierSchema,
+    labelChanges: z
+      .array(
+        z
+          .object({ threadId: identifierSchema, labelIds: z.array(identifierSchema).max(1_000) })
+          .strict(),
+      )
+      .max(10_000),
+  })
+  .strict();
+
+type GmailLabelCorrectionsRequest = z.infer<typeof gmailLabelCorrectionsRequestSchema>;
+
+const gmailLabelCorrectionsResultSchema = z
+  .object({
+    threadsChecked: z.number().int().nonnegative(),
+    corrected: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type GmailLabelCorrectionsResult = z.infer<typeof gmailLabelCorrectionsResultSchema>;
+
 export interface GmailTriageHandler {
   postInsert(request: GmailPostInsertTriageRequest): Promise<GmailPostInsertTriageResult>;
   relabel(request: GmailTriageRelabelRequest): Promise<GmailTriageRelabelResult>;
+  /** Turn the label changes of the Gmail history into corrections (triage-theory-v1 slice 5). */
+  labelCorrections(request: GmailLabelCorrectionsRequest): Promise<GmailLabelCorrectionsResult>;
 }
 
 export class NoGmailTriageHandlerRegisteredError extends TriggerConsumerBootError {
@@ -95,6 +122,17 @@ export async function runGmailPostInsertTriage(
 
   return gmailPostInsertTriageResultSchema.parse(
     await gmailTriageHandlerPort.read().postInsert(parsedRequest),
+  );
+}
+
+/** Hand the label changes of the Gmail history to triage without exposing its implementation. */
+export async function runGmailLabelCorrections(
+  request: unknown,
+): Promise<GmailLabelCorrectionsResult> {
+  const parsedRequest = gmailLabelCorrectionsRequestSchema.parse(request);
+
+  return gmailLabelCorrectionsResultSchema.parse(
+    await gmailTriageHandlerPort.read().labelCorrections(parsedRequest),
   );
 }
 

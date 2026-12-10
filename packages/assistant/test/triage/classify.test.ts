@@ -47,6 +47,7 @@ function observations(overrides: Partial<Observations> = {}): Observations {
     persona: null,
     thread: { lastUserReplyAt: null, newestDirection: null, messageCount: 0, recentMessages: [] },
     standingInstructions: null,
+    senderCorrections: null,
     userContext: null,
     userContextReadFailed: false,
     gmail: {
