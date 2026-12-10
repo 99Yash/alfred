@@ -165,8 +165,13 @@ railway run \
   --service server \
   --environment production \
   --no-local \
-  sh -c 'DATABASE_URL="$TUNNEL_DATABASE_URL" pnpm db:encrypt-credentials'
+  sh -c 'DATABASE_URL="$TUNNEL_DATABASE_URL" pnpm db:encrypt-credentials --seal-plaintext'
 ```
+
+The pass seals plaintext only with `--seal-plaintext` (#1872). A person with
+write access to the database can plant a plaintext value, and the pass would
+seal it as a valid one. Use the flag only for this first conversion, with all
+writers stopped.
 
 The whole pass is one transaction, so a malformed row rolls the run back rather
 than leaving the table half-converted. It skips values that are already in the
@@ -241,7 +246,7 @@ railway run \
   --service server \
   --environment production \
   --no-local \
-  sh -c 'DATABASE_URL="$TUNNEL_DATABASE_URL" pnpm db:encrypt-credentials'
+  sh -c 'DATABASE_URL="$TUNNEL_DATABASE_URL" pnpm db:encrypt-credentials --seal-plaintext'
 railway run \
   --service server \
   --environment production \

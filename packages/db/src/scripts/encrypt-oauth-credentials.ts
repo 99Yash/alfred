@@ -1,13 +1,17 @@
 /**
- * Seals stored credential secrets: plaintext, and envelopes under a previous key (#1872).
- * Each one is sealed again under `OAUTH_CREDENTIAL_KEK`, in the version that `seal` writes.
+ * Seals stored credential secrets again: envelopes in an older version or under a previous key
+ * (#1872). Each one is sealed again under `OAUTH_CREDENTIAL_KEK`, in the version that `seal`
+ * writes. Plaintext is sealed only with `--seal-plaintext`.
  *
- *   pnpm db:encrypt-credentials:check   # report, write nothing
- *   pnpm db:encrypt-credentials         # convert, then verify
+ *   pnpm db:encrypt-credentials:check                    # report, write nothing
+ *   pnpm db:encrypt-credentials                          # convert stale envelopes, then verify
+ *   pnpm db:encrypt-credentials --seal-plaintext         # also seal plaintext, then verify
  *
  * The pass locks each row it reads, so a writer that runs the current code waits for it.
- * For plaintext from before #453, stop every server and worker first: an old process reads
- * the tokens as plaintext. See `docs/runbooks/oauth-credential-vault-rollout.md` and
+ * A person with write access to the database can plant a plaintext value, and the pass would
+ * seal it as a valid one. So seal plaintext only when you know that each value is a real token
+ * from before #453. Stop every server and worker first: an old process reads the tokens as
+ * plaintext. See `docs/runbooks/oauth-credential-vault-rollout.md` and
  * `docs/runbooks/credential-key-rotation.md`.
  */
 import { toMessage } from "@alfred/contracts";
@@ -16,10 +20,11 @@ import { encryptPersistedOAuthCredentials } from "../credential-vault-maintenanc
 
 async function main() {
   const checkOnly = process.argv.includes("--check");
-  const mode = checkOnly ? "check" : "convert";
+  const sealPlaintext = process.argv.includes("--seal-plaintext");
+  const mode = checkOnly ? "check" : sealPlaintext ? "convert+plaintext" : "convert";
   console.log(`[encrypt-oauth-credentials] mode=${mode}`);
 
-  const result = await encryptPersistedOAuthCredentials({ checkOnly });
+  const result = await encryptPersistedOAuthCredentials({ checkOnly, sealPlaintext });
 
   for (const report of result.tables) {
     console.log(
@@ -33,8 +38,8 @@ async function main() {
 
   if (result.plaintextRemaining > 0) {
     console.error(
-      checkOnly
-        ? "  → not yet converted. Stop all writers, then run without --check."
+      checkOnly || !sealPlaintext
+        ? "  → plaintext remains. Only if each value is a real token from before #453: stop all writers, then run with --seal-plaintext. Otherwise clear the field."
         : "  → conversion did not reach zero. Do NOT start the application.",
     );
     process.exitCode = 1;

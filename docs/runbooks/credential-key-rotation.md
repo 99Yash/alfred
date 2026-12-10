@@ -4,9 +4,9 @@
 > [ADR-0038](../decisions/ADR-0038-content-at-rest-posture-vendor-crypto-only-no.md).
 > The first conversion is in [oauth-credential-vault-rollout.md](./oauth-credential-vault-rollout.md).
 
-Use this procedure to replace the key that seals stored credentials. Use it when
-you think that the key is known to another person, or when you change the key on
-a schedule.
+Use this procedure to replace the key that seals stored credentials on a
+schedule. A rotation alone is not the fix for a key leak. If you think that
+another person knows the key, do [If the key leaked](#if-the-key-leaked).
 
 ## Terms
 
@@ -17,9 +17,10 @@ a schedule.
   zero or more keys, with a comma between two keys.
 - **Stale value.** A value that opens, but that is not in the version that `seal`
   writes, or that a previous key sealed. The re-seal pass writes it again.
-- **Re-seal pass.** The `db:encrypt-credentials` command. It seals each plaintext
-  value and each stale value again under the current key, in the version that
-  `seal` writes. It locks each row that it reads, so a writer waits for it.
+- **Re-seal pass.** The `db:encrypt-credentials` command. It seals each stale
+  value again under the current key, in the version that `seal` writes. It seals
+  a plaintext value only with `--seal-plaintext`. It locks each row that it
+  reads, so a writer waits for it.
 
 ## Rules
 
@@ -61,8 +62,8 @@ In one variable change, set:
 - `OAUTH_CREDENTIAL_KEK_PREVIOUS` to the old key.
 
 Let the deploy finish. Make sure that the server boots. The boot gate opens each
-`account` and `integration_credentials` value with the ring. A value under a key
-that is not in the ring stops the boot.
+`account` and `integration_credentials` value with the ring. A value in these two
+tables that does not open stops the boot. The gate does not read the MCP tables.
 
 ## Step 4. Re-seal the stored values
 
@@ -80,7 +81,8 @@ The command prints one line for each table, then the totals. `stale` is more tha
 zero, because the old key sealed those values. The command exits `1` while a
 stale value stays.
 
-Then convert. The server can stay up:
+Then convert. The server can stay up. The command does not seal plaintext. A
+plaintext value stays, and the command exits `1`:
 
 ```bash
 railway run \
@@ -126,6 +128,28 @@ The check counts the value as `unopenable`, and the convert command stops with
   [Step 8 of the rollout runbook](./oauth-credential-vault-rollout.md#you-lost-the-key)
   clear the `account` and `integration_credentials` rows. The MCP provider clears
   an MCP value that does not open when it reads the connection.
+
+## If the key leaked
+
+A new key does not protect a value that the attacker already has. With the old
+key, each backup and each dump of the database is plaintext to the attacker. Do
+not re-seal the old values: with the old key, an attacker can also make a value
+that opens, and the pass would seal it again under the new key. Do these steps:
+
+1. Revoke each grant at its provider: Google, GitHub, Vercel, and each MCP
+   server. Then each token that the attacker holds stops working.
+2. Scale the `server` service to zero replicas.
+3. Clear the `account` and `integration_credentials` values with the statements
+   in
+   [Step 8 of the rollout runbook](./oauth-credential-vault-rollout.md#you-lost-the-key).
+   Without them, the boot gate stops the boot, because no old value opens.
+4. Make a new key (Step 1). Set `OAUTH_CREDENTIAL_KEK` to the new key. Do not put
+   the old key in `OAUTH_CREDENTIAL_KEK_PREVIOUS`.
+5. Scale `server` to one replica. Sign in again, and connect each integration
+   again. The MCP OAuth provider clears each MCP OAuth value that does not open
+   when it reads the connection. An MCP API key that does not open fails when the
+   connection uses it. Remove each MCP API key, and add it again.
+6. Destroy the old key.
 
 ## Roll back
 

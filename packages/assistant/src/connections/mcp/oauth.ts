@@ -234,8 +234,8 @@ const handshake = oauthHandshake("mcp");
 
 type McpOAuthSecretField = (typeof MCP_OAUTH_SECRET_FIELDS)[number];
 
-/** The place of one sealed field of a credential row: the row id and its owner (#1872). */
-function sealedAt(
+/** The binding of one sealed field of a credential row: its slot, the row id, and its owner (#1872). */
+function bindingOf(
   field: McpOAuthSecretField,
   credential: Pick<McpOauthCredential, "id" | "userId">,
 ): CredentialBinding {
@@ -796,7 +796,7 @@ export class McpOAuthProvider implements OAuthClientProvider, McpBoundOAuthSessi
       if (!parsed.success) throw new Error("Persisted MCP OAuth client information is invalid");
 
       const secret = credential.clientSecret
-        ? this.#vault.open(credential.clientSecret, sealedAt("clientSecret", credential))
+        ? this.#vault.open(credential.clientSecret, bindingOf("clientSecret", credential))
         : undefined;
 
       return {
@@ -846,7 +846,7 @@ export class McpOAuthProvider implements OAuthClientProvider, McpBoundOAuthSessi
     await this.#store.update(credential.id, this.#userId, {
       clientInformation: { ...publicInformation, issuer },
       clientSecret: clientSecret
-        ? this.#vault.seal(clientSecret, sealedAt("clientSecret", credential))
+        ? this.#vault.seal(clientSecret, bindingOf("clientSecret", credential))
         : null,
     });
   }
@@ -857,19 +857,19 @@ export class McpOAuthProvider implements OAuthClientProvider, McpBoundOAuthSessi
     if (!credential?.accessToken || !credential.tokenType) return undefined;
 
     return {
-      access_token: this.#vault.open(credential.accessToken, sealedAt("accessToken", credential)),
+      access_token: this.#vault.open(credential.accessToken, bindingOf("accessToken", credential)),
       token_type: credential.tokenType,
       issuer: credential.issuer,
       ...(credential.refreshToken
         ? {
             refresh_token: this.#vault.open(
               credential.refreshToken,
-              sealedAt("refreshToken", credential),
+              bindingOf("refreshToken", credential),
             ),
           }
         : {}),
       ...(credential.idToken
-        ? { id_token: this.#vault.open(credential.idToken, sealedAt("idToken", credential)) }
+        ? { id_token: this.#vault.open(credential.idToken, bindingOf("idToken", credential)) }
         : {}),
       ...(credential.expiresIn !== null ? { expires_in: credential.expiresIn } : {}),
       ...(credential.scope ? { scope: credential.scope } : {}),
@@ -897,12 +897,12 @@ export class McpOAuthProvider implements OAuthClientProvider, McpBoundOAuthSessi
     const prior = omitted === "keep_omitted" ? credential : null;
     const scope = parsed.scope ?? prior?.scope ?? null;
     await this.#store.update(credential.id, this.#userId, {
-      accessToken: vault.seal(parsed.access_token, sealedAt("accessToken", credential)),
+      accessToken: vault.seal(parsed.access_token, bindingOf("accessToken", credential)),
       refreshToken: parsed.refresh_token
-        ? vault.seal(parsed.refresh_token, sealedAt("refreshToken", credential))
+        ? vault.seal(parsed.refresh_token, bindingOf("refreshToken", credential))
         : (prior?.refreshToken ?? null),
       idToken: parsed.id_token
-        ? vault.seal(parsed.id_token, sealedAt("idToken", credential))
+        ? vault.seal(parsed.id_token, bindingOf("idToken", credential))
         : (prior?.idToken ?? null),
       tokenType: parsed.token_type,
       expiresIn: parsed.expires_in ?? null,
@@ -1238,7 +1238,7 @@ export class McpOAuthProvider implements OAuthClientProvider, McpBoundOAuthSessi
     const credential = await this.#readCredential();
 
     const stored = credential?.accessToken
-      ? this.#vault.open(credential.accessToken, sealedAt("accessToken", credential))
+      ? this.#vault.open(credential.accessToken, bindingOf("accessToken", credential))
       : undefined;
 
     if (credential && stored !== undefined && !needsRefresh(reason, credential, stored)) {
@@ -1288,7 +1288,7 @@ export class McpOAuthProvider implements OAuthClientProvider, McpBoundOAuthSessi
         clientInformation: client.information,
         refreshToken: this.#vault.open(
           credential.refreshToken,
-          sealedAt("refreshToken", credential),
+          bindingOf("refreshToken", credential),
         ),
         ...(resource ? { resource } : {}),
         fetchFn,
@@ -1434,7 +1434,7 @@ export class McpOAuthProvider implements OAuthClientProvider, McpBoundOAuthSessi
     if (!credential) return undefined;
 
     const unopenable = MCP_OAUTH_SECRET_FIELDS.filter(
-      (field) => !opensWithKeyRing(this.#vault, credential[field], sealedAt(field, credential)),
+      (field) => !opensWithKeyRing(this.#vault, credential[field], bindingOf(field, credential)),
     );
 
     if (unopenable.length === 0) return credential;
@@ -1448,7 +1448,7 @@ export class McpOAuthProvider implements OAuthClientProvider, McpBoundOAuthSessi
         : {}),
     } satisfies OAuthCredentialPatch;
 
-    logger.warn(
+    logger.error(
       { event: "mcp_oauth_credential_unopenable", connectionId: this.#connectionId, unopenable },
       "MCP OAuth secrets do not open with the credential key ring at this row; the connection needs a new consent",
     );

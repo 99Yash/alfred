@@ -27,21 +27,21 @@ const ACCOUNT_MODEL = "account";
 const isSealedField = enumGuard(ACCOUNT_SECRET_FIELDS);
 
 /** The row id and owner of an account row. Each sealed token is bound to both (#1872). */
-interface AccountPlace {
+interface AccountRowRef {
   readonly id: string;
   readonly userId: string;
 }
 
-/** The place of a row, when the row carries both its id and its owner. */
-function accountPlace(row: unknown): AccountPlace | undefined {
+/** The id and owner of a row, when the row carries both. */
+function accountRowRef(row: unknown): AccountRowRef | undefined {
   if (!isRecord(row)) return undefined;
   const { id, userId } = row;
 
-  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Better Auth types the adapter rows loosely; only string ids make a place.
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Better Auth types the adapter rows loosely; only string ids make a row reference.
   return typeof id === "string" && typeof userId === "string" ? { id, userId } : undefined;
 }
 
-/** Whether a write payload sets a token to a value, so the write needs a place to seal to. */
+/** Whether a write payload sets a token to a value, so the write needs a row to seal to. */
 // oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- Better Auth passes the adapter an untyped row payload.
 function writesSealedField(payload: Record<string, unknown>): boolean {
   // oxlint-disable-next-line anti-slop/no-runtime-typeof -- only a string token field is sealed, as in `sealWrite`.
@@ -53,7 +53,7 @@ function writesSealedField(payload: Record<string, unknown>): boolean {
 function sealWrite<T extends Record<string, unknown>>(
   payload: T,
   vault: CredentialVault,
-  place: AccountPlace | undefined,
+  rowRef: AccountRowRef | undefined,
 ): T {
   let sealed = payload;
 
@@ -64,18 +64,18 @@ function sealWrite<T extends Record<string, unknown>>(
     // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Better Auth types the adapter payload loosely; only a string token field is sealed.
     if (typeof value !== "string") continue;
 
-    if (place === undefined) throw new CredentialVaultError("missing_binding");
+    if (rowRef === undefined) throw new CredentialVaultError("missing_binding");
     // A copy, so the caller's payload keeps its plaintext. Only the value under `field` changes.
-    sealed = { ...sealed, [field]: vault.seal(value, credentialBinding(account[field], place)) };
+    sealed = { ...sealed, [field]: vault.seal(value, credentialBinding(account[field], rowRef)) };
   }
 
   return sealed;
 }
 
-/** Open token fields on read, at the row's own place. Plaintext throws: it means a row was never sealed. */
+/** Open token fields on read, bound to the row's own id and owner. Plaintext throws: it means a row was never sealed. */
 function openRow<T>(row: T, vault: CredentialVault): T {
   if (!isRecord<unknown>(row)) return row; // drift-ok: `T` is the caller's opaque row type; the explicit argument keeps `T` through the narrowing.
-  const place = accountPlace(row);
+  const rowRef = accountRowRef(row);
   let opened = row;
 
   for (const field of ACCOUNT_SECRET_FIELDS) {
@@ -84,16 +84,16 @@ function openRow<T>(row: T, vault: CredentialVault): T {
 
     if (value === null || value === undefined) continue;
 
-    if (place === undefined) throw new CredentialVaultError("missing_binding");
+    if (rowRef === undefined) throw new CredentialVaultError("missing_binding");
     // A copy, so the driver's row keeps its envelope. Only the value under `field` changes.
-    opened = { ...opened, [field]: vault.open(value, credentialBinding(account[field], place)) };
+    opened = { ...opened, [field]: vault.open(value, credentialBinding(account[field], rowRef)) };
   }
 
   return opened;
 }
 
-/** A select that names a token also names the row's place, so the token can open. */
-function withPlaceSelect(select: string[] | undefined): string[] | undefined {
+/** A select that names a token also names the row id and owner, so the token can open. */
+function withRowRefSelect(select: string[] | undefined): string[] | undefined {
   if (select === undefined || !select.some(isSealedField)) return select;
 
   return [...new Set([...select, "id", "userId"])];
@@ -135,12 +135,12 @@ type WithoutTransaction = Omit<AuthAdapter, "transaction">;
 /**
  * The one account row that a token write targets. Its id and owner bind the sealed value.
  * `null` when no row matches. A token write that matches more rows throws: one envelope
- * cannot be bound to two rows.
+ * cannot be bound to two rows. The write then targets this row by id only (`byId`).
  */
-async function targetPlace(
+async function targetRowRef(
   base: WithoutTransaction,
   where: Parameters<AuthAdapter["update"]>[0]["where"],
-): Promise<AccountPlace | null> {
+): Promise<AccountRowRef | null> {
   const rows = await base.findMany<unknown>({
     model: ACCOUNT_MODEL,
     where,
@@ -153,11 +153,19 @@ async function targetPlace(
   }
 
   if (rows[0] === undefined) return null;
-  const place = accountPlace(rows[0]);
+  const rowRef = accountRowRef(rows[0]);
 
-  if (place === undefined) throw new CredentialVaultError("missing_binding");
+  if (rowRef === undefined) throw new CredentialVaultError("missing_binding");
 
-  return place;
+  return rowRef;
+}
+
+/**
+ * The `where` of a token write: the row that {@link targetRowRef} read, by id. The caller's
+ * `where` could match another row after the read, and the value is sealed to this row only.
+ */
+function byId(rowRef: AccountRowRef): Parameters<AuthAdapter["update"]>[0]["where"] {
+  return [{ field: "id", value: rowRef.id }];
 }
 
 /** `seal`: touches token values. `guard-where`: only takes a `where`. `inert`: neither. */
@@ -203,14 +211,14 @@ function decorateOperations(base: WithoutTransaction, vault: CredentialVault): W
 
     // The id is made here, before the row exists, so a token can be sealed to it (#1872).
     // A caller's own id stays only with `forceAllowId`, as Better Auth would keep it.
-    const given = data.forceAllowId === true ? accountPlace(data.data)?.id : undefined;
+    const given = data.forceAllowId === true ? accountRowRef(data.data)?.id : undefined;
     const id = given ?? createId("acc");
-    const owner = accountPlace({ ...data.data, id });
+    const owner = accountRowRef({ ...data.data, id });
 
     const result = await base.create<T, R>({
       ...data,
       forceAllowId: true,
-      select: withPlaceSelect(data.select),
+      select: withRowRefSelect(data.select),
       data: { ...sealWrite(data.data, vault, owner), id },
     });
 
@@ -223,7 +231,7 @@ function decorateOperations(base: WithoutTransaction, vault: CredentialVault): W
     if (data.model === ACCOUNT_MODEL) rejectSealedWhere(data.where);
 
     const result = await base.findOne<T>(
-      data.model === ACCOUNT_MODEL ? { ...data, select: withPlaceSelect(data.select) } : data,
+      data.model === ACCOUNT_MODEL ? { ...data, select: withRowRefSelect(data.select) } : data,
     );
 
     const withJoins = openJoined(result, data.join, vault);
@@ -237,7 +245,7 @@ function decorateOperations(base: WithoutTransaction, vault: CredentialVault): W
     if (data.model === ACCOUNT_MODEL) rejectSealedWhere(data.where);
 
     const rows = await base.findMany<T>(
-      data.model === ACCOUNT_MODEL ? { ...data, select: withPlaceSelect(data.select) } : data,
+      data.model === ACCOUNT_MODEL ? { ...data, select: withRowRefSelect(data.select) } : data,
     );
 
     return rows.map((row) => {
@@ -252,10 +260,15 @@ function decorateOperations(base: WithoutTransaction, vault: CredentialVault): W
     rejectSealedWhere(data.where);
 
     if (!writesSealedField(data.update)) return openRow(await base.update<T>(data), vault);
-    const place = await targetPlace(base, data.where);
+    const rowRef = await targetRowRef(base, data.where);
 
-    if (place === null) return null;
-    const result = await base.update<T>({ ...data, update: sealWrite(data.update, vault, place) });
+    if (rowRef === null) return null;
+
+    const result = await base.update<T>({
+      ...data,
+      where: byId(rowRef),
+      update: sealWrite(data.update, vault, rowRef),
+    });
 
     return openRow(result, vault);
   };
@@ -299,10 +312,15 @@ function decorateOperations(base: WithoutTransaction, vault: CredentialVault): W
       return openRow(await base.incrementOne<T>(data), vault);
     }
 
-    const place = await targetPlace(base, data.where);
+    const rowRef = await targetRowRef(base, data.where);
 
-    if (place === null) return null;
-    const result = await base.incrementOne<T>({ ...data, set: sealWrite(data.set, vault, place) });
+    if (rowRef === null) return null;
+
+    const result = await base.incrementOne<T>({
+      ...data,
+      where: byId(rowRef),
+      set: sealWrite(data.set, vault, rowRef),
+    });
 
     return openRow(result, vault);
   };

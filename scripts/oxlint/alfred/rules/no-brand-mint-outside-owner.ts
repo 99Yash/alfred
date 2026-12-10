@@ -68,7 +68,6 @@ const BRANDS: ReadonlyMap<string, string> = new Map([
   ["ApprovedMcpHealthExternalId", "packages/assistant/src/connections/object-state/events.ts"],
   ["BarrierRunId", "apps/web/src/lib/events/replay-state.ts"],
   ["CatalogSummaryText", "packages/assistant/src/connections/mcp/persistence.ts"],
-  ["CredentialBinding", "packages/db/src/credential-envelope.ts"],
   ["DeliveryInstant", "packages/assistant/src/connections/object-state/delivery-instant.ts"],
   ["IanaTimezone", "packages/contracts/src/briefing.ts"],
   ["LocalDateKey", "packages/assistant/src/time/local-time.ts"],

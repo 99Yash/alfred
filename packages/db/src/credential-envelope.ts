@@ -54,40 +54,50 @@ export type SealedCredentialSecret = symbol & {
   readonly [sealedCredentialSecret]: true;
 };
 
-declare const credentialBindingBrand: unique symbol;
-
 /**
- * The place of one sealed value: table, column, row id, and owner. An `acv2` envelope
- * authenticates it, so a value copied to another row, column, or user does not open.
- * Make it with `credentialBinding` in `credential-vault.ts`, from the Drizzle column.
+ * The fixed name of one sealed column, as an `acv2` AAD holds it. It is not the schema name,
+ * so a rename of a table or a column does not change it. `credential-vault.ts` owns each slot.
  */
-export interface CredentialBinding {
+export interface CredentialSlot {
   readonly table: string;
   readonly column: string;
-  readonly rowId: string;
-  readonly userId: string;
-  readonly [credentialBindingBrand]: true;
 }
 
-type CredentialPlace = Omit<CredentialBinding, typeof credentialBindingBrand>;
+/**
+ * The binding of one sealed value: its slot (table and column), its row id, and its owner.
+ * An `acv2` envelope authenticates it, so an `acv2` value at another row, column, or user does
+ * not open. An `acv1` value has no binding in its AAD, so it opens at each row.
+ *
+ * The value is opaque. The parts are in `#parts`, so a spread or an `Object.assign` copy of a
+ * binding has no parts: the compiler refuses a spread, and `seal` and `open` throw
+ * `missing_binding` for each value that {@link CredentialBinding.bind} did not make.
+ * Make it with `credentialBinding` in `credential-vault.ts`, from the Drizzle column.
+ */
+export class CredentialBinding {
+  readonly #parts: readonly [table: string, column: string, rowId: string, userId: string];
 
-/** Each part is set. This guard is the only claim that a place is a {@link CredentialBinding}. */
-function isCompletePlace(place: CredentialPlace): place is CredentialBinding {
-  return [place.table, place.column, place.rowId, place.userId].every((part) => part.length > 0);
-}
+  private constructor(parts: readonly [string, string, string, string]) {
+    this.#parts = parts;
+  }
 
-/** The one mint of {@link CredentialBinding}. `credential-vault.ts` supplies the names from the schema. */
-export function bindCredential(place: CredentialPlace): CredentialBinding {
-  const binding = {
-    table: place.table,
-    column: place.column,
-    rowId: place.rowId,
-    userId: place.userId,
-  };
+  /** The one mint. Each part must be set. */
+  static bind(
+    slot: CredentialSlot,
+    row: { readonly rowId: string; readonly userId: string },
+  ): CredentialBinding {
+    const parts = [slot.table, slot.column, row.rowId, row.userId] as const;
 
-  if (!isCompletePlace(binding)) throw new CredentialVaultError("missing_binding");
+    if (parts.some((part) => part.length === 0)) throw new CredentialVaultError("missing_binding");
 
-  return binding;
+    return new CredentialBinding(parts);
+  }
+
+  /** The parts in AAD order. Throws `missing_binding` for a value that `bind` did not make. */
+  static partsOf(binding: CredentialBinding): readonly string[] {
+    if (!(#parts in binding)) throw new CredentialVaultError("missing_binding");
+
+    return binding.#parts;
+  }
 }
 
 /** Keys of the vault. `seal` uses `current`. `open` takes any key in the ring, found by key id. */
@@ -102,7 +112,7 @@ export interface CredentialVault {
   /** Marker test only. It does not prove version, format, key, or authenticity. */
   isSealed(persisted: unknown): persisted is SealedCredentialSecret;
   /**
-   * Format test only: the envelope is the current version under the current key. `false` means
+   * Format test only: the envelope is a current version under the current key. `false` means
    * the re-seal pass must write it again. It does not prove that the envelope opens.
    */
   isCurrent(persisted: SealedCredentialSecret): boolean;
@@ -141,9 +151,33 @@ function keyId(key: Uint8Array): string {
 
 type EnvelopePrefix = typeof FORMAT.prefix | typeof FORMAT.legacyPrefix;
 
+/** An unsigned 64-bit little-endian length, as in PASETO PAE. */
+function le64(length: number): Buffer {
+  const bytes = Buffer.alloc(8);
+  bytes.writeBigUInt64LE(BigInt(length));
+
+  return bytes;
+}
+
 /**
- * `acv1` binds only the key id and the role. `acv2` also binds the place. A JSON array keeps
- * the parts apart, so no id that holds a separator can make two places read the same.
+ * Pre-authentication encoding (PASETO PAE): the part count, then the byte length and the bytes
+ * of each part. Two different part lists never encode to the same bytes, whatever the parts hold.
+ */
+function preAuthEncode(parts: readonly string[]): Buffer {
+  const chunks = [le64(parts.length)];
+
+  for (const part of parts) {
+    const bytes = Buffer.from(part, "utf8");
+    chunks.push(le64(bytes.length), bytes);
+  }
+
+  return Buffer.concat(chunks);
+}
+
+/**
+ * `acv1` binds only the key id and the role. `acv2` also binds the slot, the row id, and the
+ * owner, in a pre-authentication encoding. The binding is read here for each version, so an
+ * object that `CredentialBinding.bind` did not make fails for `acv1` too.
  */
 function additionalData(
   prefix: EnvelopePrefix,
@@ -151,23 +185,13 @@ function additionalData(
   role: "dek" | "payload",
   binding: CredentialBinding,
 ): Buffer {
+  const bound = CredentialBinding.partsOf(binding);
+
   if (prefix === FORMAT.legacyPrefix) {
     return Buffer.from([prefix, FORMAT.algorithm, kid, role].join(FORMAT.separator), "utf8");
   }
 
-  return Buffer.from(
-    JSON.stringify([
-      prefix,
-      FORMAT.algorithm,
-      kid,
-      role,
-      binding.table,
-      binding.column,
-      binding.rowId,
-      binding.userId,
-    ]),
-    "utf8",
-  );
+  return preAuthEncode([prefix, FORMAT.algorithm, kid, role, ...bound]);
 }
 
 /**
@@ -178,6 +202,14 @@ const SEAL_PREFIX = FORMAT.legacyPrefix;
 
 function isEnvelopePrefix(value: string | undefined): value is EnvelopePrefix {
   return value === FORMAT.prefix || value === FORMAT.legacyPrefix;
+}
+
+/**
+ * The versions that `isCurrent` accepts: the one `seal` writes, and `acv2`. Thus the pass of
+ * this release never seals an `acv2` value again as `acv1`, also after a rollback to it.
+ */
+function isCurrentPrefix(value: string | undefined): boolean {
+  return value === SEAL_PREFIX || value === FORMAT.prefix;
 }
 
 function toKey(raw: Uint8Array): Buffer {
@@ -327,7 +359,7 @@ export function createCredentialVault(keys: CredentialKeyRing): CredentialVault 
   function isCurrent(persisted: SealedCredentialSecret): boolean {
     const [prefix, algorithm, envelopeKid] = String(persisted).split(FORMAT.separator);
 
-    return prefix === SEAL_PREFIX && algorithm === FORMAT.algorithm && envelopeKid === kid;
+    return isCurrentPrefix(prefix) && algorithm === FORMAT.algorithm && envelopeKid === kid;
   }
 
   return {

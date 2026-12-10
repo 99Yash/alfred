@@ -24,11 +24,11 @@ import {
 export interface SealedTableReport {
   table: SealedTableName;
   rowsUpdated: number;
-  /** Token fields still in plaintext. */
+  /** Token fields still in plaintext. The pass seals them only with `sealPlaintext`. */
   plaintext: number;
   /** Sealed token fields that do not open with the key ring at their own row. */
   unopenable: number;
-  /** Fields that open but are not the version `seal` writes, or are under a previous key. The pass seals them again. */
+  /** Fields that open but are not a current version, or are under a previous key. The pass seals them again. */
   stale: number;
 }
 
@@ -66,10 +66,15 @@ interface SealedTable<Field extends string> {
 
 type TableCounts = Omit<SealedTableReport, "table">;
 
+/** `check`: count only. `convert`: seal stale values, and plaintext only when `sealPlaintext`. */
+type PassMode =
+  | { readonly kind: "check" }
+  | { readonly kind: "convert"; readonly sealPlaintext: boolean };
+
 type TablePass = (
   tx: DbTransaction,
   vault: CredentialVault,
-  checkOnly: boolean,
+  mode: PassMode,
 ) => Promise<TableCounts>;
 
 function classifyPersisted(
@@ -91,11 +96,14 @@ function classifyPersisted(
 }
 
 /**
- * Seal each plaintext or stale field with the current key at its own row, or only count them
- * when `checkOnly`. A field that does not open stops a writing pass: it cannot be sealed again.
+ * Seal each stale field again with the current key at its own row, or only count it in `check`.
+ * A plaintext field is sealed only with `sealPlaintext`: a person with write access to the
+ * database can plant a value, and the pass would seal it as a valid one. A field that does not
+ * open stops a writing pass: it cannot be sealed again.
  */
 function sealedTable<Field extends string>(spec: SealedTable<Field>): TablePass {
-  return async (tx, vault, checkOnly) => {
+  return async (tx, vault, mode) => {
+    const checkOnly = mode.kind === "check";
     const report: TableCounts = { rowsUpdated: 0, plaintext: 0, unopenable: 0, stale: 0 };
 
     for (const row of await spec.read(tx, !checkOnly)) {
@@ -122,10 +130,12 @@ function sealedTable<Field extends string>(spec: SealedTable<Field>): TablePass 
           continue;
         }
 
-        if (checkOnly) {
+        if (mode.kind === "check") {
           report[classified.state] += 1;
           continue;
         }
+
+        if (classified.state === "plaintext" && !mode.sealPlaintext) continue;
 
         pending[field] = vault.seal(classified.plaintext, binding);
       }
@@ -249,8 +259,10 @@ const isSealedTableName = keyGuard(SEALED_TABLES);
 const SEALED_TABLE_NAMES = Object.keys(SEALED_TABLES).filter(isSealedTableName);
 
 /**
- * The tables the boot gate checks. An MCP secret that does not open is a dead grant: the
- * provider clears it on read, so it does not stop the boot.
+ * The tables that the boot gate checks. The gate opens only these values. A plaintext value or
+ * a value that does not open in one of them stops the boot. This includes an `acv2` value that a
+ * call site sealed with the binding of the wrong row. An MCP secret that does not open is a dead
+ * grant: the provider clears it on read, so the gate does not read the MCP tables.
  */
 const BOOT_GATED_TABLES = [
   "account",
@@ -261,12 +273,13 @@ const BOOT_GATED_TABLES = [
 async function runPass(
   tx: DbTransaction,
   vault: CredentialVault,
-  checkOnly: boolean,
+  mode: PassMode,
+  tables: readonly SealedTableName[] = SEALED_TABLE_NAMES,
 ): Promise<SealedTableReport[]> {
   const reports: SealedTableReport[] = [];
 
-  for (const table of SEALED_TABLE_NAMES) {
-    reports.push({ table, ...(await SEALED_TABLES[table](tx, vault, checkOnly)) });
+  for (const table of tables) {
+    reports.push({ table, ...(await SEALED_TABLES[table](tx, vault, mode)) });
   }
 
   return reports;
@@ -283,19 +296,24 @@ function total(
 }
 
 /**
- * Seal plaintext tokens, and seal stale envelopes again under the current key in the version
- * that `seal` writes, in one transaction. Then count what is left. The writing pass locks each row,
- * so a writer waits for it and does not lose a refresh.
+ * Seal stale envelopes again under the current key, in the version that `seal` writes, in one
+ * transaction. Then count what is left. Plaintext is sealed only with `sealPlaintext`. The
+ * writing pass locks each row, so a writer waits for it and does not lose a refresh.
  */
 export async function encryptPersistedOAuthCredentials(options?: {
   checkOnly?: boolean;
+  sealPlaintext?: boolean;
 }): Promise<CredentialBackfillResult> {
   const checkOnly = options?.checkOnly === true;
+  const sealPlaintext = options?.sealPlaintext === true;
   const vault = credentialVault();
 
   return db().transaction(async (tx) => {
-    const written = checkOnly ? undefined : await runPass(tx, vault, false);
-    const verified = await runPass(tx, vault, true);
+    const written = checkOnly
+      ? undefined
+      : await runPass(tx, vault, { kind: "convert", sealPlaintext });
+
+    const verified = await runPass(tx, vault, { kind: "check" });
 
     const tables = verified.map((report) => ({
       ...report,
@@ -313,24 +331,30 @@ export async function encryptPersistedOAuthCredentials(options?: {
 
 /**
  * Refuse to start if an `account` or `integration_credentials` token is plaintext or does
- * not open with the key ring. A stale envelope still opens, so it does not stop the boot.
+ * not open with the key ring at its row. A stale envelope still opens, so it does not stop the
+ * boot. The gate reads only {@link BOOT_GATED_TABLES}.
  */
 export async function assertPersistedCredentialsSealed(): Promise<void> {
-  const { tables } = await encryptPersistedOAuthCredentials({ checkOnly: true });
+  const vault = credentialVault();
+
+  const tables = await db().transaction(async (tx) =>
+    runPass(tx, vault, { kind: "check" }, BOOT_GATED_TABLES),
+  );
+
   const plaintextRemaining = total(tables, "plaintext", BOOT_GATED_TABLES);
   const unopenableRemaining = total(tables, "unopenable", BOOT_GATED_TABLES);
 
   if (plaintextRemaining > 0) {
     throw new CredentialVaultError(
       "plaintext_remaining",
-      `${plaintextRemaining} token field(s) are not sealed. Run the backfill with all writers stopped`,
+      `${plaintextRemaining} token field(s) are not sealed. If each one is a real provider token, stop all writers and run the backfill with --seal-plaintext. Otherwise clear it`,
     );
   }
 
   if (unopenableRemaining > 0) {
     throw new CredentialVaultError(
       "unopenable_remaining",
-      `${unopenableRemaining} sealed token field(s) do not open with the key ring at their own row: the key is wrong, a rotation dropped a previous key too early, or a value was copied from another row`,
+      `${unopenableRemaining} sealed token field(s) do not open with the key ring at their own row: a call site sealed with the binding of the wrong row, a rotation dropped a previous key too early, the key is wrong, or a value was copied from another row`,
     );
   }
 }

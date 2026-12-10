@@ -141,16 +141,40 @@ traffic. Procedure and rotation:
 unbuilt for both content and credentials. The triggers above still govern it.
 
 **Addendum, 2026-12-10 (#1872): row binding and a key ring.** Envelope version
-`acv2` puts the place of each value in the AAD: table, column, row id, and user
-id. An attacker who can write to the database but has no key cannot move a
-sealed value to another row: it does not open there. `seal` and `open` take the
-binding as a required argument. `acv1` (no binding) stays readable until
-`db:encrypt-credentials` seals each value again as `acv2`. The change ships in
-two deploys. The first opens `acv2` and still seals `acv1`. The second seals
-`acv2`. Thus a process of the previous release never meets a value that it cannot
-open. The vault also opens with the keys in `OAUTH_CREDENTIAL_KEK_PREVIOUS`, so
-a rotation does not end every grant. Procedure:
+`acv2` puts the binding of each value in the AAD: a fixed slot name for the table
+and the column, the row id, and the user id, in a pre-authentication encoding
+(PASETO PAE). An `acv2` value does not open at another row, column, or user.
+`seal` and `open` take the binding as a required argument. The binding is an
+opaque object, and only `credentialBinding` makes one. The change ships in two
+deploys. The first opens `acv2` and still seals `acv1`. The second seals `acv2`.
+Thus a process of the previous release never meets a value that it cannot open.
+The vault also opens with the keys in `OAUTH_CREDENTIAL_KEK_PREVIOUS`, so a
+rotation does not end every grant. Procedure:
 [`docs/runbooks/credential-key-rotation.md`](../runbooks/credential-key-rotation.md).
+
+What the addendum does not give yet:
+
+- `acv1` has no binding, and `open` still reads it. An `acv1` value opens at each
+  row. Each value from before the second deploy is `acv1`, and so is each backup
+  from before then. Thus an attacker who can write to the database can still
+  move an `acv1` value to another row, and it opens there. No code condition ends
+  the `acv1` read path. A later change removes it. That removal is a security
+  step, not a cleanup.
+- After the second deploy, the re-seal pass seals each `acv1` value again as
+  `acv2`, bound to the row where the value is at that time. A value that an attacker moved before the
+  pass becomes a correctly bound value.
+- The binding names the place of a value, not its destination.
+  `mcp_oauth_credentials.discovery_state` and `mcp_servers.endpoint_url` are
+  plaintext and not authenticated. An attacker who can write to them can make
+  Alfred send a token of that row to another server. The provider of an
+  `integration_credentials` row is not in the AAD either.
+- The AAD holds no counter. An older value of a row, from a backup, opens when it
+  is put back into the same row.
+- The re-seal pass seals a plaintext value only with `--seal-plaintext`. Without
+  the flag, a value that an attacker writes in plaintext stays plaintext, and the
+  boot gate refuses it in `account` and `integration_credentials`.
+- A rotation does not protect a value that an attacker already holds. After a key
+  leak, revoke each grant at its provider (see the runbook).
 
 ---
 

@@ -21,16 +21,16 @@ import { asTestDouble } from "./support/test-double";
 const vault = createCredentialVault({ current: randomBytes(32) });
 
 /** The row the fake store holds. Each envelope is bound to its row id and owner. */
-const PLACE = { id: "acc_1", userId: "usr_1" };
+const ROW = { id: "acc_1", userId: "usr_1" };
 
 type AccountSecretField = (typeof ACCOUNT_SECRET_FIELDS)[number];
 
 function sealAt(field: AccountSecretField, plaintext: string) {
-  return vault.seal(plaintext, credentialBinding(account[field], PLACE));
+  return vault.seal(plaintext, credentialBinding(account[field], ROW));
 }
 
-function openAt(field: AccountSecretField, persisted: unknown, place = PLACE) {
-  return vault.open(persisted, credentialBinding(account[field], place));
+function openAt(field: AccountSecretField, persisted: unknown, row = ROW) {
+  return vault.open(persisted, credentialBinding(account[field], row));
 }
 
 const ACCESS = "ya29.access-token";
@@ -170,7 +170,7 @@ describe("encryptedAuthAdapter: account writes are sealed", () => {
     const written = payloadOf(harness.inner, "create");
 
     assert.equal(typeof written.id, "string", "the adapter must make the row id before the seal");
-    const place = { id: String(written.id), userId: "usr_1" };
+    const row = { id: String(written.id), userId: "usr_1" };
 
     for (const [field, plaintext] of [
       ["accessToken", ACCESS],
@@ -178,7 +178,7 @@ describe("encryptedAuthAdapter: account writes are sealed", () => {
       ["idToken", ID_TOKEN],
     ] as const) {
       assert.ok(vault.isSealed(written[field]), `${field} reached the database unsealed`);
-      assert.equal(openAt(field, written[field], place), plaintext);
+      assert.equal(openAt(field, written[field], row), plaintext);
       assert.notEqual(written[field], plaintext);
       assert.equal(created[field], plaintext, `${field} was not opened for the caller`);
     }
@@ -187,7 +187,7 @@ describe("encryptedAuthAdapter: account writes are sealed", () => {
   });
 
   test("update seals the fields it carries, and updateMany refuses a token", async () => {
-    harness.inner.setStored({ ...PLACE });
+    harness.inner.setStored({ ...ROW });
 
     await harness.outer.update({
       model: "account",
@@ -346,7 +346,7 @@ describe("encryptedAuthAdapter: scope of the boundary", () => {
   });
 
   test("incrementOne seals its `set` map and opens the result", async () => {
-    harness.inner.setStored({ ...PLACE });
+    harness.inner.setStored({ ...ROW });
 
     const bumped = await harness.outer.incrementOne<{ accessToken: string }>({
       model: "account",
