@@ -66,26 +66,40 @@ export const gmailTriageRelabelResultSchema = z.discriminatedUnion("applied", [
 
 export type GmailTriageRelabelResult = z.infer<typeof gmailTriageRelabelResultSchema>;
 
+/**
+ * One thread whose labels changed in the Gmail history, with the label ids that were added and
+ * the label ids that were removed. The label id lists have no cap: a cap that a real mailbox can
+ * pass would fail the parse, and the label cursor would then never move.
+ */
+const gmailLabelChangeSchema = z
+  .object({
+    threadId: identifierSchema,
+    addedLabelIds: z.array(identifierSchema),
+    removedLabelIds: z.array(identifierSchema),
+  })
+  .strict();
+
+export type GmailLabelChange = z.infer<typeof gmailLabelChangeSchema>;
+
+/** The most threads in one request. The history reader sends a longer read in more requests. */
+export const GMAIL_LABEL_CORRECTIONS_MAX_THREADS = 1_000;
+
 const gmailLabelCorrectionsRequestSchema = z
   .object({
     credentialId: identifierSchema,
     userId: identifierSchema,
-    labelChanges: z
-      .array(
-        z
-          .object({ threadId: identifierSchema, labelIds: z.array(identifierSchema).max(1_000) })
-          .strict(),
-      )
-      .max(10_000),
+    labelChanges: z.array(gmailLabelChangeSchema).max(GMAIL_LABEL_CORRECTIONS_MAX_THREADS),
   })
   .strict();
 
-type GmailLabelCorrectionsRequest = z.infer<typeof gmailLabelCorrectionsRequestSchema>;
+export type GmailLabelCorrectionsRequest = z.infer<typeof gmailLabelCorrectionsRequestSchema>;
 
 const gmailLabelCorrectionsResultSchema = z
   .object({
     threadsChecked: z.number().int().nonnegative(),
     corrected: z.number().int().nonnegative(),
+    /** Threads whose check failed with an error that a retry can clear. The cursor must hold. */
+    failed: z.number().int().nonnegative(),
   })
   .strict();
 

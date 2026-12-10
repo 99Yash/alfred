@@ -90,7 +90,7 @@ describe("gmail documents_ingested consumers", () => {
         return { applied: false, reason: "document-not-found" };
       },
       async labelCorrections() {
-        return { threadsChecked: 0, corrected: 0 };
+        return { threadsChecked: 0, corrected: 0, failed: 0 };
       },
     });
 
@@ -145,7 +145,7 @@ describe("gmail documents_ingested consumers", () => {
         return { applied: false, reason: "document-not-found" };
       },
       async labelCorrections() {
-        return { threadsChecked: 0, corrected: 0 };
+        return { threadsChecked: 0, corrected: 0, failed: 0 };
       },
     });
 

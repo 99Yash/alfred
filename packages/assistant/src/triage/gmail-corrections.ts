@@ -1,9 +1,11 @@
-import { mapConcurrent, typedEntries, type TriageCategory } from "@alfred/contracts";
+import { isHttpError, mapConcurrent, typedEntries, type TriageCategory } from "@alfred/contracts";
 import { emailTriage, documents } from "@alfred/db/schemas";
 import { gmailMailboxWritesEnabled } from "@alfred/env/server";
 import { ensureAlfredLabels, gmailMailbox } from "@alfred/integrations/google";
 import { logger } from "@alfred/logging";
 import { and, eq } from "drizzle-orm";
+// Top-level `import type`: the request shape is owned by the ingestion port's zod schema.
+import type { GmailLabelCorrectionsRequest } from "@alfred/assistant/connections/ingestion";
 import { loadGoogleCredentialOrThrow } from "./gmail-reconcile";
 import { withTriageThreadLock, writeTriageCorrection } from "./store";
 
@@ -12,9 +14,11 @@ import { withTriageThreadLock, writeTriageCorrection } from "./store";
  * slice 5). The Gmail history names the threads whose labels changed. It does not say who changed
  * them, and Alfred's own label writes appear in it too.
  *
- * So no history event is a correction by itself. {@link reconcileThreadLabel} is the one Alfred
- * label writer: it converges Gmail to the row's category and then records the label on
- * `appliedLabelId`. A correction is a live disagreement with a confirmed write: the row's
+ * So no history event is a correction by itself. {@link reconcileThreadLabel} is the one
+ * background label writer: it converges Gmail to the row's category and then records the label on
+ * `appliedLabelId`. The echo rule covers only that writer. The chat agent's MCP `label_*` tools
+ * can also write a triage label after an approval (ADR-0126), and this check reads that write as
+ * the user's. A correction is a live disagreement with a confirmed write: the row's
  * `appliedLabelId` is the label of its own category, and the labelled message now carries one
  * other triage label. While an Alfred write is pending, `appliedLabelId` is null, so the check
  * skips the thread. The check holds the thread lock, as the writer does, so it never reads a
@@ -23,27 +27,34 @@ import { withTriageThreadLock, writeTriageCorrection } from "./store";
 
 const CORRECTION_CONCURRENCY = 4;
 
-export interface ApplyGmailLabelCorrectionsArgs {
-  credentialId: string;
-  userId: string;
-  /** Each thread with a label change in the Gmail history, with the label ids that changed. */
-  labelChanges: ReadonlyArray<{ threadId: string; labelIds: readonly string[] }>;
-}
-
 export interface ApplyGmailLabelCorrectionsResult {
   /** Threads with a changed triage label. */
   threadsChecked: number;
   /** Threads that got a correction. Each needs a relabel, as after a rail override. */
   corrected: Array<{ threadId: string; category: TriageCategory }>;
+  /**
+   * Threads whose check failed with an error that a retry can clear. The caller must hold the
+   * label cursor, so the next poll checks them again. A check that runs again is safe: a
+   * corrected row has a null `appliedLabelId` until the relabel job confirms its label.
+   */
+  failed: string[];
 }
 
-/** Find each relabel in Gmail and write it with the one correction write. Best effort per thread. */
+/**
+ * The thread is gone (404), or Gmail rejects the request itself (400, 413, 422). A retry cannot
+ * clear it, so a held cursor would stop every later correction. The thread is logged and skipped.
+ */
+function isPermanentThreadFailure(err: unknown): boolean {
+  return isHttpError(err) && (err.status === 404 || err.perInputPermanent);
+}
+
+/** Find each relabel in Gmail and write it with the one correction write. */
 export async function applyGmailLabelCorrections(
-  args: ApplyGmailLabelCorrectionsArgs,
+  args: GmailLabelCorrectionsRequest,
 ): Promise<ApplyGmailLabelCorrectionsResult> {
   // Non-prod writes no label (#278), so no row confirms a label there, and nothing can disagree.
   if (!gmailMailboxWritesEnabled() || args.labelChanges.length === 0) {
-    return { threadsChecked: 0, corrected: [] };
+    return { threadsChecked: 0, corrected: [], failed: [] };
   }
 
   const cred = await loadGoogleCredentialOrThrow(args.credentialId);
@@ -64,13 +75,16 @@ export async function applyGmailLabelCorrections(
   const threadIds = [
     ...new Set(
       args.labelChanges
-        .filter((change) => change.labelIds.some((id) => triageLabelIds.has(id)))
+        .filter((change) =>
+          [...change.addedLabelIds, ...change.removedLabelIds].some((id) => triageLabelIds.has(id)),
+        )
         .map((change) => change.threadId),
     ),
   ];
 
   const mailbox = gmailMailbox({ credentialId: args.credentialId });
   const corrected: ApplyGmailLabelCorrectionsResult["corrected"] = [];
+  const failed: string[] = [];
 
   await mapConcurrent(threadIds, CORRECTION_CONCURRENCY, async (threadId) => {
     try {
@@ -143,9 +157,16 @@ export async function applyGmailLabelCorrections(
         logger.info(`[triage.correction] thread=${threadId} corrected in Gmail to ${category}`);
       }
     } catch (err) {
-      logger.warn({ err }, `[triage.correction] thread=${threadId} skipped`);
+      if (isPermanentThreadFailure(err)) {
+        logger.warn({ err }, `[triage.correction] thread=${threadId} skipped: permanent failure`);
+
+        return;
+      }
+
+      failed.push(threadId);
+      logger.warn({ err }, `[triage.correction] thread=${threadId} failed; the cursor holds`);
     }
   });
 
-  return { threadsChecked: threadIds.length, corrected };
+  return { threadsChecked: threadIds.length, corrected, failed };
 }

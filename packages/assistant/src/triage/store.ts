@@ -314,8 +314,9 @@ export async function upsertTriage(args: UpsertTriageArgs): Promise<UpsertTriage
 /**
  * The one correction write (`docs/theory/triage.md`, Corrections): the user sets the thread's
  * label. The row becomes `source='user'` and pins that label. `appliedLabelId` clears, so the
- * relabel job converges Gmail after commit. The rail override and a relabel in Gmail both call
- * it. A no-op (`applied: false`) before the first classification.
+ * relabel job converges Gmail after commit. `overriddenDocumentId` keeps the message that the
+ * user corrected, because `documentId` moves to each newer message. The rail override and a
+ * relabel in Gmail both call it. A no-op (`applied: false`) before the first classification.
  */
 export async function writeTriageCorrection(
   tx: DbTransaction,
@@ -329,6 +330,7 @@ export async function writeTriageCorrection(
       category: args.category,
       source: "user",
       overriddenAt: now,
+      overriddenDocumentId: sql`${emailTriage.documentId}`,
       appliedLabelId: null,
       rowVersion: sql`${emailTriage.rowVersion} + 1`,
       updatedAt: now,
@@ -568,6 +570,7 @@ function rowToTriage(row: EmailTriage): TriageRow {
     senderRelationshipIsCold: row.senderRelationshipIsCold,
     source: row.source,
     overriddenAt: row.overriddenAt,
+    overriddenDocumentId: row.overriddenDocumentId,
     rowVersion: row.rowVersion,
   };
 }

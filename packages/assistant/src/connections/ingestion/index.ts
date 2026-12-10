@@ -39,6 +39,8 @@ export {
 export {
   registerGmailTriageHandler,
   runGmailPostInsertTriage,
+  type GmailLabelChange,
+  type GmailLabelCorrectionsRequest,
   type GmailPostInsertTriageResult,
   type GmailTriageHandler,
   type GmailTriageRelabelResult,

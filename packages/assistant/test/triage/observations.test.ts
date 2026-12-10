@@ -154,6 +154,7 @@ describe("assembleObservations", () => {
       thread,
 
       standingInstructions: null,
+      senderCorrections: null,
       userContext: null,
       userContextReadFailed: false,
       gmail: {

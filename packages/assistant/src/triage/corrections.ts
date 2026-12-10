@@ -19,7 +19,7 @@ export interface SenderCorrection {
   /** The label the user set. */
   category: TriageCategory;
   correctedAt: Date;
-  /** The subject of the thread's labelled mail. Untrusted mail text. */
+  /** The subject of the mail that the user corrected. Untrusted mail text. */
   subject: string | null;
 }
 
@@ -29,8 +29,10 @@ export type SenderCorrectionsRead =
   | { kind: "read_failed"; error: unknown };
 
 /**
- * The newest corrections on threads whose labelled mail is from `senderAddress`, newest first.
- * The row's mail is the thread's newest classified mail. It never throws.
+ * The newest corrections whose corrected mail is from `senderAddress`, newest first. The
+ * corrected mail is `overriddenDocumentId`, not `documentId`: a later reply from another sender
+ * moves `documentId`, and the correction must stay with the sender of the mail that the user
+ * corrected. It never throws.
  */
 export async function readSenderCorrections(
   userId: string,
@@ -53,7 +55,10 @@ export async function readSenderCorrections(
       .from(emailTriage)
       .innerJoin(
         documents,
-        and(eq(documents.id, emailTriage.documentId), eq(documents.userId, emailTriage.userId)),
+        and(
+          eq(documents.id, emailTriage.overriddenDocumentId),
+          eq(documents.userId, emailTriage.userId),
+        ),
       )
       .where(
         and(

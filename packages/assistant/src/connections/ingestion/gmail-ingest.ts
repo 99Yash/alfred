@@ -38,6 +38,11 @@ import { observeDocumentAskCarrier } from "../document-asks";
 import { logger } from "@alfred/logging";
 import type { JobInput } from "@alfred/assistant/queue-jobs";
 import { GMAIL_RECENT_PUSH_WINDOW_MS, type GmailPollHistoryReason } from "./gmail-delivery-policy";
+import {
+  GMAIL_LABEL_CORRECTIONS_MAX_THREADS,
+  type GmailLabelChange,
+  type GmailLabelCorrectionsRequest,
+} from "./gmail-triage";
 import type { ingestionQueue } from "./queue";
 
 /**
@@ -1045,16 +1050,14 @@ export async function pollGmailHistory(args: PollHistoryArgs): Promise<PollHisto
  */
 type GmailHistoryStream = "messages" | "labels";
 
-/** One thread whose labels changed, with every label id that was added or removed. */
-interface GmailLabelChange {
-  threadId: string;
-  labelIds: string[];
-}
-
 export interface PollLabelChangesArgs {
   credentialId: string;
-  /** Gets the changes of this read. The cursor moves only after it resolves. */
-  apply: (changes: { userId: string; labelChanges: GmailLabelChange[] }) => Promise<void>;
+  /**
+   * Gets the changes of this read, at most `GMAIL_LABEL_CORRECTIONS_MAX_THREADS` threads in each
+   * call. The cursor moves only after each call resolves. A call that throws holds the cursor, so
+   * the next poll reads the same changes again.
+   */
+  apply: (changes: Omit<GmailLabelCorrectionsRequest, "credentialId">) => Promise<void>;
   /** Page cap, against a runaway walk. The next run continues from the cursor. */
   maxPages?: number | undefined;
   /** Test seam. */
@@ -1095,7 +1098,17 @@ export async function pollGmailLabelChanges(
   let pagesFetched = 0;
   let pageToken: string | undefined;
   let latestHistoryId: string = cursorBefore;
-  const byThread = new Map<string, Set<string>>();
+  const byThread = new Map<string, { added: Set<string>; removed: Set<string> }>();
+
+  const threadChanges = (threadId: string) => {
+    const existing = byThread.get(threadId);
+
+    if (existing) return existing;
+    const created = { added: new Set<string>(), removed: new Set<string>() };
+    byThread.set(threadId, created);
+
+    return created;
+  };
 
   try {
     while (pagesFetched < maxPages) {
@@ -1108,11 +1121,16 @@ export async function pollGmailLabelChanges(
       pagesFetched++;
 
       for (const entry of page.entries) {
-        for (const change of [...(entry.labelsAdded ?? []), ...(entry.labelsRemoved ?? [])]) {
-          const labelIds = byThread.get(change.message.threadId) ?? new Set<string>();
+        for (const change of entry.labelsAdded ?? []) {
+          const { added } = threadChanges(change.message.threadId);
 
-          for (const id of change.labelIds ?? []) labelIds.add(id);
-          byThread.set(change.message.threadId, labelIds);
+          for (const id of change.labelIds ?? []) added.add(id);
+        }
+
+        for (const change of entry.labelsRemoved ?? []) {
+          const { removed } = threadChanges(change.message.threadId);
+
+          for (const id of change.labelIds ?? []) removed.add(id);
         }
 
         if (compareHistoryIds(entry.id, latestHistoryId) > 0) latestHistoryId = entry.id;
@@ -1146,12 +1164,21 @@ export async function pollGmailLabelChanges(
     return { pagesFetched, threadsChanged: 0, cursorBefore, cursorAfter: null, reseeded: true };
   }
 
-  const labelChanges = Array.from(byThread, ([threadId, labelIds]) => ({
-    threadId,
-    labelIds: [...labelIds],
-  }));
+  const labelChanges = Array.from(
+    byThread,
+    ([threadId, { added, removed }]): GmailLabelChange => ({
+      threadId,
+      addedLabelIds: [...added],
+      removedLabelIds: [...removed],
+    }),
+  );
 
-  if (labelChanges.length > 0) await args.apply({ userId: cred.userId, labelChanges });
+  for (let i = 0; i < labelChanges.length; i += GMAIL_LABEL_CORRECTIONS_MAX_THREADS) {
+    await args.apply({
+      userId: cred.userId,
+      labelChanges: labelChanges.slice(i, i + GMAIL_LABEL_CORRECTIONS_MAX_THREADS),
+    });
+  }
 
   if (latestHistoryId !== cursorBefore) await advanceGmailLabelCursor(cred, latestHistoryId);
 

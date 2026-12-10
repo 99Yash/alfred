@@ -122,7 +122,11 @@ export function createGmailTriageHandler(
         }
       });
 
-      return { threadsChecked: result.threadsChecked, corrected: result.corrected.length };
+      return {
+        threadsChecked: result.threadsChecked,
+        corrected: result.corrected.length,
+        failed: result.failed.length,
+      };
     },
   };
 }

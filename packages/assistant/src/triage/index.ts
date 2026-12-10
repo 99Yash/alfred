@@ -32,7 +32,6 @@ export {
 
 export {
   applyGmailLabelCorrections,
-  type ApplyGmailLabelCorrectionsArgs,
   type ApplyGmailLabelCorrectionsResult,
 } from "./gmail-corrections";
 

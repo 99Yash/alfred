@@ -72,7 +72,7 @@ describe("Gmail triage composition seam", () => {
         return { applied: false, reason: "tag-not-found" };
       },
       async labelCorrections() {
-        return { threadsChecked: 0, corrected: 0 };
+        return { threadsChecked: 0, corrected: 0, failed: 0 };
       },
     });
 
@@ -104,7 +104,7 @@ describe("Gmail triage composition seam", () => {
         return { applied: false, reason: "tag-not-found" };
       },
       async labelCorrections() {
-        return { threadsChecked: 0, corrected: 0 };
+        return { threadsChecked: 0, corrected: 0, failed: 0 };
       },
     });
 
@@ -147,7 +147,7 @@ describe("Gmail triage composition seam", () => {
         return { applied: true, appliedLabelId: "label-1" };
       },
       async labelCorrections() {
-        return { threadsChecked: 0, corrected: 0 };
+        return { threadsChecked: 0, corrected: 0, failed: 0 };
       },
     });
 
@@ -178,7 +178,7 @@ describe("Gmail triage composition seam", () => {
         return { applied: false, reason: "not-a-reason" };
       },
       async labelCorrections() {
-        return { threadsChecked: 0, corrected: 0 };
+        return { threadsChecked: 0, corrected: 0, failed: 0 };
       },
     });
 
@@ -205,7 +205,7 @@ describe("Gmail triage composition seam", () => {
         throw failure;
       },
       async labelCorrections() {
-        return { threadsChecked: 0, corrected: 0 };
+        return { threadsChecked: 0, corrected: 0, failed: 0 };
       },
     });
 
