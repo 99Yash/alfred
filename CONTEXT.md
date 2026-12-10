@@ -392,7 +392,7 @@ The structured, exact-keyed, reducer-computed sibling of _semantic user-memory_.
 
 ## Sources, facts, pointers, and loops (ADR-0122, proposed)
 
-**Source.** One place that Alfred hears from, named by a `SourceIdentity`: a built-in integration or a custom MCP server. It declares only the domains that it owns. It declares no kinds and no states (ADR-0122 decision 3c).
+**Source.** One place that Alfred hears from, named by a `SourceIdentity`: a built-in integration or a custom MCP server. A webhook route and an MCP route of one vendor are one source. A built-in source declares the domains that it owns. A custom MCP server gets its first domain from its endpoint, and reads correct and extend it (ADR-0141 decision 3). A source declares no kinds and no states (ADR-0122 decision 3c).
 _Avoid_: provider (as a key), `ObjectStateProvider`
 
 **Thing key.** The key of a thing: its owner domain and its canonical URL, or its owner domain and its id exactly as the evidence writes it. One function builds it, and no writer spells it by hand (not built).
@@ -421,6 +421,28 @@ _Avoid_: run log
 
 **Change (designed, not built).** One version step of one target: a body hash before, a body hash after, one actor, and one time. The actor belongs to the change. A reader derives blame from two changes in a row. A change that Alfred did not write is an observed change. Its actor can stay `unknown` (ADR-0140).
 _Avoid_: version row, audit row
+
+**Receipt.** The stored record that a fact comes from: a webhook delivery, a poll output, or one MCP read. A fact names its receipt as its evidence. The raw payload stays, so a new handler version can replay old receipts (ADR-0141).
+_Avoid_: event (alone)
+
+**Handler (designed, not built).** Code that turns the receipts of one source into facts. Alfred's model writes it, and it runs with no model call. A webhook handler reads the deliveries of a source that offers webhooks. A hand-written reducer does the same job for a built-in source (ADR-0141).
+_Avoid_: adapter, integration module
+
+**Poll program (designed, not built).** A read-only Code Mode program that reads one source at the interval of its source declaration. It writes each output as a receipt, so push and pull share one path (ADR-0141).
+_Avoid_: sync job, health mapping
+
+**Handler version (designed, not built).** One immutable copy of a handler or a poll program, named by its content hash. Each fact records the version that wrote it, so a reader can ask which code made a fact (ADR-0141).
+_Avoid_: handler revision number
+
+**Signature scheme (designed, not built).** A rule that a source declares as data, and that core code uses to verify a webhook signature. The secret stays outside the generated code (ADR-0141).
+_Avoid_: generated verifier
+
+**Replay gate (designed, not built).** A check in code that runs a new handler version over the stored receipts before the version goes live (ADR-0141).
+_Avoid_: approval, dry run
+
+**Declared domain (designed, not built).** A domain that a built-in source names on its registry entry. A declared domain wins over a learned domain (ADR-0141).
+
+**Learned domain (designed, not built).** A domain that Alfred records for a source from evidence: the endpoint of a custom MCP server, or its reads. Each one is an observation with its receipt (ADR-0141).
 
 ## Memory (docs/theory/memory.md, ADR-0137, settled, designed, not built)
 
