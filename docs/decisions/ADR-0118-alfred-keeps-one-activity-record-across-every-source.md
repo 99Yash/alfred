@@ -93,6 +93,8 @@ The gap is stated where an answer depends on it, not on the integrations page. T
 
 ### 5. A custom server declares its object kinds
 
+> Superseded by ADR-0122 decision 3c (2026-11-11). A custom server declares no object kinds, no presets, and no mapping. A thing is a `ThingRef` key from the evidence, and the model judges each verdict with cites. The `connection_health` rows keep their current shape until ADR-0122 slice 4 removes the MCP health mapping. Issue #1996 tracks the key of `integration_objects`.
+
 The reviewed mapping declares a kind name and one lifecycle preset for each kind it maps. A preset is a complete `ObjectKindDef` (ADR-0062: `closesAskOn`, `closesAskFrom`, `absorbing`, `todoIdentity`). The first presets:
 
 | Preset          | Example           | Shape                                                                                           |
