@@ -86,6 +86,7 @@ export const coldStartResearchWorkflow: Workflow<
 > = {
   slug: COLD_START_WORKFLOW_SLUG,
   name: "Cold-start research",
+  definitionVersion: 1,
   description:
     "Cold-start research at signup — boss identity seed → parallel web_search aspect sub-agents → boss synthesis → cheap-tier extract → user_facts proposals + memory_chunks (ADR-0011 + ADR-0022, v2).",
   trigger: { kind: "event", source: "google.oauth.callback", type: "completed" },

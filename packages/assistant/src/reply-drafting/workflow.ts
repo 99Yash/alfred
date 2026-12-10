@@ -430,6 +430,7 @@ export const replyDraftingWorkflow: Workflow<
 > = {
   slug: REPLY_DRAFTING_WORKFLOW_SLUG,
   name: "Reply drafting",
+  definitionVersion: 1,
   description:
     "Decide whether an inbound email deserves a drafted reply and, when it does, create a Gmail draft for the user to review and send (ADR-0098).",
   trigger: { kind: "event", source: "email-triage", type: "reply_worthy" },

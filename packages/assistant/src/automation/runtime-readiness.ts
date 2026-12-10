@@ -53,12 +53,15 @@ export async function checkWorkflowRunReadiness(args: {
 
   if (!row) throw new Error(`[workflows:readiness] run not found: ${args.runId}`);
 
-  // Built-ins and sub-agents pin no revision.
+  // A sub-agent pins no revision. Only the user-authored brief workflow calls this check.
   if (!row.run.workflowRevisionId) return { kind: "ready" };
 
-  if (!row.workflow || !row.revision) {
+  // A built-in revision has no brief; no built-in workflow calls this check.
+  if (!row.workflow || !row.revision || row.revision.brief === null) {
     throw new Error(`[workflows:readiness] pinned revision is unavailable: ${args.runId}`);
   }
+
+  const brief = row.revision.brief;
 
   let context: WorkflowReadinessContext;
 
@@ -74,7 +77,7 @@ export async function checkWorkflowRunReadiness(args: {
   const definition: WorkflowRevisionDefinition = {
     name: revision.name,
     description: revision.description,
-    brief: revision.brief,
+    brief,
     trigger: revision.trigger,
     allowedIntegrations: revision.allowedIntegrations,
     allowedTools: revision.allowedTools,

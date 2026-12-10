@@ -34,6 +34,7 @@ const THROW_SLUG = "__test-commit-guard-throw";
 const supersededFailureWorkflow: Workflow<Record<string, never>> = {
   slug: THROW_SLUG,
   name: "commit failure guard test",
+  definitionVersion: 1,
   trigger: { kind: "manual" },
   initialState: () => ({}),
   initialStep: STEP,

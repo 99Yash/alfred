@@ -92,6 +92,7 @@ export async function listWorkflowRunHistory(
     .select({
       id: workflows.id,
       slug: workflows.slug,
+      isBuiltin: workflows.isBuiltin,
       currentRevisionId: workflows.currentRevisionId,
       publishedRevisionId: workflows.publishedRevisionId,
     })
@@ -181,6 +182,7 @@ export async function listWorkflowRunHistory(
       coverageGaps,
       recovery: recoveryFor({
         workflowId: workflow.id,
+        isBuiltin: workflow.isBuiltin,
         status,
         outcome,
         revisionId,
@@ -258,6 +260,8 @@ function readCoverageGaps(output: unknown): PersistedWorkflowReadinessProblem[] 
  */
 function recoveryFor(args: {
   workflowId: string;
+  /** A built-in revision is code. `replayRun` and the recheck refuse it, so neither is offered. */
+  isBuiltin: boolean;
   status: RunStatus;
   outcome: WorkflowRunOutcome | null;
   revisionId: string | null;
@@ -268,7 +272,7 @@ function recoveryFor(args: {
 
   switch (args.status) {
     case "blocked": {
-      if (!args.revisionId) return { kind: "none" };
+      if (!args.revisionId || args.isBuiltin) return { kind: "none" };
 
       const navigation = workflowRecoveryNavigation({
         workflowId: args.workflowId,
@@ -281,7 +285,7 @@ function recoveryFor(args: {
 
     case "failed":
     case "cancelled":
-      return args.revisionId
+      return args.revisionId && !args.isBuiltin
         ? { kind: "run_again", revisionChoice: args.isPublished ? "original" : "latest" }
         : { kind: "inspect" };
     case "completed":

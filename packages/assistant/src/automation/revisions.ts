@@ -1449,7 +1449,10 @@ function mirroredColumns(definition: WorkflowRevisionDefinition) {
   };
 }
 
-function definitionOf(revision: WorkflowRevision): WorkflowRevisionDefinition {
+/** A revision whose artifact is a brief. This module owns the user lifecycle, so it reads no other. */
+type BriefRevision = WorkflowRevision & { brief: string };
+
+function definitionOf(revision: BriefRevision): WorkflowRevisionDefinition {
   return {
     name: revision.name,
     description: revision.description,
@@ -1484,14 +1487,15 @@ async function loadWorkflow(
 async function loadRevision(
   executor: WorkflowExecutor,
   revisionId: string,
-): Promise<WorkflowRevision | null> {
+): Promise<BriefRevision | null> {
   const [row] = await executor
     .select()
     .from(workflowRevisions)
     .where(eq(workflowRevisions.id, revisionId))
     .limit(1);
 
-  if (!row) return null;
+  // A built-in revision names code, not a brief. No user lifecycle step can act on it.
+  if (!row || row.brief === null) return null;
 
   // The jsonb column only claims the type. Every `select` in this module comes through
   // here, so the claim holds for selected rows, and a proposal that fails the parse reads
@@ -1499,6 +1503,7 @@ async function loadRevision(
   // re-parsed here.
   return {
     ...withStoredRevisionTools(row),
+    brief: row.brief,
     authoringProposal: parseStoredProposal(row.authoringProposal),
   };
 }

@@ -716,6 +716,7 @@ async function resolvePressureThresholdTokens(isSubAgent: boolean): Promise<numb
 export const userAuthoredBriefWorkflow: Workflow<BriefRunState, string, BriefRunMetadata> = {
   slug: USER_AUTHORED_BRIEF_WORKFLOW_SLUG,
   name: "User-authored brief",
+  definitionVersion: 1,
   trigger: { kind: "manual" },
   initialStep: CHECK_READINESS_STEP_ID,
   closure: { kind: "none" },

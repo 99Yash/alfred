@@ -70,6 +70,7 @@ export const skillDocumentationWorkflow: Workflow<
 > = {
   slug: SKILL_DOCUMENTATION_WORKFLOW_SLUG,
   name: "Skill documentation",
+  definitionVersion: 1,
   description:
     "Async deep-documentation pass for a skill — hybrid search + boss-tier compose + email notify (ADR-0017).",
   // `source = 'learn-skill'` lets History filter by parent.

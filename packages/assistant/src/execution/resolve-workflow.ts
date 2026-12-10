@@ -14,28 +14,30 @@ import { userAuthoredBriefWorkflow } from "./workflows/user-authored-brief";
 type UserAuthoredWorkflowRow = Pick<WorkflowRow, "isBuiltin"> &
   Pick<
     WorkflowRevision,
-    "brief" | "allowedIntegrations" | "allowedTools" | "requiredCapabilities" | "approvedAt"
-  > & { workflowId: string; revisionId: string };
+    "allowedIntegrations" | "allowedTools" | "requiredCapabilities" | "approvedAt"
+  > & {
+    brief: string;
+    workflowId: string;
+    revisionId: string;
+  };
 
 function builtinCannotPinRevision(workflowSlug: string): Error {
   return new Error(`[agent] builtin workflow slug=${workflowSlug} cannot pin a database revision`);
 }
 
 /**
- * DB-free. A run row's pinned revision is the authored mark; a builtin or chat run pins none.
- * `createRun` checked the `workflows` row, and the revision FK keeps it while the run exists, so
- * only a registry miss with no pinned revision (a deleted builtin) is left to fail loud.
+ * DB-free. A registered slug runs its module; any other slug with a pinned revision is
+ * user-authored. A built-in run can name its seeded revision (workflows.md §4), so a pinned
+ * revision does not make a registered slug fail. `createRun` checked the revision against the
+ * `workflows` row, and the revision FK keeps it while the run exists, so only a registry miss with
+ * no pinned revision (a deleted builtin) is left to fail loud.
  */
 export function workflowForRun(
   run: Pick<AgentRun, "workflowSlug" | "workflowRevisionId">,
 ): Workflow<unknown> {
   const registered = getWorkflow(run.workflowSlug);
 
-  if (registered) {
-    if (run.workflowRevisionId) throw builtinCannotPinRevision(run.workflowSlug);
-
-    return registered;
-  }
+  if (registered) return registered;
 
   if (!run.workflowRevisionId) {
     throw new Error(

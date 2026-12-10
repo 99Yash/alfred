@@ -21,6 +21,7 @@ import {
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   foreignKey,
   index,
   integer,
@@ -101,7 +102,7 @@ export const workflows = pgTable(
       .$type<IntegrationSlug[]>()
       .notNull()
       .default(sql`ARRAY[]::text[]`),
-    /** Newest revision. Always null for built-ins. */
+    /** Newest revision. The seeder moves it for a built-in, together with `published_revision_id`. */
     currentRevisionId: text("current_revision_id"),
     /** The revision new runs pin. Moves only on activation, so edits do not touch scheduled runs. */
     publishedRevisionId: text("published_revision_id"),
@@ -148,7 +149,10 @@ export const workflows = pgTable(
 
 /**
  * Immutable workflow definitions, one row per real edit (#555).
- * Only `approved_at` changes, on activation. Built-ins have no rows here.
+ * Only `approved_at` changes, on activation.
+ * A revision holds one definition artifact (workflows.md §2): a user revision holds a `brief`, and
+ * a built-in revision names its registered code by `code_version`. The seeder writes the built-in
+ * rows at boot, so every run of a seeded workflow names its definition (workflows.md §4).
  */
 export const workflowRevisions = pgTable(
   "workflow_revisions",
@@ -166,7 +170,10 @@ export const workflowRevisions = pgTable(
     contentHash: text("content_hash").notNull(),
     name: text("name").notNull(),
     description: text("description"),
-    brief: text("brief").notNull(),
+    /** The brief of a user revision. Null for a built-in revision. */
+    brief: text("brief"),
+    /** The `definitionVersion` of the registered built-in module. Null for a user revision. */
+    codeVersion: integer("code_version"),
     trigger: jsonb("trigger").$type<WorkflowTrigger>().notNull(),
     /** Copied to `workflows` on publish. */
     allowedIntegrations: text("allowed_integrations")
@@ -192,6 +199,11 @@ export const workflowRevisions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
+    // Exactly one artifact: a brief, or a reference to registered code.
+    check(
+      "workflow_revisions_one_artifact",
+      sql`(${t.brief} IS NULL) <> (${t.codeVersion} IS NULL)`,
+    ),
     foreignKey({
       name: "workflow_revisions_workflow_owner_fk",
       columns: [t.workflowId, t.userId],

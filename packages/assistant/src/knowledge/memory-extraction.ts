@@ -37,6 +37,7 @@ export function buildMemoryExtractionWorkflow(
   return {
     slug: "memory-extraction",
     name: "Memory extraction",
+    definitionVersion: 1,
     description:
       "Daily extraction of structured facts from recently-ingested documents (ADR-0019).",
     trigger: { kind: "cron", schedule: "0 3 * * *" },

@@ -57,6 +57,7 @@ export const learnSkillWorkflow: Workflow<
 > = {
   slug: LEARN_SKILL_WORKFLOW_SLUG,
   name: "Learn skill",
+  definitionVersion: 1,
   description:
     "Sync phase of skill authoring — distill the user's prompt + memory into a v1 skill body (ADR-0017).",
   // From the skills API (create and `/:id/relearn`). No cron.

@@ -64,6 +64,7 @@ function seedServerEnvForQueueTests(): void {
 const testRecipe: Workflow<unknown> = {
   slug: SLUG,
   name: "start-run-in-tx test",
+  definitionVersion: 1,
   trigger: { kind: "manual" },
   initialState: () => ({}),
   initialStep: "noop",

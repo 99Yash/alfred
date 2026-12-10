@@ -119,6 +119,12 @@ interface WorkflowDefinition<S, N extends string, M, I> {
   bulk?: boolean | undefined;
   name: string;
   description?: string;
+  /**
+   * The version of this module's prompts and steps. Raise it when a change alters what a run does.
+   * The seeder hashes it with the seeded fields, so a new value mints a new built-in revision and
+   * the runs after the deploy name it (workflows.md §4).
+   */
+  definitionVersion: number;
   /** Seeded into `workflows.trigger` for built-ins (ADR-0027). */
   trigger: WorkflowTrigger;
   /** An empty array means no limit beyond the user's connected integrations. */

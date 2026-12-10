@@ -73,6 +73,7 @@ export const chatMemoryCaptureWorkflow: Workflow<
 > = {
   slug: CHAT_MEMORY_CAPTURE_WORKFLOW_SLUG,
   name: "Chat memory capture",
+  definitionVersion: 1,
   description:
     "End-of-thread extraction of crisp, tagged propositions from an idle chat thread (chat-mem v1, #398).",
   // Started by the idle debounce, not a cron or event.

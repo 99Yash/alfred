@@ -21,6 +21,7 @@ export const dailyBriefingWorkflow: Workflow<
 > = {
   slug: DAILY_BRIEFING_WORKFLOW_SLUG,
   name: "Daily briefing (LLM-composed)",
+  definitionVersion: 1,
   description:
     "Watermarked LLM-composed daily briefing in two slots (morning, evening). Reads its own prior briefings as memory. Writes the canonical `briefings` table (ADR-0048).",
   trigger: { kind: "cron", schedule: "0 * * * *" },
