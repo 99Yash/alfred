@@ -27,8 +27,10 @@ import {
 import { db, type DbRoot, type DbTransaction } from "@alfred/db";
 import { createId } from "@alfred/db/helpers";
 import {
+  isBriefRevision,
   workflowRevisions,
   workflows,
+  type BriefRevisionArtifact,
   type Workflow,
   type WorkflowRevision,
 } from "@alfred/db/schemas";
@@ -978,6 +980,7 @@ export async function activateWorkflowDefinition(
 
     if (
       !existing ||
+      existing.isBuiltin ||
       existing.status !== "active" ||
       !existing.currentRevisionId ||
       existing.publishedRevisionId !== existing.currentRevisionId
@@ -1449,8 +1452,8 @@ function mirroredColumns(definition: WorkflowRevisionDefinition) {
   };
 }
 
-/** A revision whose artifact is a brief. This module owns the user lifecycle, so it reads no other. */
-type BriefRevision = WorkflowRevision & { brief: string };
+/** This module owns the user lifecycle, so it reads only a revision whose artifact is a brief. */
+type BriefRevision = WorkflowRevision & BriefRevisionArtifact;
 
 function definitionOf(revision: BriefRevision): WorkflowRevisionDefinition {
   return {
@@ -1495,7 +1498,7 @@ async function loadRevision(
     .limit(1);
 
   // A built-in revision names code, not a brief. No user lifecycle step can act on it.
-  if (!row || row.brief === null) return null;
+  if (!row || !isBriefRevision(row)) return null;
 
   // The jsonb column only claims the type. Every `select` in this module comes through
   // here, so the claim holds for selected rows, and a proposal that fails the parse reads
@@ -1503,7 +1506,6 @@ async function loadRevision(
   // re-parsed here.
   return {
     ...withStoredRevisionTools(row),
-    brief: row.brief,
     authoringProposal: parseStoredProposal(row.authoringProposal),
   };
 }

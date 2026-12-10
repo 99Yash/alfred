@@ -37,6 +37,8 @@ function seededFields(wf: Workflow<unknown>) {
  * Cron builtins keep `next_run_at` null: their own ticks (`briefing.tick`,
  * `memory.extract.daily`) run them, and `workflows.tick` skips them.
  * Resume-only definitions are deleted, but only when the row is a builtin.
+ * A user row that holds a built-in slug is not this seeder's to change: the upsert and the
+ * revision write skip it.
  */
 export async function seedBuiltinWorkflowsForUser(userId: string): Promise<{
   seeded: number;
@@ -65,6 +67,7 @@ export async function seedBuiltinWorkflowsForUser(userId: string): Promise<{
         .values(rows)
         .onConflictDoUpdate({
           target: [workflows.userId, workflows.slug],
+          setWhere: eq(workflows.isBuiltin, true),
           set: {
             name: sql`excluded.name`,
             description: sql`excluded.description`,
@@ -80,8 +83,9 @@ export async function seedBuiltinWorkflowsForUser(userId: string): Promise<{
           },
         });
 
-      // The upsert locked each row for this transaction, so two boots cannot mint one number twice.
-      for (const wf of builtins) await seedBuiltinRevision(tx, userId, wf);
+      // The upsert locked each built-in row for this transaction, so two boots cannot mint one
+      // number twice.
+      await seedBuiltinRevisions(tx, userId, builtins);
     }
 
     return retiredRows;
@@ -95,25 +99,20 @@ export async function seedBuiltinWorkflowsForUser(userId: string): Promise<{
  * covers the fields the seeder copies, so a changed trigger names a new definition. A boot with
  * no change adds no row. A new revision is active at seed, so both pointers move to it.
  */
-async function seedBuiltinRevision(
+async function seedBuiltinRevisions(
   tx: DbTransaction,
   userId: string,
-  wf: Workflow<unknown>,
+  builtins: Workflow<unknown>[],
 ): Promise<void> {
-  const fields = seededFields(wf);
-
-  const contentHash = sha256Canonical({
-    slug: wf.slug,
-    definitionVersion: wf.definitionVersion,
-    ...fields,
-    allowedIntegrations: fields.allowedIntegrations.toSorted(),
-  });
-
-  const [row] = await tx
+  const rows = await tx
     .select({
       id: workflows.id,
+      slug: workflows.slug,
       currentHash: workflowRevisions.contentHash,
-      currentNumber: workflowRevisions.revisionNumber,
+      // From the newest number, not the pointer, so a lagging pointer cannot break the unique index.
+      lastNumber: sql<
+        number | null
+      >`(SELECT max(r.revision_number) FROM workflow_revisions r WHERE r.workflow_id = ${workflows.id})`,
     })
     .from(workflows)
     .leftJoin(
@@ -124,37 +123,57 @@ async function seedBuiltinRevision(
       ),
     )
     .where(
-      and(eq(workflows.userId, userId), eq(workflows.slug, wf.slug), eq(workflows.isBuiltin, true)),
-    )
-    .limit(1);
+      and(
+        eq(workflows.userId, userId),
+        eq(workflows.isBuiltin, true),
+        inArray(
+          workflows.slug,
+          builtins.map((wf) => wf.slug),
+        ),
+      ),
+    );
 
-  // A user row that holds a built-in slug is not this seeder's to change.
-  if (!row || row.currentHash === contentHash) return;
+  const rowsBySlug = new Map(rows.map((row) => [row.slug, row]));
 
-  const [revision] = await tx
-    .insert(workflowRevisions)
-    .values({
-      workflowId: row.id,
-      userId,
-      revisionNumber: (row.currentNumber ?? 0) + 1,
-      contentHash,
+  for (const wf of builtins) {
+    const row = rowsBySlug.get(wf.slug);
+    const fields = seededFields(wf);
+
+    const contentHash = sha256Canonical({
+      slug: wf.slug,
+      definitionVersion: wf.definitionVersion,
       ...fields,
-      brief: null,
-      codeVersion: wf.definitionVersion,
-      approvedAt: new Date(),
-    })
-    .returning({ id: workflowRevisions.id });
+      allowedIntegrations: fields.allowedIntegrations.toSorted(),
+    });
 
-  if (!revision) throw new Error(`[workflows:seed] no revision row for builtin=${wf.slug}`);
+    // No row: a user row holds the slug.
+    if (!row || row.currentHash === contentHash) continue;
 
-  await tx
-    .update(workflows)
-    .set({
-      currentRevisionId: revision.id,
-      publishedRevisionId: revision.id,
-      rowVersion: sql`${workflows.rowVersion} + 1`,
-    })
-    .where(eq(workflows.id, row.id));
+    const [revision] = await tx
+      .insert(workflowRevisions)
+      .values({
+        workflowId: row.id,
+        userId,
+        revisionNumber: (row.lastNumber ?? 0) + 1,
+        contentHash,
+        ...fields,
+        brief: null,
+        codeVersion: wf.definitionVersion,
+        approvedAt: new Date(),
+      })
+      .returning({ id: workflowRevisions.id });
+
+    if (!revision) throw new Error(`[workflows:seed] no revision row for builtin=${wf.slug}`);
+
+    await tx
+      .update(workflows)
+      .set({
+        currentRevisionId: revision.id,
+        publishedRevisionId: revision.id,
+        rowVersion: sql`${workflows.rowVersion} + 1`,
+      })
+      .where(eq(workflows.id, row.id));
+  }
 }
 
 /**

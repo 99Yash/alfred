@@ -59,7 +59,7 @@ export type TerminalClosureRun = Pick<
 /** Best-effort: the terminal write already landed, so every fault is logged and swallowed. */
 async function driveClosure(run: TerminalClosureRun, outcome: TerminalOutcome): Promise<void> {
   try {
-    const workflow = workflowForRun(run);
+    const workflow = await workflowForRun(run);
 
     // Before parsing, so drifted state cannot fail a workflow that owes nothing.
     if (workflow.closure.kind === "none") return;

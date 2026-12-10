@@ -193,8 +193,12 @@ export const workflowRevisions = pgTable(
       .default(sql`'[]'::jsonb`),
     /** Intent and assumptions for the activation card. Outside `content_hash` on purpose. */
     authoringProposal: jsonb("authoring_proposal").$type<WorkflowAuthoringProposal>(),
-    /** Null for a direct user edit. */
+    /** Null for a direct user edit and for a revision that the built-in seeder writes. */
     createdByRunId: text("created_by_run_id"),
+    /**
+     * The owner approval of a user revision. A built-in revision is active at seed (workflows.md
+     * §3), so the seeder sets the seed time here. No owner approval occurs for it.
+     */
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -228,3 +232,19 @@ export type NewWorkflow = typeof workflows.$inferInsert;
 export type WorkflowRevision = typeof workflowRevisions.$inferSelect;
 
 export type NewWorkflowRevision = typeof workflowRevisions.$inferInsert;
+
+/** The artifact of a user revision. `workflow_revisions_one_artifact` makes `code_version` null. */
+export interface BriefRevisionArtifact {
+  brief: string;
+  codeVersion: null;
+}
+
+/**
+ * The one test for a revision whose artifact is a brief (workflows.md §2). A built-in revision
+ * names registered code by `code_version` and has no brief. A left join with no match is neither.
+ */
+export function isBriefRevision<R extends Pick<WorkflowRevision, "brief" | "codeVersion">>(
+  revision: R,
+): revision is R & BriefRevisionArtifact {
+  return revision.brief !== null && revision.codeVersion === null;
+}
