@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { ArtifactPageFrame } from "~/components/artifact-page-frame";
 import { artifactType, artifactTypeLabel, type ArtifactType } from "~/lib/artifacts/artifact-type";
+import { MiddleTruncate } from "~/components/ui/middle-truncate";
 import { cn } from "~/lib/utils";
 import { formatArtifactDate } from "./helpers";
 
@@ -109,7 +110,7 @@ export function ArtifactCard({ artifact, index }: { artifact: SyncedArtifact; in
           <Icon size={16} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-app-fg-4">{artifact.title}</p>
+          <MiddleTruncate text={artifact.title} className="text-sm font-medium text-app-fg-4" />
           <p className="mt-0.5 truncate text-[12px] text-app-fg-3">
             {artifactTypeLabel(artifact)} · {formatArtifactDate(artifact)}
           </p>

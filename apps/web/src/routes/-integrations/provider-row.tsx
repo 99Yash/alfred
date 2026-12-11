@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { AppCard } from "~/components/ui/v2";
+import { AppCard, AppListRow } from "~/components/ui/v2";
 import type { IntegrationPage } from "~/lib/integrations/integrations";
 import { cn } from "~/lib/utils";
 import { ActionPill } from "./action-pill";
@@ -9,18 +9,16 @@ export function ProviderRow({ provider, index }: { provider: IntegrationPage; in
   const isSoon = provider.status === "soon";
 
   const content = (
-    <>
-      <ProviderTile brand={provider.brand} connected={provider.status === "connected"} />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-app-fg-4">{provider.name}</p>
-        <p className="truncate text-xs text-app-fg-3">{provider.description}</p>
-      </div>
-      <ActionPill status={provider.status}>{provider.actionLabel}</ActionPill>
-    </>
+    <AppListRow
+      leading={<ProviderTile brand={provider.brand} connected={provider.status === "connected"} />}
+      title={provider.name}
+      description={provider.description}
+      trailing={<ActionPill status={provider.status}>{provider.actionLabel}</ActionPill>}
+    />
   );
 
   const cardClassName = cn(
-    "app-card-in flex items-center gap-3 px-3 py-2.5 text-sm",
+    "app-card-in flex items-center px-3 py-2.5 text-sm",
     isSoon && "cursor-not-allowed opacity-60",
   );
 

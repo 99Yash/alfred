@@ -20,7 +20,10 @@ Radius comes from what the element is, not from how round it should look. A cont
 
 Every interactive primitive carries `.app-press`. Small controls use `.app-focus`; fields and large surfaces use `.app-focus-inset`.
 
-## Not yet built
+## Empty states and list rows
 
-- A `AppList` row primitive for the People page list-with-avatar-and-source layout.
-- Empty-state primitive (small ringed icon + caption).
+`AppEmpty` is the empty state: a small ringed icon, a title, a caption, and an optional action. Put it in an `AppCard` with `padded={false}` when the empty state replaces a card. Use `size="sm"` for a start-aligned caption inside a feed or the rail.
+
+`AppListRow` is the row layout: a leading avatar or icon, a one-line title and description, and a trailing action. It has no surface. The caller wraps it in an `AppCard`, a `Link`, or a divided list.
+
+`MiddleTruncate` (`../middle-truncate.tsx`) cuts a one-line name in the middle, so its end stays visible. Its `title` carries the full name.

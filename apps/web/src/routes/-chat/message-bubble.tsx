@@ -1,13 +1,14 @@
 import { isPassThrough, type ChatErrorKind } from "@alfred/contracts";
 import type { SyncedChatAttachment, SyncedChatMessage } from "@alfred/sync";
 import { Check, Copy, CornerDownRight, RotateCcw } from "lucide-react";
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useMemo, useRef, useState } from "react";
 import type { Components } from "react-markdown";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { altTextImageComponents, markdownComponents } from "~/components/markdown-renderer";
 import { animateWords } from "~/lib/chat/animate-text";
+import { useCopyToClipboard } from "~/hooks/use-copy-to-clipboard";
 import { cn } from "~/lib/utils";
 import { AttachmentFileTile } from "./attachment-file-tile";
 import { useAttachmentLightbox, type AttachmentOpener } from "./attachment-lightbox";
@@ -432,47 +433,13 @@ export function CopyMessageButton({
   content: string;
   htmlRef: React.RefObject<HTMLDivElement | null>;
 }) {
-  const [copied, setCopied] = useState(false);
-  const resetTimerRef = useRef<number | null>(null);
-  useEffect(
-    () => () => {
-      if (resetTimerRef.current !== null) window.clearTimeout(resetTimerRef.current);
-    },
-    [],
-  );
-
-  const onCopy = () => {
-    if (copied) return;
-    const html = htmlRef.current?.innerHTML;
-
-    const write =
-      html && typeof ClipboardItem !== "undefined"
-        ? navigator.clipboard.write([
-            new ClipboardItem({
-              "text/html": new Blob([html], { type: "text/html" }),
-              "text/plain": new Blob([content], { type: "text/plain" }),
-            }),
-          ])
-        : navigator.clipboard.writeText(content);
-
-    write.then(
-      () => {
-        setCopied(true);
-
-        if (resetTimerRef.current !== null) window.clearTimeout(resetTimerRef.current);
-        resetTimerRef.current = window.setTimeout(() => setCopied(false), 1500);
-      },
-      () => {
-        // Clipboard write can fail; stay quiet.
-      },
-    );
-  };
+  const { copied, copy } = useCopyToClipboard();
 
   return (
     <div className="-ml-1.5 flex items-center">
       <button
         type="button"
-        onClick={onCopy}
+        onClick={() => copy(content, htmlRef.current?.innerHTML)}
         aria-label={copied ? "Copied" : "Copy message"}
         title={copied ? "Copied" : "Copy message"}
         className={cn(

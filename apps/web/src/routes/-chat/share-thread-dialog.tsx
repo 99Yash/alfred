@@ -1,6 +1,6 @@
 import type { SharedThreadSummary } from "@alfred/contracts";
 import { Check, Copy, ExternalLink, Globe, Loader2, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Dialog, DialogContent } from "~/components/ui/dialog";
 import { AppButton } from "~/components/ui/v2";
 import { toMessage } from "@alfred/contracts";
@@ -10,6 +10,7 @@ import {
   useShareThread,
   useThreadShares,
 } from "~/lib/sharing/use-thread-sharing";
+import { useCopyToClipboard } from "~/hooks/use-copy-to-clipboard";
 import { callToast } from "~/lib/toast";
 import { cn } from "~/lib/utils";
 
@@ -20,29 +21,6 @@ import { cn } from "~/lib/utils";
  * - Revoke asks twice, inline: it hard-deletes the row and snapshot (ADR-0102 D9).
  * - Preview links to the published page, so it cannot disagree with what was published.
  */
-
-/** Time-boxed "Copied" state on the copy button. */
-function useCopiedFlag() {
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<number | null>(null);
-
-  useEffect(
-    () => () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    },
-    [],
-  );
-
-  return {
-    copied,
-    flag: () => {
-      setCopied(true);
-
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-      timerRef.current = window.setTimeout(() => setCopied(false), 1500);
-    },
-  };
-}
 
 /** Text action on a share row: Preview, Revoke, confirm. */
 const ROW_ACTION_CLASS = cn(
@@ -62,24 +40,17 @@ function ShareRow({
   revoking: boolean;
 }) {
   const url = sharedThreadUrl(share.urlSlug);
-  const { copied, flag } = useCopiedFlag();
   const [confirming, setConfirming] = useState(false);
 
-  const copy = () => {
-    navigator.clipboard.writeText(url).then(
-      () => {
-        flag();
-        callToast({ message: "Link copied", variant: "success" });
-      },
-      () => {
-        // Clipboard writes can fail. The URL is on screen, so this is a nudge, not an error.
-        callToast({
-          message: "Could not copy the link. Select it and copy manually.",
-          variant: "warning",
-        });
-      },
-    );
-  };
+  const { copied, copy } = useCopyToClipboard({
+    onCopy: () => callToast({ message: "Link copied", variant: "success" }),
+    // Clipboard writes can fail. The URL is on screen, so this is a nudge, not an error.
+    onError: () =>
+      callToast({
+        message: "Could not copy the link. Select it and copy manually.",
+        variant: "warning",
+      }),
+  });
 
   return (
     <div className="rounded-surface border border-app-bg-3/70 bg-app-bg-2/40 p-3">
@@ -98,7 +69,7 @@ function ShareRow({
         <AppButton
           variant="white"
           size="sm"
-          onClick={copy}
+          onClick={() => copy(url)}
           leading={copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
         >
           {copied ? "Copied" : "Copy"}

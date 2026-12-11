@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Avatar } from "~/components/ui/avatar";
+import { MiddleTruncate } from "~/components/ui/middle-truncate";
 import { CommandPalette } from "~/components/ui/command-palette";
 import { FrostPanel } from "~/components/ui/frost-panel";
 import { IconButton } from "~/components/ui/icon-button";
@@ -39,8 +40,10 @@ import {
   AppButton,
   AppCard,
   AppDateTimePicker,
+  AppEmpty,
   AppField,
   AppInput,
+  AppListRow,
   AppModal,
   AppPill,
   AppSelect,
@@ -76,6 +79,8 @@ const searchLeading = <Search size={14} />;
 const checkLeading = <Check size={14} />;
 
 const mailLeading = <Mail size={13} />;
+
+const inboxEmptyIcon = <Archive size={18} />;
 
 const cmdKKbd = <Kbd>⌘K</Kbd>;
 
@@ -1655,6 +1660,7 @@ function V2Half() {
       />
       <V2ButtonSection />
       <V2SurfaceSection />
+      <V2EmptyAndRowSection />
       <V2ModalSection />
       <V2ToastSection />
       <V2FrostOverlaySection />
@@ -1803,6 +1809,56 @@ function V2SurfaceSection() {
                   aria-errormessage="sg-field-label-error"
                 />
               </AppField>
+            </div>
+          </div>
+        )}
+      />
+    </Section>
+  );
+}
+
+function V2EmptyAndRowSection() {
+  return (
+    <Section
+      id="v2-empty-row"
+      title="AppEmpty · AppListRow · MiddleTruncate"
+      recipe="components/ui/v2/empty.tsx, list-row.tsx, and components/ui/middle-truncate.tsx. The row has no surface; the caller gives the card or link."
+    >
+      <ThemePanes
+        render={() => (
+          <div className="space-y-4">
+            <AppCard padded={false} className="max-w-md">
+              <AppEmpty
+                icon={inboxEmptyIcon}
+                title="Inbox zero"
+                description="New mail that needs you will show here."
+                action={
+                  <AppButton variant="white" size="sm">
+                    Refresh
+                  </AppButton>
+                }
+              />
+            </AppCard>
+            <div className="max-w-md">
+              <AppEmpty size="sm" description="Nothing on your list yet." />
+            </div>
+            <AppCard padded={false} className="max-w-md divide-y divide-app-bg-2">
+              <AppListRow
+                className="px-3 py-2.5"
+                leading={<Avatar initial="Ada" size="lg" />}
+                title="Ada Lovelace"
+                description="ada@example.com · Gmail"
+                trailing={<AppPill>Open</AppPill>}
+              />
+              <AppListRow
+                className="px-3 py-2.5"
+                leading={<Avatar initial="Grace" size="lg" />}
+                title="Grace Hopper"
+                description="Met in the design review last week"
+              />
+            </AppCard>
+            <div className="max-w-56 text-sm text-app-fg-4">
+              <MiddleTruncate text="quarterly-board-review-final-v3.pdf" />
             </div>
           </div>
         )}

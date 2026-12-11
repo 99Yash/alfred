@@ -4,7 +4,7 @@ import type { StagedRow } from "~/components/approvals/ask-user";
 import { useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
 import { ClipboardCheck, Loader2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { AppButton, AppCard, AppPill } from "~/components/ui/v2";
+import { AppButton, AppCard, AppEmpty, AppPill } from "~/components/ui/v2";
 import { CachedSyncNotice } from "~/components/cached-sync-notice";
 import { IntegrationGlyph } from "~/lib/integrations/integration-icons";
 import { useActionPolicy } from "~/lib/replicache/use-action-policy";
@@ -32,6 +32,8 @@ const RISK_DOT = {
 } satisfies Record<ToolRiskTier, string>;
 
 const CLEAR_FILTERS_LEADING = <X size={14} />;
+
+const EMPTY_ICON = <ClipboardCheck size={18} />;
 
 interface Facet<T extends string> {
   value: T;
@@ -369,16 +371,8 @@ function EmptyState({
   action?: React.ReactNode | undefined;
 }) {
   return (
-    <AppCard className="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
-      <span
-        className="grid size-10 place-items-center rounded-control bg-app-bg-2 text-app-fg-3"
-        aria-hidden
-      >
-        <ClipboardCheck size={18} />
-      </span>
-      <p className="text-sm font-medium text-app-fg-4">{title}</p>
-      <p className="max-w-[28rem] text-xs leading-5 text-app-fg-3">{body}</p>
-      {action ? <div className="mt-2">{action}</div> : null}
+    <AppCard padded={false}>
+      <AppEmpty icon={EMPTY_ICON} title={title} description={body} action={action} />
     </AppCard>
   );
 }

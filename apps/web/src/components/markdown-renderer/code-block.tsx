@@ -1,5 +1,5 @@
 import { Check, Copy } from "lucide-react";
-import { useState } from "react";
+import { useCopyToClipboard } from "~/hooks/use-copy-to-clipboard";
 import { cn } from "~/lib/utils";
 import { SyntaxHighlighter } from "./syntax-highlighter";
 
@@ -10,19 +10,7 @@ interface CodeBlockProps {
 
 /** Dark code card with a language label and copy. Theme-independent; see `syntax-highlighter.tsx`. */
 export function CodeBlock({ language, code }: CodeBlockProps) {
-  const [copied, setCopied] = useState(false);
-
-  const onCopy = () => {
-    if (copied) return;
-    // Clipboard rejects in insecure contexts; do not throw from a handler.
-    navigator.clipboard.writeText(code).then(
-      () => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      },
-      () => {},
-    );
-  };
+  const { copied, copy } = useCopyToClipboard();
 
   return (
     <div
@@ -39,7 +27,7 @@ export function CodeBlock({ language, code }: CodeBlockProps) {
         </span>
         <button
           type="button"
-          onClick={onCopy}
+          onClick={() => copy(code)}
           aria-label={copied ? "Copied" : "Copy code"}
           title={copied ? "Copied" : "Copy code"}
           className={cn(

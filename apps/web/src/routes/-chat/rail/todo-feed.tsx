@@ -1,4 +1,5 @@
 import { Calendar, Check, Mail, X } from "lucide-react";
+import { AppEmpty } from "~/components/ui/v2";
 import { cn } from "~/lib/utils";
 import { CollapseItem, CollapseList } from "../collapse-list";
 import type { RailTodoItem } from "./models";
@@ -57,9 +58,10 @@ export function TodoFeed({
       </CollapseList>
 
       {open.length ? null : (
-        <EmptyHint>
-          Nothing on your list yet. Add one below or let Alfred surface tasks from your inbox.
-        </EmptyHint>
+        <AppEmpty
+          size="sm"
+          description="Nothing on your list yet. Add one below or let Alfred surface tasks from your inbox."
+        />
       )}
 
       <RailAddRow placeholder="Add a to-do…" onSubmit={onCreateTodo} />
@@ -105,10 +107,6 @@ export function TodoFeed({
       </div>
     </div>
   );
-}
-
-function EmptyHint({ children }: { children: React.ReactNode }) {
-  return <p className="px-2 py-3 text-[12px] leading-5 text-app-fg-a3">{children}</p>;
 }
 
 function TodoRow({
