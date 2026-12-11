@@ -6,6 +6,9 @@ import { cn } from "~/lib/utils";
 /**
  * A site favicon chip. DuckDuckGo ({@link faviconFor}) returns a blank image for unknown domains.
  * A real load failure shows a globe.
+ *
+ * The tile is `--app-favicon-bg`: light in dark mode too, so a dark mark on a clear background
+ * (GitHub) stays visible. The globe is theme ink, so it keeps the plain surface.
  */
 export function Favicon({
   domain,
@@ -28,7 +31,8 @@ export function Favicon({
   return (
     <span
       className={cn(
-        "grid shrink-0 place-items-center overflow-hidden rounded-control-xs bg-app-bg-2 ring-1 ring-app-bg-a3 ring-inset",
+        "grid shrink-0 place-items-center overflow-hidden rounded-control-xs ring-1 ring-app-bg-a3 ring-inset",
+        failed ? "bg-app-bg-2" : "bg-app-favicon-bg",
         className,
       )}
       style={{ width: size, height: size }}

@@ -4,8 +4,11 @@ import { cn } from "~/lib/utils";
 import type { ThreadFind } from "./use-thread-find";
 
 /**
- * The find bar over the feed. Enter goes to the next hit down the thread, Shift+Enter goes up,
+ * The find bar above the feed. Enter goes to the next hit down the thread, Shift+Enter goes up,
  * and Escape closes. The count reads the synced messages, so it includes rows that are not rendered.
+ *
+ * The bar takes its own row above the scroller, not a layer over it, so it never hides a
+ * message. The scroller gets shorter, and the reveal in `useThreadFind` measures that scroller.
  */
 export function ThreadFindBar({ find }: { find: ThreadFind }) {
   const { query, matches, activeIndex, inputRef, setQuery, step, close } = find;
@@ -30,7 +33,7 @@ export function ThreadFindBar({ find }: { find: ThreadFind }) {
     <search
       aria-label="Find in this chat"
       className={cn(
-        "absolute top-2 right-4 z-20 flex items-center gap-1 py-1 pr-1 pl-2.5",
+        "mt-2 mr-4 flex shrink-0 items-center gap-1 self-end py-1 pr-1 pl-2.5",
         "rounded-control border border-app-bg-3/60 bg-app-bg-1 shadow-[0_4px_16px_rgba(0,0,0,0.08)]",
         "animate-chat-in",
       )}
