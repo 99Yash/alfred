@@ -16,7 +16,7 @@ import {
 import { chatFetchEvidence, chatSearchEvidence } from "./system-read-evidence";
 
 /**
- * `alfred.record.find` result: the packed context read, or the keyword search of this thread.
+ * `alfred.record.find` result: the packed context read, or the keyword search of one thread.
  * `mode` tells them apart: only the thread search has it.
  */
 export type RecordFindResult = ContextSearchToolResult | ChatHistorySearchResult;
@@ -36,9 +36,11 @@ const SOURCE_IS_OUTSIDE_TEXT = {
 
 /**
  * `alfred.record.find` (run-surface.md decisions 9, 22, and 23) and `alfred.record.get` (decision
- * 24). One noun for what came in. The context read forwards through the
- * `SystemToolContextSearchAdapter` seam, because `@alfred/assistant/context-search` reaches the
- * database (ADR-0089). An empty read is a success, so the model can still drill into a provider tool.
+ * 24). One noun for what came in. A chat read is scoped to the user, not to the run's thread, so
+ * it works in any run; only `thread: "current"` needs a live chat. The context read forwards
+ * through the `SystemToolContextSearchAdapter` seam, because `@alfred/assistant/context-search`
+ * reaches the database (ADR-0089). An empty read is a success, so the model can still drill into a
+ * provider tool.
  */
 export const recordTools: readonly RegisteredTool[] = [
   liveTool({
@@ -62,10 +64,13 @@ export const recordTools: readonly RegisteredTool[] = [
       "One bounded read of what came in: your memory of the user, their past chats with you (the user's words, and your earlier replies, which are not evidence), their ingested documents and attachments, known work-object state, and live Drive files. Use it as the first pass for a question that may need evidence assembled across sources — 'what do we know about X', 'what did Y change last week'. It returns bounded, cited snippets with a note for any source that had nothing, failed, or was skipped; never full documents. Cite a document's page as 'page N' only when the snippet names it. For an action, use the provider-specific tools. An empty or thin result is a real answer, not a dead end: drill into a provider or the live web next.",
     inputSchema: recordFindInput,
     execute: async (input, ctx): Promise<ReadResult<RecordFindResult>> => {
-      if (input.thread === "current") {
-        // The thread search reads the live chat of this call. A run with no chat has no thread.
+      if (input.thread !== undefined) {
+        // `current` is the live chat of this call: a run with no chat has no current thread. Any
+        // other value is a thread id, and the search checks that the thread is the user's.
+        const threadId = input.thread === "current" ? ctx.chat?.threadId : input.thread;
+
         const output: ChatHistorySearchResult =
-          ctx.chat === undefined
+          threadId === undefined
             ? {
                 ok: false,
                 mode: "search",
@@ -73,7 +78,7 @@ export const recordTools: readonly RegisteredTool[] = [
               }
             : await searchChatHistory({
                 userId: ctx.userId,
-                threadId: ctx.chat.threadId,
+                threadId,
                 input: { query: input.query, limit: input.limit },
               });
 
@@ -104,12 +109,12 @@ export const recordTools: readonly RegisteredTool[] = [
     lifetime: "thread",
     codeModeRead: "ordinary",
     description:
-      "Read one item in full by its stable ID: a message from any of the user's threads (for example a message id from a <recalled_chats> block or a past-chat citation), or a tool call or an attachment of this conversation. Use it when an excerpt or the conversation summary is not enough.",
+      "Read one item in full by its stable ID: a message, a tool call, or an attachment from any of the user's threads (for example a message id from a <recalled_chats> block or a past-chat citation). Use it when an excerpt or the conversation summary is not enough.",
     // Kernel: the chat prompt names it, so a lazy load would cost a cache bust.
-    availability: { surface: "kernel", requiresLiveChat: true },
+    availability: { surface: "kernel" },
     inputSchema: recordGetInput,
     execute: async (input, ctx): Promise<ChatHistoryFetchResult> =>
-      fetchChatHistory({ userId: ctx.userId, threadId: ctx.chat.threadId, input }),
+      fetchChatHistory({ userId: ctx.userId, input }),
     readEvidence: chatFetchEvidence,
   }),
 ];

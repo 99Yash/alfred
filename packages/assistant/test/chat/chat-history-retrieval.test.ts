@@ -17,7 +17,7 @@ function foundEvidence(result: ChatHistoryFetchResult) {
   return result.result;
 }
 
-describe("current-thread chat history retrieval", () => {
+describe("user-scoped chat history retrieval", () => {
   test("passes authenticated ownership scope to search and bounds results", async () => {
     let scope: unknown;
 
@@ -28,6 +28,7 @@ describe("current-thread chat history retrieval", () => {
         input: { query: "deployment", limit: 2 },
       },
       {
+        threadOfUser: async () => true,
         searchMessages: async (args) => {
           scope = args;
 
@@ -54,7 +55,6 @@ describe("current-thread chat history retrieval", () => {
     const result = await fetchChatHistory(
       {
         userId: "user_1",
-        threadId: "thread_1",
         input: { kind: "message", id: "m1" },
       },
       {
@@ -81,7 +81,6 @@ describe("current-thread chat history retrieval", () => {
     const result = await fetchChatHistory(
       {
         userId: "user_1",
-        threadId: "thread_1",
         input: { kind: "tool_call", id: "call_1" },
       },
       {
@@ -114,7 +113,6 @@ describe("current-thread chat history retrieval", () => {
     const result = await fetchChatHistory(
       {
         userId: "user_1",
-        threadId: "thread_1",
         input: { kind: "attachment", id: "att_1" },
       },
       {
@@ -158,7 +156,6 @@ describe("current-thread chat history retrieval", () => {
     const result = await fetchChatHistory(
       {
         userId: "user_1",
-        threadId: "thread_1",
         input: { kind: "message", id: "other_thread_message" },
       },
       { fetchMessage: async () => null },

@@ -156,7 +156,7 @@ The owner reads the journal and the remark records in the database. A script pri
 
 | Part | Theory | Code | The gap today |
 | --- | --- | --- | --- |
-| Past chats are searchable | Settled | Built | A sweep starts every 2 minutes and pairs and embeds at most 50 exchanges into `chat_exchanges`. The search is exact, over the rows of one user. Context search reads them through the `chat` source. `alfred.record.get` fetches a cited message from any thread of the user by its id. A message with only attachments is not searchable. A deleted thread stays searchable: its cards say "Deleted chat", and the fetch marks `threadDeleted`. |
+| Past chats are searchable | Settled | Built | A sweep starts every 2 minutes and pairs and embeds at most 50 exchanges into `chat_exchanges`. The search is exact, over the rows of one user. Context search reads them through the `chat` source. `alfred.record.get` fetches a cited message, tool call, or attachment from any thread of the user by its id, in any run. `alfred.record.find` with a thread id searches one thread of the user (run-surface.md decisions 23 and 24). A message with only attachments is not searchable. A deleted thread stays searchable: its cards say "Deleted chat", and the fetch marks `threadDeleted`. |
 | Journal entries with links and lookouts | Settled | Not built | No store exists. |
 | Write from capture, from a chat tool, and from the pass | Settled | Not built | Chat capture discards its output (memory.md section 8). |
 | Pre-briefing pass | Settled | Not built | No step runs before the gather. It reads through Code Mode (ADR-0124), which is built; the pass itself is not built (#535). |

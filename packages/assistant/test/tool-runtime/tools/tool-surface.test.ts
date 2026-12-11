@@ -100,22 +100,22 @@ describe("buildSdkToolSet caller/interaction projection", () => {
     assert.equal(chat.length, 8, `[${chat.toSorted().join(", ")}]`);
   });
 
-  test("a background brief drops record.get and ask_user (requiresLiveChat) → six", () => {
+  test("a background brief drops only ask_user (requiresLiveChat) → seven", () => {
     const brief = Object.keys(
       buildSdkToolSet(kernelNames(), { caller: "boss", interaction: "background" }),
     );
 
-    assert.equal(brief.length, 6);
-    assert.ok(!brief.includes("alfred.record.get"), `[${brief.toSorted().join(", ")}]`);
+    assert.equal(brief.length, 7);
+    assert.ok(brief.includes("alfred.record.get"), `[${brief.toSorted().join(", ")}]`);
   });
 
-  test("a sub-agent gets the same six, and spawn_sub_agent is not in the kernel", () => {
+  test("a sub-agent gets the same seven, and spawn_sub_agent is not in the kernel", () => {
     const sub = Object.keys(
       buildSdkToolSet(kernelNames(), { caller: "sub_agent", interaction: "background" }),
     );
 
-    assert.equal(sub.length, 6);
-    assert.ok(!sub.includes("alfred.record.get"));
+    assert.equal(sub.length, 7);
+    assert.ok(sub.includes("alfred.record.get"));
     assert.ok(!sub.includes("alfred.run.agents.spawn"), `[${sub.toSorted().join(", ")}]`);
   });
 

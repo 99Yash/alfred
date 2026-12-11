@@ -854,10 +854,13 @@ export const recordFindInput = coerceJsonArrayFields(
     .omit({ userId: true, expand: true, maxSourceCost: true })
     .extend({
       thread: z
-        .literal("current")
+        .string()
+        .trim()
+        .min(1)
+        .max(120)
         .optional()
         .describe(
-          'Only with `source: "chat"`: `current` runs a keyword lookup across the messages of this conversation, for an exact quote, identifier, tool outcome, or attachment detail that the conversation summary lost. Omit it to search the past chats of every thread.',
+          'Only with `source: "chat"`: a keyword lookup across the messages of one thread, for an exact quote, identifier, tool outcome, or attachment detail that a summary lost. `current` is this conversation (live chat only); any other value is the id of a thread of the user. Omit it to search the past chats of every thread.',
         ),
     })
     .strict()
@@ -879,7 +882,7 @@ export const recordGetInput = z
     kind: z
       .enum(["message", "tool_call", "attachment"])
       .describe(
-        "Which kind of item `id` refers to: a message from any of the user's threads, or a tool call or an attachment of this thread.",
+        "Which kind of item `id` refers to: a message, a tool call, or an attachment, from any of the user's threads.",
       ),
     id: z
       .string()

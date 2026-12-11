@@ -284,7 +284,7 @@ export function registerToolCallRoundAdapter(adapter: ToolCallRoundAdapter): () 
   return toolCallRoundAdapterPort.install(adapter);
 }
 
-/** The keyword search of this thread: `alfred.record.find` with `thread: "current"`. */
+/** The keyword search of one thread of the user: `alfred.record.find` with `thread`. */
 export interface ChatHistorySearchRequest {
   readonly query: string;
   readonly limit: number;
@@ -398,7 +398,7 @@ export interface ChatHistoryExcerpt {
 export interface ChatHistoryMessageEvidence {
   readonly kind: "message";
   readonly id: string;
-  /** The thread of the message. A fetch by id can read a message from another thread. */
+  /** The thread of the message: any thread of the user, not only the thread of this run. */
   readonly threadId: string;
   /**
    * When the user deleted that thread (ISO 8601), else null. A delete hides it in the UI only
@@ -437,8 +437,8 @@ export interface ChatHistoryToolCallEvidence {
 }
 
 /**
- * The chat-history result of `alfred.record.find` with `thread: "current"`. An error returns as
- * `error`, never a throw. `mode` stays in the JSON, because old rows and the web read it.
+ * The chat-history result of `alfred.record.find` with `thread`. An error (no live chat for
+ * `current`, or a thread that is not the user's) returns as `error`, never a throw. `mode` stays in the JSON, because old rows and the web read it.
  */
 export type ChatHistorySearchResult =
   | { readonly ok: false; readonly mode: "search"; readonly error: string }
@@ -450,7 +450,8 @@ export type ChatHistorySearchResult =
     };
 
 /**
- * The result of `alfred.record.get`: the item, or `found: false` for an id that is not in scope.
+ * The result of `alfred.record.get`: the item, or `found: false` for an id that is not in a thread
+ * of the user.
  * `mode` stays in the JSON, because old rows and the web read it.
  */
 export type ChatHistoryFetchResult =
@@ -486,7 +487,6 @@ export interface SystemToolChatHistoryAdapter {
   }): Promise<ChatHistorySearchResult>;
   fetchChatHistory(args: {
     userId: string;
-    threadId: string;
     input: RecordGetInput;
   }): Promise<ChatHistoryFetchResult>;
 }
@@ -1025,7 +1025,6 @@ export function searchChatHistory(args: {
 
 export function fetchChatHistory(args: {
   userId: string;
-  threadId: string;
   input: RecordGetInput;
 }): Promise<ChatHistoryFetchResult> {
   return requireSystemToolChatHistoryAdapter().fetchChatHistory(args);

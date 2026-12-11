@@ -60,11 +60,11 @@ function bossOnlyTool(onExecute: () => void) {
   });
 }
 
-/** Shaped like `alfred.record.get`. */
+/** A live-chat-only tool, shaped like `alfred.artifacts.create`. */
 function threadOnlyTool(onExecute: () => void) {
   return liveTool({
     integration: "system",
-    name: "alfred.record.get",
+    name: "alfred.artifacts.create",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -122,9 +122,9 @@ describe("the declared tool contract is enforced at the dispatch floor", () => {
 
     const result = await dispatchToolCall({
       ...baseDispatch,
-      toolName: "alfred.record.get",
+      toolName: "alfred.artifacts.create",
       input: {},
-      activeTools: ["alfred.record.get"],
+      activeTools: ["alfred.artifacts.create"],
       caller: "boss" as const,
     });
 
@@ -140,9 +140,9 @@ describe("the declared tool contract is enforced at the dispatch floor", () => {
 
     const result = await dispatchToolCall({
       ...baseDispatch,
-      toolName: "alfred.record.get",
+      toolName: "alfred.artifacts.create",
       input: {},
-      activeTools: ["alfred.record.get"],
+      activeTools: ["alfred.artifacts.create"],
       caller: "boss" as const,
       chat: { threadId: "thr_1", messageId: "msg_1" },
       runContext: { caller: "boss", interaction: "live_chat" },
