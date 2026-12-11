@@ -26,7 +26,7 @@ Owner decisions, 2026-11-15:
   - mail that Yash sent to himself.
 - **The briefing covers every source and all mail.** A mail that triage does not label, but that is important, odd, or suspicious, goes in the briefing.
 - **A real matter in spam.** The briefing says that the mail is in spam, because a Gmail inbox search does not show spam. Alfred does not move the mail.
-- **A mail that Yash moves into Primary himself** can get a label. This needs the Gmail change signal ([build plan](../plans/triage-theory-v1.md), slice 5).
+- **A mail that Yash moves into Primary himself** gets no label from the move. Owner, 2026-12-11: more activity on the thread brings it to triage, so the move needs no handling.
 
 ## When triage judges a thread
 
