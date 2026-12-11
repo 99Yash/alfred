@@ -790,7 +790,7 @@ export const webSearchInput = z
       .min(1)
       .max(1_000)
       .describe(
-        "A focused natural-language question to look up on the live web. Phrase it as the thing you want to know, not a bag of keywords.",
+        "A focused natural-language question to look up on the live web. Phrase it as the thing you want to know, not a bag of keywords. It goes to a search engine, so it names only the subject (a public person, company, product, event, or URL), not the reason for the search or private context.",
       ),
   })
   .strict();

@@ -229,7 +229,7 @@ const instructionAdapter: SystemToolInstructionAdapter = {
 const webSearchAdapter: SystemToolWebSearchAdapter = {
   async webSearch({ input, context }) {
     // The SDK already retried. A money fault does not refill, so the generic "retry" fix only buys a second failure.
-    const { answer, citations, results, searchQueries } = await runWebSearch({
+    const searched = await runWebSearch({
       query: input.query,
       userId: context.userId,
       runId: context.runId,
@@ -243,7 +243,10 @@ const webSearchAdapter: SystemToolWebSearchAdapter = {
       throw err;
     });
 
-    return { ok: true, query: input.query, answer, citations, results, searchQueries };
+    // A refusal is a value, so that the model reads the fix hint and writes the query again.
+    if (!searched.ok) return searched;
+
+    return { ...searched, query: input.query };
   },
 };
 
