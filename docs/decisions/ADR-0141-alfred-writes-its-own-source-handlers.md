@@ -3,7 +3,7 @@ status: accepted
 ---
 # ADR-0141 — Alfred writes its own source handlers, and each fact names its source, its receipt, and its handler version
 
-**Status.** Accepted; not built. The owner chose the decisions in a design session on 2026-12-10. On 2026-12-11 the owner settled decision 7: each handler version needs an activation card (principle 6). The other parts follow from older ADRs, or they are agent decisions about the mechanism (principle 6). Each such part names its basis. Issue #1996 is slice 1. "Not settled" holds one product question.
+**Status.** Accepted; not built. The owner chose the decisions in a design session on 2026-12-10. On 2026-12-11 the owner settled decision 7: a first version, and a repair that changes stored facts, need an activation card (principle 6). The other parts follow from older ADRs, or they are agent decisions about the mechanism (principle 6). Each such part names its basis. Issue #1996 is slice 1. No part is open.
 
 Amends:
 
@@ -13,7 +13,7 @@ Amends:
 - [ADR-0122](./ADR-0122-sources-state-facts-and-pointers-and-a-loop-carries-its-proof.md) decision 2. Each `Fact` carries its source, its account, its receipt, its handler version, and its run. Facts are in order of the vendor's event time.
 - [ADR-0122](./ADR-0122-sources-state-facts-and-pointers-and-a-loop-carries-its-proof.md) decisions 1 and 3c. The amendment also covers two later lines: the MCP row of "Where this touches the rest of the app", and the residual risk "The owner can confirm a wrong domain". A custom MCP server gets its first domain from its endpoint, and reads correct and extend its domains (decision 3). The owner does not confirm them. Decision 9 here replaces the Preserved behavior line "A custom MCP source cannot override the verdict of a built-in source".
 - [ADR-0097](./ADR-0097-inbound-ingress-registry-one-descriptor-per-source.md) items 2 and 9. The raw tier is the receipt store for generated handlers. A poll output is a receipt too (decision 5). A generated source declares its signature scheme as data and writes no `verify` (decision 6). Items 1 to 3 stay for the built-in descriptors. They are closed at compile time. The descriptor of a generated source is data on its handler revision (decision 5).
-- [ADR-0050](./ADR-0050-todos-persisted-open-loops-hybrid-authored-one.md) parked thread D4 ("a machine that builds machines"). This ADR un-parks D4 for ingestion only. D4 said that the owner approves the schema and the handler one time. Here, the owner approves each handler version on an activation card, and the replay gate adds a proof in code (decision 7).
+- [ADR-0050](./ADR-0050-todos-persisted-open-loops-hybrid-authored-one.md) parked thread D4 ("a machine that builds machines"). This ADR un-parks D4 for ingestion only. D4 said that the owner approves the schema and the handler one time. Here, the owner approves a first version, and each repair that changes stored facts, on an activation card. The replay gate adds a proof in code (decision 7).
 
 Keeps: [ADR-0140](./ADR-0140-one-change-chain-records-each-version.md) decision 6 (each source ingests activity by default, and each connection carries one source declaration). This ADR says who writes the capture code for a source with no built-in reducer. It fills fields of that declaration and adds no second declaration:
 
@@ -42,7 +42,7 @@ Keeps: [ADR-0136](./ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.
 - A **handler version** is one immutable copy of a handler or a poll program. Its content hash names it. It is a revision, as in workflows.md §4.
 - A **signature scheme** is a declared rule that core code uses to verify a webhook signature.
 - The **replay gate** is a check in code. It runs a new handler version over the stored receipts before the owner sees its card.
-- The **activation card** is the approval card of [ADR-0136](./ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md) on one exact revision (amendment 2026-12-05). A handler version goes live only after the owner approves its card.
+- The **activation card** is the approval card of [ADR-0136](./ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md) on one exact revision (amendment 2026-12-05). A first version goes live only after the owner approves its card. A repair needs a card only in the cases of decision 7.
 - A **declared domain** is a domain that a built-in source names on its registry entry. A **learned domain** is a domain that Alfred records from evidence.
 - A **probe loop** stores the raw payloads of a source before a handler exists. The agent then writes the handler from the payloads that it saw.
 
@@ -121,9 +121,9 @@ The agent declares the signature scheme of a source as data, in the `Proof of or
 
 These rules are agent decisions (principle 6). The rule about the model's context follows from ADR-0130.
 
-### 7. Each handler version needs an activation card, after it passes the replay gate
+### 7. A first version and a repair that changes stored facts need an activation card
 
-The owner decided this on 2026-12-11 (principle 6: the owner decides what Alfred may do alone). A live handler changes the state after the thread ends, and its facts can close loops. That is an effect past the turn, so it needs the owner's authority ([ADR-0136](./ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md)). Alfred uses the existing primitive: the activation card on the exact revision (ADR-0136 amendment 2026-12-05). A workflow does the same: "a compiled revision gets a fresh approval card" (workflows.md).
+The owner decided this on 2026-12-11 (principle 6: the owner decides what Alfred may do alone). The owner put the user experience first: a card comes only when the owner has a choice to make. A live handler changes the state after the thread ends, and its facts can close loops. That is an effect past the turn, so it needs the owner's authority ([ADR-0136](./ADR-0136-an-effect-past-the-turn-needs-the-owners-authority.md)). Alfred uses the existing primitive: the activation card on the exact revision (ADR-0136 amendment 2026-12-05). A workflow does the same: "a compiled revision gets a fresh approval card" (workflows.md).
 
 Each handler version and each poll program version is an immutable revision. Its content hash pins it. It uses the revision model of the workflows (workflows.md §4, #2000 and #2001). A rollback to an earlier version is possible.
 
@@ -141,7 +141,15 @@ Each handler version and each poll program version is an immutable revision. Its
 
 The model writes one line for each item: what it does, and why. Code supplies the facts. Webhook registration is an outward write, and it goes on the same card. The owner approves the registration and the version with one approval.
 
-**After approval.** The approval applies only to that revision. A changed descriptor ends the approval for that tool (ADR-0136 amendment 2026-12-05). The poll program then stops, and a new card asks.
+**When a repair needs a card.** A repair goes live with no card when all of these are true:
+
+- The replay gate shows no changed fact for the stored receipts.
+- The repair uses the same high-risk tools, with the same descriptor hashes, as the approved version.
+- The repair uses the same signature scheme and the same webhook registration.
+
+Otherwise the repair gets a card. A repair with no card is still an immutable revision with its content hash. The connection status shows the active version, and a rollback is possible.
+
+**After approval.** The approval applies only to that revision, and to each repair that goes live with no card after it. A changed descriptor ends the approval for that tool (ADR-0136 amendment 2026-12-05). The poll program then stops, and a new card asks.
 
 The model writes the first version and each repair. The model reads receipts from outside, so each receipt goes into its prompt in one escaped `<untrusted>` element ([untrusted-text.md](../theory/untrusted-text.md)).
 
@@ -223,9 +231,7 @@ The reference has these traps. This design avoids each one:
 
 ## Not settled
 
-The owner has not decided this item:
-
-- **A card for each repair.** A repair after a vendor changes its payload gets a new card. Do you want a card each time, or only when the repair changes facts that are already stored? Until you answer, each version gets a card.
+None. The owner settled the last item, the card for a repair, on 2026-12-11 (decision 7).
 
 ## Residual risk
 
@@ -233,6 +239,7 @@ The owner has not decided this item:
 - **Event time can be absent or wrong.** A vendor can send no event time, or two events with one time. Decision 8 then uses `observedAt` and the receipt sequence, so the order of two such facts can be wrong.
 - **A learned domain can be wrong.** The model then reads a custom server as evidence about the wrong things. No code check acts on a learned domain, and each learned domain is an observation with its receipt, so the proof shows its basis.
 - **The owner approves what the card shows.** A fact kind that no stored receipt has is not on the card.
+- **A repair with no card can change new facts.** The gate proves that the stored facts do not change. A repair can still give a wrong fact for a receipt kind that is not stored yet. The facts name their handler version (decision 1), so a rollback replaces them.
 - **Rule 3 of outbound-data.md is guidance.** A model can still put a private fact in the search query for an official server.
 
 ## Implementation slices

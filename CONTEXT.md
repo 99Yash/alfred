@@ -431,13 +431,13 @@ _Avoid_: adapter, integration module
 **Poll program (designed, not built).** A read-only Code Mode program that reads one source at the interval of its source declaration. It writes each changed output as a receipt, so push and pull share one path (ADR-0141).
 _Avoid_: sync job, health mapping
 
-**Handler version (designed, not built).** One immutable copy of a handler or a poll program, named by its content hash. It goes live only after the owner approves its activation card. Each fact records the version that wrote it, so a reader can ask which code made a fact (ADR-0141).
+**Handler version (designed, not built).** One immutable copy of a handler or a poll program, named by its content hash. A first version goes live only after the owner approves its activation card. A repair needs a card only when it changes stored facts, tools, or the signature scheme. Each fact records the version that wrote it, so a reader can ask which code made a fact (ADR-0141).
 _Avoid_: handler revision number
 
 **Signature scheme (designed, not built).** A rule that a source declares as data, and that core code uses to verify a webhook signature. The secret stays outside the generated code (ADR-0141).
 _Avoid_: generated verifier
 
-**Replay gate (designed, not built).** A check in code that runs a new handler version over the stored receipts before the owner sees its activation card. A version that fails it gets no card (ADR-0141).
+**Replay gate (designed, not built).** A check in code that runs a new handler version over the stored receipts before it goes live. A version that fails it does not go live, and gets no card (ADR-0141).
 _Avoid_: approval, dry run
 
 **Declared domain (designed, not built).** A domain that a built-in source names on its registry entry. A declared domain wins over a learned domain (ADR-0141).
