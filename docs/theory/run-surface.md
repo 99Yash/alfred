@@ -49,6 +49,14 @@ Owner decisions for the build of harness.md §11 step 3, 2026-12-08:
 20. **Step 3 is three PRs, in this order:** the paths and the two roots in chat; then a refusal as a value with its fix (section 4 rule 4); then the briefing on the surface, with Code Mode reads, `web_search`, `fetch_url`, and the repair shape of ADR-0138.
 21. **The Effect layers come with the briefing, in the third PR.** Chat has no run definition in code, so a layer gives chat no check at compile time. The briefing is the first run definition in code, so its layers are the first real reader of the check.
 
+Owner decisions for PR 1b of step 3 (the merges), 2026-12-11:
+
+22. **`record.find` reads all five context sources for now:** documents, memory, chat, object state, and Drive. Behavior does not change in step 3. Step 5 moves the memory reads to `notes` and the object-state reads to `things`. The `source` filter takes one source id (`documents`, `memory`, `chat`, `object-state`, or `drive`). A provider filter, such as `gmail`, is not built.
+23. **The keyword search of this thread is a filter:** `record.find({ query, source: "chat", thread: "current" })`. With no `thread` filter, the chat source searches the past chats of all threads.
+24. **`record.get(ref)` reads a message, an attachment, or a tool call** by its id. One verb for now. A later step can move a tool call to `outputs.get`, because a tool call is a part of a run.
+25. **`artifacts.append` takes `section` or `page`, exactly one:** `{ artifactId, section }` for a document, or `{ artifactId, page: { title, html } }` for pages. The handler checks the field against the medium of the artifact.
+26. **A merge is not a rename.** A merge changes the input, so the old names of a merged tool are in `MERGED_TOOL_NAMES`, not in `LEGACY_TOOL_NAMES`, and `currentToolName` does not map them. Input at a boundary (a call that a checkpoint saved, or a call of the model) maps the name and the input with `mergedToolCall`. A reader of history keeps the old name, with its old label, icon, and result parser. A reader that needs only the name (a loaded tool, a card's reason) maps an old name to its first path. A merged write makes its retry key from the old name and the old input, so the old server and the new server make the same key. Migration 0197 checks that no row that a run reads to act holds an old name, as 0194 does. `system.corpus_search` returned raw corpus hits; `record.find({ source: "documents" })` returns evidence cards, which lose the `occurrences` list and the receipt `kind` (owner decision, 2026-12-11).
+
 ## 3. The shape
 
 The tree has two roots. `alfred` holds what Alfred owns. `integrations` holds the services outside Alfred. A built-in tool and an MCP tool have the same shape.
@@ -105,7 +113,7 @@ Which run gets which path follows [harness.md §3.1](./harness.md#31-context-rea
 
 | Tool today | Path | Why the name changes |
 | --- | --- | --- |
-| `system.search_context`, `system.corpus_search`, `system.read_chat_history` | `record.find` | Decision 9 |
+| `system.search_context`, `system.corpus_search`, `system.read_chat_history` | `record.find`, and `record.get` for a fetch by id | Decisions 9, 23, and 24 |
 | `system.read_user_context` | None. The user Note is in the cached prompt, and `notes.get` reads more | memory.md §13 step 4 |
 | `system.list_instructions`, `edit_instruction` | `instructions.list`, `instructions.edit` | |
 | `system.remember` | `instructions.save` | It stores only an Instruction. A fact that the user states goes into a Note |
@@ -113,7 +121,7 @@ Which run gets which path follows [harness.md §3.1](./harness.md#31-context-rea
 | `system.list_todos`, `suggest_todo` | `todos.list`, `todos.suggest` | |
 | `system.resolve_todo` | `todos.dismiss` | It only dismisses |
 | `system.create_artifact`, `update_artifact` | `artifacts.create`, `artifacts.update` | |
-| `system.append_artifact_section`, `append_artifact_page` | `artifacts.append` | The handle carries its medium, so one verb is type-safe |
+| `system.append_artifact_section`, `append_artifact_page` | `artifacts.append` | The handle carries its medium, so one verb is type-safe (decision 25) |
 | `system.author_workflow` | `workflows.draft` | It saves a draft. Its input is the `workflow({...})` object of our code |
 | `system.recover_workflow` | `workflows.recheck` | It only checks a draft again |
 | `system.activate_workflow` | `workflows.activate` | |
@@ -243,8 +251,8 @@ How a reply in chat uses a subtext item is a rule of the voice, not of retrieval
 | One surface for all run kinds | Settled (decision 1) | Not built | The briefing has its own tool set with no registry and no dispatch (`briefings/agent/tools.ts`). An authored workflow has no Code Mode |
 | Things: `kind`, `owner`, and the four calls | Settled (decision 6) | Not built | `entity_nodes` has no kind column. Object state reads exact ids only |
 | Rerank, foreground, and subtext | Settled (decision 7) | Not built | ADR-0021 names the Voyage rerank, but no code calls it. `rankEvidenceCards` is built (ADR-0101) |
-| One `record` noun for what came in | Settled (decision 9) | Not built | Three tools: `system.search_context`, `system.corpus_search`, and `system.read_chat_history` (`tool-runtime/`) |
-| The `alfred` nouns and the shared verbs | Settled (decisions 10 and 11) | Partly | The one-to-one renames of section 3 are built. Not built: the merge into `record.find` and into `artifacts.append`, and the 12 briefing tools (decision 20) |
+| One `record` noun for what came in | Settled (decisions 9 and 22 to 24) | Partly | `record.find` and `record.get` replace the three tools (`tool-runtime/internal/tools/record.ts`). `source` takes a context source id, not a provider. `record.list` and `record.since` are not built |
+| The `alfred` nouns and the shared verbs | Settled (decisions 10, 11, and 22 to 26) | Partly | The one-to-one renames of section 3 and the merges into `record.find`, `record.get`, and `artifacts.append` are built. `MERGED_TOOL_NAMES` maps the old names at a boundary. Not built: the 12 briefing tools (decision 20) |
 | `.propose` on each write, and the reason on a background write | Settled (decisions 12 and 13) | Not built | ADR-0132 is not built. A write has no reason today |
 | Capability = path, through Effect layers | Settled (harness.md §6) | Not built | Effect is used only in the MCP manager and `infra/` |
 

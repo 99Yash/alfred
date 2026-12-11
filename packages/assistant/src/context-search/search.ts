@@ -75,7 +75,7 @@ export interface ContextSearchResult {
 }
 
 /**
- * Read-only evidence search across every registered source.
+ * Read-only evidence search across every registered source, or the one source of `source`.
  * Select by manifest (#466), read, validate each card, rank (#427), cut to
  * `limit`, then expand the survivors (#1077). Ranking before the cut lets a
  * late source's strong card survive. A throwing source becomes one `error`
@@ -83,7 +83,12 @@ export interface ContextSearchResult {
  */
 export async function searchContext(request: unknown): Promise<ContextSearchResult> {
   const parsed = contextSearchRequestSchema.parse(request);
-  const sources = listContextSources();
+
+  // A `source` filter reads one source (run-surface.md decision 9). The other sources are not
+  // asked, so they get no report: the caller did not ask for them.
+  const sources = listContextSources().filter(
+    (source) => parsed.source === undefined || source.id === parsed.source,
+  );
 
   if (sources.length === 0) {
     return { request: parsed, evidence: [], sources: [], ranking: [] };

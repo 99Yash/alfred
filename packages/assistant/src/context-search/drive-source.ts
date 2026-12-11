@@ -19,6 +19,7 @@ import {
   type EvidenceMediaKind,
   type RetrievalSourceManifest,
   type SourceManifest,
+  type RecordSource,
 } from "@alfred/contracts";
 import {
   GoogleCredentialSelectionError,
@@ -41,7 +42,7 @@ import {
  * literal words only.
  */
 
-const DRIVE_CONTEXT_SOURCE_ID = "drive";
+const DRIVE_CONTEXT_SOURCE_ID = "drive" satisfies RecordSource;
 
 /**
  * `typicalLatencyMs` covers the search phase only.

@@ -22,6 +22,9 @@ import {
   hashToolRequest,
   INTEGRATION_TOOLS,
   currentToolName,
+  isMergedToolName,
+  mergedToolCall,
+  storedNameIsTool,
   toolNameOfStored,
   pathWords,
   toolActionWords,
@@ -460,12 +463,24 @@ async function runDispatchStages(
   return cause === null ? result : { ...result, approvalCause: cause };
 }
 
+/**
+ * A call of a merged tool becomes a call of its path, with its input mapped (run-surface.md
+ * decision 26). A checkpoint that a server from before the merge saved can hold such a call. A
+ * staging row that it wrote keeps the old name, and {@link storedNameIsTool} accepts it.
+ */
+function withMergedCall(args: ToolCallDispatchArgs): ToolCallDispatchArgs {
+  if (!isMergedToolName(args.toolName)) return args;
+  const mapped = mergedToolCall(args.toolName, args.input);
+
+  return { ...args, toolName: mapped.toolName, input: mapped.input };
+}
+
 async function runStages(
   args: ToolCallDispatchArgs,
   deferIfGated: boolean,
   approval: ApprovalNote,
 ): Promise<DispatchResult | DeferredDispatch | DirectRouteHostRead> {
-  const registry = await resolveRegistryStage(args);
+  const registry = await resolveRegistryStage(withMergedCall(args));
 
   if (!isContinue(registry)) return registry;
 
@@ -499,7 +514,7 @@ const resolveRegistryStage: DispatchStage<
   ToolCallDispatchArgs,
   Omit<ResolvedDispatch, "deferIfGated" | "approval">
 > = async (args) => {
-  // A checkpoint saves a path for an old name (`pendingToolName`), and a card that waits holds a
+  // A checkpoint saves a path for an old name (`pendingToolCall`), and a card that waits holds a
   // path (migration 0194). The map stays for a name from a row that the column types as history:
   // a server from before this release can still have saved the model's old name in a checkpoint
   // (run-surface.md decision 16).
@@ -630,7 +645,7 @@ const resumeSavedStagingStage: DispatchStage<ResolvedDispatch, ResolvedDispatch>
 
   if (row === null) return continueWith(resolved);
 
-  if (currentToolName(row.toolName) !== toolName) {
+  if (!storedNameIsTool(row.toolName, toolName)) {
     throw new Error(
       `[dispatch] toolName mismatch on re-dispatch (run=${args.runId}, toolCallId=${args.toolCallId})`,
     );
@@ -1514,7 +1529,7 @@ const stageOrResumeStage: DispatchStage<SuppressedDispatch, never> = async (supp
   const insertedNew = upserted.wasInserted;
 
   // Two tools under one call id is a bug. Do not execute one against the other's row.
-  if (currentToolName(row.toolName) !== toolName) {
+  if (!storedNameIsTool(row.toolName, toolName)) {
     throw new Error(
       `[dispatch] toolName mismatch on re-dispatch (run=${args.runId}, toolCallId=${args.toolCallId}, stored='${row.toolName}', got='${toolName}')`,
     );

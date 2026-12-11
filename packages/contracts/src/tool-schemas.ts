@@ -431,8 +431,10 @@ export const readUserContextInput = coerceJsonArrayFields(
   ),
 );
 
-// Tool `input_schema` needs a top-level `type: "object"`, and a union serializes
-// to a typeless `oneOf`. So one object, `mode` as the discriminant, refinements.
+/**
+ * The input of `system.read_chat_history` before the merge. Only the input map of
+ * `MERGED_TOOL_NAMES` parses it (run-surface.md decision 26).
+ */
 export const readChatHistoryInput = z
   .object({
     mode: z
@@ -814,6 +816,10 @@ export const fetchUrlInput = z
   })
   .strict();
 
+/**
+ * The input of `system.corpus_search` before the merge. Only the input map of `MERGED_TOOL_NAMES`
+ * parses it (run-surface.md decision 26).
+ */
 export const corpusSearchInput = z
   .object({
     query: z
@@ -827,18 +833,67 @@ export const corpusSearchInput = z
   .strict();
 
 /**
- * `system.search_context` input (ADR-0101): {@link contextSearchRequestSchema}
- * without `userId` and the server-owned budgets `expand` and `maxSourceCost`.
+ * The input of `system.search_context` before the merge (ADR-0101). Only the input map of
+ * `MERGED_TOOL_NAMES` parses it (run-surface.md decision 26).
  */
 export const searchContextInput = coerceJsonArrayFields(
   ["objects"],
   contextSearchRequestSchema
+    .omit({ userId: true, expand: true, maxSourceCost: true, source: true })
+    .strict(),
+);
+
+/** The `thread` filter: only `current` exists. */
+const RECORD_THREADS = ["current"] as const;
+
+/**
+ * `alfred.record.find` input (run-surface.md decisions 9, 22, and 23): {@link contextSearchRequestSchema}
+ * without `userId` and the server-owned budgets `expand` and `maxSourceCost`, with a `thread` filter.
+ * `{ source: "chat", thread: "current" }` is the keyword search of this thread.
+ */
+export const recordFindInput = coerceJsonArrayFields(
+  ["objects"],
+  contextSearchRequestSchema
     .omit({ userId: true, expand: true, maxSourceCost: true })
+    .extend({
+      thread: z
+        .enum(RECORD_THREADS)
+        .optional()
+        .describe(
+          'Only with `source: "chat"`: `current` runs a keyword lookup across the messages of this conversation, for an exact quote, identifier, tool outcome, or attachment detail that the conversation summary lost. Omit it to search the past chats of every thread.',
+        ),
+    })
     .strict()
+    .refine((v) => v.thread === undefined || v.source === "chat", {
+      message: "thread needs source 'chat'",
+      path: ["thread"],
+    })
+    .refine((v) => v.thread === undefined || (v.task === undefined && v.objects === undefined), {
+      message: "the thread search takes only query and limit",
+      path: ["thread"],
+    })
     .describe(
-      "One read across Alfred's registered evidence sources for a query. Use it to assemble first-pass evidence, then drill into provider-specific tools for actions or exact records.",
+      "One read of what came in: the user's ingested documents, past chats, memory, known work-object state, and live Drive files. Use it to assemble first-pass evidence, then drill into provider-specific tools for actions or exact records.",
     ),
 );
+
+export const recordGetInput = z
+  .object({
+    kind: z
+      .enum(["message", "tool_call", "attachment"])
+      .describe(
+        "Which kind of item `id` refers to: a message from any of the user's threads, or a tool call or an attachment of this thread.",
+      ),
+    id: z
+      .string()
+      .trim()
+      .min(1)
+      .max(240)
+      .describe("The id of the message, tool call, or attachment."),
+  })
+  .strict();
+
+export type RecordGetInput = z.infer<typeof recordGetInput>;
 
 export const suggestTodoInput = coerceJsonArrayFields(
   ["sources"],
@@ -902,28 +957,41 @@ export const createArtifactInput = blankFieldToOmitted(
         .max(ARTIFACT_SECTION_MAX_CHARS)
         .optional()
         .describe(
-          "Opening section for a `document` (≤~1,800 words). Author the first section here, then continue with append_artifact_section — each section renders in the sidebar as produced. Do NOT attempt the whole document in one call; a long body must be split into sections. Invalid for `pages` (add pages with append_artifact_page).",
+          "Opening section for a `document` (≤~1,800 words). Author the first section here, then continue with alfred.artifacts.append — each section renders in the sidebar as produced. Do NOT attempt the whole document in one call; a long body must be split into sections. Invalid for `pages` (add pages with alfred.artifacts.append).",
         ),
     })
     .strict()
     .refine((v) => (v.kind === "pages" ? v.format !== undefined : v.format === undefined), {
       message:
-        "kind 'pages' needs format 'slides' or 'pdf'; kind 'document' takes no format. For a slide deck send {kind:'pages', format:'slides'} with no markdown, then add each slide with append_artifact_page.",
+        "kind 'pages' needs format 'slides' or 'pdf'; kind 'document' takes no format. For a slide deck send {kind:'pages', format:'slides'} with no markdown, then add each slide with alfred.artifacts.append and a `page`.",
       path: ["format"],
     })
     .refine((v) => !(v.kind === "pages" && v.markdown !== undefined), {
       message:
-        "kind 'pages' takes no markdown. Send {kind:'pages', format:'slides'|'pdf'} with markdown omitted or empty, then add each page with append_artifact_page. markdown is only for kind 'document'.",
+        "kind 'pages' takes no markdown. Send {kind:'pages', format:'slides'|'pdf'} with markdown omitted or empty, then add each page with alfred.artifacts.append and a `page`. markdown is only for kind 'document'.",
       path: ["markdown"],
     }),
 );
 
+/** The input of `system.append_artifact_page` before the merge (run-surface.md decision 26). */
 export const appendArtifactPageInput = z
   .object({
-    artifactId: z
-      .string()
-      .min(1)
-      .describe("The artifactId returned by alfred.artifacts.create. Must be a `pages` artifact."),
+    artifactId: z.string().min(1),
+    title: z.string().max(200),
+    html: z.string().max(200_000),
+  })
+  .strict();
+
+/** The input of `system.append_artifact_section` before the merge (run-surface.md decision 26). */
+export const appendArtifactSectionInput = z
+  .object({
+    artifactId: z.string().min(1),
+    markdown: z.string().min(1).max(ARTIFACT_SECTION_MAX_CHARS),
+  })
+  .strict();
+
+const artifactPageInput = z
+  .object({
     title: z
       .string()
       .max(200)
@@ -937,23 +1005,37 @@ export const appendArtifactPageInput = z
   })
   .strict();
 
-export const appendArtifactSectionInput = z
-  .object({
-    artifactId: z
-      .string()
-      .min(1)
-      .describe(
-        "The artifactId returned by alfred.artifacts.create. Must be a `document` artifact.",
-      ),
-    markdown: z
-      .string()
-      .min(1)
-      .max(ARTIFACT_SECTION_MAX_CHARS)
-      .describe(
-        "One section of markdown (≤~1,800 words), appended to the end of the document after a blank line. Write your own `##` headings. Split at block boundaries and keep each section self-contained — close every code fence and finish every list/table within the section, because the sidebar re-renders the whole document as each section arrives. Call again for each subsequent section; also use this to add to a document from an earlier turn.",
-      ),
-  })
-  .strict();
+/**
+ * `alfred.artifacts.append` input (run-surface.md decision 25): `section` for a `document`, or
+ * `page` for a `pages` artifact. Exactly one of the two. The handler checks it against the medium
+ * of the artifact. A blank `section` beside a `page` means none.
+ */
+export const appendArtifactInput = blankFieldToOmitted(
+  ["section"],
+  z
+    .object({
+      artifactId: z.string().min(1).describe("The artifactId returned by alfred.artifacts.create."),
+      section: z
+        .string()
+        .min(1)
+        .max(ARTIFACT_SECTION_MAX_CHARS)
+        .optional()
+        .describe(
+          "For a `document` only: one section of markdown (≤~1,800 words), appended to the end of the document after a blank line. Write your own `##` headings. Split at block boundaries and keep each section self-contained — close every code fence and finish every list/table within the section, because the sidebar re-renders the whole document as each section arrives. Call again for each subsequent section; also use this to add to a document from an earlier turn.",
+        ),
+      page: artifactPageInput
+        .optional()
+        .describe("For a `pages` artifact only: one page, appended after the last page."),
+    })
+    .strict()
+    .refine((v) => (v.section === undefined) !== (v.page === undefined), {
+      message:
+        "Send exactly one of section (for a document) or page (for a pages artifact), not both and not neither.",
+      path: ["section"],
+    }),
+);
+
+export type AppendArtifactInput = z.infer<typeof appendArtifactInput>;
 
 export const updateArtifactInput = coerceJsonArrayFields(
   ["pages", "edits"],
@@ -974,7 +1056,7 @@ export const updateArtifactInput = coerceJsonArrayFields(
           .max(100)
           .optional()
           .describe(
-            "Full replacement page list for a `pages` artifact. Send every page you want kept — this replaces the whole set. To merely add a page, prefer append_artifact_page.",
+            "Full replacement page list for a `pages` artifact. Send every page you want kept — this replaces the whole set. To merely add a page, prefer alfred.artifacts.append.",
           ),
         edits: z
           .array(artifactTextEditSchema)
@@ -1212,7 +1294,6 @@ export const TOOL_INPUT_SCHEMAS = {
   "alfred.workflows.recheck": recoverWorkflowInput,
   "alfred.workflows.activate": activateWorkflowInput,
   "system.read_user_context": readUserContextInput,
-  "system.read_chat_history": readChatHistoryInput,
   "alfred.run.scratch.read": readScratchInput,
   "alfred.run.result": loadResultInput,
   "system.code_run": codeRunInput,
@@ -1227,11 +1308,10 @@ export const TOOL_INPUT_SCHEMAS = {
   "alfred.todos.suggest": suggestTodoInput,
   "integrations.web.search": webSearchInput,
   "integrations.web.fetch": fetchUrlInput,
-  "system.corpus_search": corpusSearchInput,
-  "system.search_context": searchContextInput,
+  "alfred.record.find": recordFindInput,
+  "alfred.record.get": recordGetInput,
   "alfred.artifacts.create": createArtifactInput,
-  "system.append_artifact_page": appendArtifactPageInput,
-  "system.append_artifact_section": appendArtifactSectionInput,
+  "alfred.artifacts.append": appendArtifactInput,
   "alfred.artifacts.update": updateArtifactInput,
   "alfred.run.ask": askUserInput,
   "alfred.run.agents.spawn": spawnSubAgentInput,

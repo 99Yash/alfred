@@ -25,6 +25,7 @@ const contextSearchAdapter: SystemToolContextSearchAdapter = {
       query: input.query,
       ...(input.task !== undefined ? { task: input.task } : {}),
       ...(input.objects !== undefined ? { objects: input.objects } : {}),
+      ...(input.source !== undefined ? { source: input.source } : {}),
       limit: input.limit,
     });
 

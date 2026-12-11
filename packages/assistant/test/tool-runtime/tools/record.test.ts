@@ -14,7 +14,7 @@ import {
   registerToolCallRoundAdapter,
   runContextSearch,
   type ProposedToolCall,
-  type SystemToolRequest,
+  type SystemToolContextSearchRequest,
   type ToolCallRun,
 } from "@alfred/assistant/tool-runtime";
 
@@ -31,7 +31,7 @@ import { FIRST_STEP } from "../../support/first-step";
 import { registerContextSource } from "../../../src/context-search/registry";
 
 /**
- * `system.search_context` end to end over a fake source: tool, seam, `searchContext`,
+ * `alfred.record.find` end to end over a fake source: tool, seam, `searchContext`,
  * `packEvidenceCards`.
  */
 
@@ -71,7 +71,7 @@ function evidenceCard(snippet: string): EvidenceCard {
 }
 
 /** The parsed request `tool.execute` forwards to the seam. */
-function seamRequest(query: string): SystemToolRequest<"system.search_context"> {
+function seamRequest(query: string): SystemToolContextSearchRequest {
   return {
     input: { query, limit: CONTEXT_SEARCH_DEFAULT_LIMIT },
     context: {
@@ -83,7 +83,7 @@ function seamRequest(query: string): SystemToolRequest<"system.search_context"> 
   };
 }
 
-describe("system.search_context", () => {
+describe("alfred.record.find", () => {
   let disposeSource: (() => void) | undefined;
   let restoreSpanStarter: (() => void) | undefined;
 
@@ -104,8 +104,8 @@ describe("system.search_context", () => {
   });
 
   test("registers as a read-only kernel system tool", () => {
-    const tool = getTool("system.search_context");
-    assert.ok(tool, "system.search_context must be registered at boot");
+    const tool = getTool("alfred.record.find");
+    assert.ok(tool, "alfred.record.find must be registered at boot");
     assert.equal(tool.integration, "system");
     assert.equal(tool.riskTier, "no_risk");
     assert.equal(tool.staging, "fast_path");
@@ -113,7 +113,7 @@ describe("system.search_context", () => {
   });
 
   test("shows the model a bounded envelope derived from the boundary request", () => {
-    const tool = getTool("system.search_context");
+    const tool = getTool("alfred.record.find");
     assert.ok(tool);
 
     assert.equal(
@@ -186,7 +186,7 @@ describe("system.search_context", () => {
       }),
     );
 
-    const tool = getTool("system.search_context");
+    const tool = getTool("alfred.record.find");
     assert.ok(tool);
 
     const unregisterRound = registerToolCallRoundAdapter({
@@ -207,14 +207,14 @@ describe("system.search_context", () => {
     try {
       const call: ProposedToolCall = {
         toolCallId: "call_1",
-        toolName: "system.search_context",
+        toolName: "alfred.record.find",
         input: { query: "contract clause" },
       };
 
       const outcome = await executeToolCallRound({
         calls: [call],
         transcript: [],
-        activeNames: ["system.search_context"],
+        activeNames: ["alfred.record.find"],
         run: ROUND_RUN,
       });
 
@@ -228,7 +228,7 @@ describe("system.search_context", () => {
       const part: unknown = content[0];
       assert.ok(isRecord(part));
       assert.equal(part.type, "tool-result");
-      assert.equal(part.toolName, "system.search_context");
+      assert.equal(part.toolName, "alfred.record.find");
 
       // The wrapper the chat turn persists.
       assert.ok(isRecord(part.output));

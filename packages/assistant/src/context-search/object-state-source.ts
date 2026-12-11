@@ -13,6 +13,7 @@ import {
   type EvidenceCitation,
   type RetrievalSourceManifest,
   type SourceManifest,
+  type RecordSource,
 } from "@alfred/contracts";
 import {
   objectStateStore,
@@ -31,7 +32,7 @@ import { defineContextSource, type ContextSource } from "./registry";
  */
 
 /** `high` authority: the state is a deterministic reduction of webhook deliveries. */
-const OBJECT_STATE_CONTEXT_SOURCE_ID = "object-state";
+const OBJECT_STATE_CONTEXT_SOURCE_ID = "object-state" satisfies RecordSource;
 
 const OBJECT_STATE_CONTEXT_SOURCE_MANIFEST_BASE: Omit<RetrievalSourceManifest, "id" | "read"> = {
   kind: "internal",

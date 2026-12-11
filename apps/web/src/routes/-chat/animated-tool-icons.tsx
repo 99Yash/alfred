@@ -1,4 +1,4 @@
-import type { ToolName } from "@alfred/contracts";
+import type { MergedToolName, ToolName } from "@alfred/contracts";
 import {
   Blocks,
   Bookmark,
@@ -53,7 +53,6 @@ const BRANDLESS_TOOL_ICONS = {
 
   // What Alfred knows about the user.
   "system.read_user_context": ScanText,
-  "system.read_chat_history": MessagesSquare,
   "alfred.run.scratch.read": Notebook,
   "alfred.run.result": Notebook,
   "alfred.run.scratch.write": NotebookPen,
@@ -69,13 +68,12 @@ const BRANDLESS_TOOL_ICONS = {
   // Globe is the live web; library is the user's corpus. Keep them distinct: different sources.
   "integrations.web.search": Globe,
   "integrations.web.fetch": Link,
-  "system.corpus_search": Library,
-  "system.search_context": Radar,
+  "alfred.record.find": Radar,
+  "alfred.record.get": MessagesSquare,
 
   // Artifacts.
   "alfred.artifacts.create": FileText,
-  "system.append_artifact_page": FilePlus,
-  "system.append_artifact_section": ListPlus,
+  "alfred.artifacts.append": ListPlus,
   "alfred.artifacts.update": FilePen,
 
   // MCP servers carry no registry logo.
@@ -83,12 +81,24 @@ const BRANDLESS_TOOL_ICONS = {
   "mcp.list_tools": Plug,
 } satisfies Partial<Record<ToolName, LucideIcon>>;
 
-const ICON_BY_TOOL_NAME: ReadonlyMap<string, LucideIcon> = new Map(
-  Object.entries(BRANDLESS_TOOL_ICONS),
-);
+/** The icons of the merged tools, for a call from before the merge (run-surface.md decision 26). */
+const MERGED_TOOL_ICONS = {
+  "system.read_chat_history": MessagesSquare,
+  "system.corpus_search": Library,
+  "system.search_context": Radar,
+  "system.append_artifact_page": FilePlus,
+  "system.append_artifact_section": ListPlus,
+} satisfies Record<MergedToolName, LucideIcon>;
+
+const ICON_BY_TOOL_NAME: ReadonlyMap<string, LucideIcon> = new Map([
+  ...Object.entries(BRANDLESS_TOOL_ICONS),
+  ...Object.entries(MERGED_TOOL_ICONS),
+]);
 
 /** `undefined` for an unregistered name, which keeps the generic fallback. */
-export function brandlessToolIcon(toolName: ToolName | undefined): LucideIcon | undefined {
+export function brandlessToolIcon(
+  toolName: ToolName | MergedToolName | undefined,
+): LucideIcon | undefined {
   return toolName === undefined ? undefined : ICON_BY_TOOL_NAME.get(toolName);
 }
 

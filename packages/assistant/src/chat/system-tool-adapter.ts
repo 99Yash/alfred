@@ -6,7 +6,7 @@ import {
 import { readChatHistory } from "./chat-history-retrieval";
 import { chatResultHandleStore } from "./result-handle-store";
 
-/** Backs `system.read_chat_history`. Lives in chat so the execution layer never imports chat (ADR-0089). */
+/** Backs the chat-history reads of `alfred.record.find` and `alfred.record.get`. Lives in chat so the execution layer never imports chat (ADR-0089). */
 const chatSystemToolAdapter: SystemToolChatHistoryAdapter = {
   readChatHistory,
 };

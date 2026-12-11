@@ -466,6 +466,77 @@ export const LEGACY_TOOL_NAMES = {
 export type LegacyToolName = keyof typeof LEGACY_TOOL_NAMES;
 
 /**
+ * The old name of each merged tool (run-surface.md decision 26). A merge changes the input, so an
+ * old name is not in {@link LEGACY_TOOL_NAMES}, and {@link currentToolName} does not map it: a
+ * reader that maps a name and then parses the input or the result would misread the row.
+ *
+ * - Input at a boundary (a call that a checkpoint saved, or a call of the model) maps the name and
+ *   the input with `mergedToolCall` (`merged-tools.ts`).
+ * - A reader of history keeps the old name. Its label and category are here.
+ * - A retry key of a merged write uses the old name and the old input ({@link hashToolInput}).
+ */
+export const MERGED_TOOL_NAMES = {
+  "system.search_context": {
+    into: ["alfred.record.find"],
+    label: {
+      running: "Gathering context",
+      done: "Gathered context",
+      title: "search across your context",
+    },
+    category: "source",
+  },
+  "system.corpus_search": {
+    into: ["alfred.record.find"],
+    label: {
+      running: "Searching your documents",
+      done: "Searched your documents",
+      title: "search your ingested documents",
+    },
+    category: "source",
+  },
+  "system.read_chat_history": {
+    into: ["alfred.record.find", "alfred.record.get"],
+    label: {
+      running: "Searching conversation history",
+      done: "Searched conversation history",
+      title: "search conversation history",
+    },
+    category: "source",
+  },
+  "system.append_artifact_page": {
+    into: ["alfred.artifacts.append"],
+    label: { running: "Adding a page", done: "Added a page", title: "add an artifact page" },
+    category: "action",
+  },
+  "system.append_artifact_section": {
+    into: ["alfred.artifacts.append"],
+    label: {
+      running: "Writing a section",
+      done: "Wrote a section",
+      title: "write a document section",
+    },
+    category: "action",
+  },
+} as const satisfies Record<
+  string,
+  { into: readonly ToolName[]; label: ToolLabel; category: ToolCategory }
+>;
+
+export type MergedToolName = keyof typeof MERGED_TOOL_NAMES;
+
+export const isMergedToolName = keyGuard(MERGED_TOOL_NAMES);
+
+/**
+ * The old names of the merged tools that became this tool. A reader of history that must find the
+ * rows of a tool, for example its stored results, uses them beside {@link storedNamesOfTool}.
+ */
+export function mergedNamesOfTool(toolName: ToolName): readonly MergedToolName[] {
+  return typedKeys(MERGED_TOOL_NAMES).filter((name) =>
+    MERGED_TOOL_NAMES[name].into.some((path: ToolName) => path === toolName),
+  );
+}
+
+/**
  * A tool name in a stored row: a path, or an old name from before the rename (decision 16). A
  * column of history has this type, so a reader must map the name ({@link currentToolName}) before
  * it compares the name with a path.
@@ -498,6 +569,17 @@ export function currentToolName(value: string): ToolName | null {
   return isLegacyToolName(value) ? LEGACY_TOOL_NAMES[value] : null;
 }
 
+/**
+ * Whether a stored name names this tool: the tool's path, one of its old names, or the old name
+ * of a merged tool that became it (run-surface.md decisions 16 and 26). A check that a saved row
+ * belongs to a call uses it.
+ */
+export function storedNameIsTool(stored: string, toolName: ToolName): boolean {
+  if (isMergedToolName(stored)) return mergedNamesOfTool(toolName).includes(stored);
+
+  return currentToolName(stored) === toolName;
+}
+
 /** The current name of a name from a stored row. Each old name has a path, so the map is total. */
 export function toolNameOfStored(name: StoredToolName): ToolName {
   return isLegacyToolName(name) ? LEGACY_TOOL_NAMES[name] : name;
@@ -508,10 +590,12 @@ export const toolNameSchema = z.custom<ToolName>((value) => isToolName(value), "
 
 /**
  * A tool name in a row of history: a current name, or an old name that maps to its path
- * (decision 16). Only a parse of a row of history uses it. A row that a run reads to act, and new
- * input, stay strict ({@link toolNameSchema}).
+ * (decision 16). The old name of a merged tool maps to its first path (decision 26): each reader of
+ * this schema reads only the name (a loaded tool, a card's reason, a policy push), never an input.
+ * A row that a run reads to act, and new input, stay strict ({@link toolNameSchema}).
  */
 export const storedToolNameSchema = z.string().transform((value, ctx): ToolName => {
+  if (isMergedToolName(value)) return MERGED_TOOL_NAMES[value].into[0];
   const name = currentToolName(value);
 
   if (name !== null) return name;
@@ -575,7 +659,7 @@ export function historyToolNameList(max: number) {
 /**
  * A saved list of entries that name a tool in `tool`, for example the capabilities of a workflow.
  * Each entry must be an object with a retired name in `tool`, or match `entry`. An entry with an
- * old name in `tool` fails, also when `entry` takes any string there (a requested capability), so
+ * old name in `tool`, or the old name of a merged tool, fails, also when `entry` takes any string there (a requested capability), so
  * the list never passes an old name on unchanged. The list keeps the max of its saved schema. Then
  * each entry with a retired name drops.
  */
@@ -588,7 +672,8 @@ export function savedToolEntryList<Entry extends z.ZodType<{ tool: string }>>(
       z
         .unknown()
         .refine(
-          (value) => !(isRecord(value) && isLegacyToolName(value.tool)),
+          (value) =>
+            !(isRecord(value) && (isLegacyToolName(value.tool) || isMergedToolName(value.tool))),
           "Old tool name: a row that a run reads to act holds only paths",
         )
         .pipe(
@@ -609,8 +694,39 @@ function hashNameOfTool(toolName: ToolName): string {
   return LEGACY_NAMES_OF_TOOL.get(toolName)?.[0] ?? toolName;
 }
 
+/**
+ * The name and the input that a hash of a call holds. A merged write hashes as the old tool with
+ * its old input (run-surface.md decision 26), so the old server and the new server make the same
+ * key for one append. A read that a merge changed makes a new key: a read runs again safely.
+ */
+/** The parsed input of `alfred.artifacts.append`, read only to rebuild its old hash. */
+const appendHashInputSchema = z.union([
+  z.object({ artifactId: z.string(), section: z.string(), page: z.undefined() }),
+  z.object({
+    artifactId: z.string(),
+    page: z.object({ title: z.string(), html: z.string() }),
+    section: z.undefined(),
+  }),
+]);
+
+function hashedCall(toolName: ToolName, input: unknown): readonly [string, unknown] {
+  if (toolName !== "alfred.artifacts.append") return [hashNameOfTool(toolName), input];
+  const parsed = appendHashInputSchema.safeParse(input);
+
+  if (!parsed.success) return [toolName, input];
+  const { artifactId, section, page } = parsed.data;
+
+  if (page === undefined) {
+    return ["system.append_artifact_section", { artifactId, markdown: section }];
+  }
+
+  return ["system.append_artifact_page", { artifactId, title: page.title, html: page.html }];
+}
+
 export function hashToolInput(toolName: ToolName, input: unknown): string {
-  return `fnv1a64:${fnv1a64(`${hashNameOfTool(toolName)}:${canonicalJson(input)}`)}`;
+  const [name, hashed] = hashedCall(toolName, input);
+
+  return `fnv1a64:${fnv1a64(`${name}:${canonicalJson(hashed)}`)}`;
 }
 
 /**
@@ -623,8 +739,9 @@ export function hashToolRequest(
   target: string | undefined,
 ): string {
   const binding = target === undefined ? "" : `:${target}`;
+  const [name, hashed] = hashedCall(toolName, input);
 
-  return `req:fnv1a64:${fnv1a64(`${hashNameOfTool(toolName)}${binding}:${canonicalJson(input)}`)}`;
+  return `req:fnv1a64:${fnv1a64(`${name}${binding}:${canonicalJson(hashed)}`)}`;
 }
 
 /**
@@ -748,11 +865,6 @@ export const TOOL_LABELS = {
     done: "Read user context",
     title: "read user context",
   },
-  "system.read_chat_history": {
-    running: "Searching conversation history",
-    done: "Searched conversation history",
-    title: "search conversation history",
-  },
   "alfred.run.scratch.read": { running: "Reading notes", done: "Read notes", title: "read notes" },
   "alfred.run.result": {
     running: "Reading an earlier result",
@@ -815,30 +927,25 @@ export const TOOL_LABELS = {
     done: "Read a web page",
     title: "read a web page",
   },
-  "system.corpus_search": {
-    running: "Searching your documents",
-    done: "Searched your documents",
-    title: "search your ingested documents",
-  },
-  "system.search_context": {
+  "alfred.record.find": {
     running: "Gathering context",
     done: "Gathered context",
-    title: "search across your context",
+    title: "search what came in",
+  },
+  "alfred.record.get": {
+    running: "Reading a past item",
+    done: "Read a past item",
+    title: "read a message, tool call, or attachment",
   },
   "alfred.artifacts.create": {
     running: "Creating an artifact",
     done: "Created an artifact",
     title: "create an artifact",
   },
-  "system.append_artifact_page": {
-    running: "Adding a page",
-    done: "Added a page",
-    title: "add an artifact page",
-  },
-  "system.append_artifact_section": {
-    running: "Writing a section",
-    done: "Wrote a section",
-    title: "write a document section",
+  "alfred.artifacts.append": {
+    running: "Adding to an artifact",
+    done: "Added to an artifact",
+    title: "add a section or a page to an artifact",
   },
   "alfred.artifacts.update": {
     running: "Updating an artifact",
@@ -914,6 +1021,7 @@ export const TOOL_LABELS = {
 
 /** `null` for an unregistered name. */
 export function toolLabel(toolName: string): ToolLabel | null {
+  if (isMergedToolName(toolName)) return MERGED_TOOL_NAMES[toolName].label;
   const name = currentToolName(toolName);
 
   return name === null ? null : TOOL_LABELS[name];
@@ -934,7 +1042,6 @@ export const TOOL_CATEGORIES = {
   "alfred.workflows.activate": "action",
   "alfred.run.agents.spawn": "system",
   "system.read_user_context": "system",
-  "system.read_chat_history": "source",
   "alfred.run.scratch.read": "system",
   "alfred.run.result": "system",
   "alfred.run.scratch.write": "system",
@@ -948,11 +1055,10 @@ export const TOOL_CATEGORIES = {
   "alfred.todos.suggest": "action",
   "integrations.web.search": "source",
   "integrations.web.fetch": "source",
-  "system.corpus_search": "source",
-  "system.search_context": "source",
+  "alfred.record.find": "source",
+  "alfred.record.get": "source",
   "alfred.artifacts.create": "action",
-  "system.append_artifact_page": "action",
-  "system.append_artifact_section": "action",
+  "alfred.artifacts.append": "action",
   "alfred.artifacts.update": "action",
   "alfred.run.ask": "system",
   "system.code_run": "source",
@@ -975,6 +1081,7 @@ export const TOOL_CATEGORIES = {
 
 /** `null` for an unregistered name. */
 export function toolCategoryOf(toolName: string): ToolCategory | null {
+  if (isMergedToolName(toolName)) return MERGED_TOOL_NAMES[toolName].category;
   const name = currentToolName(toolName);
 
   return name === null ? null : TOOL_CATEGORIES[name];
@@ -996,9 +1103,9 @@ export function isActionTool(toolName: string): boolean {
  * after it is an action, never an integration.
  */
 export function humanizeToolName(toolName: string): string {
-  const name = currentToolName(toolName);
+  const label = toolLabel(toolName);
 
-  if (name !== null) return TOOL_LABELS[name].title;
+  if (label !== null) return label.title;
   const separator = toolName.indexOf(".");
   const integration = separator > 0 ? toolName.slice(0, separator) : toolName;
   const action = separator > 0 ? toolName.slice(separator + 1) : "";

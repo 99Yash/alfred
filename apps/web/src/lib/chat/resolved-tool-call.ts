@@ -1,8 +1,10 @@
 import {
   currentToolName,
+  isMergedToolName,
   jsonObjectSchema,
   parseJsonWith,
   type JsonObject,
+  type MergedToolName,
   type ToolName,
 } from "@alfred/contracts";
 import type { EventPayload } from "@alfred/contracts/events";
@@ -33,6 +35,11 @@ export type RawToolCall = Pick<
 export interface ResolvedToolCall extends Omit<RawToolCall, "argsPreview"> {
   /** `toolName` when this build registers it. The one registry check on a card's name. */
   registeredName: ToolName | undefined;
+  /**
+   * The old name of a merged tool, for a call from before the merge (run-surface.md decision 26).
+   * Its input and result keep the old shape, so a card reads them by this name, not by a path.
+   */
+  mergedName: MergedToolName | undefined;
   /** `argsPreview` as a JSON object. `undefined` when absent or not an object. */
   args: JsonObject | undefined;
   /** `resultPreview` as a JSON object. The raw text stays only for the JSON dump and a failure line. */
@@ -50,6 +57,7 @@ export function resolveToolCall(raw: RawToolCall): ResolvedToolCall {
     ...rest,
     // A call from before the rename keeps its old name (run-surface.md decision 16).
     registeredName: currentToolName(raw.toolName) ?? undefined,
+    mergedName: isMergedToolName(raw.toolName) ? raw.toolName : undefined,
     args: parseJsonWith(argsPreview, jsonObjectSchema) ?? undefined,
     result: parseJsonWith(raw.resultPreview, jsonObjectSchema) ?? undefined,
   };

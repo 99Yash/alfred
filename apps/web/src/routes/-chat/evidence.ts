@@ -7,6 +7,7 @@ import {
   toNonEmptyString,
   type DocumentSource,
   type JsonObject,
+  type MergedToolName,
   type ToolName,
 } from "@alfred/contracts";
 import type { LucideIcon } from "lucide-react";
@@ -139,12 +140,14 @@ function joinMeta(...parts: (string | undefined)[]): string | undefined {
 }
 
 /** Tools whose query is a search intent, for the subline. An allowlist: other tools have a `query` too. */
-const SEARCH_TOOLS = new Set<ToolName>([
+const SEARCH_TOOLS = new Set<ToolName | MergedToolName>([
   "system.search_tools" satisfies ToolName,
-  "system.corpus_search" satisfies ToolName,
-  "system.search_context" satisfies ToolName,
+  "alfred.record.find" satisfies ToolName,
   "integrations.web.search" satisfies ToolName,
-  "system.read_chat_history" satisfies ToolName,
+  // A call from before the merge keeps its old name (run-surface.md decision 26).
+  "system.corpus_search" satisfies MergedToolName,
+  "system.search_context" satisfies MergedToolName,
+  "system.read_chat_history" satisfies MergedToolName,
 ]);
 
 /**
@@ -152,7 +155,9 @@ const SEARCH_TOOLS = new Set<ToolName>([
  * `argsPreview` is dropped on persist, so after reload only an echoed query survives.
  */
 export function searchQueryOf(tool: ResolvedToolCall): string | undefined {
-  if (!tool.registeredName || !SEARCH_TOOLS.has(tool.registeredName)) return undefined;
+  const name = tool.registeredName ?? tool.mergedName;
+
+  if (!name || !SEARCH_TOOLS.has(name)) return undefined;
   const { args, result } = tool;
 
   return toNonEmptyString(args?.query) ?? toNonEmptyString(result?.query);
@@ -201,9 +206,10 @@ interface ListSpec {
   hasMore?: ((result: JsonObject) => boolean) | undefined;
 }
 
-const LIST_SPECS = new Map<ToolName, ListSpec>([
+const LIST_SPECS = new Map<ToolName | MergedToolName, ListSpec>([
   [
-    // Hits come from every lane, so each wears its own source's mark.
+    // Hits come from every lane, so each wears its own source's mark. Only a call from before the
+    // merge has this result (run-surface.md decision 26).
     "system.corpus_search",
     {
       arrayKey: "hits",
@@ -251,11 +257,12 @@ const LIST_SPECS = new Map<ToolName, ListSpec>([
 
 /** A record list for a read tool. `null` keeps the JSON dump. */
 export function presentEvidence(tool: ResolvedToolCall): RecordListView | null {
-  const { result, registeredName } = tool;
+  const { result } = tool;
+  const name = tool.registeredName ?? tool.mergedName;
 
-  if (!result || !registeredName) return null;
+  if (!result || !name) return null;
 
-  const listSpec = LIST_SPECS.get(registeredName);
+  const listSpec = LIST_SPECS.get(name);
 
   if (listSpec) {
     const raw = result[listSpec.arrayKey];

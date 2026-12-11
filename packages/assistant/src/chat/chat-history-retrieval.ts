@@ -1,6 +1,6 @@
-import type { readChatHistoryInput } from "@alfred/contracts";
 import type {
   ChatHistoryAttachmentEvidence,
+  ChatHistoryRequest,
   ChatHistoryMessageEvidence,
   ChatHistoryToolResult,
 } from "@alfred/assistant/tool-runtime";
@@ -14,7 +14,6 @@ import {
   chatThreads,
 } from "@alfred/db/schemas";
 import { and, desc, eq, ilike, sql } from "drizzle-orm";
-import type { z } from "zod";
 import {
   CHAT_ATTACHMENT_REPRESENTATION_VERSION,
   chatAttachmentRepresentationSchema,
@@ -70,8 +69,6 @@ export interface ChatHistoryRetrievalDependencies {
   }) => Promise<AttachmentRow | null>;
 }
 
-export type ReadChatHistoryInput = z.infer<typeof readChatHistoryInput>;
-
 /**
  * Authenticated access to raw evidence behind a lossy summary or an excerpt. Search, tool calls,
  * and attachments stay in the current thread. A message fetch is owner-scoped, so a recalled or
@@ -79,16 +76,11 @@ export type ReadChatHistoryInput = z.infer<typeof readChatHistoryInput>;
  * deleted thread stays readable, with its mark, as recall reads it (journal.md section 3).
  */
 export async function readChatHistory(
-  args: { userId: string; threadId: string; input: ReadChatHistoryInput },
+  args: { userId: string; threadId: string; input: ChatHistoryRequest },
   dependencies: ChatHistoryRetrievalDependencies = {},
 ): Promise<ChatHistoryToolResult> {
-  // The schema refines these but types them optional, and a direct caller may skip the parse.
   if (args.input.mode === "search") {
     const { query } = args.input;
-
-    if (query === undefined) {
-      return { ok: false, mode: "search", error: "query is required in search mode" };
-    }
 
     const limit = Math.min(Math.max(args.input.limit, 1), CHAT_HISTORY_RESULT_LIMIT);
 
@@ -108,10 +100,6 @@ export async function readChatHistory(
   }
 
   const { kind, id } = args.input;
-
-  if (kind === undefined || id === undefined) {
-    return { ok: false, mode: "fetch", error: "kind and id are required in fetch mode" };
-  }
 
   if (kind === "attachment") {
     const row = await (dependencies.fetchAttachment ?? fetchAttachment)({

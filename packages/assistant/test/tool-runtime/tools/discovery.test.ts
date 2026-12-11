@@ -380,7 +380,7 @@ describe("evaluateToolAvailability reason codes (#413)", () => {
 
   const chatOnly = liveTool({
     integration: "system",
-    name: "system.read_chat_history",
+    name: "alfred.record.get",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",

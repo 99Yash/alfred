@@ -7,6 +7,7 @@ import {
   type EvidenceCard,
   type RetrievalSourceManifest,
   type SourceManifest,
+  type RecordSource,
 } from "@alfred/contracts";
 import {
   chatTurnExcerpt,
@@ -22,7 +23,7 @@ import { renderContent } from "./vector-source";
  * user's own words, and the reply is Alfred's own output, which is never evidence. The reply card
  * names the model that wrote it.
  */
-const CHAT_CONTEXT_SOURCE_ID = "chat";
+const CHAT_CONTEXT_SOURCE_ID = "chat" satisfies RecordSource;
 
 const CHAT_CONTEXT_SOURCE_MANIFEST_BASE: Omit<RetrievalSourceManifest, "id" | "read"> = {
   kind: "internal",

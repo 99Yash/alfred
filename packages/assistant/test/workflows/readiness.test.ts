@@ -268,8 +268,8 @@ describe("workflow readiness", () => {
   test("thread-only tools are refused for a background workflow", () => {
     const problems = resolveWorkflowReadiness({
       definition: definition({
-        allowedTools: ["system.read_chat_history"],
-        requiredCapabilities: [{ tool: "system.read_chat_history" }],
+        allowedTools: ["alfred.record.get"],
+        requiredCapabilities: [{ tool: "alfred.record.get" }],
       }),
       availability: unavailable,
     });

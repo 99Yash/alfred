@@ -61,8 +61,7 @@ describe("systemToolKernel", () => {
     const intentionallyLazy = new Set<ToolName>([
       "alfred.run.agents.spawn",
       "alfred.artifacts.create",
-      "system.append_artifact_page",
-      "system.append_artifact_section",
+      "alfred.artifacts.append",
       "alfred.artifacts.update",
     ]);
 
@@ -101,13 +100,13 @@ describe("buildSdkToolSet caller/interaction projection", () => {
     assert.equal(chat.length, 8, `[${chat.toSorted().join(", ")}]`);
   });
 
-  test("a background brief drops read_chat_history and ask_user (requiresLiveChat) → six", () => {
+  test("a background brief drops record.get and ask_user (requiresLiveChat) → six", () => {
     const brief = Object.keys(
       buildSdkToolSet(kernelNames(), { caller: "boss", interaction: "background" }),
     );
 
     assert.equal(brief.length, 6);
-    assert.ok(!brief.includes("system.read_chat_history"), `[${brief.toSorted().join(", ")}]`);
+    assert.ok(!brief.includes("alfred.record.get"), `[${brief.toSorted().join(", ")}]`);
   });
 
   test("a sub-agent gets the same six, and spawn_sub_agent is not in the kernel", () => {
@@ -116,7 +115,7 @@ describe("buildSdkToolSet caller/interaction projection", () => {
     );
 
     assert.equal(sub.length, 6);
-    assert.ok(!sub.includes("system.read_chat_history"));
+    assert.ok(!sub.includes("alfred.record.get"));
     assert.ok(!sub.includes("alfred.run.agents.spawn"), `[${sub.toSorted().join(", ")}]`);
   });
 

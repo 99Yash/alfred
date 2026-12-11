@@ -13,6 +13,7 @@ import {
   type EvidenceObjectRef,
   type RetrievalSourceManifest,
   type SourceManifest,
+  type RecordSource,
 } from "@alfred/contracts";
 import {
   proposeReconcileCandidates,
@@ -39,7 +40,7 @@ import { compareByScoreThenId, renderContent } from "./vector-source";
  * `high` authority: a chunk is a verbatim slice of the record. `metered`: each
  * read embeds the query. No `integration`, because it spans every provider.
  */
-const DOCUMENT_CONTEXT_SOURCE_ID = "documents";
+const DOCUMENT_CONTEXT_SOURCE_ID = "documents" satisfies RecordSource;
 
 const DOCUMENT_CONTEXT_SOURCE_MANIFEST_BASE: Omit<RetrievalSourceManifest, "id" | "read"> = {
   kind: "internal",

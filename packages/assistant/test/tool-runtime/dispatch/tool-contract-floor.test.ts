@@ -60,11 +60,11 @@ function bossOnlyTool(onExecute: () => void) {
   });
 }
 
-/** Shaped like `system.read_chat_history`. */
+/** Shaped like `alfred.record.get`. */
 function threadOnlyTool(onExecute: () => void) {
   return liveTool({
     integration: "system",
-    name: "system.read_chat_history",
+    name: "alfred.record.get",
     riskTier: "no_risk",
     replay: "safe",
     lifetime: "thread",
@@ -122,9 +122,9 @@ describe("the declared tool contract is enforced at the dispatch floor", () => {
 
     const result = await dispatchToolCall({
       ...baseDispatch,
-      toolName: "system.read_chat_history",
+      toolName: "alfred.record.get",
       input: {},
-      activeTools: ["system.read_chat_history"],
+      activeTools: ["alfred.record.get"],
       caller: "boss" as const,
     });
 
@@ -140,9 +140,9 @@ describe("the declared tool contract is enforced at the dispatch floor", () => {
 
     const result = await dispatchToolCall({
       ...baseDispatch,
-      toolName: "system.read_chat_history",
+      toolName: "alfred.record.get",
       input: {},
-      activeTools: ["system.read_chat_history"],
+      activeTools: ["alfred.record.get"],
       caller: "boss" as const,
       chat: { threadId: "thr_1", messageId: "msg_1" },
       runContext: { caller: "boss", interaction: "live_chat" },

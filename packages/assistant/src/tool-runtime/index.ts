@@ -5,7 +5,6 @@ import type {
   IntegrationSlug,
   activateWorkflowInput,
   authorWorkflowInput,
-  readChatHistoryInput,
   ActivateWorkflowInput,
   AttributionActor,
   CancellationFence,
@@ -284,7 +283,14 @@ export function registerToolCallRoundAdapter(adapter: ToolCallRoundAdapter): () 
   return toolCallRoundAdapterPort.install(adapter);
 }
 
-type ReadChatHistoryInput = z.infer<typeof readChatHistoryInput>;
+/** One chat-history read: the keyword search of this thread, or one item by its id. */
+export type ChatHistoryRequest =
+  | { readonly mode: "search"; readonly query: string; readonly limit: number }
+  | {
+      readonly mode: "fetch";
+      readonly kind: "message" | "tool_call" | "attachment";
+      readonly id: string;
+    };
 
 // Raw tool input, not the branded activation type. The workflow owner re-validates it.
 type AuthorWorkflowToolInput = z.infer<typeof authorWorkflowInput>;
@@ -432,7 +438,7 @@ export interface ChatHistoryToolCallEvidence {
   readonly sanitized: boolean;
 }
 
-/** `system.read_chat_history` result. Errors return as `error`, never a throw. */
+/** The chat-history result of `alfred.record.find` (this thread) and `alfred.record.get`. Errors return as `error`, never a throw. */
 export type ChatHistoryToolResult =
   | { readonly ok: false; readonly mode: "search"; readonly error: string }
   | {
@@ -461,7 +467,7 @@ export type ChatHistoryToolResult =
 
 /**
  * Surface:  chat.
- * Owns/hides: the `system.read_chat_history` read. Hides chat retrieval.
+ * Owns/hides: the chat-history reads of `alfred.record.find` and `alfred.record.get`. Hides chat retrieval.
  * Why the seam: inverts tool-runtime -> chat.
  * Wiring: chat/system-tool-adapter.ts installs; internal/tools/system.ts reads.
  * See: ADR-0089.
@@ -470,7 +476,7 @@ export interface SystemToolChatHistoryAdapter {
   readChatHistory(args: {
     userId: string;
     threadId: string;
-    input: ReadChatHistoryInput;
+    input: ChatHistoryRequest;
   }): Promise<ChatHistoryToolResult>;
 }
 
@@ -496,6 +502,14 @@ export function scratchpad(args: {
 }): SystemToolScratchpad {
   return requireSystemToolAgentAdapter().scratchpad(args);
 }
+
+/** The context read of `alfred.record.find`: its input without the `thread` filter. */
+export type SystemToolContextSearchRequest = Omit<
+  SystemToolRequest<"alfred.record.find">,
+  "input"
+> & {
+  input: Omit<SystemToolRequest<"alfred.record.find">["input"], "thread">;
+};
 
 export type SystemToolRequest<Name extends keyof typeof TOOL_INPUT_SCHEMAS> = {
   input: z.infer<(typeof TOOL_INPUT_SCHEMAS)[Name]>;
@@ -942,7 +956,7 @@ export function suggestTodo(
   return systemToolTaskAdapterPort.read().suggestTodo(args);
 }
 
-/** `system.search_context` result. The truncation facts let the model disclose a partial read. */
+/** The packed result of `alfred.record.find`. The truncation facts let the model disclose a partial read. */
 export interface ContextSearchToolResult {
   /** True whenever the read ran. Per-source failures are notes in `text`. */
   readonly ok: boolean;
@@ -955,7 +969,7 @@ export interface ContextSearchToolResult {
 
 /**
  * Surface:  chat.
- * Owns/hides: the `system.search_context` read. Hides the `context-search` module.
+ * Owns/hides: the context read of `alfred.record.find`. Hides the `context-search` module.
  * Why the seam: `@alfred/assistant/context-search` pulls the database and corpus
  *   graphs, which must stay out of this eager barrel.
  * Wiring: runtime/adapters/system-tool-context-search.ts installs;
@@ -966,7 +980,7 @@ export interface SystemToolContextSearchAdapter {
   /** Not `searchContext`: that name is the read verb itself (ADR-0101). */
   /** The result, with one evidence reference for each included card (ADR-0124 amendment). */
   runContextSearch(
-    args: SystemToolRequest<"system.search_context">,
+    args: SystemToolContextSearchRequest,
   ): Promise<ReadResult<ContextSearchToolResult>>;
 }
 
@@ -981,7 +995,7 @@ export function registerSystemToolContextSearchAdapter(
 }
 
 export function runContextSearch(
-  args: SystemToolRequest<"system.search_context">,
+  args: SystemToolContextSearchRequest,
 ): Promise<ReadResult<ContextSearchToolResult>> {
   return systemToolContextSearchAdapterPort.read().runContextSearch(args);
 }
@@ -989,7 +1003,7 @@ export function runContextSearch(
 export function readChatHistory(args: {
   userId: string;
   threadId: string;
-  input: ReadChatHistoryInput;
+  input: ChatHistoryRequest;
 }): Promise<ChatHistoryToolResult> {
   return requireSystemToolChatHistoryAdapter().readChatHistory(args);
 }

@@ -96,7 +96,7 @@ export {
 
 export { toolEventOutcome } from "./workflows/tool-event-outcome";
 
-export { pendingToolCallSchema, pendingToolName } from "./workflows/pending-tool-call";
+export { pendingToolCall, pendingToolCallSchema } from "./workflows/pending-tool-call";
 
 export {
   CAPACITY_RETRY_DELAYS_MS,

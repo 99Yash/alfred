@@ -34,7 +34,7 @@ const FIXTURES = {
     },
     arrayFields: ["include"],
   },
-  "system.search_context": {
+  "alfred.record.find": {
     base: {
       query: "contract clause about termination",
       objects: [{ by: "identity", provider: "github", kind: "pull_request", externalId: "123" }],

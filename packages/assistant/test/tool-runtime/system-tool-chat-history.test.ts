@@ -1,22 +1,19 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, test } from "node:test";
 
-import { readChatHistoryInput } from "@alfred/contracts";
-
 import {
   readChatHistory,
   registerSystemToolChatHistoryAdapter,
+  type ChatHistoryRequest,
   type SystemToolChatHistoryAdapter,
 } from "@alfred/assistant/tool-runtime";
 
 // The seam only forwards `readChatHistory` to the registered adapter. A missing registration
 // throws.
 
-const historyArgs = {
-  userId: "user_1",
-  threadId: "thread_1",
-  input: readChatHistoryInput.parse({ mode: "search", query: "invoice", limit: 3 }),
-};
+const historyInput: ChatHistoryRequest = { mode: "search", query: "invoice", limit: 3 };
+
+const historyArgs = { userId: "user_1", threadId: "thread_1", input: historyInput };
 
 let unregister: (() => void) | undefined;
 
@@ -35,7 +32,7 @@ describe("system-tool chat-history seam without a registered adapter", () => {
 
 describe("system-tool chat-history seam with a registered adapter", () => {
   test("forwards args verbatim and returns its result unchanged", async () => {
-    let seen: typeof historyArgs | undefined;
+    let seen: Parameters<SystemToolChatHistoryAdapter["readChatHistory"]>[0] | undefined;
     const historyResult = { ok: true, mode: "search", query: "invoice", results: [] } as const;
 
     const adapter: SystemToolChatHistoryAdapter = {

@@ -58,7 +58,7 @@ const FULL_SCHEMA_BYTES_CEILING = 102_000;
 /** The artifact/search giants must never bootstrap the kernel. */
 const NON_KERNEL_GIANTS: readonly ToolName[] = [
   "alfred.artifacts.create",
-  "system.append_artifact_page",
+  "alfred.artifacts.append",
   "alfred.artifacts.update",
 ];
 

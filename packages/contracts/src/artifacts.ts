@@ -33,7 +33,7 @@ export const artifactStatusSchema = z.enum(artifactStatusValues);
 export const DOCUMENT_MARKDOWN_MAX = 500_000;
 
 /**
- * Markdown limit for one `alfred.artifacts.create` or `append_artifact_section` call (ADR-0085).
+ * Markdown limit for one `alfred.artifacts.create` or `alfred.artifacts.append` call (ADR-0085).
  * About 75s of output, under half the 180s stream limit. The tool description,
  * not this cap, is what makes the model write in sections.
  */
