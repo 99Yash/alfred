@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import type { VirtuosoHandle } from "react-virtuoso";
+import { matchesShortcut } from "~/lib/shortcuts";
 import {
   clearThreadFindHighlights,
   findThreadMatches,
@@ -38,7 +39,8 @@ export interface ThreadFind {
 /**
  * Find in the open thread. Virtuoso keeps only the rows near the view in the DOM, so the browser's
  * own find misses the rest. This searches the synced messages, scrolls the hit's row in with
- * `scrollToIndex`, and paints the rendered hits. ⌘F (Ctrl+F) opens it while the feed is mounted.
+ * `scrollToIndex`, and paints the rendered hits. The `thread.find` shortcut opens it while the feed
+ * is mounted.
  */
 export function useThreadFind({
   messages,
@@ -96,9 +98,7 @@ export function useThreadFind({
   // ⌘F while a dialog has focus stays with the dialog. The palette and the lightbox are dialogs.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.altKey || event.shiftKey) return;
-
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "f") return;
+      if (event.defaultPrevented || !matchesShortcut(event, "thread.find")) return;
 
       if (event.target instanceof Element && event.target.closest('[role="dialog"]')) return;
       event.preventDefault();

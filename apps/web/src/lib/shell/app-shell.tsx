@@ -31,6 +31,7 @@ import {
 } from "~/lib/onboarding/onboarding-hint";
 import { LOCAL_STORAGE_KEY, setLocalStorageItem } from "~/lib/storage/storage";
 import { resolveSetState } from "~/lib/set-state";
+import { matchesShortcut } from "~/lib/shortcuts";
 import type AuthedAppShell from "./authed-app-shell";
 import { assertNever } from "@alfred/contracts";
 
@@ -368,7 +369,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     });
   }, [loginTarget, navigate]);
 
-  // ⌘K toggles the palette. ⌘J starts a new chat, because the browser keeps ⌘N.
+  // The palette and new-chat keys, from the shortcut table.
   const authed = !isPending && !!session?.user && !chromeless;
   const togglePaletteEvent = useEffectEvent(() => setPaletteOpen((o) => !o));
   const newChatEvent = useEffectEvent(() => void navigate({ to: "/chat" }));
@@ -377,16 +378,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
     const onKey = (e: KeyboardEvent) => {
       // No `isEditableTarget` guard: the composer is contenteditable and would block them.
-      if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) {
+      if (matchesShortcut(e, "palette.toggle")) {
         e.preventDefault();
         togglePaletteEvent();
-      } else if (
-        e.key.toLowerCase() === "j" &&
-        e.metaKey &&
-        !e.altKey &&
-        !e.ctrlKey &&
-        !e.shiftKey
-      ) {
+      } else if (matchesShortcut(e, "chat.new")) {
         e.preventDefault();
         newChatEvent();
       }

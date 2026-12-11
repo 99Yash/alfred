@@ -15,17 +15,14 @@ import {
   Mail,
   Mic,
   MoonStar,
-  Plug,
   Plus,
   Search,
-  Settings as SettingsIcon,
   Sparkles,
-  Workflow,
 } from "lucide-react";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
+import { typedKeys } from "@alfred/contracts";
 import { Avatar } from "~/components/ui/avatar";
 import { MiddleTruncate } from "~/components/ui/middle-truncate";
-import { CommandPalette } from "~/components/ui/command-palette";
 import { FrostPanel } from "~/components/ui/frost-panel";
 import { IconButton } from "~/components/ui/icon-button";
 import { Kbd } from "~/components/ui/kbd";
@@ -71,6 +68,8 @@ import { LandingFooter } from "~/components/landing/landing-footer";
 import { MorningBriefingPanel } from "~/components/landing/morning-briefing-panel";
 import { TabPill } from "~/components/landing/tab-pill";
 import { personTint } from "~/lib/tints";
+import { CommandPalette } from "~/lib/shell/command-palette";
+import { SHORTCUTS, shortcutLabel } from "~/lib/shortcuts";
 import { cn } from "~/lib/utils";
 
 /* Module scope keeps these icon elements stable across renders. */
@@ -160,7 +159,6 @@ function DimensionHalf() {
       <AvatarSection />
       <KbdSection />
       <FrostBorderSection />
-      <CommandPaletteSection />
       <TypographySection />
     </div>
   );
@@ -792,128 +790,6 @@ function FrostBorderSection() {
           inset glow.
         </div>
       </Row>
-    </Section>
-  );
-}
-
-// Command palette
-
-function CommandPaletteSection() {
-  const [open, setOpen] = useState(false);
-  const [picked, setPicked] = useState<string | null>(null);
-
-  return (
-    <Section
-      id="command-palette"
-      title="Command palette"
-      recipe="cmdk + Radix Dialog. ⌘K from anywhere in the app opens this from the AppShell. Result rows: h-11 rounded-md px-3 + leading icon tile + trailing ↵ on the selected row."
-    >
-      <Row label="trigger">
-        <LegacyButton variant="white" size="md" onClick={() => setOpen(true)}>
-          <Search size={14} className="mr-1.5" />
-          Open palette
-          <Kbd className="ml-2">⌘K</Kbd>
-        </LegacyButton>
-        {picked ? (
-          <span className="tabular text-[12.5px] text-gray-800">
-            Last pick: <span className="text-gray-950">{picked}</span>
-          </span>
-        ) : null}
-      </Row>
-      <CommandPalette
-        open={open}
-        onOpenChange={setOpen}
-        placeholder="Search demo…"
-        ariaTitle="Styleguide command palette"
-        footer={<CommandPalette.Legend />}
-      >
-        <CommandPalette.Group heading="Actions">
-          <CommandPalette.Item
-            value="action:new-chat"
-            keywords={["new", "chat", "compose"]}
-            onSelect={() => {
-              setPicked("New chat");
-              setOpen(false);
-            }}
-            icon={Plus}
-            shortcut="↵"
-          >
-            New chat
-          </CommandPalette.Item>
-          <CommandPalette.Item
-            value="action:cycle-theme"
-            onSelect={() => {
-              setPicked("Cycle theme");
-              setOpen(false);
-            }}
-            icon={MoonStar}
-          >
-            Cycle theme
-          </CommandPalette.Item>
-          <CommandPalette.Item
-            value="action:sign-out"
-            onSelect={() => {
-              setPicked("Sign out");
-              setOpen(false);
-            }}
-            icon={LogOut}
-          >
-            Sign out
-          </CommandPalette.Item>
-        </CommandPalette.Group>
-        <CommandPalette.Group heading="Navigate">
-          <CommandPalette.Item
-            value="nav:/integrations"
-            onSelect={() => {
-              setPicked("/integrations");
-              setOpen(false);
-            }}
-            icon={Plug}
-          >
-            Integrations
-          </CommandPalette.Item>
-          <CommandPalette.Item
-            value="nav:/workflows"
-            onSelect={() => {
-              setPicked("/workflows");
-              setOpen(false);
-            }}
-            icon={Workflow}
-          >
-            Workflows
-          </CommandPalette.Item>
-          <CommandPalette.Item
-            value="nav:/skills"
-            onSelect={() => {
-              setPicked("/skills");
-              setOpen(false);
-            }}
-            icon={Sparkles}
-          >
-            Skills
-          </CommandPalette.Item>
-          <CommandPalette.Item
-            value="nav:/library"
-            onSelect={() => {
-              setPicked("/library");
-              setOpen(false);
-            }}
-            icon={Archive}
-          >
-            Library
-          </CommandPalette.Item>
-          <CommandPalette.Item
-            value="nav:/settings"
-            onSelect={() => {
-              setPicked("/settings");
-              setOpen(false);
-            }}
-            icon={SettingsIcon}
-          >
-            Settings
-          </CommandPalette.Item>
-        </CommandPalette.Group>
-      </CommandPalette>
     </Section>
   );
 }
@@ -1632,6 +1508,7 @@ function V2Half() {
       <V2ContrastSection />
       <V2StatusSection />
       <V2ModalSection />
+      <V2CommandPaletteSection />
       <V2ToastSection />
       <V2FrostOverlaySection />
       <V2QuestionAnswersSection />
@@ -2022,6 +1899,46 @@ function V2ContrastSection() {
                 Card hairline
               </AppCard>
             </V2Row>
+          </div>
+        )}
+      />
+    </Section>
+  );
+}
+
+const SHORTCUT_ROWS = typedKeys(SHORTCUTS).map((id) => ({
+  id,
+  label: shortcutLabel(id),
+  description: SHORTCUTS[id].description,
+}));
+
+function V2CommandPaletteSection() {
+  const [openIn, setOpenIn] = useState<"light" | "dark" | null>(null);
+
+  return (
+    <Section
+      id="v2-command-palette"
+      title="Command palette · shortcuts"
+      recipe="lib/shell/command-palette.tsx: the live ⌘K palette, cmdk in a native dialog. A row with a chevron opens a nested view; Escape, or Backspace in an empty query, goes back. A pick navigates for real. lib/shortcuts.ts holds every app-wide key; each handler and each hint reads it."
+    >
+      <ThemePanes
+        render={(theme) => (
+          <div className="space-y-4">
+            <AppButton variant="white" onClick={() => setOpenIn(theme)}>
+              Open palette
+              <Kbd className="ml-1">{shortcutLabel("palette.toggle")}</Kbd>
+            </AppButton>
+            <dl className="grid grid-cols-[72px_1fr] gap-x-3 gap-y-2 text-[13px]">
+              {SHORTCUT_ROWS.map((row) => (
+                <Fragment key={row.id}>
+                  <dt>
+                    <Kbd>{row.label}</Kbd>
+                  </dt>
+                  <dd className="text-app-fg-3">{row.description}</dd>
+                </Fragment>
+              ))}
+            </dl>
+            {openIn === theme ? <CommandPalette onClose={() => setOpenIn(null)} /> : null}
           </div>
         )}
       />

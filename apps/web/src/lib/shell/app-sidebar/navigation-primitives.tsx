@@ -3,13 +3,14 @@ import { Link } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useAppTheme } from "~/components/ui/v2";
+import { shortcutLabel, type ShortcutId } from "~/lib/shortcuts";
 import { cn } from "~/lib/utils";
 import { railIconClass } from "./navigation-primitives.styles";
 
 interface BaseNavProps {
   icon: LucideIcon;
   label: string;
-  kbd?: string | undefined;
+  shortcut?: ShortcutId | undefined;
   badge?: string | undefined;
   /** `attention`: amber, for a count the user must act on. Default: purple. */
   badgeTone?: "attention" | undefined;
@@ -34,7 +35,7 @@ const navRowClass = (active = false) =>
       : "text-app-fg-3 hover:bg-app-bg-a2 hover:text-app-fg-4 hover:shadow-[inset_0_1px_0_var(--app-sidebar-tile-highlight)]",
   );
 
-function NavInner({ icon: Icon, label, kbd, badge, badgeTone, active }: BaseNavProps) {
+function NavInner({ icon: Icon, label, shortcut, badge, badgeTone, active }: BaseNavProps) {
   return (
     <>
       <Icon
@@ -59,7 +60,7 @@ function NavInner({ icon: Icon, label, kbd, badge, badgeTone, active }: BaseNavP
           {badge}
         </span>
       ) : null}
-      {kbd ? <KbdHint>{kbd}</KbdHint> : null}
+      {shortcut ? <KbdHint>{shortcutLabel(shortcut)}</KbdHint> : null}
     </>
   );
 }
@@ -99,11 +100,11 @@ function KbdHint({ children }: { children: ReactNode }) {
 
 export function RailTip({
   label,
-  kbd,
+  shortcut,
   children,
 }: {
   label: string;
-  kbd?: string | undefined;
+  shortcut?: ShortcutId | undefined;
   children: ReactNode;
 }) {
   const { resolved } = useAppTheme();
@@ -123,7 +124,9 @@ export function RailTip({
           )}
         >
           {label}
-          {kbd ? <span className="text-app-bg-1/60 tabular-nums">{kbd}</span> : null}
+          {shortcut ? (
+            <span className="text-app-bg-1/60 tabular-nums">{shortcutLabel(shortcut)}</span>
+          ) : null}
         </Tooltip.Content>
       </Tooltip.Portal>
     </Tooltip.Root>
@@ -137,10 +140,10 @@ export function RailLink({
   active,
   badge,
   badgeTone,
-  kbd,
+  shortcut,
 }: BaseNavProps & { to: string }) {
   return (
-    <RailTip label={label} kbd={kbd}>
+    <RailTip label={label} shortcut={shortcut}>
       <Link
         to={to}
         aria-label={label}
@@ -166,10 +169,11 @@ export function RailLink({
 export function RailButton({
   icon: Icon,
   label,
+  shortcut,
   onClick,
-}: Pick<BaseNavProps, "icon" | "label"> & { onClick: () => void }) {
+}: Pick<BaseNavProps, "icon" | "label" | "shortcut"> & { onClick: () => void }) {
   return (
-    <RailTip label={label}>
+    <RailTip label={label} shortcut={shortcut}>
       <button type="button" aria-label={label} onClick={onClick} className={railIconClass(false)}>
         <Icon size={16} strokeWidth={1.75} aria-hidden />
       </button>
