@@ -6,11 +6,12 @@ import { useEventBridge } from "~/lib/events/use-event-bridge";
 import { useConnectionAttention } from "~/lib/integrations/connection-attention";
 import { useArtifactStreamStore } from "~/lib/chat/use-artifact-stream";
 import { useChatStreamStore } from "~/lib/chat/use-chat-stream";
-import { useActionStagings } from "~/lib/replicache/use-action-stagings";
+import { pendingCardsByThread, useActionStagings } from "~/lib/replicache/use-action-stagings";
 import { useChatThreads } from "~/lib/replicache/use-chat";
 import { useThreadActions } from "~/lib/chat/use-thread-actions";
 import { AppSidebar } from "~/lib/shell/app-sidebar";
 import { CommandPalette } from "~/lib/shell/command-palette";
+import { useTabAttention } from "~/lib/shell/tab-attention";
 import type {
   RecentThread,
   ShellThreadViewModel,
@@ -46,18 +47,27 @@ export default function AuthedAppShell({
   useChatStreamStore();
   useArtifactStreamStore();
 
+  /* The synced rows are the pending approvals, the same list the Approvals page counts. */
+  const approvalRows = useActionStagings().rows;
+  const pendingApprovals = approvalRows.length;
+  // A thread needs you exactly when it has a pending card, a write or a question (owner, 2026-12-11).
+  const needsYou = useMemo(() => pendingCardsByThread(approvalRows), [approvalRows]);
+  useTabAttention(pendingApprovals);
+
   const chatThreads = useChatThreads();
-  const realThreads = useMemo(() => groupChatThreads(chatThreads), [chatThreads]);
+
+  const realThreads = useMemo(
+    () => groupChatThreads(chatThreads, needsYou),
+    [chatThreads, needsYou],
+  );
 
   // Only while open: the palette lists every thread, and a date label for each costs.
   const realPaletteThreads = useMemo(
-    () => (paletteOpen ? threadsForPalette(chatThreads) : []),
-    [paletteOpen, chatThreads],
+    () => (paletteOpen ? threadsForPalette(chatThreads, needsYou) : []),
+    [paletteOpen, chatThreads, needsYou],
   );
 
   const sidebarThreads = threadViewModel?.groups ?? realThreads;
-  /* The synced rows are the pending approvals, the same list the Approvals page counts. */
-  const pendingApprovals = useActionStagings().rows.length;
   const realApprovalsBadge = pendingApprovals > 0 ? String(pendingApprovals) : undefined;
 
   /* Preview routes show their own demo count. */
@@ -113,7 +123,10 @@ export default function AuthedAppShell({
 }
 
 /** Pinned, Today, Yesterday, Earlier, by last activity, else creation time. */
-function groupChatThreads(threads: ReadonlyArray<SyncedChatThread>) {
+function groupChatThreads(
+  threads: ReadonlyArray<SyncedChatThread>,
+  needsYou: ReadonlyMap<string, number>,
+) {
   const newEntries = (): ThreadEntry[] => [];
 
   const groups = {
@@ -133,6 +146,7 @@ function groupChatThreads(threads: ReadonlyArray<SyncedChatThread>) {
       id: thread.id,
       title: thread.title?.trim() || "New chat",
       pinned: thread.pinned,
+      needsYou: needsYou.get(thread.id),
     };
 
     if (thread.pinned) {
@@ -154,7 +168,10 @@ function groupChatThreads(threads: ReadonlyArray<SyncedChatThread>) {
 const PALETTE_DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
 /** Every thread as a palette row. The input is already sorted newest first. */
-function threadsForPalette(threads: ReadonlyArray<SyncedChatThread>): RecentThread[] {
+function threadsForPalette(
+  threads: ReadonlyArray<SyncedChatThread>,
+  needsYou: ReadonlyMap<string, number>,
+): RecentThread[] {
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
   const startOfYesterday = new Date(startOfToday);
@@ -170,6 +187,11 @@ function threadsForPalette(threads: ReadonlyArray<SyncedChatThread>): RecentThre
           ? "Yesterday"
           : PALETTE_DATE.format(ts);
 
-    return { id: thread.id, title: thread.title?.trim() || "New chat", when };
+    return {
+      id: thread.id,
+      title: thread.title?.trim() || "New chat",
+      when,
+      needsYou: needsYou.get(thread.id),
+    };
   });
 }

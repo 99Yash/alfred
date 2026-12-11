@@ -23,6 +23,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { IntegrationIcon, type IntegrationBrand } from "~/lib/integrations/integration-icons";
 import { INTEGRATION_PAGES } from "~/lib/integrations/integrations";
 import { shortcutLabel, type ShortcutId } from "~/lib/shortcuts";
+import { NeedsYouMark } from "~/lib/shell/needs-you-mark";
 import type { RecentThread } from "~/lib/shell/thread-view-model";
 import type { FileRoutesByTo } from "~/routeTree.gen";
 import { cn } from "~/lib/utils";
@@ -63,6 +64,8 @@ interface PaletteItem {
   keywords?: string | undefined;
   /** Shown when the row is not selected. */
   shortcut?: ShortcutId | undefined;
+  /** Pending approval cards in the row's thread. */
+  needsYou?: number | undefined;
   target: PaletteTarget;
 }
 
@@ -189,6 +192,7 @@ function threadItem(thread: RecentThread): PaletteItem {
     label: thread.title,
     hint: thread.when,
     mark: { icon: MessageSquare },
+    needsYou: thread.needsYou,
     target: { kind: "thread", threadId: thread.id },
     keywords: thread.when,
   };
@@ -481,6 +485,7 @@ function PaletteRow({ item, onSelect }: { item: PaletteItem; onSelect: () => voi
           <span className="block truncate text-[11px] text-app-fg-2">{item.hint}</span>
         ) : null}
       </span>
+      <NeedsYouMark count={item.needsYou ?? 0} />
       {submenu ? (
         <ChevronRight size={14} aria-hidden className="shrink-0 text-app-fg-2" />
       ) : active ? (
