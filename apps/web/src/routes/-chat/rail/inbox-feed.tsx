@@ -27,6 +27,7 @@ import {
 import { AppSpinner } from "~/components/ui/v2";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MarkdownRenderer } from "~/components/markdown-renderer";
+import { Avatar } from "~/components/ui/avatar";
 import { RelativeTime } from "~/components/relative-time";
 import { useInboxDetail, type InboxAttachment, type InboxMessage } from "./use-inbox";
 import { faviconFor as faviconUrl } from "~/lib/favicon";
@@ -478,16 +479,12 @@ function SenderAvatar({ item }: { item: RailInboxItem }) {
   }
 
   return (
-    <span
+    <Avatar
       aria-hidden
-      className={cn(
-        "mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-full",
-        "text-[11px] font-semibold tabular-nums",
-        APP_TINTS[item.tone],
-      )}
-    >
-      {item.initial}
-    </span>
+      initial={item.initial}
+      tone={item.tone}
+      className="mt-0.5 shrink-0 text-[11px] font-semibold tabular-nums"
+    />
   );
 }
 
@@ -979,16 +976,12 @@ function EmailHtmlFrame({ html }: { html: string }) {
 /** Monogram avatar, same tint and initial as the inbox row. */
 function SenderInitialAvatar({ initial, tone }: { initial: string; tone: AppTint }) {
   return (
-    <span
+    <Avatar
       aria-hidden
-      className={cn(
-        "mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full",
-        "text-[10.5px] font-semibold",
-        APP_TINTS[tone],
-      )}
-    >
-      {initial}
-    </span>
+      initial={initial}
+      tone={tone}
+      className="mt-0.5 size-6 shrink-0 text-[10.5px] font-semibold"
+    />
   );
 }
 

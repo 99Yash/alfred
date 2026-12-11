@@ -2,7 +2,9 @@ import { toMessage } from "@alfred/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Settings } from "lucide-react";
 import { useState } from "react";
+import { Avatar } from "~/components/ui/avatar";
 import { authClient } from "~/lib/auth/auth-client";
+import { personTint } from "~/lib/tints";
 import type { SessionUser } from "~/lib/user-display";
 import { cn } from "~/lib/utils";
 import { NavLink, RailTip } from "./navigation-primitives";
@@ -35,12 +37,12 @@ export function RailUserButton() {
           "outline-none focus-visible:ring-2 focus-visible:ring-app-purple-2",
         )}
       >
-        <span
+        <Avatar
           aria-hidden
-          className="inline-flex size-7 items-center justify-center rounded-full bg-app-pink-4 text-xs font-semibold text-app-bg-1"
-        >
-          {initial}
-        </span>
+          initial={initial}
+          tone={personTint(email || name)}
+          className="text-xs font-semibold"
+        />
       </Link>
     </RailTip>
   );

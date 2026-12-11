@@ -10,6 +10,10 @@ Form consumers import `useAppForm` from `./form` directly. To add a form control
 
 Every light `-4` hue meets WCAG AA (4.5:1) as text on white and on its own `-1` tint. Purple is the one exception: `-4` is the brand accent (`--app-accent-from`), which meets AA on white but only 4:1 on its tint. In dark mode `-4` is a light pastel, so white ink on a `-4` fill fails there: use `text-app-bg-1`, which flips with the theme.
 
+A person's avatar uses `<Avatar tone={personTint(email ?? name)} />`. The hash picks from the hues that meet AA on their tint, so purple is not in the set. Red is not in the set, because red means urgent.
+
+Under `prefers-contrast: more`, the `--app-fg-*` and `--app-bg-a*` tokens mix toward `--app-fg-4`, and the focus ring is solid. Under `forced-colors: active`, focus and menu highlights show a `Highlight` outline. Both live in `index.css`, so a component needs no change.
+
 `.app-media` gives its subtree the dark token values and no background. Put it only on a surface that is dark in both themes, such as the rail over the weather video. A portal leaves the scope, so a menu that opens from inside it uses the normal themed tokens.
 
 ## Radius
