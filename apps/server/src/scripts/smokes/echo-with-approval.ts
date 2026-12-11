@@ -18,6 +18,7 @@ type State = z.infer<typeof stateSchema>;
 export const echoWithApprovalWorkflow: Workflow<State> = {
   slug: "echo-with-approval",
   name: "Echo with approval (smoke)",
+  definitionVersion: 1,
   description: "Greet → wait for HIL approval → echo back. Smoke test for the durable runtime.",
   trigger: { kind: "manual" },
   initialStep: "say-hello",

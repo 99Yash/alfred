@@ -51,6 +51,7 @@ const noopStep = (id: string, staleAfterMs?: number): Workflow<unknown>["steps"]
 const windowWorkflow: Workflow<unknown> = {
   slug: SLUG,
   name: "stale-window test",
+  definitionVersion: 1,
   trigger: { kind: "manual" },
   initialState: () => ({}),
   initialStep: "wide-step",

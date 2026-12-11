@@ -6,6 +6,8 @@ import { runWebSearch } from "../web-search";
  * A local `web_search` tool for cold-start's capped agent loops. It calls `runWebSearch`,
  * so each search logs its own `api_call_log` row. It avoids `alfred.run.agents.spawn`,
  * which is too slow for a signup callback. `citations` grows in place across the loop.
+ * `runWebSearch` refuses a query with a value that code refuses (outbound-data.md rule 4), and the model gets
+ * the fix hint as the result. `searchCount` counts only the searches that went out.
  */
 export interface ColdStartWebTool {
   tools: ToolSet;
@@ -26,14 +28,18 @@ export function buildColdStartWebTool(args: {
 
   const webSearch = tool({
     description:
-      "Search the live web and get back a short, cited answer. Use focused, specific queries; pair the subject's full name with a distinguishing detail (employer, city, handle, domain) so results disambiguate from other people with the same name.",
+      "Search the live web and get back a short, cited answer. Use focused, specific queries; pair the subject's full name with a distinguishing detail (employer, city, public handle, work email domain) so results disambiguate from other people with the same name. The query goes to a search engine, so it names only the subject and never holds an email address: a query with one is refused.",
     inputSchema: z.object({
-      query: z.string().min(1).max(300).describe("A focused web search query."),
+      query: z
+        .string()
+        .min(1)
+        .max(300)
+        .describe(
+          "A focused web search query that names the subject: the person's name, a public handle, or a domain. Never an email address.",
+        ),
     }),
     execute: async ({ query }, { toolCallId }) => {
-      count++;
-
-      const { answer, citations: cites } = await runWebSearch({
+      const searched = await runWebSearch({
         query,
         userId: args.userId,
         runId: args.runId,
@@ -41,6 +47,12 @@ export function buildColdStartWebTool(args: {
         abortSignal: args.abortSignal,
         idempotencyKey: toolCallId,
       });
+
+      // Alfred's own fix hint, so it is not an untrusted element.
+      if (!searched.ok) return searched.message;
+
+      count++;
+      const { answer, citations: cites } = searched;
 
       for (const c of cites) {
         if (c.url && !seen.has(c.url)) {

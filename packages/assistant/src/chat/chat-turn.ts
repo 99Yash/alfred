@@ -1053,6 +1053,7 @@ function assistantReplayContent(
 export const chatTurnWorkflow: Workflow<ChatRunState, string, ChatTurnRunMetadata> = {
   slug: CHAT_TURN_WORKFLOW_SLUG,
   name: "Chat turn",
+  definitionVersion: 1,
   trigger: { kind: "manual" },
   initialStep: "chat-turn",
   metadataSchema: chatTurnRunMetadataSchema,

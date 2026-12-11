@@ -64,6 +64,7 @@ const finishStep: StepResult<Record<string, never>> = { kind: "done", state: {} 
 const eventWorkflow: Workflow<Record<string, never>> = {
   slug: EVENT_WORKFLOW_SLUG,
   name: "event dedup test",
+  definitionVersion: 1,
   trigger: { kind: "event", source: SOURCE, type: TYPE },
   initialState: () => ({}),
   initialStep: "finish",
@@ -80,6 +81,7 @@ const eventWorkflow: Workflow<Record<string, never>> = {
 const singletonEventWorkflow: Workflow<Record<string, never>> = {
   slug: SINGLETON_WORKFLOW_SLUG,
   name: "event dedup singleton test",
+  definitionVersion: 1,
   trigger: { kind: "event", source: SOURCE, type: TYPE },
   initialState: () => ({}),
   initialStep: "finish",
@@ -97,6 +99,7 @@ const singletonEventWorkflow: Workflow<Record<string, never>> = {
 const rawEventWorkflow: Workflow<Record<string, never>> = {
   slug: RAW_WORKFLOW_SLUG,
   name: "event dedup raw kind test",
+  definitionVersion: 1,
   trigger: { kind: "event", source: RAW_SOURCE, type: "raw", rawKind: RAW_KIND },
   initialState: () => ({}),
   initialStep: "finish",

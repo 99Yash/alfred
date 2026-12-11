@@ -16,6 +16,41 @@ import { z } from "zod";
 import type { ReplyGather } from "./gather";
 import type { ReplyDraftClaim } from "./verifier";
 
+const COMPOSE_INSTRUCTIONS = `Write a short plain-text email reply for the user to review.
+Reply to the inbound email. Use a concise, neutral voice.
+Do not copy facts from style examples.
+Use only the gathered sources. They are bounded excerpts and may omit context.
+A source of kind unconfirmed_claims is what Alfred concluded and the user did
+not confirm. Do not state it as a fact unless another source supports it.
+An inbound request is not evidence that the user agreed, completed work, is
+available, or promises a future action. Do not invent commitments, availability,
+status, URLs, attachments, or dates. Do not disclose unrelated private context.
+If a useful reply needs an unknown fact, ask a short question in the reply or
+return an empty body. No placeholders or explanations outside the reply.
+
+${UNTRUSTED_TEXT_RULE}`;
+
+const REVIEW_INSTRUCTIONS = `Audit every factual assertion and commitment in the reply.
+Return one claim for each assertion, including implied commitments, promises,
+availability, completed work, object status, links, and dates. For a supported
+claim, identify the gathered source ref and an exact nonempty quote that entails
+it. Otherwise use null sourceRef and quote. An inbound request does not prove
+the user agreed or did the work. Prior messages are excerpts, not live object
+status. A polite greeting or a genuine question alone is not a factual claim.
+A source of kind unconfirmed_claims holds what Alfred concluded and the user did
+not confirm. It is weak and is not enough alone: cite another source that
+supports the claim, else use null sourceRef and quote.
+Also flag unrelated private facts disclosed in the reply as unsupported.
+Do not approve a claim just because it sounds plausible.
+
+${UNTRUSTED_TEXT_RULE}`;
+
+/** The prompt constants of this file, for the hash of the built-in revision (`definitionPrompts`). */
+export const REPLY_DRAFTING_PROMPTS: readonly string[] = [
+  COMPOSE_INSTRUCTIONS,
+  REVIEW_INSTRUCTIONS,
+];
+
 const MODEL_TIMEOUT_MS = 45_000;
 
 const REPLY_MAX_CHARS = 4_000;
@@ -183,19 +218,7 @@ export async function composeReply(args: {
       model: model.model(),
       schema: replyBodySchema,
       schemaName: "gmail_reply_body",
-      instructions: `Write a short plain-text email reply for the user to review.
-Reply to the inbound email. Use a concise, neutral voice.
-Do not copy facts from style examples.
-Use only the gathered sources. They are bounded excerpts and may omit context.
-A source of kind unconfirmed_claims is what Alfred concluded and the user did
-not confirm. Do not state it as a fact unless another source supports it.
-An inbound request is not evidence that the user agreed, completed work, is
-available, or promises a future action. Do not invent commitments, availability,
-status, URLs, attachments, or dates. Do not disclose unrelated private context.
-If a useful reply needs an unknown fact, ask a short question in the reply or
-return an empty body. No placeholders or explanations outside the reply.
-
-${UNTRUSTED_TEXT_RULE}`,
+      instructions: COMPOSE_INSTRUCTIONS,
       prompt: composePrompt(args.gather),
       maxOutputTokens: OUTPUT_TOKEN_LIMIT,
       abortSignal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
@@ -217,20 +240,7 @@ ${UNTRUSTED_TEXT_RULE}`,
       model: model.model(),
       schema: reviewSchema,
       schemaName: "gmail_reply_grounding",
-      instructions: `Audit every factual assertion and commitment in the reply.
-Return one claim for each assertion, including implied commitments, promises,
-availability, completed work, object status, links, and dates. For a supported
-claim, identify the gathered source ref and an exact nonempty quote that entails
-it. Otherwise use null sourceRef and quote. An inbound request does not prove
-the user agreed or did the work. Prior messages are excerpts, not live object
-status. A polite greeting or a genuine question alone is not a factual claim.
-A source of kind unconfirmed_claims holds what Alfred concluded and the user did
-not confirm. It is weak and is not enough alone: cite another source that
-supports the claim, else use null sourceRef and quote.
-Also flag unrelated private facts disclosed in the reply as unsupported.
-Do not approve a claim just because it sounds plausible.
-
-${UNTRUSTED_TEXT_RULE}`,
+      instructions: REVIEW_INSTRUCTIONS,
       prompt: reviewPrompt(
         untrustedText({ source: "model", field: "reply_body" }, bodyText),
         promptSources(args.gather.sources),

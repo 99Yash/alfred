@@ -49,6 +49,7 @@ export {
   type ThreadTranscript,
   type ThreadTurn,
   buildThreadTranscript,
+  CHAT_EXTRACTION_PROMPTS,
   extractPropositionsFromThread,
   renderThreadTranscript,
   selectThreadTurns,

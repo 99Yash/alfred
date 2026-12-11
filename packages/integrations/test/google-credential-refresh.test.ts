@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { after, describe, test } from "node:test";
 
 import { closeConnections, db, rowsFromExecute } from "@alfred/db";
-import { credentialVault } from "@alfred/db/credential-vault";
+import { credentialBinding, credentialVault } from "@alfred/db/credential-vault";
 import { integrationCredentials, user } from "@alfred/db/schemas";
 import { getFreshAccessToken, upsertCredential } from "../src/google/index";
 import { eq, sql } from "drizzle-orm";
@@ -74,6 +74,22 @@ async function readStoredTokens(
     .where(eq(integrationCredentials.id, credentialId));
 
   return { accessToken: row.accessToken, refreshToken: row.refreshToken ?? null };
+}
+
+/** Open a stored token at its own row and owner, as the owner module does (#1872). */
+async function openStored(
+  credentialId: string,
+  field: "accessToken" | "refreshToken",
+  persisted: unknown,
+): Promise<string> {
+  const [row] = await db()
+    .select({ id: integrationCredentials.id, userId: integrationCredentials.userId })
+    .from(integrationCredentials)
+    .where(eq(integrationCredentials.id, credentialId));
+
+  assert.ok(row, "expected the credential row to exist");
+
+  return credentialVault().open(persisted, credentialBinding(integrationCredentials[field], row));
 }
 
 interface TokenRefreshStub {
@@ -195,7 +211,10 @@ describe("Google credential refresh (DB-backed)", { skip: SKIP }, () => {
       // The column must NOT equal the plaintext the callers received — that
       // inequality is the whole point of the vault — and must open back to it.
       assert.notEqual(stored.accessToken, "fresh-access-token");
-      assert.equal(credentialVault().open(stored.accessToken), "fresh-access-token");
+      assert.equal(
+        await openStored(credential.id, "accessToken", stored.accessToken),
+        "fresh-access-token",
+      );
     } finally {
       globalThis.fetch = originalFetch;
       await db().delete(user).where(eq(user.id, userId));
@@ -226,11 +245,14 @@ describe("Google credential refresh (DB-backed)", { skip: SKIP }, () => {
       const stored = await readStoredTokens(id);
       // Access column: sealed envelope, never the plaintext the caller received.
       assert.notEqual(stored.accessToken, "fresh-access-token");
-      assert.equal(credentialVault().open(stored.accessToken), "fresh-access-token");
+      assert.equal(await openStored(id, "accessToken", stored.accessToken), "fresh-access-token");
       // Refresh column: the rotated token, resealed — dropping the seal on
       // credentials.ts:233 would leave "rotated-refresh-token" in plaintext here.
       assert.notEqual(stored.refreshToken, "rotated-refresh-token");
-      assert.equal(credentialVault().open(stored.refreshToken), "rotated-refresh-token");
+      assert.equal(
+        await openStored(id, "refreshToken", stored.refreshToken),
+        "rotated-refresh-token",
+      );
     } finally {
       stub.restore();
       await db().delete(user).where(eq(user.id, userId));
@@ -259,11 +281,11 @@ describe("Google credential refresh (DB-backed)", { skip: SKIP }, () => {
 
       const stored = await readStoredTokens(id);
       assert.notEqual(stored.accessToken, "fresh-access-token");
-      assert.equal(credentialVault().open(stored.accessToken), "fresh-access-token");
+      assert.equal(await openStored(id, "accessToken", stored.accessToken), "fresh-access-token");
       // The carried-forward prior refresh token, resealed. A dropped seal here
       // would persist the plaintext "refresh-token".
       assert.notEqual(stored.refreshToken, "refresh-token");
-      assert.equal(credentialVault().open(stored.refreshToken), "refresh-token");
+      assert.equal(await openStored(id, "refreshToken", stored.refreshToken), "refresh-token");
     } finally {
       stub.restore();
       await db().delete(user).where(eq(user.id, userId));

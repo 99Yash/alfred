@@ -276,7 +276,7 @@ export async function runOnce(runId: string, opts: RunOnceOptions = {}): Promise
   let step: Step<unknown>;
 
   try {
-    workflow = workflowForRun(run);
+    workflow = await workflowForRun(run);
     step = requireStep(workflow, stepId);
   } catch (err) {
     const error = toMessage(err);

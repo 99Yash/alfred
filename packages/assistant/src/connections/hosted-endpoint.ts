@@ -300,6 +300,11 @@ export function isCredentialParamName(name: string): boolean {
   return segmentParamName(name).some((segment) => CREDENTIAL_SEGMENT_STEMS.has(segment));
 }
 
+/** A user name or a password in the URL. A token as the user name (`https://TOKEN@host`) counts. */
+export function hasUrlUserinfo(url: URL): boolean {
+  return url.username !== "" || url.password !== "";
+}
+
 export function hasCredentialQuery(url: URL): boolean {
   for (const [name] of url.searchParams) {
     if (isCredentialParamName(name)) return true;
@@ -323,7 +328,7 @@ export function validatePublicWebUrl(input: string | URL): URL {
     throw new HostedEndpointError("blocked_scheme", "Only HTTP and HTTPS endpoints are allowed.");
   }
 
-  if (url.username || url.password) {
+  if (hasUrlUserinfo(url)) {
     throw new HostedEndpointError("credential_url", "Endpoint URLs cannot embed credentials.");
   }
 

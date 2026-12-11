@@ -179,6 +179,7 @@ jobs:
           corepack pnpm check:merge-guard
           corepack pnpm check:schema-catalog
           corepack pnpm check:constraint-snapshot
+          corepack pnpm check:builtin-revisions
           corepack pnpm check:oxlint-config
           corepack pnpm check:oxlint-plugin
           corepack pnpm check:rules-catalog

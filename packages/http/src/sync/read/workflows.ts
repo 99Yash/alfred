@@ -6,12 +6,15 @@ import {
   type WorkflowRevision,
 } from "@alfred/db/schemas";
 import { SYNC_MODEL } from "@alfred/sync";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { syncEntity } from "./sync-entity";
 
 type WorkflowRow = { workflow: Workflow; currentRevision: WorkflowRevision | null };
 
 const ownedByUser = (userId: string) => eq(workflows.userId, userId);
+
+/** The seeder archives a retired built-in and keeps its runs (owner, 2026-12-11). No card shows it. */
+const notRetiredBuiltin = sql`NOT (${workflows.isBuiltin} AND ${workflows.status} = 'archived')`;
 
 // Built-ins sync too, read-only. Keyed by `slug`, the editor's route param.
 // The current-revision join runs only in the load stage.
@@ -20,7 +23,7 @@ export const fetchWorkflows = syncEntity(SYNC_MODEL.workflow, {
     const rows = await tx
       .select({ slug: workflows.slug, rowVersion: workflows.rowVersion })
       .from(workflows)
-      .where(ownedByUser(userId))
+      .where(and(ownedByUser(userId), notRetiredBuiltin))
       .orderBy(asc(workflows.slug));
 
     return rows.filter((r) => !isInternalWorkflowSlug(r.slug));

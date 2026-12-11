@@ -132,3 +132,6 @@ export async function distillSkill(args: DistillSkillArgs): Promise<DistillSkill
 
   return { ...result.output, mentions };
 }
+
+/** The prompt constants of this file, for the hash of the built-in revision (`definitionPrompts`). */
+export const SKILL_DISTILL_PROMPTS: readonly string[] = [SYSTEM_PROMPT];

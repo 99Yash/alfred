@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { createCredentialVault } from "@alfred/db/credential-vault";
+import { createCredentialVault, credentialBinding } from "@alfred/db/credential-vault";
 import { serverEnv } from "@alfred/env/server";
-import type { McpOauthAuthorizationAttempt, McpOauthCredential } from "@alfred/db/schemas";
+import {
+  mcpOauthAuthorizationAttempts,
+  mcpOauthCredentials,
+  type McpOauthAuthorizationAttempt,
+  type McpOauthCredential,
+} from "@alfred/db/schemas";
 import {
   exchangeAuthorization,
   IssuerMismatchError,
@@ -141,7 +146,7 @@ function authorization(fetch: typeof globalThis.fetch = globalThis.fetch) {
 
 function provider(
   store: MemoryStore,
-  vault = createCredentialVault(randomBytes(32)),
+  vault = createCredentialVault({ current: randomBytes(32) }),
   endpointAuthorization = authorization(),
 ) {
   return new McpOAuthProvider({
@@ -508,7 +513,7 @@ describe("MCP OAuth credentials are sealed at rest", () => {
 
   test("saveTokens seals every secret column while metadata passes through raw", async () => {
     const store = new MemoryStore();
-    const vault = createCredentialVault(randomBytes(32));
+    const vault = createCredentialVault({ current: randomBytes(32) });
     const oauth = provider(store, vault);
     await oauth.saveDiscoveryState(DISCOVERY);
     await oauth.saveTokens(
@@ -535,7 +540,10 @@ describe("MCP OAuth credentials are sealed at rest", () => {
       const stored = row[column];
       assert.ok(vault.isSealed(stored), `${column} reached the store unsealed`);
       assert.notEqual(stored, plaintext);
-      assert.equal(vault.open(stored), plaintext);
+      assert.equal(
+        vault.open(stored, credentialBinding(mcpOauthCredentials[column], row)),
+        plaintext,
+      );
     }
 
     // Non-secret metadata is stored raw.
@@ -552,7 +560,7 @@ describe("MCP OAuth credentials are sealed at rest", () => {
 
   test("saveClientInformation seals the client secret while the public read returns it", async () => {
     const store = new MemoryStore();
-    const vault = createCredentialVault(randomBytes(32));
+    const vault = createCredentialVault({ current: randomBytes(32) });
     const oauth = provider(store, vault);
     await oauth.saveDiscoveryState(DISCOVERY);
     await oauth.saveClientInformation(
@@ -564,7 +572,10 @@ describe("MCP OAuth credentials are sealed at rest", () => {
     const stored = store.row.clientSecret;
     assert.ok(vault.isSealed(stored), "client_secret reached the store unsealed");
     assert.notEqual(stored, "super-secret");
-    assert.equal(vault.open(stored), "super-secret");
+    assert.equal(
+      vault.open(stored, credentialBinding(mcpOauthCredentials.clientSecret, store.row)),
+      "super-secret",
+    );
 
     const info = await oauth.clientInformation({ issuer: ISSUER });
     assert.equal(info?.client_secret, "super-secret");
@@ -572,7 +583,7 @@ describe("MCP OAuth credentials are sealed at rest", () => {
 
   test("saveCodeVerifier seals the PKCE verifier while the public read returns it", async () => {
     const store = new MemoryStore();
-    const vault = createCredentialVault(randomBytes(32));
+    const vault = createCredentialVault({ current: randomBytes(32) });
     const oauth = provider(store, vault);
     const callbackState = "pkce-state";
     await store.createAttempt({
@@ -588,7 +599,10 @@ describe("MCP OAuth credentials are sealed at rest", () => {
     const stored = attempt.codeVerifier;
     assert.ok(vault.isSealed(stored), "code_verifier reached the store unsealed");
     assert.notEqual(stored, "pkce-verifier");
-    assert.equal(vault.open(stored), "pkce-verifier");
+    assert.equal(
+      vault.open(stored, credentialBinding(mcpOauthAuthorizationAttempts.codeVerifier, attempt)),
+      "pkce-verifier",
+    );
 
     assert.equal(await oauth.codeVerifier(), "pkce-verifier");
   });
@@ -644,7 +658,7 @@ describe("built-in GitHub MCP OAuth client (#934)", () => {
         client_name: "Alfred",
       },
       store,
-      vault: createCredentialVault(randomBytes(32)),
+      vault: createCredentialVault({ current: randomBytes(32) }),
     });
   }
 

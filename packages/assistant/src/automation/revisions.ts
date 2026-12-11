@@ -27,8 +27,10 @@ import {
 import { db, type DbRoot, type DbTransaction } from "@alfred/db";
 import { createId } from "@alfred/db/helpers";
 import {
+  isBriefRevision,
   workflowRevisions,
   workflows,
+  type BriefRevisionArtifact,
   type Workflow,
   type WorkflowRevision,
 } from "@alfred/db/schemas";
@@ -978,6 +980,7 @@ export async function activateWorkflowDefinition(
 
     if (
       !existing ||
+      existing.isBuiltin ||
       existing.status !== "active" ||
       !existing.currentRevisionId ||
       existing.publishedRevisionId !== existing.currentRevisionId
@@ -1449,7 +1452,10 @@ function mirroredColumns(definition: WorkflowRevisionDefinition) {
   };
 }
 
-function definitionOf(revision: WorkflowRevision): WorkflowRevisionDefinition {
+/** This module owns the user lifecycle, so it reads only a revision whose artifact is a brief. */
+type BriefRevision = WorkflowRevision & BriefRevisionArtifact;
+
+function definitionOf(revision: BriefRevision): WorkflowRevisionDefinition {
   return {
     name: revision.name,
     description: revision.description,
@@ -1484,14 +1490,15 @@ async function loadWorkflow(
 async function loadRevision(
   executor: WorkflowExecutor,
   revisionId: string,
-): Promise<WorkflowRevision | null> {
+): Promise<BriefRevision | null> {
   const [row] = await executor
     .select()
     .from(workflowRevisions)
     .where(eq(workflowRevisions.id, revisionId))
     .limit(1);
 
-  if (!row) return null;
+  // A built-in revision names code, not a brief. No user lifecycle step can act on it.
+  if (!row || !isBriefRevision(row)) return null;
 
   // The jsonb column only claims the type. Every `select` in this module comes through
   // here, so the claim holds for selected rows, and a proposal that fails the parse reads
