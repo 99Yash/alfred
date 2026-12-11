@@ -52,6 +52,7 @@ export {
   builtInEndpointHref,
   builtInProviderForEndpoint,
   builtInReadOnlyResourceTool,
+  mcpServerSource,
   type BuiltInProvider,
 } from "./built-ins";
 

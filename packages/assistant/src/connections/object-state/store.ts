@@ -9,6 +9,8 @@ import {
   OBJECT_STATE_CATEGORIES,
   type ObjectIdentity,
   type ObjectStateProvider,
+  type SourceIdentity,
+  sourceIdentityColumns,
   type StateCategory,
   type JsonObject,
   toRecord,
@@ -43,7 +45,7 @@ import {
   deliveryInstantSchema,
   deliveryInstantValue,
 } from "./delivery-instant";
-import type { ObjectStateEvent } from "./events";
+import { VERIFIED_PULL_EVENT_TYPE, type ObjectStateEvent } from "./events";
 import { reduceGithubEvent } from "./github-reducer";
 import { reduceMcpEvent } from "./mcp-reducer";
 import { reduceRailwayEvent } from "./railway-reducer";
@@ -249,19 +251,51 @@ interface IdentityCandidateRow {
 /** Postgres caps one statement at 65535 parameters. A text can hold many provider links. */
 const IDENTITY_VALUE_CHUNK = 1000;
 
-/** The only per-provider code in the store. A provider with no reducer does not compile. */
-function reduce(event: ObjectStateEvent): ObjectStateDelta[] {
+/** The deltas of one event, and the source that stated them. */
+interface ReducedEvent {
+  source: SourceIdentity;
+  deltas: ObjectStateDelta[];
+}
+
+/**
+ * The only per-provider code in the store. A provider with no reducer does not compile. It also
+ * names the source of the event (ADR-0118 decision 2): the connection that wrote the fact. That is
+ * the registry slug of a built-in provider, except for a relayed event, and an MCP event names its
+ * server, because the `mcp` provider spans every server.
+ */
+function reduce(event: ObjectStateEvent): ReducedEvent {
   switch (event.provider) {
     case "github":
-      return reduceGithubEvent(event);
+      return { source: { kind: "integration", slug: "github" }, deltas: reduceGithubEvent(event) };
     case "railway":
-      return reduceRailwayEvent(event);
+      return {
+        source: { kind: "integration", slug: "railway" },
+        deltas: reduceRailwayEvent(event),
+      };
     case "vercel":
-      return reduceVercelEvent(event);
+      return { source: vercelEventSource(event), deltas: reduceVercelEvent(event) };
     case "mcp":
-      return reduceMcpEvent(event);
+      return { source: event.payload.source, deltas: reduceMcpEvent(event) };
     default:
       return assertNever(event, "object-state event provider");
+  }
+}
+
+/**
+ * A relayed event is not the owner (ADR-0141 decision 9). A Vercel deploy that arrives as a GitHub
+ * `repository_dispatch` (#1167) was written by the GitHub connection, so its source is `github`.
+ * The Vercel read (#1193) is the Vercel connection.
+ */
+function vercelEventSource(
+  event: Extract<ObjectStateEvent, { provider: "vercel" }>,
+): SourceIdentity {
+  switch (event.eventType) {
+    case "repository_dispatch":
+      return { kind: "integration", slug: "github" };
+    case VERIFIED_PULL_EVENT_TYPE:
+      return { kind: "integration", slug: "vercel" };
+    default:
+      return assertNever(event, "Vercel event type");
   }
 }
 
@@ -359,9 +393,10 @@ function compareIdentity(a: PendingDelta, b: PendingDelta): number {
   return a.delta.externalId < b.delta.externalId ? -1 : 1;
 }
 
-/** One reduced delta, with the provider and the receipt time of its fact. */
+/** One reduced delta, with the provider, the source, and the receipt time of its fact. */
 interface PendingDelta {
   provider: ObjectStateProvider;
+  source: SourceIdentity;
   delta: ObjectStateDelta;
   deliveredAt: DeliveryInstant;
 }
@@ -417,8 +452,11 @@ export const objectStateStore: ObjectStateStore = {
       // The lexical comparison below needs the fixed-width shape, so parse, not trust.
       const deliveredAt = deliveryInstantSchema.parse(fact.deliveredAt);
 
-      return reduce(fact.event).map((delta) => ({
+      const { source, deltas: reduced } = reduce(fact.event);
+
+      return reduced.map((delta) => ({
         provider: fact.event.provider,
+        source,
         delta,
         deliveredAt,
       }));
@@ -430,7 +468,7 @@ export const objectStateStore: ObjectStateStore = {
       // Key upserts lock a second table, so they wait for phase 2.
       const pendingKeys: PendingKeyUpsert[] = [];
 
-      for (const { provider, delta, deliveredAt } of inLockOrder(deltas)) {
+      for (const { provider, source, delta, deliveredAt } of inLockOrder(deltas)) {
         // No kind def means no absorbing policy, so the guard would fail open.
         if (!getObjectKindDef(provider, delta.kind)) continue;
 
@@ -463,6 +501,7 @@ export const objectStateStore: ObjectStateStore = {
             .values({
               userId: args.userId,
               provider,
+              ...sourceIdentityColumns(source),
               kind: delta.kind,
               externalId: delta.externalId,
               stateCategory,
@@ -535,6 +574,8 @@ export const objectStateStore: ObjectStateStore = {
             await tx
               .update(integrationObjects)
               .set({
+                // The row names the source of the fact that set its state.
+                ...sourceIdentityColumns(source),
                 stateCategory,
                 nativeState: delta.nativeState,
                 title: delta.title ?? existing.title,

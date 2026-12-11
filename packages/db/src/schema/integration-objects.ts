@@ -1,7 +1,18 @@
+import { STORED_SOURCES, type McpServerId, type StoredSource } from "@alfred/contracts";
 import { sql } from "drizzle-orm";
-import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
-import { createId, lifecycle_dates } from "../helpers";
+import {
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+import { createId, inList, lifecycle_dates } from "../helpers";
 import { user } from "./auth";
+import { mcpServers } from "./mcp";
 
 /**
  * State of external work objects, such as GitHub PRs and deploys (ADR-0062).
@@ -26,6 +37,17 @@ export const integrationObjects = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     provider: text("provider").notNull(),
+    /**
+     * The source of the fact that set the state (ADR-0118 decision 2, ADR-0141 decision 2). A known
+     * MCP server is its registry slug. Write it with `sourceIdentityColumns`. `NULL` only on a row
+     * that no fold has touched since #1996: an `mcp` row (ADR-0141 decision 11), or a row that the
+     * old release wrote during the deploy.
+     */
+    source: text("source").$type<StoredSource>(),
+    /** The `mcp_servers.id` of a `custom_mcp` source. A CHECK forbids it for any other source. */
+    mcpServerId: text("mcp_server_id")
+      .$type<McpServerId>()
+      .references(() => mcpServers.id, { onDelete: "cascade" }),
     /** Scoped by provider, so Railway and Vercel share the deployment kind names. */
     kind: text("kind").notNull(),
     externalId: text("external_id").notNull(),
@@ -53,6 +75,11 @@ export const integrationObjects = pgTable(
   (t) => [
     uniqueIndex("integration_objects_identity_idx").on(t.userId, t.provider, t.kind, t.externalId),
     index("integration_objects_state_idx").on(t.userId, t.stateCategory),
+    check("integration_objects_source_valid", sql`${t.source} IN (${inList(STORED_SOURCES)})`),
+    check(
+      "integration_objects_source_server",
+      sql`(${t.source} IS NOT DISTINCT FROM 'custom_mcp') = (${t.mcpServerId} IS NOT NULL)`,
+    ),
   ],
 );
 

@@ -16,15 +16,21 @@ import {
   MCP_HEALTH_MAPPING_TOKEN_MAX,
   type LoopEntityRef,
   type McpHealthMappingDefinition,
+  type SourceIdentity,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
 import {
   mcpCatalogRevisions,
   mcpConnections,
   mcpHealthMapping,
+  mcpServers,
   type McpHealthMappingRow,
 } from "@alfred/db/schemas";
-import { parseMcpToolResult, type McpCallEnvelope } from "@alfred/assistant/connections/mcp";
+import {
+  mcpServerSource,
+  parseMcpToolResult,
+  type McpCallEnvelope,
+} from "@alfred/assistant/connections/mcp";
 import {
   approvedMcpHealthExternalId,
   deliveryInstantNow,
@@ -63,6 +69,8 @@ export type CurrentMcpHealthMapping = Pick<
 > & {
   catalogRevision: string;
   definition: McpHealthMappingDefinition;
+  /** The server of the connection, so each fact of the read names its source. */
+  source: SourceIdentity;
 };
 
 /** No raw `call` seam on purpose: without the broker, the read is can't-check. */
@@ -92,6 +100,7 @@ type ParsedHealthItem = { identity: string } & Pick<
 
 interface MappingRead {
   connectionId: string;
+  source: SourceIdentity;
   identityProvider: McpHealthMappingDefinition["identityProvider"];
   items: ParsedHealthItem[];
 }
@@ -115,6 +124,8 @@ async function listCurrentMappings(userId: string): Promise<readonly CurrentMcpH
       mappingRevision: mcpHealthMapping.mappingRevision,
       catalogRevision: mcpCatalogRevisions.revisionHash,
       definition: mcpHealthMapping.definition,
+      serverId: mcpServers.id,
+      endpointUrl: mcpServers.endpointUrl,
     })
     .from(mcpHealthMapping)
     .innerJoin(
@@ -125,6 +136,7 @@ async function listCurrentMappings(userId: string): Promise<readonly CurrentMcpH
         eq(mcpConnections.status, "ready"),
       ),
     )
+    .innerJoin(mcpServers, eq(mcpServers.id, mcpConnections.serverId))
     .innerJoin(
       mcpCatalogRevisions,
       eq(mcpCatalogRevisions.id, mcpConnections.currentCatalogRevisionId),
@@ -141,12 +153,13 @@ async function listCurrentMappings(userId: string): Promise<readonly CurrentMcpH
 
   const mappings: CurrentMcpHealthMapping[] = [];
 
-  for (const row of rows) {
+  for (const { serverId, endpointUrl, ...row } of rows) {
     const parsed = mcpHealthMappingDefinitionSchema.safeParse(row.definition);
+    const source = mcpServerSource({ id: serverId, endpointUrl });
 
-    if (!parsed.success) continue;
+    if (!parsed.success || !source) continue;
 
-    mappings.push({ ...row, definition: parsed.data });
+    mappings.push({ ...row, definition: parsed.data, source });
   }
 
   return mappings;
@@ -267,6 +280,7 @@ async function readMapping(
   return items
     ? {
         connectionId: mapping.connectionId,
+        source: mapping.source,
         identityProvider: mapping.definition.identityProvider,
         items,
       }
@@ -294,8 +308,8 @@ function loopReference(loop: ApprovedMcpHealthLoop): LoopEntityRef | null {
 function uniqueMatch(args: {
   reads: readonly MappingRead[];
   loopRef: LoopEntityRef;
-}): { connectionId: string; item: ParsedHealthItem } | "ambiguous" | null {
-  const byConnection = new Map<string, ParsedHealthItem>();
+}): { read: MappingRead; item: ParsedHealthItem } | "ambiguous" | null {
+  const byConnection = new Map<string, { read: MappingRead; item: ParsedHealthItem }>();
 
   for (const read of args.reads) {
     for (const item of read.items) {
@@ -303,19 +317,17 @@ function uniqueMatch(args: {
 
       const previous = byConnection.get(read.connectionId);
 
-      if (previous && previous.state !== item.state) return "ambiguous";
+      if (previous && previous.item.state !== item.state) return "ambiguous";
 
-      if (!previous) byConnection.set(read.connectionId, item);
+      if (!previous) byConnection.set(read.connectionId, { read, item });
     }
   }
 
   if (byConnection.size > 1) return "ambiguous";
 
-  if (byConnection.size === 0) return null;
+  const [match] = byConnection.values();
 
-  const [connectionId, item] = [...byConnection][0] ?? [];
-
-  return connectionId && item ? { connectionId, item } : null;
+  return match ?? null;
 }
 
 async function verifyLoop(args: {
@@ -362,7 +374,7 @@ async function verifyLoop(args: {
   }
 
   const externalId = approvedMcpHealthExternalId({
-    connectionId: match.connectionId,
+    connectionId: match.read.connectionId,
     loopKey: loopRef.key,
   });
 
@@ -380,6 +392,7 @@ async function verifyLoop(args: {
   try {
     state = await foldAndRead({
       userId: args.userId,
+      source: match.read.source,
       externalId,
       state: match.item.state,
       title: match.item.title,
@@ -388,7 +401,7 @@ async function verifyLoop(args: {
   } catch (error) {
     logger.warn(
       { err: error },
-      `[mcp.health] object-state fold failed connection=${match.connectionId}`,
+      `[mcp.health] object-state fold failed connection=${match.read.connectionId}`,
     );
     state = null;
   }

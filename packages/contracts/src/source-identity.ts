@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { INTEGRATION_SLUGS } from "./integrations";
+import { INTEGRATION_SLUGS, type IntegrationSlug } from "./integrations";
 
 /**
  * The one name of a source in every layer (ADR-0118 decision 2): the activity record, object
@@ -38,3 +38,21 @@ export const sourceIdentitySchema = z.discriminatedUnion("kind", [
 
 /** Derived from the parser, so a member that the parser does not accept cannot exist. */
 export type SourceIdentity = z.infer<typeof sourceIdentitySchema>;
+
+/**
+ * The closed column that stores a source (ADR-0118 decision 2): a registry slug, or `custom_mcp`
+ * with the server id in a second column. A CHECK requires that id only for `custom_mcp`.
+ */
+export type StoredSource = IntegrationSlug | "custom_mcp";
+
+export const STORED_SOURCES: readonly StoredSource[] = [...INTEGRATION_SLUGS, "custom_mcp"];
+
+/** The two columns of one source, for a writer. */
+export function sourceIdentityColumns(source: SourceIdentity): {
+  source: StoredSource;
+  mcpServerId: McpServerId | null;
+} {
+  return source.kind === "integration"
+    ? { source: source.slug, mcpServerId: null }
+    : { source: "custom_mcp", mcpServerId: source.serverId };
+}
