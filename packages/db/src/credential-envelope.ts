@@ -3,9 +3,12 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 const FORMAT = {
   algorithm: "A256GCM",
   cipher: "aes-256-gcm",
-  /** Its AAD holds the binding. `open` reads it. `seal` writes it in the next change (#1872). */
+  /** The version `seal` writes. Its AAD holds the binding. */
   prefix: "acv2",
-  /** Its AAD has no binding. `seal` still writes it, so a process of the previous release opens each new value. */
+  /**
+   * Its AAD has no binding, so an `acv1` value opens at each row. `open` still reads it. No code
+   * condition ends that: a later change removes the read path (#1872).
+   */
   legacyPrefix: "acv1",
   keyBytes: 32,
   nonceBytes: 12,
@@ -194,22 +197,8 @@ function additionalData(
   return preAuthEncode([prefix, FORMAT.algorithm, kid, role, ...bound]);
 }
 
-/**
- * The version `seal` writes. It stays `acv1` until each running process opens `acv2`: in a
- * deploy, the old process still runs, and it cannot open an `acv2` value (#1872).
- */
-const SEAL_PREFIX = FORMAT.legacyPrefix;
-
 function isEnvelopePrefix(value: string | undefined): value is EnvelopePrefix {
   return value === FORMAT.prefix || value === FORMAT.legacyPrefix;
-}
-
-/**
- * The versions that `isCurrent` accepts: the one `seal` writes, and `acv2`. Thus the pass of
- * this release never seals an `acv2` value again as `acv1`, also after a rollback to it.
- */
-function isCurrentPrefix(value: string | undefined): boolean {
-  return value === SEAL_PREFIX || value === FORMAT.prefix;
 }
 
 function toKey(raw: Uint8Array): Buffer {
@@ -252,19 +241,19 @@ export function createCredentialVault(keys: CredentialKeyRing): CredentialVault 
     try {
       const wrapNonce = randomBytes(FORMAT.nonceBytes);
       const wrapper = createCipheriv(FORMAT.cipher, key, wrapNonce);
-      wrapper.setAAD(additionalData(SEAL_PREFIX, kid, "dek", binding));
+      wrapper.setAAD(additionalData(FORMAT.prefix, kid, "dek", binding));
       const wrappedDek = Buffer.concat([wrapper.update(dek), wrapper.final()]);
       const wrapTag = wrapper.getAuthTag();
 
       const nonce = randomBytes(FORMAT.nonceBytes);
       const cipher = createCipheriv(FORMAT.cipher, dek, nonce);
-      cipher.setAAD(additionalData(SEAL_PREFIX, kid, "payload", binding));
+      cipher.setAAD(additionalData(FORMAT.prefix, kid, "payload", binding));
       const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
       const tag = cipher.getAuthTag();
 
       return toSealedEnvelope(
         [
-          SEAL_PREFIX,
+          FORMAT.prefix,
           FORMAT.algorithm,
           kid,
           encode(wrapNonce),
@@ -359,7 +348,7 @@ export function createCredentialVault(keys: CredentialKeyRing): CredentialVault 
   function isCurrent(persisted: SealedCredentialSecret): boolean {
     const [prefix, algorithm, envelopeKid] = String(persisted).split(FORMAT.separator);
 
-    return isCurrentPrefix(prefix) && algorithm === FORMAT.algorithm && envelopeKid === kid;
+    return prefix === FORMAT.prefix && algorithm === FORMAT.algorithm && envelopeKid === kid;
   }
 
   return {

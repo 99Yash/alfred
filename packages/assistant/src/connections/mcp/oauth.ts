@@ -884,6 +884,10 @@ export class McpOAuthProvider implements OAuthClientProvider, McpBoundOAuthSessi
    * `keep_omitted`: a field that the response omits keeps its stored value. RFC 6749 permits a
    * refresh response to omit the refresh token. `replace`: the response is a whole new grant, so
    * an omitted field is cleared. An old refresh token must not pair with a new access token.
+   *
+   * A kept field is left out of the update. The row is read with no lock, so a write of the
+   * value that was read would put back an old envelope over a re-seal pass that ran between
+   * the read and the write (#1872).
    */
   async #writeTokens(
     value: StoredOAuthTokens,
@@ -896,14 +900,20 @@ export class McpOAuthProvider implements OAuthClientProvider, McpBoundOAuthSessi
     const vault = this.#vault;
     const prior = omitted === "keep_omitted" ? credential : null;
     const scope = parsed.scope ?? prior?.scope ?? null;
+    const cleared = omitted === "replace" ? null : undefined;
+
+    const refreshToken = parsed.refresh_token
+      ? vault.seal(parsed.refresh_token, bindingOf("refreshToken", credential))
+      : cleared;
+
+    const idToken = parsed.id_token
+      ? vault.seal(parsed.id_token, bindingOf("idToken", credential))
+      : cleared;
+
     await this.#store.update(credential.id, this.#userId, {
       accessToken: vault.seal(parsed.access_token, bindingOf("accessToken", credential)),
-      refreshToken: parsed.refresh_token
-        ? vault.seal(parsed.refresh_token, bindingOf("refreshToken", credential))
-        : (prior?.refreshToken ?? null),
-      idToken: parsed.id_token
-        ? vault.seal(parsed.id_token, bindingOf("idToken", credential))
-        : (prior?.idToken ?? null),
+      ...(refreshToken === undefined ? {} : { refreshToken }),
+      ...(idToken === undefined ? {} : { idToken }),
       tokenType: parsed.token_type,
       expiresIn: parsed.expires_in ?? null,
       scope,

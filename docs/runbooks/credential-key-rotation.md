@@ -15,12 +15,12 @@ another person knows the key, do [If the key leaked](#if-the-key-leaked).
   with the key that has the key id in the value.
 - **Previous key.** A key in `OAUTH_CREDENTIAL_KEK_PREVIOUS`. This variable holds
   zero or more keys, with a comma between two keys.
-- **Stale value.** A value that opens, but that is not in the version that `seal`
-  writes, or that a previous key sealed. The re-seal pass writes it again.
+- **Stale value.** A value that opens, but that is `acv1`, or that a previous key
+  sealed. The re-seal pass writes it again.
 - **Re-seal pass.** The `db:encrypt-credentials` command. It seals each stale
-  value again under the current key, in the version that `seal` writes. It seals
-  a plaintext value only with `--seal-plaintext`. It locks each row that it
-  reads, so a writer waits for it.
+  value again as `acv2` under the current key, bound to its row. It seals a
+  plaintext value only with `--seal-plaintext`. It locks each row that it reads,
+  so a writer waits for it.
 
 ## Rules
 
@@ -33,7 +33,7 @@ another person knows the key, do [If the key leaked](#if-the-key-leaked).
 ## Before you start
 
 1. Make sure that every `server` process runs the code of #1872 or later. An
-   older process cannot open with a previous key.
+   older process cannot open `acv2`, and it cannot open with a previous key.
 2. Open the database connection of
    [Step 5 of the rollout runbook](./oauth-credential-vault-rollout.md#step-5-report-before-you-convert).
    The commands below use `TUNNEL_DATABASE_URL` from that step.
@@ -98,11 +98,16 @@ Expect:
   plaintext token fields remaining:  0
   stale envelopes remaining:         0
   unopenable token fields remaining: 0
-  → every persisted secret is sealed in the current version under the current key.
+  → every persisted secret is sealed as acv2 under the current key, bound to its row.
 ```
 
 The pass is one transaction. If it fails, it writes nothing. Run the check again
-to see the cause.
+to see the cause. The pass locks the tables one after the other, so a deadlock
+with a writer can stop it. Then run it again.
+
+A value that does not open stops the pass only in `account` and
+`integration_credentials`. In an MCP table, the pass leaves the value, and the
+check after the pass counts it as `unopenable`.
 
 ## Step 5. Remove the old key
 
@@ -114,11 +119,46 @@ to see the cause.
    `integration_credentials` path and the MCP path open their values.
 5. Destroy the old key.
 
+## The first `acv2` pass
+
+The second deploy of #1872 (#1999) seals new values as `acv2`. The old values
+stay `acv1` until a pass seals them again. Nothing runs the pass for you: the
+boot does not run it, and no schedule runs it. Do Step 4 one time after that
+deploy, with no change to the keys, and do it soon.
+
+This pass is a security step. An `acv1` value opens at each row, so until the
+pass, an attacker with write access to the database can move a value to
+another row. The pass binds each `acv1` value to the row where it is at that
+time. Thus a value that an attacker moved before the pass becomes a correctly
+bound value.
+
+After the check shows `stale 0`, no value in the database depends on `acv1`.
+Each backup from before the pass still holds `acv1` values. The `open` code
+still reads `acv1`. No code condition ends that. A follow-up release removes
+the `acv1` read path (#2003). Run the check again just before that release
+deploys. To restore a backup from before the pass after that release, deploy
+the release of #1999, run the pass and the check, and then deploy the removal
+release again.
+
+## Do not roll back past #1998
+
+After the first `acv2` write, do not roll back past #1998. The code before #1998
+cannot open `acv2`. Its boot gate counts each `acv2` value in `account` and
+`integration_credentials` as `unopenable`, and the server does not boot.
+
+A rollback to #1998 is safe. That code opens `acv2`, and its pass does not seal
+an `acv2` value again as `acv1`.
+
 ## If a value does not open
 
-The check counts the value as `unopenable`, and the convert command stops with
-`unopenable_remaining`. There are two causes:
+The check counts the value as `unopenable`. In `account` and
+`integration_credentials`, the convert command stops with
+`unopenable_remaining`, and the boot gate does not start the server. These are
+the causes, the most likely first:
 
+- **A call site sealed the value with the binding of the wrong row.** This is a
+  code fault. The compiler does not see it. Find the call site that wrote the
+  field, and fix it. Then clear the value, and connect the integration again.
 - **The key that sealed the value is not in the ring.** Add that key to
   `OAUTH_CREDENTIAL_KEK_PREVIOUS`, and do Step 4 again.
 - **The value is not at its own row.** An `acv2` value opens only at the table,

@@ -174,11 +174,12 @@ seal it as a valid one. Use the flag only for this first conversion, with all
 writers stopped.
 
 The whole pass is one transaction, so a malformed row rolls the run back rather
-than leaving the table half-converted. It skips values that are already in the
-current version under the configured key, so running it twice is safe. A row
-sealed under a key that is not in the key ring aborts the run instead of being
-skipped as done ([key rotation](./credential-key-rotation.md) adds the old key to
-the ring).
+than leaving the table half-converted. It skips values that are already `acv2`
+under the configured key, so running it twice is safe. A value in `account` or
+`integration_credentials` that does not open with the key ring aborts the run
+instead of being skipped as done
+([key rotation](./credential-key-rotation.md) adds the old key to the ring). In
+an MCP table, the pass leaves such a value, and the check counts it.
 
 Expect:
 
@@ -186,7 +187,7 @@ Expect:
   plaintext token fields remaining:  0
   stale envelopes remaining:         0
   unopenable token fields remaining: 0
-  → every persisted secret is sealed in the current version under the current key.
+  → every persisted secret is sealed as acv2 under the current key, bound to its row.
 ```
 
 ## Step 7. Deploy, verify, then start

@@ -131,7 +131,7 @@ describe("credential vault: round trip", () => {
   test("the envelope declares its version and algorithm", () => {
     const parts = vault.seal("token", BINDING).split(".");
     assert.equal(parts.length, 9);
-    assert.equal(parts[PART.prefix], "acv1");
+    assert.equal(parts[PART.prefix], "acv2");
     assert.equal(parts[PART.algorithm], "A256GCM");
   });
 
