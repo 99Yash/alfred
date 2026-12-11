@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type BriefingSlot, DAILY_BRIEFING_WORKFLOW_SLUG } from "@alfred/contracts";
-import { startRun } from "@alfred/assistant/execution";
+import { publishedBuiltinRevisionId, startRun } from "@alfred/assistant/execution";
 
 interface EnqueueBriefingRunArgs {
   userId: string;
@@ -19,11 +19,16 @@ export async function enqueueBriefingRun(args: EnqueueBriefingRunArgs): Promise<
       ? ({ kind: "cron", scheduledFor: args.scheduledFor ?? new Date().toISOString() } as const)
       : ({ kind: "manual" } as const);
 
+  // A cron run names the seeded revision it was selected with, as a `workflows.tick` run does. The
+  // occurrence key holds no revision, so a new seed cannot make a second run of one instant.
   const occurrence =
     trigger.kind === "cron"
       ? {
           trigger,
-          workflowRevisionId: null,
+          workflowRevisionId: await publishedBuiltinRevisionId({
+            userId: args.userId,
+            workflowSlug: DAILY_BRIEFING_WORKFLOW_SLUG,
+          }),
           occurrence: {
             kind: "cron" as const,
             workflowId: DAILY_BRIEFING_WORKFLOW_SLUG,

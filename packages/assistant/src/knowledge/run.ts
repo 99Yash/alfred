@@ -1,6 +1,6 @@
 import type { AgentRunTrigger } from "@alfred/db/schemas";
 import { randomUUID } from "node:crypto";
-import { startRun } from "@alfred/assistant/execution";
+import { publishedBuiltinRevisionId, startRun } from "@alfred/assistant/execution";
 
 /**
  * Create and enqueue a `memory-extraction` run for one user. Used by the daily fan-out, ad-hoc
@@ -25,11 +25,16 @@ export async function enqueueExtractionForUser(
 ): Promise<{ runId: string }> {
   const trigger = opts?.trigger ?? { kind: "manual" as const };
 
+  // A cron or event run names the seeded revision it was selected with (workflows.md §4). The cron
+  // occurrence key holds no revision, so a new seed cannot make a second run of one instant.
   const occurrence =
     trigger.kind === "cron"
       ? {
           trigger,
-          workflowRevisionId: null,
+          workflowRevisionId: await publishedBuiltinRevisionId({
+            userId,
+            workflowSlug: "memory-extraction",
+          }),
           occurrence: {
             kind: "cron" as const,
             workflowId: "memory-extraction",
@@ -40,7 +45,10 @@ export async function enqueueExtractionForUser(
       : trigger.kind === "event"
         ? {
             trigger,
-            workflowRevisionId: null,
+            workflowRevisionId: await publishedBuiltinRevisionId({
+              userId,
+              workflowSlug: "memory-extraction",
+            }),
             occurrence: {
               kind: "event" as const,
               workflowId: "memory-extraction",

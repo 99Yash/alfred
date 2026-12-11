@@ -103,8 +103,12 @@ export function triggerIdentity(trigger: WorkflowRunHistoryTrigger | null): stri
   }
 }
 
+/** A built-in revision is active at seed, so it gets no state (owner, 2026-12-11). */
 export function revisionLabel(row: WorkflowRunHistoryRow): string {
   if (row.revisionNumber === null) return "Built-in";
+
+  if (row.revisionKind === "builtin") return `Built-in · Revision ${row.revisionNumber}`;
+
   const state = row.isPublished ? "published" : row.isCurrent ? "current" : "superseded";
 
   return `Revision ${row.revisionNumber} · ${state}`;

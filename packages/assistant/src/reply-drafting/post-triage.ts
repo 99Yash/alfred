@@ -1,6 +1,6 @@
 import { type ReplyDraftProvenance, REPLY_DRAFTING_WORKFLOW_SLUG } from "@alfred/contracts";
 import { isUniqueViolation } from "@alfred/db/pg-errors";
-import { startRun } from "@alfred/assistant/execution";
+import { publishedBuiltinRevisionId, startRun } from "@alfred/assistant/execution";
 import { settings } from "@alfred/assistant/settings";
 import type {
   DomainEvent,
@@ -99,7 +99,10 @@ export async function acceptEmailTriageClassified(event: DomainEvent): Promise<v
       input,
       metadata: { triageRunId: payload.triageStep.runId },
       trigger: { kind: "event", source: "email-triage", type: "reply_worthy", eventId },
-      workflowRevisionId: null,
+      workflowRevisionId: await publishedBuiltinRevisionId({
+        userId: event.userId,
+        workflowSlug: REPLY_DRAFTING_WORKFLOW_SLUG,
+      }),
       occurrence: {
         kind: "event",
         workflowId: REPLY_DRAFTING_WORKFLOW_SLUG,

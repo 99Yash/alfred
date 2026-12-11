@@ -15,6 +15,7 @@ import {
   getWorkflow,
   registerRecipe,
 } from "@alfred/assistant/execution/registry";
+import { seedBuiltinWorkflowsForUser } from "@alfred/assistant/automation/seeder";
 import { enqueueBriefingRun } from "../../src/briefings/run";
 import { dbBackedSkip } from "../support/db-backed";
 
@@ -74,6 +75,8 @@ async function seedUser(): Promise<string> {
   await db()
     .insert(user)
     .values({ id: userId, name: "Briefing Retry", email: `${userId}@example.test` });
+  // A briefing run names the seeded revision of the user's row, as at sign-up.
+  await seedBuiltinWorkflowsForUser(userId);
 
   return userId;
 }

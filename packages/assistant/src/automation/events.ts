@@ -38,7 +38,6 @@ export async function acceptEvent(args: DomainEvent): Promise<AcceptEventResult>
       slug: workflows.slug,
       allowedIntegrations: workflows.allowedIntegrations,
       publishedRevisionId: workflows.publishedRevisionId,
-      isBuiltin: workflows.isBuiltin,
     })
     .from(workflows)
     .where(
@@ -89,11 +88,12 @@ export async function acceptEvent(args: DomainEvent): Promise<AcceptEventResult>
           return;
         }
 
-        if (!row.isBuiltin && !row.publishedRevisionId) {
+        // Activation and the seeder each set it, so every row has one.
+        const workflowRevisionId = row.publishedRevisionId;
+
+        if (!workflowRevisionId) {
           throw new Error(`[workflows:event] workflow=${row.slug} has no published revision`);
         }
-
-        const workflowRevisionId = row.isBuiltin ? null : row.publishedRevisionId;
 
         let created: boolean;
 

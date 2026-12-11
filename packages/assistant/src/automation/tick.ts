@@ -34,7 +34,6 @@ interface DueRow {
   trigger: WorkflowTrigger;
   nextRunAt: Date;
   publishedRevisionId: string | null;
-  isBuiltin: boolean;
 }
 
 export async function dispatchDueCronWorkflows(
@@ -81,7 +80,6 @@ async function selectDueRows(now: Date): Promise<DueRow[]> {
       trigger: workflows.trigger,
       nextRunAt: workflows.nextRunAt,
       publishedRevisionId: workflows.publishedRevisionId,
-      isBuiltin: workflows.isBuiltin,
     })
     .from(workflows)
     .where(
@@ -125,6 +123,13 @@ async function dispatchOne(
 ): Promise<"enqueued" | "raced" | "invalid"> {
   const scheduledFor = row.nextRunAt;
   const scheduledForIso = scheduledFor.toISOString();
+  const revisionId = row.publishedRevisionId;
+
+  // Activation and the seeder each set it, so a due row without one is a broken row. The row stays
+  // due, so each tick counts it as failed until it is repaired.
+  if (!revisionId) {
+    throw new Error(`[workflows:tick] workflow=${row.slug} (${row.id}) has no published revision`);
+  }
 
   // From `scheduledFor`, not now, so a late tick keeps the spacing. A row with an old
   // `next_run_at` replays each missed period, one per tick; activation re-primes from now.
@@ -148,7 +153,7 @@ async function dispatchOne(
   const occurrence = {
     kind: "cron",
     workflowId: row.id,
-    revisionId: row.isBuiltin ? null : row.publishedRevisionId,
+    revisionId,
     scheduledFor: scheduledForIso,
   } as const;
 
@@ -167,7 +172,7 @@ async function dispatchOne(
       return {
         userId: row.userId,
         workflowSlug: row.slug,
-        workflowRevisionId: row.isBuiltin ? null : row.publishedRevisionId,
+        workflowRevisionId: revisionId,
         brief: row.brief ?? undefined,
         occurrence,
         trigger: { kind: "cron", scheduledFor: scheduledForIso },

@@ -30,6 +30,9 @@ export {
 
 export { isInternalWorkflowSlug, listResumeOnlyWorkflows, listSeededWorkflows } from "./registry";
 
+// A module that owns its own tick selects the built-in revision with the occurrence.
+export { publishedBuiltinRevisionId } from "./resolve-workflow";
+
 export { normalizeDecisionTraceKey } from "./decision-traces";
 
 // `automation`'s history reader reuses this projection, so a frozen and a live receipt read the

@@ -5,7 +5,11 @@
  *
  *   $ pnpm --filter server tsx --env-file=.env src/scripts/smokes/smoke-workflows-tick.ts
  */
-import { dispatchDueCronWorkflows, workflowsWorker } from "@alfred/assistant/automation";
+import {
+  dispatchDueCronWorkflows,
+  seedBuiltinWorkflowsForUser,
+  workflowsWorker,
+} from "@alfred/assistant/automation";
 import { agentQueue, registerRecipe } from "@alfred/assistant/execution";
 import { db, warmPool } from "@alfred/db";
 import { requireRow } from "@alfred/db/helpers";
@@ -66,21 +70,17 @@ async function main() {
   const fakeSchedule = "0 0 1 1 *";
   const scheduledFor = new Date(Date.UTC(new Date().getUTCFullYear(), 0, 1));
 
+  // A run of a registered module names the seeded revision of its row. The smoke then gives the
+  // row a cron trigger, so `workflows.tick` dispatches it.
+  await seedBuiltinWorkflowsForUser(userId);
+
   const insertedWf = await db()
-    .insert(workflows)
-    .values({
-      userId,
-      slug: TEST_SLUG,
-      name: "Smoke: workflows.tick",
-      description: null,
+    .update(workflows)
+    .set({
       trigger: { kind: "cron", schedule: fakeSchedule, timezone: parseIanaTimezone("UTC") },
-      brief: "no-op smoke run",
-      steps: null,
-      allowedIntegrations: [],
-      status: "active",
-      isBuiltin: false,
       nextRunAt: scheduledFor,
     })
+    .where(and(eq(workflows.userId, userId), eq(workflows.slug, TEST_SLUG)))
     .returning({ id: workflows.id, nextRunAt: workflows.nextRunAt });
 
   const wfRow = requireRow(insertedWf[0], "insert workflow");

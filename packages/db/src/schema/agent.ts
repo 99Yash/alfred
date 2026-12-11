@@ -235,7 +235,11 @@ export const agentRuns = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     workflowSlug: text("workflow_slug").notNull(),
-    /** Pinned revision, so a user edit cannot change a run mid-flight. Null for built-ins and chat turns. */
+    /**
+     * The revision the run names (workflows.md §4). Null for a module that no row holds (an internal
+     * `__` slug that is not implicit, such as a chat turn, or a resume-only module), and for a run
+     * from before built-in revisions. A retired built-in is archived, so its runs keep the revision.
+     */
     workflowRevisionId: text("workflow_revision_id"),
     brief: text("brief"),
     status: text("status").$type<RunStatus>().notNull().default("pending"),
