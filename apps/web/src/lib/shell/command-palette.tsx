@@ -9,7 +9,6 @@ import {
   Library,
   MessageSquare,
   MessagesSquare,
-  NotebookPen,
   Plug,
   Search,
   Settings2,
@@ -139,14 +138,6 @@ const COMMANDS: ReadonlyArray<PaletteItem> = [
     mark: { icon: Brain },
     target: { kind: "route", to: "/memory" },
     keywords: "knowledge facts",
-  },
-  {
-    id: "notes",
-    label: "Notes",
-    hint: "Your scratch notes",
-    mark: { icon: NotebookPen },
-    target: { kind: "route", to: "/notes" },
-    keywords: "scratchpad",
   },
   {
     id: "settings",

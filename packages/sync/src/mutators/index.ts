@@ -1,5 +1,4 @@
 import type { ZodType } from "zod";
-import { noteCreateArgsSchema, noteCreateClient } from "./notes";
 import {
   factConfirmArgsSchema,
   factConfirmClient,
@@ -58,8 +57,6 @@ import {
 } from "./chat";
 import { triageTagOverrideArgsSchema, triageTagOverrideClient } from "./triage-tags";
 import { instructionForgetArgsSchema, instructionForgetClient } from "./instructions";
-
-export { noteCreateArgsSchema, type NoteCreateArgs } from "./notes";
 
 export {
   factConfirmArgsSchema,
@@ -155,7 +152,6 @@ export {
 
 /** Client mutators by Replicache name. The server map uses the same names. */
 export const clientMutators = {
-  noteCreate: noteCreateClient,
   factConfirm: factConfirmClient,
   factReject: factRejectClient,
   factCreate: factCreateClient,
@@ -192,7 +188,6 @@ export type MutatorName = keyof ClientMutators;
 
 /** Push arg schemas. `satisfies` makes a missing, extra, or mismatched schema a compile error. */
 export const mutatorArgsSchemas = {
-  noteCreate: noteCreateArgsSchema,
   factConfirm: factConfirmArgsSchema,
   factReject: factRejectArgsSchema,
   factCreate: factCreateArgsSchema,

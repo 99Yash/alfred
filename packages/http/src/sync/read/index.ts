@@ -7,7 +7,6 @@ import { fetchChatAttachments, fetchChatMessages, fetchChatThreads } from "./cha
 import type { EntityFetcher } from "./entity-row";
 import { fetchFacts } from "./facts";
 import { fetchInstructions } from "./instructions";
-import { fetchNotes } from "./notes";
 import { fetchPreferences } from "./preferences";
 import { fetchSkillRevisions, fetchSkillRuns, fetchSkills } from "./skills";
 import { fetchTodos } from "./todos";
@@ -20,7 +19,6 @@ export type EntityFetchers = {
 
 /** `satisfies EntityFetchers` forces one fetcher per `SYNC_MODEL` key, each matched to its slug. */
 export const ENTITY_FETCHERS = {
-  note: fetchNotes,
   fact: fetchFacts,
   briefing: fetchBriefings,
   pref: fetchPreferences,

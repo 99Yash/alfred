@@ -8,24 +8,25 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { z } from "zod";
-import { syncedNoteSchema } from "@alfred/sync";
+import { SYNC_MODEL } from "@alfred/sync";
 
 import { SerializationError, toEntityRow } from "../../src/sync/read/entity-row";
 import type { EntityRow } from "../../src/sync/read/entity-row";
 
-const ROW = { slug: "note" } as const;
+const ROW = { slug: "instruction" } as const;
 
 const SERIALIZED = {
-  id: "note-1",
+  id: "instr-1",
   userId: "u",
-  text: "hi",
-  createdAt: "2026-08-29T00:00:00.000Z",
+  words: "hi",
+  since: "2026-08-29T00:00:00.000Z",
+  mailbox: null,
   rowVersion: 3,
 };
 
-const ROW_MAKE: () => EntityRow<"note"> = () => ({
-  id: "note-1",
-  storageKey: "note/note-1",
+const ROW_MAKE: () => EntityRow<"instruction"> = () => ({
+  id: "instr-1",
+  storageKey: "instruction/instr-1",
   rowVersion: 3,
   serialized: SERIALIZED,
 });
@@ -33,7 +34,7 @@ const ROW_MAKE: () => EntityRow<"note"> = () => ({
 describe("toEntityRow recoverable-serialization skip", () => {
   test("a well-formed row becomes exactly one patch row", () => {
     assert.deepEqual(toEntityRow({ ...ROW, make: ROW_MAKE }), [
-      { id: "note-1", storageKey: "note/note-1", rowVersion: 3, serialized: SERIALIZED },
+      { id: "instr-1", storageKey: "instruction/instr-1", rowVersion: 3, serialized: SERIALIZED },
     ]);
   });
 
@@ -41,10 +42,10 @@ describe("toEntityRow recoverable-serialization skip", () => {
     const result = toEntityRow({
       ...ROW,
       make: () => ({
-        id: "note-1",
-        storageKey: "note/note-1",
+        id: "instr-1",
+        storageKey: "instruction/instr-1",
         rowVersion: 3,
-        serialized: syncedNoteSchema.parse(z.object({ id: z.string() }).parse({})),
+        serialized: SYNC_MODEL.instruction.schema.parse(z.object({ id: z.string() }).parse({})),
       }),
     });
 
@@ -54,8 +55,8 @@ describe("toEntityRow recoverable-serialization skip", () => {
   test("a SerializationError skips the row instead of failing the pull", () => {
     const result = toEntityRow({
       ...ROW,
-      make: (): EntityRow<"note"> => {
-        throw new SerializationError("notes.createdAt must not be null");
+      make: (): EntityRow<"instruction"> => {
+        throw new SerializationError("instructions.since must not be null");
       },
     });
 
@@ -67,7 +68,7 @@ describe("toEntityRow recoverable-serialization skip", () => {
       () =>
         toEntityRow({
           ...ROW,
-          make: (): EntityRow<"note"> => {
+          make: (): EntityRow<"instruction"> => {
             throw new TypeError("the connection dropped mid-serialize");
           },
         }),
