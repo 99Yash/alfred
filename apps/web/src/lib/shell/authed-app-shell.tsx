@@ -6,6 +6,7 @@ import { useEventBridge } from "~/lib/events/use-event-bridge";
 import { useConnectionAttention } from "~/lib/integrations/connection-attention";
 import { useArtifactStreamStore } from "~/lib/chat/use-artifact-stream";
 import { useChatStreamStore } from "~/lib/chat/use-chat-stream";
+import { useActionStagings } from "~/lib/replicache/use-action-stagings";
 import { useChatThreads } from "~/lib/replicache/use-chat";
 import { useThreadActions } from "~/lib/chat/use-thread-actions";
 import { AppSidebar } from "~/lib/shell/app-sidebar";
@@ -50,7 +51,15 @@ export default function AuthedAppShell({
   const realRecentThreads = useMemo(() => recentThreadsForPalette(chatThreads), [chatThreads]);
 
   const sidebarThreads = threadViewModel?.groups ?? realThreads;
-  const sidebarApprovalsBadge = threadViewModel?.approvalsBadge;
+  /* The synced rows are the pending approvals, the same list the Approvals page counts. */
+  const pendingApprovals = useActionStagings().rows.length;
+  const realApprovalsBadge = pendingApprovals > 0 ? String(pendingApprovals) : undefined;
+
+  /* Preview routes show their own demo count. */
+  const sidebarApprovalsBadge = threadViewModel
+    ? threadViewModel.approvalsBadge
+    : realApprovalsBadge;
+
   const attentionCount = useConnectionAttention().length;
   const integrationsBadge = attentionCount > 0 ? String(attentionCount) : undefined;
   const paletteRecentThreads = threadViewModel?.recent ?? realRecentThreads;
