@@ -64,6 +64,7 @@ type SourceIdentity =
 - The account is a separate field: the credential id or the MCP connection id, as `documents.accountId` is today. Two accounts on one server are one source with two accounts.
 - The database stores the union as a closed provider column plus a nullable `mcp_server_id`. A CHECK requires the server id when the provider is `custom_mcp` and forbids it otherwise. One parser in `@alfred/contracts` reads the two columns into the union at the boundary.
 - `integration_objects` gets the same columns. A custom server's `externalId` no longer packs the connection id.
+- *Amended 2026-12-10 by [ADR-0141](./ADR-0141-alfred-writes-its-own-source-handlers.md) decision 1:* each fact and each state row also names its account, its receipt, and its handler version. The state row names the fact that set it.
 - `LOOP_ENTITY_PROVIDERS` splits. The members that are registry slugs derive from the registry. The members that Alfred finds only in mail (`clickup`, `jira`, `asana`, `trello`, `issue`, `monitoring`) stay a separate closed list. A custom server's mapping names its own server, not a member of that list.
 
 ### 3. Each source declares its route
@@ -85,6 +86,8 @@ A source can have more than one route. Calendar ingests past events and reads fu
   - `live`: a Context Search adapter over one read tool. Alfred proposes the tool from the catalog, and the owner confirms it.
   - `tools_only`: the default when the owner declares nothing.
 
+  *Amended 2026-12-10 by [ADR-0141](./ADR-0141-alfred-writes-its-own-source-handlers.md) decisions 4 and 6:* the owner does not set the route of a custom server at review. A custom `ingest` route by push becomes a generated webhook handler, and core code verifies its signature from a declared scheme. A custom `ingest` route by poll becomes a generated poll program, not the reviewed health mapping. ADR-0140 decision 6 makes ingest the default route.
+
 ### 4. Coverage is part of the record
 
 Each source keeps its route, the time of its last event, and the state of its connection. The reader states each source's coverage in the ADR-0117 vocabulary: `live`, `stale`, or `unavailable`, with a cause and an ADR-0100 recovery. A `tools_only` source is `unavailable` with the cause "no record". A reader that gets no events from an `unavailable` source must not say "nothing happened".
@@ -102,7 +105,7 @@ The reviewed mapping declares a kind name and one lifecycle preset for each kind
 | Work item       | A ticket, a task  | Closes on `resolved` or `abandoned`; `resolved` is absorbing; one identity is one piece of work |
 | Run on a target | A build, a deploy | Closes by a successor on the same target; nothing is absorbing; not a todo identity             |
 
-The kind is scoped by the server, so two custom servers can each have a kind named `task`. The current `connection_health` rows migrate to the server id and the "run on a target" preset. *Noted 2026-12-10: ADR-0122 decision 3c supersedes this migration. No preset exists, and the rows keep their current shape until ADR-0122 slice 4 removes the MCP health mapping.* A custom row still cannot override a built-in provider's verdict.
+The kind is scoped by the server, so two custom servers can each have a kind named `task`. The current `connection_health` rows migrate to the server id and the "run on a target" preset. *Noted 2026-12-10: ADR-0122 decision 3c supersedes this migration. No preset exists, and the rows keep their current shape until ADR-0122 slice 4 removes the MCP health mapping.* A custom row still cannot override a built-in provider's verdict. *Replaced 2026-12-10 by [ADR-0141](./ADR-0141-alfred-writes-its-own-source-handlers.md) decision 9: a built-in source closes its declared domains in code, and the model judges a custom source.*
 
 ### 6. Readers read the record by default and apply the user's choices at read time
 
@@ -245,7 +248,7 @@ The same change gives each `list_activity` item `occurredAtLocal`, the act time 
 - `event_receipts` keeps every verified delivery with an owner (ADR-0097 item 9).
 - The existing observation sources, reducer ranks, dedup, and supersession do not change.
 - An activity row is evidence, not state. Only a deterministic reducer sets object state, and only a positive provider signal closes a loop (ADR-0062, ADR-0109).
-- A custom MCP row cannot override a built-in provider's verdict, and the owner still reviews each mapping.
+- A custom MCP row cannot override a built-in provider's verdict, and the owner still reviews each mapping. *Replaced 2026-12-10 by [ADR-0141](./ADR-0141-alfred-writes-its-own-source-handlers.md) decision 9. A generated handler replaces the reviewed mapping (ADR-0141 decision 4).*
 - The triage tag path reads no embeddings and no activity search (ADR-0113, alternative (d)).
 - Postgres stays the only store (ADR-0058).
 
