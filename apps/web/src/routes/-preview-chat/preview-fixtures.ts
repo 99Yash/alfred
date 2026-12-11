@@ -4,7 +4,7 @@ export const PREVIEW_SHELL_THREADS: ShellThreadViewModel = {
   groups: {
     pinned: [{ id: "morning-brief", title: "Morning briefing: Friday", pinned: true }],
     today: [
-      { id: "sycamore-recap", title: "Sycamore investor update" },
+      { id: "sycamore-recap", title: "Sycamore investor update", needsYou: 2 },
       { id: "calendar-block", title: "Block focus time tomorrow", unread: true },
     ],
     yesterday: [
@@ -19,7 +19,7 @@ export const PREVIEW_SHELL_THREADS: ShellThreadViewModel = {
   },
   recent: [
     { id: "morning-brief", title: "Morning briefing: Friday", when: "Today" },
-    { id: "sycamore-recap", title: "Sycamore investor update", when: "Today" },
+    { id: "sycamore-recap", title: "Sycamore investor update", when: "Today", needsYou: 2 },
     { id: "calendar-block", title: "Block focus time tomorrow", when: "Today" },
     { id: "triage-rules", title: "Tune triage label rules", when: "Yesterday" },
     { id: "vesting-q", title: "Vesting cliff question", when: "Yesterday" },

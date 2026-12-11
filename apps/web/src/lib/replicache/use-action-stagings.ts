@@ -12,6 +12,23 @@ function toRowsNewestFirst(values: SyncedActionStaging[]): StagedRow[] {
   return values.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt)).map(toStagedRow);
 }
 
+/** One array while nothing has loaded, so a memo over `rows` does not rerun on each render. */
+const NO_ROWS: StagedRow[] = [];
+
+/**
+ * Pending cards for each chat thread. A thread "needs you" when it has one or more. A workflow
+ * run's card has no thread, so only the Approvals badge counts it.
+ */
+export function pendingCardsByThread(rows: readonly StagedRow[]): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+
+  for (const { staging } of rows) {
+    if (staging.threadId) counts.set(staging.threadId, (counts.get(staging.threadId) ?? 0) + 1);
+  }
+
+  return counts;
+}
+
 export interface ActionStagingsState {
   /** Pending approvals, newest first, each classified as a question or a write. */
   rows: StagedRow[];
@@ -27,5 +44,5 @@ export function useActionStagings(): ActionStagingsState {
     toRowsNewestFirst,
   );
 
-  return { rows: data ?? [], loading, error, retry };
+  return { rows: data ?? NO_ROWS, loading, error, retry };
 }

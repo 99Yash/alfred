@@ -11,6 +11,7 @@ import {
   appMenuSurfaceClass,
   useAppTheme,
 } from "~/components/ui/v2";
+import { NeedsYouMark } from "~/lib/shell/needs-you-mark";
 import type { ThreadEntry } from "~/lib/shell/thread-view-model";
 import { cn } from "~/lib/utils";
 import type { SidebarThreadActions } from "./types";
@@ -151,6 +152,7 @@ function ThreadRow({
       >
         {indicator}
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{entry.title}</span>
+        <NeedsYouMark count={entry.needsYou ?? 0} />
         {threadActions ? <span aria-hidden className="w-5 shrink-0" /> : null}
       </Link>
       {threadActions ? (
