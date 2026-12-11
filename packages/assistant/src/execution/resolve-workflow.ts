@@ -1,9 +1,11 @@
 import { storedWorkflowRevisionToolsSchema } from "@alfred/contracts";
 import { db } from "@alfred/db";
 import {
+  isBriefRevision,
   workflowRevisions,
   workflows,
   type AgentRun,
+  type BriefRevisionArtifact,
   type Workflow as WorkflowRow,
   type WorkflowRevision,
 } from "@alfred/db/schemas";
@@ -14,36 +16,67 @@ import { userAuthoredBriefWorkflow } from "./workflows/user-authored-brief";
 type UserAuthoredWorkflowRow = Pick<WorkflowRow, "isBuiltin"> &
   Pick<
     WorkflowRevision,
-    "brief" | "allowedIntegrations" | "allowedTools" | "requiredCapabilities" | "approvedAt"
-  > & { workflowId: string; revisionId: string };
+    "allowedIntegrations" | "allowedTools" | "requiredCapabilities" | "approvedAt"
+  > &
+  Pick<BriefRevisionArtifact, "brief"> & {
+    workflowId: string;
+    revisionId: string;
+  };
 
 function builtinCannotPinRevision(workflowSlug: string): Error {
   return new Error(`[agent] builtin workflow slug=${workflowSlug} cannot pin a database revision`);
 }
 
 /**
- * DB-free. A run row's pinned revision is the authored mark; a builtin or chat run pins none.
- * `createRun` checked the `workflows` row, and the revision FK keeps it while the run exists, so
- * only a registry miss with no pinned revision (a deleted builtin) is left to fail loud.
+ * The pinned revision decides which module runs (workflows.md §4). A brief revision runs the shared
+ * brief workflow. A built-in revision names code, so it runs the registered module of its slug.
+ * Each other mix fails loud:
+ * - A brief revision on a registered slug. A later built-in took the slug of a user workflow, and
+ *   the run must not run built-in code and ignore its brief.
+ * - A built-in revision on a slug that this deploy does not register (a deleted built-in). The
+ *   shared brief workflow has no such step and no such closure.
+ * - No revision on a slug that this deploy does not register.
+ * `createRun` checked the revision against the `workflows` row, and the revision FK keeps it while
+ * the run exists. A run with a revision costs one read by primary key.
  */
-export function workflowForRun(
+export async function workflowForRun(
   run: Pick<AgentRun, "workflowSlug" | "workflowRevisionId">,
-): Workflow<unknown> {
+): Promise<Workflow<unknown>> {
   const registered = getWorkflow(run.workflowSlug);
 
-  if (registered) {
-    if (run.workflowRevisionId) throw builtinCannotPinRevision(run.workflowSlug);
-
-    return registered;
-  }
-
   if (!run.workflowRevisionId) {
+    if (registered) return registered;
+
     throw new Error(
       `[agent] no workflow registered for slug=${run.workflowSlug}; deploy mismatch?`,
     );
   }
 
-  return userAuthoredBriefWorkflow;
+  const [revision] = await db()
+    .select({ brief: workflowRevisions.brief, codeVersion: workflowRevisions.codeVersion })
+    .from(workflowRevisions)
+    .where(eq(workflowRevisions.id, run.workflowRevisionId))
+    .limit(1);
+
+  if (!revision) {
+    throw new Error(
+      `[agent] run of slug=${run.workflowSlug} pins a missing revision=${run.workflowRevisionId}`,
+    );
+  }
+
+  if (isBriefRevision(revision)) {
+    if (registered) throw builtinCannotPinRevision(run.workflowSlug);
+
+    return userAuthoredBriefWorkflow;
+  }
+
+  if (!registered) {
+    throw new Error(
+      `[agent] builtin workflow slug=${run.workflowSlug} is not registered in this deploy; deploy mismatch?`,
+    );
+  }
+
+  return registered;
 }
 
 export interface ResolvedWorkflowForRun {
@@ -78,6 +111,7 @@ export async function resolveWorkflowForRun(args: {
     .select({
       workflowId: workflows.id,
       brief: workflowRevisions.brief,
+      codeVersion: workflowRevisions.codeVersion,
       allowedIntegrations: workflowRevisions.allowedIntegrations,
       isBuiltin: workflows.isBuiltin,
       publishedRevisionId: workflows.publishedRevisionId,
@@ -117,7 +151,7 @@ export async function resolveWorkflowForRun(args: {
 
   if (
     !revisionId ||
-    row.brief === null ||
+    !isBriefRevision(row) ||
     row.allowedIntegrations === null ||
     !row.allowedTools ||
     !row.requiredCapabilities ||

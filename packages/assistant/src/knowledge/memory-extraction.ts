@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { GmailSenderParser } from "@alfred/contracts";
 import type { Workflow } from "@alfred/assistant/execution";
-import { factProposalSchema } from "./extraction";
+import { factProposalSchema, MEMORY_EXTRACTION_PROMPTS } from "./extraction";
 import { runMemoryFinalize, runMemoryPickDocuments, runMemoryProcess } from "./workflow-operations";
 
 const stateSchema = z.object({
@@ -37,6 +37,8 @@ export function buildMemoryExtractionWorkflow(
   return {
     slug: "memory-extraction",
     name: "Memory extraction",
+    definitionVersion: 1,
+    definitionPrompts: MEMORY_EXTRACTION_PROMPTS,
     description:
       "Daily extraction of structured facts from recently-ingested documents (ADR-0019).",
     trigger: { kind: "cron", schedule: "0 3 * * *" },

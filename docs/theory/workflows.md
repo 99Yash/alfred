@@ -28,7 +28,7 @@ Rules:
 
 - **The class does not force one artifact format.** Triage is a spine with code-owned guarantees (dedup keys, floors, priors); flattening it into prose would trade guarantees for uniformity — that is worst error 5 (the core and the edge swap places). The class holds a *reference* to the artifact; the artifact differs by kind.
 - **An internal destination is a full member.** Memory extraction's destination is the claims store. Nothing about it needs a special case: it has a trigger, an artifact, the runner, a destination, and no approval floor because it has no external effects.
-- **The runner is not the class.** The runner is what executes a row; chat turns are runs of the runner and not rows (no trigger, no user-visible definition). The code already draws this line: internal slugs start `__` and are never seeded (`registry.ts`).
+- **The runner is not the class.** The runner is what executes a row; chat turns are runs of the runner and not rows (no trigger, no user-visible definition). The code already draws this line: internal slugs start `__`, and the seeder gives them no row, except an implicit module (`implicit: true` in `registry.ts`, owner 2026-12-11: `__chat-memory-capture__`).
 
 ## 3. The three provenances
 

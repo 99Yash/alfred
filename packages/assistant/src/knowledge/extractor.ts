@@ -297,3 +297,6 @@ export async function extractPropositionsFromThread(
   // Re-validate the envelope: an injected generator can return anything.
   return toChatPropositions(chatMemoryModelOutputSchema.parse(result));
 }
+
+/** The prompt constants of this file, for the hash of the built-in revision (`definitionPrompts`). */
+export const CHAT_EXTRACTION_PROMPTS: readonly string[] = [SYSTEM_PROMPT];

@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Workflow } from "@alfred/assistant/execution";
 import { send } from "@alfred/assistant/delivery";
 import { commitSkillRevision, finalizeSkillRun, recordSkillRun } from "./revisions";
-import { composeSkillDocumentation } from "./compose";
+import { composeSkillDocumentation, SKILL_COMPOSE_PROMPTS } from "./compose";
 import {
   collectSkillDocumentationContext,
   type SkillDocumentationContext,
@@ -70,6 +70,8 @@ export const skillDocumentationWorkflow: Workflow<
 > = {
   slug: SKILL_DOCUMENTATION_WORKFLOW_SLUG,
   name: "Skill documentation",
+  definitionVersion: 1,
+  definitionPrompts: SKILL_COMPOSE_PROMPTS,
   description:
     "Async deep-documentation pass for a skill — hybrid search + boss-tier compose + email notify (ADR-0017).",
   // `source = 'learn-skill'` lets History filter by parent.

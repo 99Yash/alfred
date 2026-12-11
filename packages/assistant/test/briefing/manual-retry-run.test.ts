@@ -51,6 +51,7 @@ const SERVER_ENV_FIXTURES = {
 const stubBriefingRecipe: Workflow<unknown> = {
   slug: DAILY_BRIEFING_WORKFLOW_SLUG,
   name: "briefing manual retry stub",
+  definitionVersion: 1,
   trigger: { kind: "manual" },
   initialState: () => ({}),
   initialStep: "noop",

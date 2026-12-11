@@ -14,7 +14,13 @@ import {
   type WorkflowRunRecovery,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
-import { actionStagings, agentRuns, workflowRevisions, workflows } from "@alfred/db/schemas";
+import {
+  actionStagings,
+  agentRuns,
+  isBriefRevision,
+  workflowRevisions,
+  workflows,
+} from "@alfred/db/schemas";
 import {
   EFFECT_RECEIPT_CAP,
   effectReceiptColumns,
@@ -116,6 +122,8 @@ export async function listWorkflowRunHistory(
       output: agentRuns.output,
       outcome: agentRuns.outcome,
       revisionNumber: workflowRevisions.revisionNumber,
+      revisionBrief: workflowRevisions.brief,
+      revisionCodeVersion: workflowRevisions.codeVersion,
     })
     .from(agentRuns)
     .leftJoin(
@@ -181,6 +189,10 @@ export async function listWorkflowRunHistory(
       coverageGaps,
       recovery: recoveryFor({
         workflowId: workflow.id,
+        isBriefRevision: isBriefRevision({
+          brief: run.revisionBrief,
+          codeVersion: run.revisionCodeVersion,
+        }),
         status,
         outcome,
         revisionId,
@@ -258,6 +270,8 @@ function readCoverageGaps(output: unknown): PersistedWorkflowReadinessProblem[] 
  */
 function recoveryFor(args: {
   workflowId: string;
+  /** `replayRun` and the recheck act only on a brief revision. A built-in revision names code. */
+  isBriefRevision: boolean;
   status: RunStatus;
   outcome: WorkflowRunOutcome | null;
   revisionId: string | null;
@@ -268,7 +282,7 @@ function recoveryFor(args: {
 
   switch (args.status) {
     case "blocked": {
-      if (!args.revisionId) return { kind: "none" };
+      if (!args.revisionId || !args.isBriefRevision) return { kind: "none" };
 
       const navigation = workflowRecoveryNavigation({
         workflowId: args.workflowId,
@@ -281,7 +295,7 @@ function recoveryFor(args: {
 
     case "failed":
     case "cancelled":
-      return args.revisionId
+      return args.revisionId && args.isBriefRevision
         ? { kind: "run_again", revisionChoice: args.isPublished ? "original" : "latest" }
         : { kind: "inspect" };
     case "completed":

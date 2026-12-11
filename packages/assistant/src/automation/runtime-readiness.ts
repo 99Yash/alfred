@@ -1,7 +1,7 @@
 import type { WorkflowRevisionDefinition } from "@alfred/contracts";
 import { toMessage, workflowBlockedGeneration } from "@alfred/contracts";
 import { db } from "@alfred/db";
-import { agentRuns, workflowRevisions, workflows } from "@alfred/db/schemas";
+import { agentRuns, isBriefRevision, workflowRevisions, workflows } from "@alfred/db/schemas";
 import { and, eq } from "drizzle-orm";
 import {
   scheduleWorkflowBlockedNotificationJob,
@@ -53,10 +53,13 @@ export async function checkWorkflowRunReadiness(args: {
 
   if (!row) throw new Error(`[workflows:readiness] run not found: ${args.runId}`);
 
-  // Built-ins and sub-agents pin no revision.
+  // A sub-agent pins no revision. Only the user-authored brief workflow calls this check.
   if (!row.run.workflowRevisionId) return { kind: "ready" };
 
-  if (!row.workflow || !row.revision) {
+  // A built-in revision has no brief; no built-in workflow calls this check.
+  const pinned = row.revision;
+
+  if (!row.workflow || !pinned || !isBriefRevision(pinned)) {
     throw new Error(`[workflows:readiness] pinned revision is unavailable: ${args.runId}`);
   }
 
@@ -69,7 +72,7 @@ export async function checkWorkflowRunReadiness(args: {
   }
 
   // A pinned revision can list a removed tool. It drops, so it does not block the run.
-  const revision = withStoredRevisionTools(row.revision);
+  const revision = withStoredRevisionTools(pinned);
 
   const definition: WorkflowRevisionDefinition = {
     name: revision.name,
@@ -95,7 +98,7 @@ export async function checkWorkflowRunReadiness(args: {
 
   // Locals keep the narrowing above; a callback does not keep a property narrowing.
   const workflowId = row.workflow.id;
-  const revisionId = row.revision.id;
+  const revisionId = pinned.id;
 
   const recorded = await db().transaction(async (tx) => {
     const [lockedWorkflow] = await tx

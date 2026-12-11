@@ -124,3 +124,6 @@ export async function resolveIdentity(args: ResolveIdentityArgs): Promise<Identi
     citations: web.citations,
   };
 }
+
+/** The prompt constants of this file, for the hash of the built-in revision (`definitionPrompts`). */
+export const COLD_START_SEED_PROMPTS: readonly string[] = [SYSTEM_PROMPT];
