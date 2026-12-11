@@ -1,7 +1,7 @@
 /**
- * Seals stored credential secrets again: envelopes in an older version or under a previous key
- * (#1872). Each one is sealed again under `OAUTH_CREDENTIAL_KEK`, in the version that `seal`
- * writes. Plaintext is sealed only with `--seal-plaintext`.
+ * Seals stored credential secrets again: `acv1` envelopes and envelopes under a previous key.
+ * Each one is sealed again as `acv2` under `OAUTH_CREDENTIAL_KEK`, bound to its row (#1872).
+ * Plaintext is sealed only with `--seal-plaintext`.
  *
  *   pnpm db:encrypt-credentials:check                    # report, write nothing
  *   pnpm db:encrypt-credentials                          # convert stale envelopes, then verify
@@ -50,7 +50,7 @@ async function main() {
   if (result.unopenableRemaining > 0) {
     // A key that is not in the ring, or a value at the wrong row. A conversion cannot fix it.
     console.error(
-      "  → does not open with the key ring at its own row. Add the key that wrote it to OAUTH_CREDENTIAL_KEK_PREVIOUS, or clear the field; see docs/runbooks/credential-key-rotation.md.",
+      "  → does not open with the key ring at its own row. Look for a call site that sealed with the wrong row, add the key that wrote it to OAUTH_CREDENTIAL_KEK_PREVIOUS, or clear the field. The pass leaves such a value in an MCP table. See docs/runbooks/credential-key-rotation.md.",
     );
     process.exitCode = 1;
 
@@ -60,7 +60,7 @@ async function main() {
   if (result.staleRemaining > 0) {
     console.error(
       checkOnly
-        ? "  → stale envelopes remain. Run without --check to seal them again."
+        ? "  → acv1 or previous-key envelopes remain. Run without --check to seal them again."
         : "  → the pass left stale envelopes. Do NOT remove a previous key.",
     );
     process.exitCode = 1;
@@ -68,7 +68,9 @@ async function main() {
     return;
   }
 
-  console.log("  → every persisted secret is sealed in the current version under the current key.");
+  console.log(
+    "  → every persisted secret is sealed as acv2 under the current key, bound to its row.",
+  );
 }
 
 try {

@@ -28,7 +28,7 @@ export interface SealedTableReport {
   plaintext: number;
   /** Sealed token fields that do not open with the key ring at their own row. */
   unopenable: number;
-  /** Fields that open but are not a current version, or are under a previous key. The pass seals them again. */
+  /** Fields that open but are `acv1` or under a previous key, so the pass must seal them again. */
   stale: number;
 }
 
@@ -69,7 +69,11 @@ type TableCounts = Omit<SealedTableReport, "table">;
 /** `check`: count only. `convert`: seal stale values, and plaintext only when `sealPlaintext`. */
 type PassMode =
   | { readonly kind: "check" }
-  | { readonly kind: "convert"; readonly sealPlaintext: boolean };
+  | {
+      readonly kind: "convert";
+      readonly sealPlaintext: boolean;
+      readonly stopOnUnopenable: boolean;
+    };
 
 type TablePass = (
   tx: DbTransaction,
@@ -99,7 +103,8 @@ function classifyPersisted(
  * Seal each stale field again with the current key at its own row, or only count it in `check`.
  * A plaintext field is sealed only with `sealPlaintext`: a person with write access to the
  * database can plant a value, and the pass would seal it as a valid one. A field that does not
- * open stops a writing pass: it cannot be sealed again.
+ * open cannot be sealed again. It stops a writing pass with `stopOnUnopenable`. Otherwise the
+ * pass leaves it, and the check after the pass counts it.
  */
 function sealedTable<Field extends string>(spec: SealedTable<Field>): TablePass {
   return async (tx, vault, mode) => {
@@ -119,7 +124,7 @@ function sealedTable<Field extends string>(spec: SealedTable<Field>): TablePass 
         if (classified.state === "current") continue;
 
         if (classified.state === "unopenable") {
-          if (!checkOnly) {
+          if (mode.kind === "convert" && mode.stopOnUnopenable) {
             throw new CredentialVaultError(
               "unopenable_remaining",
               "a persisted envelope does not open with the key ring at its own row. Add the key that sealed it to OAUTH_CREDENTIAL_KEK_PREVIOUS, or clear the field",
@@ -269,17 +274,30 @@ const BOOT_GATED_TABLES = [
   "integration_credentials",
 ] as const satisfies readonly SealedTableName[];
 
-/** One table after another, in one transaction. */
+/**
+ * The mode of a writing pass for one table. A value that does not open stops the pass only in a
+ * boot-gated table. In an MCP table it is a dead grant at runtime, so the pass leaves it.
+ */
+function convertMode(table: SealedTableName, sealPlaintext: boolean): PassMode {
+  return {
+    kind: "convert",
+    sealPlaintext,
+    stopOnUnopenable: BOOT_GATED_TABLES.some((gated) => gated === table),
+  };
+}
+
+/** One table after another, in one transaction. The tables lock in this order. */
 async function runPass(
   tx: DbTransaction,
   vault: CredentialVault,
-  mode: PassMode,
+  mode: { readonly kind: "check" } | { readonly kind: "convert"; readonly sealPlaintext: boolean },
   tables: readonly SealedTableName[] = SEALED_TABLE_NAMES,
 ): Promise<SealedTableReport[]> {
   const reports: SealedTableReport[] = [];
 
   for (const table of tables) {
-    reports.push({ table, ...(await SEALED_TABLES[table](tx, vault, mode)) });
+    const tableMode = mode.kind === "check" ? mode : convertMode(table, mode.sealPlaintext);
+    reports.push({ table, ...(await SEALED_TABLES[table](tx, vault, tableMode)) });
   }
 
   return reports;
@@ -296,9 +314,10 @@ function total(
 }
 
 /**
- * Seal stale envelopes again under the current key, in the version that `seal` writes, in one
- * transaction. Then count what is left. Plaintext is sealed only with `sealPlaintext`. The
- * writing pass locks each row, so a writer waits for it and does not lose a refresh.
+ * Seal `acv1` and previous-key envelopes again as `acv2` under the current key, bound to their
+ * rows, in one transaction. Then count what is left. Plaintext is sealed only with
+ * `sealPlaintext`. The writing pass locks each row, so a writer waits for it and does not lose
+ * a refresh.
  */
 export async function encryptPersistedOAuthCredentials(options?: {
   checkOnly?: boolean;
