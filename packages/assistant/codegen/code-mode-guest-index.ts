@@ -14,7 +14,7 @@
 import type { JsonValue, PassthroughResult } from "@alfred/contracts";
 import type { z } from "zod";
 import type {
-  ChatHistoryToolResult,
+  ChatHistoryFetchResult,
   ListInstructionsResult,
   ListTodosResult,
   ReadUserContextResult,
@@ -92,7 +92,7 @@ export const GUEST_OUTPUTS = {
   "integrations.web.search": guest<WebSearchToolResult>(),
   "integrations.web.fetch": guest<FetchUrlResult>(),
   "alfred.record.find": guest<RecordFindResult>(),
-  "alfred.record.get": guest<ChatHistoryToolResult>(),
+  "alfred.record.get": guest<ChatHistoryFetchResult>(),
   "system.read_user_context": guest<ReadUserContextResult>(),
   "alfred.instructions.list": guest<ListInstructionsResult>(),
   "alfred.todos.list": guest<ListTodosResult>(),

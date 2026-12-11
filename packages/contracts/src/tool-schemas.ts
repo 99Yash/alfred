@@ -432,8 +432,8 @@ export const readUserContextInput = coerceJsonArrayFields(
 );
 
 /**
- * The input of `system.read_chat_history` before the merge. Only the input map of
- * `MERGED_TOOL_NAMES` parses it (run-surface.md decision 26).
+ * The input of `system.read_chat_history` before the merge. Only `mergedToolCall` parses it
+ * (run-surface.md decision 26).
  */
 export const readChatHistoryInput = z
   .object({
@@ -817,8 +817,8 @@ export const fetchUrlInput = z
   .strict();
 
 /**
- * The input of `system.corpus_search` before the merge. Only the input map of `MERGED_TOOL_NAMES`
- * parses it (run-surface.md decision 26).
+ * The input of `system.corpus_search` before the merge. Only `mergedToolCall` parses it
+ * (run-surface.md decision 26).
  */
 export const corpusSearchInput = z
   .object({
@@ -833,8 +833,8 @@ export const corpusSearchInput = z
   .strict();
 
 /**
- * The input of `system.search_context` before the merge (ADR-0101). Only the input map of
- * `MERGED_TOOL_NAMES` parses it (run-surface.md decision 26).
+ * The input of `system.search_context` before the merge (ADR-0101). Only `mergedToolCall` parses
+ * it (run-surface.md decision 26).
  */
 export const searchContextInput = coerceJsonArrayFields(
   ["objects"],
@@ -842,9 +842,6 @@ export const searchContextInput = coerceJsonArrayFields(
     .omit({ userId: true, expand: true, maxSourceCost: true, source: true })
     .strict(),
 );
-
-/** The `thread` filter: only `current` exists. */
-const RECORD_THREADS = ["current"] as const;
 
 /**
  * `alfred.record.find` input (run-surface.md decisions 9, 22, and 23): {@link contextSearchRequestSchema}
@@ -857,7 +854,7 @@ export const recordFindInput = coerceJsonArrayFields(
     .omit({ userId: true, expand: true, maxSourceCost: true })
     .extend({
       thread: z
-        .enum(RECORD_THREADS)
+        .literal("current")
         .optional()
         .describe(
           'Only with `source: "chat"`: `current` runs a keyword lookup across the messages of this conversation, for an exact quote, identifier, tool outcome, or attachment detail that the conversation summary lost. Omit it to search the past chats of every thread.',
@@ -869,7 +866,7 @@ export const recordFindInput = coerceJsonArrayFields(
       path: ["thread"],
     })
     .refine((v) => v.thread === undefined || (v.task === undefined && v.objects === undefined), {
-      message: "the thread search takes only query and limit",
+      message: 'the thread search takes only query, limit, and source "chat"',
       path: ["thread"],
     })
     .describe(
@@ -1005,10 +1002,17 @@ const artifactPageInput = z
   })
   .strict();
 
+/** A parsed `alfred.artifacts.append` input: a section or a page, never both, never neither. */
+type AppendArtifactCall =
+  | { artifactId: string; section: string; page?: undefined }
+  | { artifactId: string; page: z.output<typeof artifactPageInput>; section?: undefined };
+
 /**
  * `alfred.artifacts.append` input (run-surface.md decision 25): `section` for a `document`, or
- * `page` for a `pages` artifact. Exactly one of the two. The handler checks it against the medium
- * of the artifact. A blank `section` beside a `page` means none.
+ * `page` for a `pages` artifact. Exactly one of the two: the parse gives a union, so a reader that
+ * checks one field has the other. The output has the keys of the input, so a saved output parses
+ * again. The handler checks it against the medium of the artifact. A blank `section` beside a
+ * `page` means none.
  */
 export const appendArtifactInput = blankFieldToOmitted(
   ["section"],
@@ -1028,14 +1032,20 @@ export const appendArtifactInput = blankFieldToOmitted(
         .describe("For a `pages` artifact only: one page, appended after the last page."),
     })
     .strict()
-    .refine((v) => (v.section === undefined) !== (v.page === undefined), {
-      message:
-        "Send exactly one of section (for a document) or page (for a pages artifact), not both and not neither.",
-      path: ["section"],
+    .transform(({ artifactId, section, page }, ctx): AppendArtifactCall => {
+      if (section !== undefined && page === undefined) return { artifactId, section };
+
+      if (page !== undefined && section === undefined) return { artifactId, page };
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "Send exactly one of section (for a document) or page (for a pages artifact), not both and not neither.",
+        path: ["section"],
+      });
+
+      return z.NEVER;
     }),
 );
-
-export type AppendArtifactInput = z.infer<typeof appendArtifactInput>;
 
 export const updateArtifactInput = coerceJsonArrayFields(
   ["pages", "edits"],

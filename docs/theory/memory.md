@@ -369,7 +369,7 @@ Owner decisions, 2026-11-24 ([#1854](https://github.com/99Yash/alfred/issues/185
 
 - A delete hides the thread in the UI only. The messages, their attachments, and the Notes that cite them stay.
 - Recall and search still read a deleted chat. A recalled turn from it carries a "deleted" mark, with the time of the delete and the chat title. When Alfred uses it, Alfred names the chat and says when the user deleted it.
-- The mark is saved at recall time, so an older prompt keeps its bytes. `system.read_chat_history` reads the live mark.
+- The mark is saved at recall time, so an older prompt keeps its bytes. `alfred.record.get` reads the live mark.
 - A delete stops the share links of the thread, cancels its running turn, and refuses a new message to it.
 - No restore UI exists.
 

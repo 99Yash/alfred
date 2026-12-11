@@ -473,7 +473,8 @@ export type LegacyToolName = keyof typeof LEGACY_TOOL_NAMES;
  * - Input at a boundary (a call that a checkpoint saved, or a call of the model) maps the name and
  *   the input with `mergedToolCall` (`merged-tools.ts`).
  * - A reader of history keeps the old name. Its label and category are here.
- * - A retry key of a merged write uses the old name and the old input ({@link hashToolInput}).
+ * - A retry key of a merged write uses the old name and the old input (`hashToolInput`,
+ *   `merged-tools.ts`).
  */
 export const MERGED_TOOL_NAMES = {
   "system.search_context": {
@@ -590,9 +591,11 @@ export const toolNameSchema = z.custom<ToolName>((value) => isToolName(value), "
 
 /**
  * A tool name in a row of history: a current name, or an old name that maps to its path
- * (decision 16). The old name of a merged tool maps to its first path (decision 26): each reader of
- * this schema reads only the name (a loaded tool, a card's reason, a policy push), never an input.
- * A row that a run reads to act, and new input, stay strict ({@link toolNameSchema}).
+ * (decision 16). The old name of a merged tool maps to its first path (decision 26), with no look
+ * at the input. So the path is not always the path that the call became: a `fetch` of
+ * `system.read_chat_history` became `alfred.record.get`, but it maps to `alfred.record.find`. Use
+ * this schema only where a name without its input is enough (a loaded tool, a card's reason, a
+ * policy push). A row that a run reads to act, and new input, stay strict ({@link toolNameSchema}).
  */
 export const storedToolNameSchema = z.string().transform((value, ctx): ToolName => {
   if (isMergedToolName(value)) return MERGED_TOOL_NAMES[value].into[0];
@@ -688,60 +691,11 @@ export function savedToolEntryList<Entry extends z.ZodType<{ tool: string }>>(
  * The name that a hash of a tool call holds: the first name of the tool. A rename must not change
  * a retry key, or a retry after the deploy misses the row that the old server wrote: a rejected
  * write runs again, and a saved read runs again (AWS, "Making retries safe with idempotent APIs").
- * So a renamed tool hashes under its old name, and the old server and the new server agree.
+ * So a renamed tool hashes under its old name, and the old server and the new server agree. A
+ * merged write also changes its input, so `hashToolInput` (`merged-tools.ts`) owns that case.
  */
-function hashNameOfTool(toolName: ToolName): string {
+export function hashNameOfTool(toolName: ToolName): string {
   return LEGACY_NAMES_OF_TOOL.get(toolName)?.[0] ?? toolName;
-}
-
-/**
- * The name and the input that a hash of a call holds. A merged write hashes as the old tool with
- * its old input (run-surface.md decision 26), so the old server and the new server make the same
- * key for one append. A read that a merge changed makes a new key: a read runs again safely.
- */
-/** The parsed input of `alfred.artifacts.append`, read only to rebuild its old hash. */
-const appendHashInputSchema = z.union([
-  z.object({ artifactId: z.string(), section: z.string(), page: z.undefined() }),
-  z.object({
-    artifactId: z.string(),
-    page: z.object({ title: z.string(), html: z.string() }),
-    section: z.undefined(),
-  }),
-]);
-
-function hashedCall(toolName: ToolName, input: unknown): readonly [string, unknown] {
-  if (toolName !== "alfred.artifacts.append") return [hashNameOfTool(toolName), input];
-  const parsed = appendHashInputSchema.safeParse(input);
-
-  if (!parsed.success) return [toolName, input];
-  const { artifactId, section, page } = parsed.data;
-
-  if (page === undefined) {
-    return ["system.append_artifact_section", { artifactId, markdown: section }];
-  }
-
-  return ["system.append_artifact_page", { artifactId, title: page.title, html: page.html }];
-}
-
-export function hashToolInput(toolName: ToolName, input: unknown): string {
-  const [name, hashed] = hashedCall(toolName, input);
-
-  return `fnv1a64:${fnv1a64(`${name}:${canonicalJson(hashed)}`)}`;
-}
-
-/**
- * Effect-ledger hash (#559a). Adds `target`, so the same args on another account are
- * a different effect. Separate from `hashToolInput`: changing that re-keys stored hashes.
- */
-export function hashToolRequest(
-  toolName: ToolName,
-  input: unknown,
-  target: string | undefined,
-): string {
-  const binding = target === undefined ? "" : `:${target}`;
-  const [name, hashed] = hashedCall(toolName, input);
-
-  return `req:fnv1a64:${fnv1a64(`${name}${binding}:${canonicalJson(hashed)}`)}`;
 }
 
 /**
@@ -1188,7 +1142,8 @@ function stringifyCanonical(value: unknown, seen: WeakSet<object>): string {
   return "null";
 }
 
-function fnv1a64(input: string): string {
+/** The 64-bit FNV-1a hash of a string, as 16 hex digits. The stored tool-call keys use it. */
+export function fnv1a64(input: string): string {
   let hash = 0xcbf29ce484222325n;
   const prime = 0x100000001b3n;
   const mask = 0xffffffffffffffffn;

@@ -1,9 +1,11 @@
 import type {
   ChatHistoryAttachmentEvidence,
-  ChatHistoryRequest,
+  ChatHistoryFetchResult,
   ChatHistoryMessageEvidence,
-  ChatHistoryToolResult,
+  ChatHistorySearchRequest,
+  ChatHistorySearchResult,
 } from "@alfred/assistant/tool-runtime";
+import type { RecordGetInput } from "@alfred/contracts";
 import type { ChatMessageToolCall, ChatThread } from "@alfred/db/schemas";
 import { db } from "@alfred/db";
 import { escapeLike } from "@alfred/db/helpers";
@@ -70,35 +72,42 @@ export interface ChatHistoryRetrievalDependencies {
 }
 
 /**
- * Authenticated access to raw evidence behind a lossy summary or an excerpt. Search, tool calls,
- * and attachments stay in the current thread. A message fetch is owner-scoped, so a recalled or
- * cited turn from another thread can be read in full, with its speaker and date. A message of a
- * deleted thread stays readable, with its mark, as recall reads it (journal.md section 3).
+ * Authenticated access to raw evidence behind a lossy summary or an excerpt: the keyword search
+ * of the current thread, for `alfred.record.find` with `thread: "current"`.
  */
-export async function readChatHistory(
-  args: { userId: string; threadId: string; input: ChatHistoryRequest },
+export async function searchChatHistory(
+  args: { userId: string; threadId: string; input: ChatHistorySearchRequest },
   dependencies: ChatHistoryRetrievalDependencies = {},
-): Promise<ChatHistoryToolResult> {
-  if (args.input.mode === "search") {
-    const { query } = args.input;
+): Promise<ChatHistorySearchResult> {
+  const { query } = args.input;
 
-    const limit = Math.min(Math.max(args.input.limit, 1), CHAT_HISTORY_RESULT_LIMIT);
+  const limit = Math.min(Math.max(args.input.limit, 1), CHAT_HISTORY_RESULT_LIMIT);
 
-    const rows = await (dependencies.searchMessages ?? searchMessages)({
-      userId: args.userId,
-      threadId: args.threadId,
-      query,
-      limit,
-    });
+  const rows = await (dependencies.searchMessages ?? searchMessages)({
+    userId: args.userId,
+    threadId: args.threadId,
+    query,
+    limit,
+  });
 
-    return {
-      ok: true,
-      mode: "search",
-      query,
-      results: rows.slice(0, limit).map(messageEvidence),
-    };
-  }
+  return {
+    ok: true,
+    mode: "search",
+    query,
+    results: rows.slice(0, limit).map(messageEvidence),
+  };
+}
 
+/**
+ * One item by its stable id, for `alfred.record.get`. Tool calls and attachments stay in the
+ * current thread. A message fetch is owner-scoped, so a recalled or cited turn from another thread
+ * can be read in full, with its speaker and date. A message of a deleted thread stays readable,
+ * with its mark, as recall reads it (journal.md section 3).
+ */
+export async function fetchChatHistory(
+  args: { userId: string; threadId: string; input: RecordGetInput },
+  dependencies: ChatHistoryRetrievalDependencies = {},
+): Promise<ChatHistoryFetchResult> {
   const { kind, id } = args.input;
 
   if (kind === "attachment") {

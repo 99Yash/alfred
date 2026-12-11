@@ -155,7 +155,7 @@ const SEARCH_TOOLS = new Set<ToolName | MergedToolName>([
  * `argsPreview` is dropped on persist, so after reload only an echoed query survives.
  */
 export function searchQueryOf(tool: ResolvedToolCall): string | undefined {
-  const name = tool.registeredName ?? tool.mergedName;
+  const name = tool.presentedName;
 
   if (!name || !SEARCH_TOOLS.has(name)) return undefined;
   const { args, result } = tool;
@@ -258,7 +258,7 @@ const LIST_SPECS = new Map<ToolName | MergedToolName, ListSpec>([
 /** A record list for a read tool. `null` keeps the JSON dump. */
 export function presentEvidence(tool: ResolvedToolCall): RecordListView | null {
   const { result } = tool;
-  const name = tool.registeredName ?? tool.mergedName;
+  const name = tool.presentedName;
 
   if (!result || !name) return null;
 

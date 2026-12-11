@@ -460,8 +460,10 @@ export interface ToolArgsCommon<
    * `integrations.web.fetch` (ADR-0130 decision 3). Leave it out for a read of what Alfred or the
    * model wrote: chat history, scratch, memory, todos, and a script's own return value.
    * Requires a read: `codeModeRead`, or `resolveReadFacts` for a call that reads by its input.
+   * A predicate decides per call, for a read whose input picks the source, for example
+   * `alfred.record.find`. It runs on the parsed stored input, and it requires `codeModeRead`.
    */
-  outsideText?: true;
+  outsideText?: true | ((input: z.infer<S>) => boolean);
   /** Calls in the same live-chat lane execute in model order. */
   executionLane?: "artifact_mutation";
   /**
@@ -618,6 +620,11 @@ export interface BoundToolCall {
    * confirmed read.
    */
   readFacts: (ctx: ToolExecuteContext) => Promise<ReadFacts>;
+  /**
+   * Whether the stored result of this call is outside text (ADR-0130 decision 3): the tool's
+   * {@link ToolArgsCommon.outsideText} declaration, applied to this input.
+   */
+  outsideText: boolean;
   /** See {@link LiveToolArgs.refuseProposal}. `null` when the tool declares none. */
   proposalRefusal: ((ctx: ToolExecuteContext) => Promise<string | null>) | null;
   /**
@@ -649,6 +656,12 @@ export type ToolInputBinding =
   | { success: true; call: BoundToolCall }
   | { success: false; error: z.ZodError };
 
+/**
+ * The resolved {@link ToolArgsCommon.outsideText} declaration: each stored result counts
+ * (`always`), none counts (`never`), or the input of each call decides (`by_input`).
+ */
+export type ToolOutsideText = "always" | "by_input" | "never";
+
 export interface RegisteredTool {
   name: ToolName;
   integration: IntegrationSlug;
@@ -671,8 +684,11 @@ export interface RegisteredTool {
   codeModeRead: boolean;
   /** The class of a `codeModeRead` tool, else `undefined`. See {@link ToolArgsCommon.codeModeRead}. */
   readClass: ToolReadClass | undefined;
-  /** See {@link ToolArgsCommon.outsideText}. */
-  outsideText: boolean;
+  /**
+   * See {@link ToolArgsCommon.outsideText}. `by_input`: {@link BoundToolCall.outsideText} decides
+   * for each call.
+   */
+  outsideText: ToolOutsideText;
   /** Shared-state lane that tool-runtime serializes during a live chat round. */
   executionLane?: "artifact_mutation" | undefined;
   /** See {@link LiveToolArgs.artifactStream}. */
@@ -1113,8 +1129,14 @@ export function liveTool<
   }
 
   // Only a read result can be outside text. A write result can echo the model's own input.
-  if (args.outsideText && args.codeModeRead === undefined && !resolveReadFacts) {
+  if (args.outsideText !== undefined && args.codeModeRead === undefined && !resolveReadFacts) {
     throw new Error(`[tools] '${name}' declares outsideText, but it is not a declared read`);
+  }
+
+  // A rule over the input reads the stored input, and only a declared read always reads. A call
+  // that reads by its input also needs its tier, which the provenance check reads only for `true`.
+  if (resolvedOutsideText(args.outsideText) === "by_input" && args.codeModeRead === undefined) {
+    throw new Error(`[tools] '${name}' declares outsideText by input, but not codeModeRead`);
   }
 
   // Only a gated call writes a staging row, so on any other policy the check would never run.
@@ -1137,7 +1159,7 @@ export function liveTool<
     resolvesDescriptorConfirmed: resolveDescriptorConfirmed !== undefined,
     codeModeRead: args.codeModeRead !== undefined,
     readClass: args.codeModeRead,
-    outsideText: args.outsideText === true,
+    outsideText: resolvedOutsideText(args.outsideText),
     executionLane: args.executionLane,
     artifactStream: args.artifactStream,
     policyGateWaiver: args.policyGateWaiver,
@@ -1216,6 +1238,9 @@ export function liveTool<
 
             return resolveReadFacts ? resolveReadFacts(input, ctx) : NOT_A_CONFIRMED_READ;
           },
+          outsideText:
+            args.outsideText === true ||
+            (args.outsideText !== undefined && args.outsideText(input)),
           proposalRefusal: refuseProposal ? (ctx) => refuseProposal(input, ctx) : null,
           effectiveRiskTier: async (ctx) =>
             resolveRiskTier
@@ -1254,6 +1279,15 @@ export function liveTool<
   };
 
   return tool;
+}
+
+/** See {@link ToolOutsideText}. */
+function resolvedOutsideText(
+  declared: true | ((input: never) => boolean) | undefined,
+): ToolOutsideText {
+  if (declared === undefined) return "never";
+
+  return declared === true ? "always" : "by_input";
 }
 
 const REGISTRY = new Map<ToolName, RegisteredTool>();

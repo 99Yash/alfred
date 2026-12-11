@@ -6,8 +6,7 @@ import {
   type ToolCategory,
   type ToolName,
   toolCategoryOf,
-  MERGED_TOOL_NAMES,
-  TOOL_LABELS,
+  toolLabel,
   toNonEmptyString,
   type JsonObject,
 } from "@alfred/contracts";
@@ -130,7 +129,7 @@ export function presentTool(
   mcpServers?: McpServerLookup,
 ): ToolPresentation {
   const { args } = tool;
-  const icon = brandlessToolIcon(tool.registeredName ?? tool.mergedName);
+  const icon = brandlessToolIcon(tool.presentedName);
 
   const slug = tool.registeredName ? integrationFromToolName(tool.registeredName) : "";
 
@@ -150,11 +149,7 @@ export function presentTool(
   }
 
   // The fallback is only for unregistered names. A merged tool keeps its old label.
-  const label = tool.registeredName
-    ? TOOL_LABELS[tool.registeredName]
-    : tool.mergedName
-      ? MERGED_TOOL_NAMES[tool.mergedName].label
-      : undefined;
+  const label = toolLabel(tool.toolName) ?? undefined;
 
   const failed = label ? `Couldn't ${label.title}` : undefined;
   // The wrench is for names this build does not know.

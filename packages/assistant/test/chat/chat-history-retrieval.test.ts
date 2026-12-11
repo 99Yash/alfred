@@ -3,18 +3,16 @@ import { describe, test } from "node:test";
 
 import {
   CHAT_HISTORY_EXCERPT_CHARS,
-  readChatHistory,
+  fetchChatHistory,
+  searchChatHistory,
 } from "@alfred/assistant/chat/chat-history-retrieval";
-import type { ChatHistoryToolResult } from "@alfred/assistant/tool-runtime";
+import type { ChatHistoryFetchResult } from "@alfred/assistant/tool-runtime";
 
 const at = new Date("2026-07-12T00:00:00.000Z");
 
 /** The evidence of a found fetch. Any other result fails the test. */
-function foundEvidence(result: ChatHistoryToolResult) {
-  assert.ok(
-    result.mode === "fetch" && result.ok && result.found,
-    `expected a found fetch, got ${JSON.stringify(result)}`,
-  );
+function foundEvidence(result: ChatHistoryFetchResult) {
+  assert.ok(result.found, `expected a found fetch, got ${JSON.stringify(result)}`);
 
   return result.result;
 }
@@ -23,11 +21,11 @@ describe("current-thread chat history retrieval", () => {
   test("passes authenticated ownership scope to search and bounds results", async () => {
     let scope: unknown;
 
-    const result = await readChatHistory(
+    const result = await searchChatHistory(
       {
         userId: "user_1",
         threadId: "thread_1",
-        input: { mode: "search", query: "deployment", limit: 2 },
+        input: { query: "deployment", limit: 2 },
       },
       {
         searchMessages: async (args) => {
@@ -48,16 +46,16 @@ describe("current-thread chat history retrieval", () => {
       query: "deployment",
       limit: 2,
     });
-    assert.ok(result.mode === "search" && result.ok, "the search succeeds");
+    assert.ok(result.ok, "the search succeeds");
     assert.equal(result.results.length, 2);
   });
 
   test("returns explicit truncation metadata and strips NUL characters", async () => {
-    const result = await readChatHistory(
+    const result = await fetchChatHistory(
       {
         userId: "user_1",
         threadId: "thread_1",
-        input: { mode: "fetch", kind: "message", id: "m1" },
+        input: { kind: "message", id: "m1" },
       },
       {
         fetchMessage: async () => ({
@@ -80,11 +78,11 @@ describe("current-thread chat history retrieval", () => {
   });
 
   test("fetches one sanitized tool outcome by stable id", async () => {
-    const result = await readChatHistory(
+    const result = await fetchChatHistory(
       {
         userId: "user_1",
         threadId: "thread_1",
-        input: { mode: "fetch", kind: "tool_call", id: "call_1" },
+        input: { kind: "tool_call", id: "call_1" },
       },
       {
         fetchToolCall: async () => ({
@@ -113,11 +111,11 @@ describe("current-thread chat history retrieval", () => {
   });
 
   test("returns a bounded attachment representation without leaking its storage key", async () => {
-    const result = await readChatHistory(
+    const result = await fetchChatHistory(
       {
         userId: "user_1",
         threadId: "thread_1",
-        input: { mode: "fetch", kind: "attachment", id: "att_1" },
+        input: { kind: "attachment", id: "att_1" },
       },
       {
         fetchAttachment: async () => ({
@@ -157,11 +155,11 @@ describe("current-thread chat history retrieval", () => {
   });
 
   test("does not disclose whether an out-of-scope id exists", async () => {
-    const result = await readChatHistory(
+    const result = await fetchChatHistory(
       {
         userId: "user_1",
         threadId: "thread_1",
-        input: { mode: "fetch", kind: "message", id: "other_thread_message" },
+        input: { kind: "message", id: "other_thread_message" },
       },
       { fetchMessage: async () => null },
     );

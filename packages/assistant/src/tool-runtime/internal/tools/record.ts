@@ -1,20 +1,38 @@
-import { recordFindInput, recordGetInput } from "@alfred/contracts";
+import { recordFindInput, recordGetInput, type RecordSource } from "@alfred/contracts";
 import type {
-  ChatHistoryToolResult,
+  ChatHistoryFetchResult,
+  ChatHistorySearchResult,
   ContextSearchToolResult,
   ReadResult,
   RegisteredTool,
 } from "@alfred/assistant/tool-runtime";
 import {
+  fetchChatHistory,
   liveTool,
-  readChatHistory,
   readResult,
   runContextSearch,
+  searchChatHistory,
 } from "@alfred/assistant/tool-runtime";
-import { chatHistoryEvidence } from "./system-read-evidence";
+import { chatFetchEvidence, chatSearchEvidence } from "./system-read-evidence";
 
-/** `alfred.record.find` result: the packed context read, or the keyword search of this thread. */
-export type RecordFindResult = ContextSearchToolResult | ChatHistoryToolResult;
+/**
+ * `alfred.record.find` result: the packed context read, or the keyword search of this thread.
+ * `mode` tells them apart: only the thread search has it.
+ */
+export type RecordFindResult = ContextSearchToolResult | ChatHistorySearchResult;
+
+/**
+ * Whether a source returns text from outside Alfred and the model (ADR-0130 decision 3): mail,
+ * documents, provider records, work-object state, and Drive files. Chat and memory echo the user
+ * and the model, so they do not. A new source must take a side here.
+ */
+const SOURCE_IS_OUTSIDE_TEXT = {
+  documents: true,
+  "object-state": true,
+  drive: true,
+  chat: false,
+  memory: false,
+} as const satisfies Record<RecordSource, boolean>;
 
 /**
  * `alfred.record.find` (run-surface.md decisions 9, 22, and 23) and `alfred.record.get` (decision
@@ -30,9 +48,13 @@ export const recordTools: readonly RegisteredTool[] = [
     replay: "safe",
     lifetime: "thread",
     codeModeRead: "ordinary",
-    // Its result holds text from outside Alfred (mail, documents), so a URL in it is an
-    // integrations.web.fetch source (ADR-0130), as it was for `system.corpus_search`.
-    outsideText: true,
+    // A URL in the result is an integrations.web.fetch source (ADR-0130 decision 3) only when the
+    // call names one outside source. A read of all sources mixes in chat and memory, and the
+    // thread search reads chat, so their results echo the model.
+    outsideText: (input) =>
+      input.thread === undefined &&
+      input.source !== undefined &&
+      SOURCE_IS_OUTSIDE_TEXT[input.source],
     staging: "fast_path",
     // Kernel: the chat prompt names it as the first pass, so it must exist on turn one.
     availability: { surface: "kernel" },
@@ -42,20 +64,20 @@ export const recordTools: readonly RegisteredTool[] = [
     execute: async (input, ctx): Promise<ReadResult<RecordFindResult>> => {
       if (input.thread === "current") {
         // The thread search reads the live chat of this call. A run with no chat has no thread.
-        const output: ChatHistoryToolResult =
+        const output: ChatHistorySearchResult =
           ctx.chat === undefined
             ? {
                 ok: false,
                 mode: "search",
                 error: "thread 'current' needs a live chat; this run has none",
               }
-            : await readChatHistory({
+            : await searchChatHistory({
                 userId: ctx.userId,
                 threadId: ctx.chat.threadId,
-                input: { mode: "search", query: input.query, limit: input.limit },
+                input: { query: input.query, limit: input.limit },
               });
 
-        return readResult(output, chatHistoryEvidence(output));
+        return readResult(output, chatSearchEvidence(output));
       }
 
       const { thread: _thread, ...search } = input;
@@ -86,12 +108,8 @@ export const recordTools: readonly RegisteredTool[] = [
     // Kernel: the chat prompt names it, so a lazy load would cost a cache bust.
     availability: { surface: "kernel", requiresLiveChat: true },
     inputSchema: recordGetInput,
-    execute: async (input, ctx): Promise<ChatHistoryToolResult> =>
-      readChatHistory({
-        userId: ctx.userId,
-        threadId: ctx.chat.threadId,
-        input: { mode: "fetch", kind: input.kind, id: input.id },
-      }),
-    readEvidence: chatHistoryEvidence,
+    execute: async (input, ctx): Promise<ChatHistoryFetchResult> =>
+      fetchChatHistory({ userId: ctx.userId, threadId: ctx.chat.threadId, input }),
+    readEvidence: chatFetchEvidence,
   }),
 ];

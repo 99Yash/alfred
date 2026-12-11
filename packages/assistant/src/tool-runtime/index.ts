@@ -13,6 +13,7 @@ import type {
   IanaTimezone,
   IntegrationAvailabilitySnapshot,
   PersistedWorkflowReadinessProblem,
+  RecordGetInput,
   ScratchEntry,
   SpawnSubAgentInput,
   StandingInstructionDroppedInput,
@@ -283,14 +284,11 @@ export function registerToolCallRoundAdapter(adapter: ToolCallRoundAdapter): () 
   return toolCallRoundAdapterPort.install(adapter);
 }
 
-/** One chat-history read: the keyword search of this thread, or one item by its id. */
-export type ChatHistoryRequest =
-  | { readonly mode: "search"; readonly query: string; readonly limit: number }
-  | {
-      readonly mode: "fetch";
-      readonly kind: "message" | "tool_call" | "attachment";
-      readonly id: string;
-    };
+/** The keyword search of this thread: `alfred.record.find` with `thread: "current"`. */
+export interface ChatHistorySearchRequest {
+  readonly query: string;
+  readonly limit: number;
+}
 
 // Raw tool input, not the branded activation type. The workflow owner re-validates it.
 type AuthorWorkflowToolInput = z.infer<typeof authorWorkflowInput>;
@@ -438,21 +436,29 @@ export interface ChatHistoryToolCallEvidence {
   readonly sanitized: boolean;
 }
 
-/** The chat-history result of `alfred.record.find` (this thread) and `alfred.record.get`. Errors return as `error`, never a throw. */
-export type ChatHistoryToolResult =
+/**
+ * The chat-history result of `alfred.record.find` with `thread: "current"`. An error returns as
+ * `error`, never a throw. `mode` stays in the JSON, because old rows and the web read it.
+ */
+export type ChatHistorySearchResult =
   | { readonly ok: false; readonly mode: "search"; readonly error: string }
   | {
       readonly ok: true;
       readonly mode: "search";
       readonly query: string;
       readonly results: readonly ChatHistoryMessageEvidence[];
-    }
-  | { readonly ok: false; readonly mode: "fetch"; readonly error: string }
+    };
+
+/**
+ * The result of `alfred.record.get`: the item, or `found: false` for an id that is not in scope.
+ * `mode` stays in the JSON, because old rows and the web read it.
+ */
+export type ChatHistoryFetchResult =
   | {
       readonly ok: true;
       readonly mode: "fetch";
       readonly found: false;
-      readonly kind: string;
+      readonly kind: RecordGetInput["kind"];
       readonly id: string;
     }
   | {
@@ -469,15 +475,20 @@ export type ChatHistoryToolResult =
  * Surface:  chat.
  * Owns/hides: the chat-history reads of `alfred.record.find` and `alfred.record.get`. Hides chat retrieval.
  * Why the seam: inverts tool-runtime -> chat.
- * Wiring: chat/system-tool-adapter.ts installs; internal/tools/system.ts reads.
+ * Wiring: chat/system-tool-adapter.ts installs; internal/tools/record.ts reads.
  * See: ADR-0089.
  */
 export interface SystemToolChatHistoryAdapter {
-  readChatHistory(args: {
+  searchChatHistory(args: {
     userId: string;
     threadId: string;
-    input: ChatHistoryRequest;
-  }): Promise<ChatHistoryToolResult>;
+    input: ChatHistorySearchRequest;
+  }): Promise<ChatHistorySearchResult>;
+  fetchChatHistory(args: {
+    userId: string;
+    threadId: string;
+    input: RecordGetInput;
+  }): Promise<ChatHistoryFetchResult>;
 }
 
 const systemToolChatHistoryAdapterPort = bootPort<SystemToolChatHistoryAdapter>(
@@ -956,8 +967,12 @@ export function suggestTodo(
   return systemToolTaskAdapterPort.read().suggestTodo(args);
 }
 
-/** The packed result of `alfred.record.find`. The truncation facts let the model disclose a partial read. */
+/**
+ * The packed result of `alfred.record.find`. The truncation facts let the model disclose a
+ * partial read. It has no `mode`, so `mode` tells it apart from {@link ChatHistorySearchResult}.
+ */
 export interface ContextSearchToolResult {
+  readonly mode?: undefined;
   /** True whenever the read ran. Per-source failures are notes in `text`. */
   readonly ok: boolean;
   readonly text: string;
@@ -973,7 +988,7 @@ export interface ContextSearchToolResult {
  * Why the seam: `@alfred/assistant/context-search` pulls the database and corpus
  *   graphs, which must stay out of this eager barrel.
  * Wiring: runtime/adapters/system-tool-context-search.ts installs;
- *   internal/tools/context-search.ts reads.
+ *   internal/tools/record.ts reads.
  * See: ADR-0101 and ADR-0089.
  */
 export interface SystemToolContextSearchAdapter {
@@ -1000,12 +1015,20 @@ export function runContextSearch(
   return systemToolContextSearchAdapterPort.read().runContextSearch(args);
 }
 
-export function readChatHistory(args: {
+export function searchChatHistory(args: {
   userId: string;
   threadId: string;
-  input: ChatHistoryRequest;
-}): Promise<ChatHistoryToolResult> {
-  return requireSystemToolChatHistoryAdapter().readChatHistory(args);
+  input: ChatHistorySearchRequest;
+}): Promise<ChatHistorySearchResult> {
+  return requireSystemToolChatHistoryAdapter().searchChatHistory(args);
+}
+
+export function fetchChatHistory(args: {
+  userId: string;
+  threadId: string;
+  input: RecordGetInput;
+}): Promise<ChatHistoryFetchResult> {
+  return requireSystemToolChatHistoryAdapter().fetchChatHistory(args);
 }
 
 /** A persisted readiness problem, narrowed to the codes `automation/readiness.ts` assigns. */

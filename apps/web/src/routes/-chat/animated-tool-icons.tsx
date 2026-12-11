@@ -64,12 +64,12 @@ const BRANDLESS_TOOL_ICONS = {
   "alfred.todos.list": ListTodo,
   "alfred.todos.dismiss": CircleCheckBig,
   "alfred.todos.suggest": SquarePen,
+  "alfred.record.get": MessagesSquare,
 
-  // Globe is the live web; library is the user's corpus. Keep them distinct: different sources.
+  // Globe is the live web; radar is the search of what came in. Keep them distinct: different sources.
   "integrations.web.search": Globe,
   "integrations.web.fetch": Link,
   "alfred.record.find": Radar,
-  "alfred.record.get": MessagesSquare,
 
   // Artifacts.
   "alfred.artifacts.create": FileText,

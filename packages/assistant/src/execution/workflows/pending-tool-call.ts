@@ -15,13 +15,16 @@ export const pendingToolCallSchema = z.object({
   input: z.unknown(),
 });
 
+/** The name and the input of a call that a checkpoint saves: the call without its id. */
+type PendingToolCallTarget = Omit<z.infer<typeof pendingToolCallSchema>, "toolCallId">;
+
 /**
  * The name and the input that a checkpoint saves for a call of the model. The model can still
  * send an old name, and the SDK returns an undeclared call. So an old name becomes its path, and
  * any other name stays as the model sent it. The old name of a merged tool also maps its input
  * (run-surface.md decision 26). The transcript keeps the call that the model sent.
  */
-export function pendingToolCall(modelToolName: string, input: unknown) {
+export function pendingToolCall(modelToolName: string, input: unknown): PendingToolCallTarget {
   if (isMergedToolName(modelToolName)) return mergedToolCall(modelToolName, input);
 
   return { toolName: currentToolName(modelToolName) ?? modelToolName, input };

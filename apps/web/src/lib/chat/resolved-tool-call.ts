@@ -40,6 +40,12 @@ export interface ResolvedToolCall extends Omit<RawToolCall, "argsPreview"> {
    * Its input and result keep the old shape, so a card reads them by this name, not by a path.
    */
   mergedName: MergedToolName | undefined;
+  /**
+   * The name that a card presents and looks up by: `registeredName`, else `mergedName`. A call
+   * from before the merge keeps its old name (run-surface.md decision 26), so the icon, the search
+   * query, and the record list key on the old name and read the old shape.
+   */
+  presentedName: ToolName | MergedToolName | undefined;
   /** `argsPreview` as a JSON object. `undefined` when absent or not an object. */
   args: JsonObject | undefined;
   /** `resultPreview` as a JSON object. The raw text stays only for the JSON dump and a failure line. */
@@ -52,12 +58,15 @@ export function resolveToolCall(raw: RawToolCall): ResolvedToolCall {
   // resolved shape. A new required field fails the build at each producer that does not set it;
   // a new optional field compiles, so the stream fold must be updated by hand.
   const { argsPreview, ...rest } = raw;
+  // A call from before the rename keeps its old name (run-surface.md decision 16).
+  const registeredName = currentToolName(raw.toolName) ?? undefined;
+  const mergedName = isMergedToolName(raw.toolName) ? raw.toolName : undefined;
 
   return {
     ...rest,
-    // A call from before the rename keeps its old name (run-surface.md decision 16).
-    registeredName: currentToolName(raw.toolName) ?? undefined,
-    mergedName: isMergedToolName(raw.toolName) ? raw.toolName : undefined,
+    registeredName,
+    mergedName,
+    presentedName: registeredName ?? mergedName,
     args: parseJsonWith(argsPreview, jsonObjectSchema) ?? undefined,
     result: parseJsonWith(raw.resultPreview, jsonObjectSchema) ?? undefined,
   };

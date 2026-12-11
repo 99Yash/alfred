@@ -859,13 +859,9 @@ export const systemTools: readonly RegisteredTool[] = [
     execute: async (input, ctx) => {
       const write = artifactWriteContext(ctx);
 
+      // The parse gives a section or a page, so an input without a page has a section.
       if (input.page !== undefined) {
         return await appendArtifactPage(write, { artifactId: input.artifactId, ...input.page });
-      }
-
-      // The schema refuses an input with neither, so this throw is an invariant.
-      if (input.section === undefined) {
-        throw new Error("[alfred.artifacts.append] the input has neither a section nor a page");
       }
 
       return await appendArtifactSection(write, {

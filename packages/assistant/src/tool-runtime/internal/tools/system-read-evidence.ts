@@ -14,7 +14,8 @@ import {
 } from "@alfred/contracts";
 import { itemEvidence, type DeliveredItem } from "../../item-evidence";
 import type {
-  ChatHistoryToolResult,
+  ChatHistoryFetchResult,
+  ChatHistorySearchResult,
   ListInstructionsResult,
   ListTodosResult,
   WebSearchToolResult,
@@ -58,17 +59,18 @@ function webRef(
   return { kind: "web", url, ...(label ? { title: label } : {}), depth };
 }
 
-/** The chat messages, attachments, and tool calls whose excerpts the read returned. */
-export function chatHistoryEvidence(output: ChatHistoryToolResult): ReadEvidence {
+/** The chat messages whose excerpts the thread search returned. */
+export function chatSearchEvidence(output: ChatHistorySearchResult): ReadEvidence {
   if (!output.ok) return itemEvidence([]);
 
-  if (output.mode === "search") {
-    return itemEvidence(
-      output.results.map((message) => chatRecord("chat_message", message.id, message)),
-      truncatedCoverage(output.results.some((message) => message.content.truncated)),
-    );
-  }
+  return itemEvidence(
+    output.results.map((message) => chatRecord("chat_message", message.id, message)),
+    truncatedCoverage(output.results.some((message) => message.content.truncated)),
+  );
+}
 
+/** The chat message, attachment, or tool call whose excerpt the fetch returned. */
+export function chatFetchEvidence(output: ChatHistoryFetchResult): ReadEvidence {
   if (!output.found) return itemEvidence([]);
 
   const { result } = output;
