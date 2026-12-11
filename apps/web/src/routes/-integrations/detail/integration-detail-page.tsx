@@ -9,11 +9,12 @@ import { integrationPage } from "~/lib/integrations/integrations";
 export function IntegrationDetailPage() {
   // `beforeLoad` proves the slug and throws `notFound()` for any other value.
   const { slug } = useRouteContext({ from: "/integrations/$slug" });
-  const provider = useResolvedIntegration(slug) ?? integrationPage(slug);
+  const resolved = useResolvedIntegration(slug);
+  const provider = resolved ?? integrationPage(slug);
 
   return (
     <DetailFrame>
-      <ProviderDetail provider={provider} />
+      <ProviderDetail provider={provider} needsReauth={resolved?.health === "needs_reauth"} />
     </DetailFrame>
   );
 }

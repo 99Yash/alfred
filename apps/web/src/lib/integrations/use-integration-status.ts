@@ -8,6 +8,7 @@ import {
   type DeliveryAlert,
   type GoogleAccountRepair,
   type IntegrationConnection,
+  type IntegrationHealth,
   type IntegrationStatus,
   type McpConnectionAlert,
 } from "@alfred/contracts";
@@ -20,6 +21,8 @@ import { MCP_CONNECTIONS_QUERY_KEY } from "~/lib/integrations/mcp-connections";
 /** A catalog page with `GET /api/integrations` credential state laid over it. */
 export interface ResolvedIntegration extends IntegrationPage {
   connectedAccounts: ReadonlyArray<ConnectedAccount>;
+  /** The server's word: `null` with no credential and for a planned page. */
+  health: IntegrationHealth | null;
 }
 
 export const INTEGRATION_STATUS_QUERY_KEY = ["integrations", "status"] as const;
@@ -109,7 +112,7 @@ export function useResolvedIntegrationsWithReady(): ResolvedIntegrationsResult {
       INTEGRATION_PAGES.map((page) =>
         data && isLiveProviderSlug(page.slug)
           ? resolveOne(page, data.integrations[page.slug])
-          : { ...page, connectedAccounts: [] },
+          : { ...page, connectedAccounts: [], health: null },
       ),
     [data],
   );
@@ -129,11 +132,12 @@ export function useResolvedIntegration(slug: CatalogSlug): ResolvedIntegration |
 
 function resolveOne(page: IntegrationPage, connection: IntegrationConnection): ResolvedIntegration {
   if (connection.health !== "active") {
-    return { ...page, connectedAccounts: [] };
+    return { ...page, connectedAccounts: [], health: connection.health };
   }
 
   return {
     ...page,
+    health: connection.health,
     status: "connected",
     actionLabel: "Manage",
     connectedAccounts: connection.accounts,

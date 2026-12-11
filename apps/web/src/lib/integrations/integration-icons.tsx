@@ -212,6 +212,40 @@ const CHECK_SIZE_CLASS = {
   xs: "size-3 -bottom-0.5 -right-0.5",
 } as const;
 
+const ATTENTION_TEXT_CLASS = {
+  sm: "text-[9px]",
+  md: "text-[10px]",
+  xs: "text-[8px]",
+} as const satisfies Record<IntegrationIconSize, string>;
+
+/**
+ * The amber "!" on a connection that the user must repair. It sits where "Connected" puts its
+ * check, so the icon keeps its identity. Without `label` it is decoration: the caller says it in
+ * text nearby.
+ */
+export function AttentionBadge({
+  label,
+  className,
+}: {
+  label?: string | undefined;
+  className?: string | undefined;
+}) {
+  return (
+    <span
+      {...(label === undefined
+        ? { "aria-hidden": true }
+        : { role: "img", "aria-label": label, title: label })}
+      className={cn(
+        "absolute z-10 grid place-items-center rounded-full bg-app-amber-4 leading-none font-bold text-app-bg-1",
+        "shadow-[0_1px_4px_rgba(0,0,0,0.28)] ring-2 ring-app-background",
+        className,
+      )}
+    >
+      !
+    </span>
+  );
+}
+
 /**
  * A brand as a round full-bleed coin. For the bare logo next to text, use `IntegrationGlyph`.
  * `web` and `collaborators` get their Lucide mark on a neutral coin.
@@ -219,19 +253,27 @@ const CHECK_SIZE_CLASS = {
 export function IntegrationIcon({
   brand,
   connected = false,
+  needsReauth = false,
   size = "sm",
   title,
   className,
 }: {
   brand: IntegrationBrand;
   connected?: boolean | undefined;
+  /** The server reports `needs_reauth`: an amber badge takes the place of the check. */
+  needsReauth?: boolean | undefined;
   size?: IntegrationIconSize | undefined;
   /** Unused. Tiles carry their own background. */
   variant?: "plain" | "frost" | undefined;
   title?: string | undefined;
   className?: string | undefined;
 }) {
-  const badge = connected ? (
+  const badge = needsReauth ? (
+    <AttentionBadge
+      label="Needs reconnect"
+      className={cn(CHECK_SIZE_CLASS[size], ATTENTION_TEXT_CLASS[size])}
+    />
+  ) : connected ? (
     <span
       className={cn(
         "absolute z-10 grid place-items-center rounded-full bg-app-green-4 text-app-bg-1",

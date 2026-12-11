@@ -36,6 +36,7 @@ import { LegacySwitch } from "~/components/ui/legacy/switch";
 import { LegacyTextarea } from "~/components/ui/legacy/textarea";
 import { StatusDot } from "~/components/ui/status-dot";
 import { Tabs } from "~/components/ui/tabs";
+import { StateMark } from "~/components/state-mark";
 import {
   AppButton,
   AppCard,
@@ -51,6 +52,8 @@ import {
   AppSpinner,
 } from "~/components/ui/v2";
 import { useAppForm } from "~/components/ui/v2/form";
+import { IntegrationIcon } from "~/lib/integrations/integration-icons";
+import { EFFECT_OUTCOME_DISPLAY, RUN_STATUS_DISPLAY, type StateDisplay } from "~/lib/run-status";
 import { toast } from "~/lib/toast";
 import { QuestionAnswersCard } from "~/components/approvals/question-answers-card";
 import { QuickAccessRail } from "~/components/quick-access-rail";
@@ -156,7 +159,6 @@ function DimensionHalf() {
       <FrostPanelSection />
       <AvatarSection />
       <KbdSection />
-      <StatusDotSection />
       <FrostBorderSection />
       <CommandPaletteSection />
       <TypographySection />
@@ -749,45 +751,6 @@ function KbdSection() {
         <LegacyButton variant="primary" size="md" trailing={cmdEnterKbd}>
           Learn
         </LegacyButton>
-      </Row>
-    </Section>
-  );
-}
-
-// StatusDot
-
-function StatusDotSection() {
-  return (
-    <Section
-      id="status-dot"
-      title="StatusDot"
-      recipe="Glowing dot. Tones emerald/amber/red/muted. Sizes sm (1.5) / md (2.5)."
-    >
-      <Row label="tones · md">
-        <span className="inline-flex items-center gap-1.5 text-[12.5px] text-gray-800">
-          <StatusDot tone="emerald" /> connected
-        </span>
-        <span className="inline-flex items-center gap-1.5 text-[12.5px] text-gray-800">
-          <StatusDot tone="amber" /> pending
-        </span>
-        <span className="inline-flex items-center gap-1.5 text-[12.5px] text-gray-800">
-          <StatusDot tone="red" /> error
-        </span>
-        <span className="inline-flex items-center gap-1.5 text-[12.5px] text-gray-800">
-          <StatusDot tone="muted" /> idle
-        </span>
-      </Row>
-      <Row label="tones · sm">
-        <StatusDot tone="emerald" size="sm" />
-        <StatusDot tone="amber" size="sm" />
-        <StatusDot tone="red" size="sm" />
-        <StatusDot tone="muted" size="sm" />
-      </Row>
-      <Row label="in context">
-        <span className="frost-border inline-flex h-7 items-center gap-2 rounded-full bg-white/4 px-3 text-[13px] text-gray-950">
-          <StatusDot tone="emerald" />
-          Auto
-        </span>
       </Row>
     </Section>
   );
@@ -1667,6 +1630,7 @@ function V2Half() {
       <V2LoadingSection />
       <V2PeopleSection />
       <V2ContrastSection />
+      <V2StatusSection />
       <V2ModalSection />
       <V2ToastSection />
       <V2FrostOverlaySection />
@@ -1827,6 +1791,71 @@ function V2SurfaceSection() {
                 />
               </AppField>
             </div>
+          </div>
+        )}
+      />
+    </Section>
+  );
+}
+
+/** Each mark once: `pending` and `runnable` both show "Queued". */
+const RUN_STATUS_SAMPLES: ReadonlyArray<StateDisplay> = Object.values(RUN_STATUS_DISPLAY).filter(
+  (display, index, all) => all.findIndex((other) => other.label === display.label) === index,
+);
+
+const EFFECT_OUTCOME_SAMPLES: ReadonlyArray<StateDisplay> = Object.values(EFFECT_OUTCOME_DISPLAY);
+
+function StateMarkSample({ display }: { display: StateDisplay }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs text-app-fg-3">
+      <StateMark display={display} size={14} tinted />
+      {display.label}
+    </span>
+  );
+}
+
+function V2StatusSection() {
+  return (
+    <Section
+      id="v2-status"
+      title="StatusDot · StateMark · AttentionBadge"
+      recipe="components/ui/status-dot.tsx, components/state-mark.tsx, and lib/run-status.ts. A ping means the state is changing; reduced motion keeps a still halo. A label names the dot; a tooltip makes it a focusable button."
+    >
+      <ThemePanes
+        render={() => (
+          <div className="space-y-4">
+            <V2Row label="dot">
+              <StatusDot tone="green" label="Connected" />
+              <StatusDot tone="purple" label="Refreshing" />
+              <StatusDot tone="amber" label="Needs reconnect" />
+              <StatusDot tone="red" label="Connection failed" />
+              <StatusDot tone="muted" label="Disconnected" />
+            </V2Row>
+            <V2Row label="ping">
+              <StatusDot tone="amber" ping label="Connecting" />
+              <StatusDot tone="purple" ping label="Refreshing the tool catalog" />
+              <StatusDot tone="amber" size="sm" ping />
+            </V2Row>
+            <V2Row label="tooltip">
+              <StatusDot tone="green" label="Connected" tooltip />
+              <StatusDot tone="amber" ping label="Connecting…" tooltip />
+              <StatusDot tone="red" label="Connection failed" tooltip />
+            </V2Row>
+            <V2Row label="run">
+              {RUN_STATUS_SAMPLES.map((display) => (
+                <StateMarkSample key={display.label} display={display} />
+              ))}
+            </V2Row>
+            <V2Row label="write">
+              {EFFECT_OUTCOME_SAMPLES.map((display) => (
+                <StateMarkSample key={display.label} display={display} />
+              ))}
+            </V2Row>
+            <V2Row label="badge">
+              <IntegrationIcon brand="gmail" connected />
+              <IntegrationIcon brand="github" needsReauth />
+              <IntegrationIcon brand="linear" size="md" needsReauth />
+            </V2Row>
           </div>
         )}
       />

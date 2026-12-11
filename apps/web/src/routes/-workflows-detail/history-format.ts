@@ -9,13 +9,12 @@ import {
 } from "@alfred/contracts";
 import { shortId, triggerLabel } from "~/components/approvals/format";
 import { formatDateTime } from "~/lib/date-format";
-import { RUN_STATUS_DISPLAY } from "~/lib/run-status";
-import type { WorkflowIconTone } from "./workflow-icon";
+import { RUN_STATUS_DISPLAY, type StateTone } from "~/lib/run-status";
 
 export interface RunHeadline {
   title: string;
   detail: string | null;
-  tone: WorkflowIconTone;
+  tone: StateTone;
 }
 
 function outcomeHeadline(

@@ -23,9 +23,11 @@ function ConnectAction({ provider, connected }: { provider: IntegrationPage; con
 export function DetailHeader({
   provider,
   connected,
+  needsReauth,
 }: {
   provider: IntegrationPage;
   connected: boolean;
+  needsReauth: boolean;
 }) {
   return (
     <header className="app-card-in flex items-start justify-between gap-4">
@@ -34,6 +36,7 @@ export function DetailHeader({
           brand={provider.brand}
           size="md"
           connected={connected}
+          needsReauth={needsReauth}
           title={provider.name}
         />
         <div className="min-w-0 pt-0.5">
