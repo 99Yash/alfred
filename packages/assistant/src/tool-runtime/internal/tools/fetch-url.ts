@@ -31,10 +31,13 @@ import {
 import { request as undiciRequest, type Dispatcher } from "undici";
 import {
   createPinnedDispatcher,
+  findProvenSecret,
+  hasUrlUserinfo,
   HostedEndpointError,
   hostedEndpointErrorFrom,
   isBlockedHost,
   isCredentialParamName,
+  OUTBOUND_VALUE_NAMES,
   validatePublicWebUrl,
 } from "../../../connections";
 
@@ -86,6 +89,8 @@ export interface FetchUrlError {
     | "blocked_host"
     | "blocked_port"
     | "credential_url"
+    // A proven secret in the URL, for example a card number or a token (outbound-data.md rule 6).
+    | "secret_in_url"
     | "unsupported_content_type"
     | "too_large"
     | "http_error"
@@ -381,7 +386,7 @@ function validateUrl(raw: string): URL {
     throw new FetchError("fetch_failed", "The URL is malformed.");
   }
 
-  if (parsed.username || parsed.password) {
+  if (hasUrlUserinfo(parsed)) {
     throw new FetchError(
       "blocked_host",
       "URLs that embed credentials are not read.",
@@ -821,10 +826,44 @@ async function renderViaFirecrawl(
   };
 }
 
+/**
+ * The URL leaves Alfred for the host, and for Firecrawl on a render, so code refuses a proven
+ * secret in it (docs/theory/outbound-data.md rule 6). A way to reach a person stays allowed: a
+ * link from a mail often carries the owner's address, and the host already has it. Only the URL
+ * that the model asked for is checked; a redirect target comes from the host itself.
+ */
+function refusalForSecretInUrl(url: string): FetchUrlError | null {
+  let decoded = url;
+
+  try {
+    decoded = decodeURIComponent(url);
+  } catch {
+    // A malformed escape: check the raw text, and `validateUrl` reports the rest.
+  }
+
+  // `validateUrl` refuses user info on each hop, before any socket. It keeps that refusal.
+  if (URL.canParse(url) && hasUrlUserinfo(new URL(url))) return null;
+
+  const found = findProvenSecret(decoded);
+
+  if (found === null) return null;
+
+  return {
+    ok: false,
+    url: redactCredentialUrl(url),
+    reason: "secret_in_url",
+    message: `The URL was not read, because it holds ${OUTBOUND_VALUE_NAMES[found]}. Remove it from the URL, or do not read this URL.`,
+  };
+}
+
 export async function runFetchUrl(
   args: FetchUrlArgs,
   deps: FetchUrlDeps = {},
 ): Promise<FetchUrlResult> {
+  const refused = refusalForSecretInUrl(args.url);
+
+  if (refused !== null) return refused;
+
   const direct = await runFetchUrlImpl(args, deps);
 
   // A client-rendered page reads back empty, so try a headless render (#509/#510).

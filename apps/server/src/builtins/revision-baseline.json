@@ -1,0 +1,34 @@
+{
+  "__chat-memory-capture__": {
+    "definitionVersion": 1,
+    "contentHash": "sha256:db383396c839dc7229c2e91a38dac2d902dcd864d86dad2796d52d585ea58a63"
+  },
+  "cold-start-research": {
+    "definitionVersion": 1,
+    "contentHash": "sha256:a8b3ee80d20ac6bebd53f2423331a3c9316c5febf66a7056d9ad0ec8f7d7a560"
+  },
+  "daily-briefing": {
+    "definitionVersion": 1,
+    "contentHash": "sha256:57c3f4c66008f14d2ad2932935d3f3fc632babfbf1959baa2492034f7d08245a"
+  },
+  "email-triage": {
+    "definitionVersion": 1,
+    "contentHash": "sha256:5f068bfe96bfb46248c923a55b13411fe905ac02174fefd5b23e72a943329d2b"
+  },
+  "learn-skill": {
+    "definitionVersion": 1,
+    "contentHash": "sha256:8bb1add0ddd5aa0caf1f7c4987e0e5f91d7915ff82eafe178162257b1fc3f3cd"
+  },
+  "memory-extraction": {
+    "definitionVersion": 1,
+    "contentHash": "sha256:8ff641d2086ce4b2f5d3b8f6e904d4ba1f30db85628fc704b92d3eec28b1dfbf"
+  },
+  "reply-drafting": {
+    "definitionVersion": 1,
+    "contentHash": "sha256:300b608e02a24b12ca0fc1ebaddd309d2b83210d734fb455210054964150563e"
+  },
+  "skill-documentation": {
+    "definitionVersion": 1,
+    "contentHash": "sha256:76a906778e27394b54810669118d32a26f112bb316d5ca6451bcbf69714aa4f5"
+  }
+}

@@ -109,6 +109,7 @@ function contractRecipe(
   return {
     slug,
     name: `execution contract ${slug}`,
+    definitionVersion: 1,
     trigger: { kind: "manual" },
     initialState: () => ({}),
     initialStep: STEP,

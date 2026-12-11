@@ -747,3 +747,6 @@ export function normalizeClassifierOutput<O extends TriageClassification>(output
 
 /** Failure-path category, so no message is left untriaged. */
 export const DEFAULT_TRIAGE_CATEGORY: TriageCategory = "fyi";
+
+/** The prompt constants of this file, for the hash of the built-in revision (`definitionPrompts`). */
+export const TRIAGE_CLASSIFY_PROMPTS: readonly string[] = [SYSTEM_PROMPT, UNTRUSTED_TEXT_RULE];

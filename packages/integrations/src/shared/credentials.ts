@@ -5,7 +5,7 @@ import type {
   JsonObject,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
-import { credentialVault } from "@alfred/db/credential-vault";
+import { credentialBinding, credentialVault } from "@alfred/db/credential-vault";
 import { integrationCredentials, type IntegrationCredential } from "@alfred/db/schemas";
 import { and, desc, eq } from "drizzle-orm";
 import { upsertIntegrationCredential } from "./credential-upsert";
@@ -115,7 +115,13 @@ export async function listActiveBearerCredentials(
 
   const vault = credentialVault();
 
-  return rows.map((row) => ({ ...row, accessToken: vault.open(row.accessToken) }));
+  return rows.map((row) => ({
+    ...row,
+    accessToken: vault.open(
+      row.accessToken,
+      credentialBinding(integrationCredentials.accessToken, { id: row.id, userId }),
+    ),
+  }));
 }
 
 export type CredentialOwnerRef = Pick<IntegrationCredential, "id" | "userId" | "accountId">;

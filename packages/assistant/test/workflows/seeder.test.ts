@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import {
   _resetRegistryForTests,
   getWorkflow,
-  listPublicWorkflows,
+  listSeededWorkflows,
   registerRecipe,
 } from "@alfred/assistant/execution/registry";
 import type { Workflow } from "@alfred/assistant/execution";
@@ -36,14 +36,14 @@ describe("built-in workflow catalog and seed filtering", () => {
     _resetRegistryForTests();
   });
 
-  test("resume-only workflows stay registered but are absent from the public catalog", () => {
+  test("resume-only workflows stay registered but are absent from the seeded catalog", () => {
     registerRecipe(workflow("daily-briefing"));
     registerRecipe(workflow("morning-briefing", { resumeOnly: true }));
     registerRecipe(workflow("__internal"));
 
     assert.equal(getWorkflow("morning-briefing")?.resumeOnly, true);
     assert.deepEqual(
-      listPublicWorkflows().map((item) => item.slug),
+      listSeededWorkflows().map((item) => item.slug),
       ["daily-briefing"],
     );
   });

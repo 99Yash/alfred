@@ -1,5 +1,5 @@
 {
-  "id": "714bd482-2d5b-4250-b8d7-759c0d2b4afd",
+  "id": "4000e665-159e-436a-b8c7-e0e5c16f7f61",
   "prevId": "a36687c6-99d2-4b40-91ba-e36251e27168",
   "version": "7",
   "dialect": "postgresql",
@@ -10987,12 +10987,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "overridden_document_id": {
-          "name": "overridden_document_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "row_version": {
           "name": "row_version",
           "type": "integer",
@@ -13415,7 +13409,13 @@
           "name": "brief",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "code_version": {
+          "name": "code_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "trigger": {
           "name": "trigger",
@@ -13596,7 +13596,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "workflow_revisions_one_artifact": {
+          "name": "workflow_revisions_one_artifact",
+          "value": "(\"workflow_revisions\".\"brief\" IS NULL) <> (\"workflow_revisions\".\"code_version\" IS NULL)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.workflows": {

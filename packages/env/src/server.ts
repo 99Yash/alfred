@@ -47,21 +47,34 @@ const CLOUDFLARE_GATEWAY_KEYS = [
  * Checks the decoded length: `Buffer.from` skips bad characters, so a mangled
  * key would otherwise fail at the first credential write, not at boot.
  */
-const credentialKek = () =>
+const kekValue = () =>
+  z
+    .string({ error: `required — generate with \`openssl rand -base64 ${KEK_BYTES}\`` })
+    .refine((v) => v === v.trim(), {
+      error: "must not have leading or trailing whitespace",
+    })
+    .refine((v) => /^[A-Za-z0-9+/_-]+={0,2}$/.test(v), {
+      error: "must be base64 or base64url",
+    })
+    .refine((v) => Buffer.from(v, "base64url").length === KEK_BYTES, {
+      error: `must decode to exactly ${KEK_BYTES} bytes — generate with \`openssl rand -base64 ${KEK_BYTES}\``,
+    })
+    .transform((v) => Buffer.from(v, "base64url").toString("base64url"));
+
+const credentialKek = () => z.preprocess(blankAsUnset, kekValue());
+
+/**
+ * Comma-separated keys, each checked like {@link credentialKek}. Unset is an empty list.
+ * A comma cannot occur inside a base64 key, so it is a safe separator.
+ */
+const previousCredentialKeks = () =>
   z.preprocess(
     blankAsUnset,
     z
-      .string({ error: `required — generate with \`openssl rand -base64 ${KEK_BYTES}\`` })
-      .refine((v) => v === v.trim(), {
-        error: "must not have leading or trailing whitespace",
-      })
-      .refine((v) => /^[A-Za-z0-9+/_-]+={0,2}$/.test(v), {
-        error: "must be base64 or base64url",
-      })
-      .refine((v) => Buffer.from(v, "base64url").length === KEK_BYTES, {
-        error: `must decode to exactly ${KEK_BYTES} bytes — generate with \`openssl rand -base64 ${KEK_BYTES}\``,
-      })
-      .transform((v) => Buffer.from(v, "base64url").toString("base64url")),
+      .string()
+      .optional()
+      .transform((v) => (v === undefined ? [] : v.split(",")))
+      .pipe(z.array(kekValue())),
   );
 
 const serverEnvSchema = z
@@ -76,6 +89,12 @@ const serverEnvSchema = z
      * Read it through `credentialVault()`, never directly.
      */
     OAUTH_CREDENTIAL_KEK: credentialKek(),
+    /**
+     * Keys that sealed older envelopes, during a rotation (#1872). The vault opens with them and
+     * seals only with `OAUTH_CREDENTIAL_KEK`. Remove a key after `db:encrypt-credentials`
+     * re-seals its envelopes. See `docs/runbooks/credential-key-rotation.md`.
+     */
+    OAUTH_CREDENTIAL_KEK_PREVIOUS: previousCredentialKeks(),
     BETTER_AUTH_URL: z.url(),
     CORS_ORIGIN: z.string().default("http://localhost:3000"),
     /**

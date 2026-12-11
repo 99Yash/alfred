@@ -24,6 +24,8 @@ import type { ReadScratchResult } from "./system";
 
 /** The citations behind the answer. A citation holds a URL and a title, not the page. */
 export function webSearchEvidence(output: WebSearchToolResult): ReadEvidence {
+  if (!output.ok) return itemEvidence([]);
+
   return itemEvidence(
     output.citations.map((citation) => ({
       ref: webRef(citation.url, citation.title, "hit"),

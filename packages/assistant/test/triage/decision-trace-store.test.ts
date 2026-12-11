@@ -80,6 +80,7 @@ function decisionTraceWorkflow(slug: string): Workflow<TestState> {
   return {
     slug,
     name: "decision trace store test",
+    definitionVersion: 1,
     trigger: { kind: "manual" },
     initialState: () => ({
       sourceThreadId: "thread_unused",

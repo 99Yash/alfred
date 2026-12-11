@@ -93,6 +93,7 @@ function traceFixture(senderCorrespondentHistory: string): SenderExtractionEvent
 const poisonWorkflow: Workflow<TestState> = {
   slug: SLUG,
   name: "commit-sanitize test",
+  definitionVersion: 1,
   trigger: { kind: "manual" },
   initialState: () => ({ marker: "init" }),
   initialStep: "poison-next",

@@ -3,11 +3,15 @@ import { z } from "zod";
 import type { Workflow } from "@alfred/assistant/execution";
 import { writeMemoryChunk } from "../chunks";
 import { claimProducer, proposeFact } from "../facts";
-import { researchAspects, type AspectFinding } from "./aspects";
-import { extractColdStartFacts, supportingPages } from "./extract";
-import { resolveIdentity, type IdentityAnchor } from "./seed";
+import { COLD_START_ASPECT_PROMPTS, researchAspects, type AspectFinding } from "./aspects";
+import { COLD_START_EXTRACT_PROMPTS, extractColdStartFacts, supportingPages } from "./extract";
+import { COLD_START_SEED_PROMPTS, resolveIdentity, type IdentityAnchor } from "./seed";
 import { collectColdStartSignals, type ColdStartSignals } from "./signals";
-import { synthesizeColdStart, type ResearchResult } from "./synthesis";
+import {
+  COLD_START_SYNTHESIS_PROMPTS,
+  synthesizeColdStart,
+  type ResearchResult,
+} from "./synthesis";
 import { COLD_START_DEDUP_KEY, coldStartWorkflowInputSchema } from "./workflow-input";
 
 /**
@@ -86,6 +90,13 @@ export const coldStartResearchWorkflow: Workflow<
 > = {
   slug: COLD_START_WORKFLOW_SLUG,
   name: "Cold-start research",
+  definitionVersion: 1,
+  definitionPrompts: [
+    ...COLD_START_SEED_PROMPTS,
+    ...COLD_START_ASPECT_PROMPTS,
+    ...COLD_START_EXTRACT_PROMPTS,
+    ...COLD_START_SYNTHESIS_PROMPTS,
+  ],
   description:
     "Cold-start research at signup — boss identity seed → parallel web_search aspect sub-agents → boss synthesis → cheap-tier extract → user_facts proposals + memory_chunks (ADR-0011 + ADR-0022, v2).",
   trigger: { kind: "event", source: "google.oauth.callback", type: "completed" },
