@@ -73,6 +73,8 @@ interface PaletteGroup {
 
 const RECENT_THREAD_LIMIT = 12;
 
+const NO_THREADS: ReadonlyArray<RecentThread> = [];
+
 const COMMANDS: ReadonlyArray<PaletteItem> = [
   {
     id: "new-chat",
@@ -238,9 +240,13 @@ function filterGroups(
   const filtered: PaletteGroup[] = [];
 
   for (const group of groups) {
-    const ranked = group.items
-      .map((item) => ({ item, score: matchScore(item, query) }))
-      .filter((r) => r.score > 0);
+    const ranked: { item: PaletteItem; score: number }[] = [];
+
+    for (const item of group.items) {
+      const score = matchScore(item, query);
+
+      if (score > 0) ranked.push({ item, score });
+    }
 
     if (query.trim()) ranked.sort((a, b) => b.score - a.score);
 
@@ -251,7 +257,7 @@ function filterGroups(
   return filtered;
 }
 
-export function CommandPalette({ onClose, threads = [] }: CommandPaletteProps) {
+export function CommandPalette({ onClose, threads = NO_THREADS }: CommandPaletteProps) {
   const navigate = useNavigate();
   const [stack, setStack] = useState<ReadonlyArray<SubmenuView>>([]);
   const [query, setQuery] = useState("");
