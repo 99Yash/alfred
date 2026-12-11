@@ -279,6 +279,7 @@ export function Conversation({
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
+      {find.open ? <ThreadFindBar find={find} /> : null}
       <FeedFooterContext value={footerValue}>
         <Virtuoso<SyncedChatMessage, FeedItemContext>
           ref={virtuosoRef}
@@ -295,7 +296,6 @@ export function Conversation({
         />
       </FeedFooterContext>
       <ActivityPill show={belowFold} state={pillState} onClick={jumpToBottom} />
-      {find.open ? <ThreadFindBar find={find} /> : null}
     </div>
   );
 }
