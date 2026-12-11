@@ -75,7 +75,7 @@ function McpRecoveryCard({
               <AppButton
                 size="sm"
                 variant="white"
-                leading={<Check size={13} />}
+                leading={<Check />}
                 disabled={mutationPending}
                 onClick={() => setPending({ kind: "resolve", decision: "confirmed_succeeded" })}
               >
@@ -84,7 +84,7 @@ function McpRecoveryCard({
               <AppButton
                 size="sm"
                 variant="white"
-                leading={<X size={13} />}
+                leading={<X />}
                 disabled={mutationPending}
                 onClick={() => setPending({ kind: "resolve", decision: "confirmed_not_applied" })}
               >
@@ -95,7 +95,7 @@ function McpRecoveryCard({
           <AppButton
             size="sm"
             variant="primary"
-            leading={<RotateCcw size={13} />}
+            leading={<RotateCcw />}
             disabled={mutationPending}
             onClick={() => setPending({ kind: "retry" })}
           >

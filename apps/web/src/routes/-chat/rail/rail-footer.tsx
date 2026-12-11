@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Loader2, Sparkles } from "lucide-react";
+import { ArrowRight, Sparkles } from "lucide-react";
+import { AppSpinner } from "~/components/ui/v2";
 import { capitalize } from "~/lib/strings";
 import { cn } from "~/lib/utils";
 import type { RailBriefingSummary } from "./rail-data";
@@ -54,7 +55,7 @@ export function RailFooter({
         </span>
       </span>
       {pending ? (
-        <Loader2 size={14} aria-hidden className="shrink-0 animate-spin opacity-90" />
+        <AppSpinner size={14} aria-hidden className="shrink-0 opacity-90" />
       ) : (
         <ArrowRight size={14} aria-hidden className="shrink-0 opacity-90" />
       )}

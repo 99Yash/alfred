@@ -38,7 +38,7 @@ const MODE_ITEMS: ReadonlyArray<AppSegmentedItem<PolicyMode>> = [
   },
 ];
 
-const RETRY_LEADING = <RefreshCw size={13} aria-hidden />;
+const RETRY_LEADING = <RefreshCw aria-hidden />;
 
 /**
  * The mode control of one integration page. Only a live provider takes a mode (ADR-0130

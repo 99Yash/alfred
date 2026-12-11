@@ -3,7 +3,7 @@ import { AppButton, AppCard } from "~/components/ui/v2";
 import { useWorkflows } from "~/lib/replicache/use-workflows";
 import { WorkflowCard } from "./workflow-card";
 
-const CREATE_LEADING = <Plus size={14} />;
+const CREATE_LEADING = <Plus />;
 
 export function WorkflowsPage() {
   const { workflows, loading } = useWorkflows();

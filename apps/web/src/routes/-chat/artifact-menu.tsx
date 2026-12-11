@@ -1,5 +1,6 @@
 import type { SyncedArtifact } from "@alfred/sync";
-import { Files, Loader2 } from "lucide-react";
+import { Files } from "lucide-react";
+import { AppSpinner, type AppSpinnerSize } from "~/components/ui/v2";
 import { ARTIFACT_KIND_ICON, artifactTypeLabel } from "~/lib/artifacts/artifact-type";
 import { cn } from "~/lib/utils";
 import { PickerMenu, PickerMenuItem } from "./picker-menu";
@@ -8,8 +9,8 @@ import { Tip } from "./tip";
 
 // Top-bar artifact access (ADR-0075): nothing for 0, a toggle for 1, a count and picker for 2+.
 
-function artifactIcon(artifact: SyncedArtifact, size: number) {
-  if (artifact.status === "generating") return <Loader2 size={size} className="animate-spin" />;
+function artifactIcon(artifact: SyncedArtifact, size: AppSpinnerSize) {
+  if (artifact.status === "generating") return <AppSpinner size={size} />;
 
   const KindIcon = ARTIFACT_KIND_ICON[artifact.kind];
 

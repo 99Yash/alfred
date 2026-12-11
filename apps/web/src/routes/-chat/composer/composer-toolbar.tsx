@@ -1,5 +1,6 @@
-import { ArrowUp, AtSign, Check, Loader2, Mic, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, AtSign, Check, Mic, Paperclip, Square, X } from "lucide-react";
 import type { ButtonHTMLAttributes, MouseEvent, ReactNode, Ref } from "react";
+import { AppSpinner } from "~/components/ui/v2";
 import { cn } from "~/lib/utils";
 import { ApprovalModePicker } from "../approval-mode-picker";
 import { ModelTierPicker } from "../model-tier-picker";
@@ -186,7 +187,7 @@ export function ComposerToolbar({
                 onClick={onVoiceStart}
                 disabled={disabled || transcribing}
               >
-                {transcribing ? <Loader2 size={14} className="animate-spin" /> : <Mic size={14} />}
+                {transcribing ? <AppSpinner size={14} /> : <Mic size={14} />}
               </ComposerIcon>
             </Tip>
             {isStreaming && onStopGeneration ? (

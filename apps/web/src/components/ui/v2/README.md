@@ -20,6 +20,12 @@ Radius comes from what the element is, not from how round it should look. A cont
 
 Every interactive primitive carries `.app-press`. Small controls use `.app-focus`; fields and large surfaces use `.app-focus-inset`.
 
+## Icons and loading
+
+`AppButton`, `IconButton`, and `ArtifactIconButton` set the default size of each lucide icon inside them with `LucideProvider`, one size for each button size. A child icon needs no `size` prop. An icon's own `size` prop or `size-*` class still wins.
+
+Use `AppSpinner` for a loading glyph and `AppSkeleton` for a placeholder bar. Do not write `animate-spin` by hand, and do not use `animate-pulse` for a placeholder bar. A pulse on a status dot or a stream cursor is not a placeholder, so it keeps `animate-pulse`. The spinner stops when it is off screen or the tab is hidden. Both hold still under reduced motion.
+
 ## Empty states and list rows
 
 `AppEmpty` is the empty state: a small ringed icon, a title, a caption, and an optional action. Put it in an `AppCard` with `padded={false}` when the empty state replaces a card. Use `size="sm"` for a start-aligned caption inside a feed or the rail.

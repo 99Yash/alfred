@@ -1,5 +1,6 @@
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { RefreshCw } from "lucide-react";
+import { AppSkeleton } from "~/components/ui/v2";
 import { AnimatePresence } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useArtifactStream } from "~/lib/chat/use-artifact-stream";
@@ -455,12 +456,12 @@ function ConversationLoading() {
       aria-label="Loading conversation"
     >
       <span className="sr-only">Loading conversation</span>
-      <div className="ml-auto h-5 w-2/5 animate-pulse rounded-control-xs bg-app-bg-3 motion-reduce:animate-none" />
+      <AppSkeleton className="ml-auto h-5 w-2/5 rounded-control-xs bg-app-bg-3" />
       <div className="space-y-3">
-        <div className="h-4 w-4/5 animate-pulse rounded-control-xs bg-app-bg-3 motion-reduce:animate-none" />
-        <div className="h-4 w-3/5 animate-pulse rounded-control-xs bg-app-bg-3 motion-reduce:animate-none" />
+        <AppSkeleton className="h-4 w-4/5 rounded-control-xs bg-app-bg-3" />
+        <AppSkeleton className="h-4 w-3/5 rounded-control-xs bg-app-bg-3" />
       </div>
-      <div className="h-24 w-full animate-pulse rounded-control-sm bg-app-bg-2 motion-reduce:animate-none" />
+      <AppSkeleton className="h-24 w-full rounded-control-sm" />
     </div>
   );
 }

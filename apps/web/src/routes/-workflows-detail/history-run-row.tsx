@@ -5,16 +5,8 @@ import {
   integrationDisplayName,
   type WorkflowRunHistoryRow,
 } from "@alfred/contracts";
-import {
-  Ban,
-  CheckCircle2,
-  CircleAlert,
-  Clock,
-  LoaderCircle,
-  MinusCircle,
-  XCircle,
-} from "lucide-react";
-import { AppButton, AppPill } from "~/components/ui/v2";
+import { Ban, CheckCircle2, CircleAlert, Clock, MinusCircle, XCircle } from "lucide-react";
+import { AppButton, AppPill, AppSpinner } from "~/components/ui/v2";
 import { formatDateTime } from "~/lib/date-format";
 import { API_URL } from "~/lib/eden";
 import { openAuthorizationTab } from "~/lib/integrations/authorization-tab";
@@ -39,7 +31,7 @@ export interface HistoryRunRowProps {
 
 function headlineIcon(headline: RunHeadline, status: WorkflowRunHistoryRow["status"]) {
   if (status === "running" || status === "pending" || status === "runnable") {
-    return <LoaderCircle size={16} className="animate-spin" />;
+    return <AppSpinner size={16} />;
   }
 
   if (status === "waiting" || status === "deferred") return <Clock size={16} />;
@@ -52,7 +44,7 @@ function headlineIcon(headline: RunHeadline, status: WorkflowRunHistoryRow["stat
     case "amber":
       return <CircleAlert size={16} />;
     case "purple":
-      return <LoaderCircle size={16} className="animate-spin" />;
+      return <AppSpinner size={16} />;
     case "muted":
       return status === "cancelled" ? <Ban size={16} /> : <MinusCircle size={16} />;
     default:

@@ -1,5 +1,6 @@
 import type { ArtifactFormat, ArtifactPage } from "@alfred/contracts";
-import { Layers, Loader2 } from "lucide-react";
+import { Layers } from "lucide-react";
+import { AppSpinner } from "~/components/ui/v2";
 import type { Dispatch, SetStateAction } from "react";
 import { ArtifactPageFrame } from "~/components/artifact-page-frame";
 import { cn } from "~/lib/utils";
@@ -37,10 +38,7 @@ export function ArtifactPagesBody({
     return (
       <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
         {generating ? (
-          <ArtifactCenteredState
-            icon={<Loader2 size={20} className="animate-spin" />}
-            text="Creating pages…"
-          />
+          <ArtifactCenteredState icon={<AppSpinner size={20} />} text="Creating pages…" />
         ) : (
           <ArtifactCenteredState icon={<Layers size={20} />} text="No pages yet." />
         )}
@@ -85,7 +83,7 @@ export function ArtifactPagesBody({
           })}
           {generating ? (
             <div className="grid w-[84px] shrink-0 place-items-center rounded-surface border border-dashed border-app-bg-3/60 bg-app-bg-a2/30 p-1">
-              <Loader2 size={14} className="animate-spin text-app-fg-4" />
+              <AppSpinner size={14} className="text-app-fg-4" />
             </div>
           ) : null}
         </div>

@@ -1,3 +1,4 @@
+import { LucideProvider } from "lucide-react";
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { cn } from "~/lib/utils";
 
@@ -15,6 +16,9 @@ const SIZE = {
   sm: "size-7",
   md: "size-8",
 } satisfies Record<IconButtonSize, string>;
+
+/* Default size of a lucide icon child. Its own `size` prop or `size-*` class still wins. */
+const ICON_SIZE = { sm: 14, md: 16 } satisfies Record<IconButtonSize, number>;
 
 export function IconButton({
   label,
@@ -42,7 +46,7 @@ export function IconButton({
       )}
       {...rest}
     >
-      {children}
+      <LucideProvider size={ICON_SIZE[size]}>{children}</LucideProvider>
     </button>
   );
 }

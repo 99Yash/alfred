@@ -1,9 +1,9 @@
 import { activateWorkflowInputSchema } from "@alfred/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, CircleAlert, LoaderCircle } from "lucide-react";
+import { CheckCircle2, CircleAlert } from "lucide-react";
 import { useState } from "react";
 
-import { AppButton, AppCard } from "~/components/ui/v2";
+import { AppButton, AppCard, AppSpinner } from "~/components/ui/v2";
 import { useSendMessage } from "~/lib/chat/use-send-message";
 import { API_URL, client } from "~/lib/eden";
 import { openAuthorizationTab } from "~/lib/integrations/authorization-tab";
@@ -35,7 +35,7 @@ export function RecoveryPanel({ workflowId, revisionId }: RecoveryPanelProps) {
   if (recovery.isPending) {
     return (
       <AppCard className="flex items-center gap-3 px-4 py-3 text-sm text-app-fg-3">
-        <LoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden="true" />
+        <AppSpinner className="size-4 shrink-0" aria-hidden="true" />
         Rechecking this workflow after connection…
       </AppCard>
     );

@@ -7,11 +7,11 @@ import {
   Download,
   ExternalLink,
   FileText,
-  Loader2,
   Maximize2,
   Pencil,
   X,
 } from "lucide-react";
+import { AppSpinner } from "~/components/ui/v2";
 import { m, useIsPresent } from "motion/react";
 import {
   useCallback,
@@ -360,11 +360,11 @@ function ArtifactHeader({
       ) : null}
       {canFullscreen && onFullscreen ? (
         <ArtifactIconButton label="Present fullscreen" onClick={onFullscreen}>
-          <Maximize2 size={14} />
+          <Maximize2 />
         </ArtifactIconButton>
       ) : null}
       <ArtifactIconButton label="Close artifact" onClick={onClose}>
-        <X size={14} />
+        <X />
       </ArtifactIconButton>
     </header>
   );
@@ -385,7 +385,7 @@ function ArtifactSubline({
   if (isDocument && documentView.generating) {
     return (
       <>
-        <Loader2 size={12} className="animate-spin text-app-fg-3" />
+        <AppSpinner size={12} className="text-app-fg-3" />
         <span>Writing…</span>
       </>
     );
@@ -404,7 +404,7 @@ function ArtifactSubline({
   if (artifact.status === "generating") {
     return (
       <>
-        <Loader2 size={12} className="animate-spin text-app-fg-3" />
+        <AppSpinner size={12} className="text-app-fg-3" />
         <span>
           Generating
           {pageCount !== undefined ? ` · ${pageCount} ${pageCount === 1 ? "page" : "pages"}` : ""}
@@ -452,12 +452,7 @@ function ArtifactBody({
   if (isDocument) return <DocumentBody documentView={documentView} />;
 
   if (!artifact)
-    return (
-      <ArtifactCenteredState
-        icon={<Loader2 size={20} className="animate-spin" />}
-        text="Loading artifact…"
-      />
-    );
+    return <ArtifactCenteredState icon={<AppSpinner size={20} />} text="Loading artifact…" />;
 
   if (artifact.content?.kind === "external_file") {
     return <ExternalFileBody content={artifact.content} title={artifact.title} />;
@@ -485,10 +480,7 @@ function DocumentBody({ documentView }: { documentView: DocumentView }) {
 
   if (documentView.markdown.trim().length === 0) {
     return documentView.generating ? (
-      <ArtifactCenteredState
-        icon={<Loader2 size={20} className="animate-spin" />}
-        text="Writing…"
-      />
+      <ArtifactCenteredState icon={<AppSpinner size={20} />} text="Writing…" />
     ) : (
       <ArtifactCenteredState icon={<FileText size={20} />} text="Empty document." />
     );
@@ -703,7 +695,7 @@ function DownloadPagesButton({
 
   return (
     <ArtifactIconButton label="Download PDF" onClick={busy ? undefined : onDownload}>
-      {busy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+      {busy ? <AppSpinner size={13} /> : <Download size={13} />}
     </ArtifactIconButton>
   );
 }

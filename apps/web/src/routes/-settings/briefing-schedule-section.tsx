@@ -194,7 +194,7 @@ function ScheduleRow({
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
 // Hoisted so the props stay stable.
-const retryIcon = <RefreshCw size={13} aria-hidden />;
+const retryIcon = <RefreshCw aria-hidden />;
 
 const clockIcon = <Clock size={14} aria-hidden />;
 
