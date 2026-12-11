@@ -1,6 +1,6 @@
 import { AppButton, AppCard } from "~/components/ui/v2";
 import type { InboundEventSource } from "@alfred/contracts";
-import { formatRelative } from "~/lib/date-format";
+import { RelativeTime } from "~/components/relative-time";
 import { ColumnLabel } from "./column-label";
 import { SectionHeading } from "./section-heading";
 import { useRawReceiptKinds } from "~/lib/integrations/use-raw-kinds";
@@ -60,7 +60,7 @@ export function RawKinds({ slug }: { slug: InboundEventSource }) {
               <p className="min-w-0 truncate font-mono text-[12.5px] text-app-fg-4">{entry.kind}</p>
               <p className="text-sm text-app-fg-3 tabular-nums">{entry.count}</p>
               <p className="text-sm text-app-fg-3 tabular-nums">
-                {formatRelative(entry.lastSeenAt)}
+                <RelativeTime iso={entry.lastSeenAt} />
               </p>
             </div>
           ))}

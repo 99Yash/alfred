@@ -93,13 +93,17 @@ export const TODOS: RailTodoItem[] = [
   },
 ];
 
+function minutesAgo(minutes: number): string {
+  return new Date(Date.now() - minutes * 60_000).toISOString();
+}
+
 export const INBOX: RailInboxItem[] = [
   {
     id: "maya",
     sender: "Maya Chen",
     subject: "Re: vesting cliff",
     preview: "Quick question on the 4-yr. Does the…",
-    time: "8m",
+    authoredAt: minutesAgo(8),
     unread: true,
     initial: "M",
     tone: "purple",
@@ -109,7 +113,7 @@ export const INBOX: RailInboxItem[] = [
     sender: "Sycamore Capital",
     subject: "Quarterly investor update",
     preview: "Hi team, wanted to check in on the…",
-    time: "1h",
+    authoredAt: minutesAgo(60),
     unread: true,
     initial: "S",
     tone: "sky",
@@ -119,7 +123,7 @@ export const INBOX: RailInboxItem[] = [
     sender: "Linear",
     subject: "Renewal notice",
     preview: "Your team plan renews on June 14…",
-    time: "3h",
+    authoredAt: minutesAgo(180),
     initial: "L",
     tone: "amber",
   },
@@ -128,7 +132,7 @@ export const INBOX: RailInboxItem[] = [
     sender: "GitHub",
     subject: "3 PRs need your review",
     preview: "alfred/m13-agent-bridge-followup…",
-    time: "5h",
+    authoredAt: minutesAgo(300),
     initial: "G",
     tone: "green",
   },

@@ -47,6 +47,8 @@ import { collectSources } from "./sources";
 import { ToolCallGroup } from "./tool-call-group";
 import { CHAT_POP, CHAT_SWAP, usePrefersReducedMotion } from "./motion";
 import { MESSAGE_ID_ATTR, useQuestionAnchor } from "./use-question-anchor";
+import { ThreadFindBar } from "./thread-find-bar";
+import { useThreadFind } from "./use-thread-find";
 import { assertNever } from "@alfred/contracts";
 
 /**
@@ -92,6 +94,7 @@ export function Conversation({
   const virtuosoRef = useRef<VirtuosoHandle | null>(null);
   // Smooth jumps stall across many unmeasured rows, so use smooth only when the live edge is near.
   const lastRenderedIndexRef = useRef(0);
+  const firstRenderedIndexRef = useRef(0);
   // Lets the finished stream's copy button read the HTML before the durable copy syncs.
   const streamBodyRef = useRef<HTMLDivElement | null>(null);
   const reducedMotion = usePrefersReducedMotion();
@@ -131,22 +134,34 @@ export function Conversation({
     : null;
 
   const onRangeChanged = useCallback((range: ListRange) => {
+    firstRenderedIndexRef.current = range.startIndex;
     lastRenderedIndexRef.current = range.endIndex;
   }, []);
+
+  const firstVisibleIndex = useCallback(() => firstRenderedIndexRef.current, []);
 
   const isNearLiveEdge = useCallback(
     () => Math.max(0, messages.length - 1) - lastRenderedIndexRef.current <= 25,
     [messages.length],
   );
 
-  const { attachScroller, setListEl, setFooterEl, belowFold, anchored, initialLocation } =
-    useQuestionAnchor({
-      virtuosoRef,
-      messages,
-      threadId,
-      live: showStream && !stream.done,
-      smoothAnchor: () => !reducedMotion && isNearLiveEdge(),
-    });
+  const {
+    attachScroller,
+    scrollerElRef,
+    setListEl,
+    setFooterEl,
+    belowFold,
+    anchored,
+    initialLocation,
+  } = useQuestionAnchor({
+    virtuosoRef,
+    messages,
+    threadId,
+    live: showStream && !stream.done,
+    smoothAnchor: () => !reducedMotion && isNearLiveEdge(),
+  });
+
+  const find = useThreadFind({ messages, virtuosoRef, scrollerElRef, firstVisibleIndex });
 
   // Leaves out the stream snapshot, so windowed rows do not re-render each streaming frame.
   const itemContext = useMemo<FeedItemContext>(
@@ -280,6 +295,7 @@ export function Conversation({
         />
       </FeedFooterContext>
       <ActivityPill show={belowFold} state={pillState} onClick={jumpToBottom} />
+      {find.open ? <ThreadFindBar find={find} /> : null}
     </div>
   );
 }

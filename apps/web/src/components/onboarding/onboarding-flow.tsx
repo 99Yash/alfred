@@ -16,8 +16,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { INTEGRATIONS, isGoogleSlug, type CatalogSlug } from "@alfred/contracts";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { FrostButton, HeroAtmosphere } from "~/components/landing";
+import { useNow } from "~/hooks/use-now";
 import { GoogleConsentDialog } from "~/components/onboarding/google-consent-dialog";
 import { IntegrationIcon } from "~/lib/integrations/integration-icons";
 import { cn } from "~/lib/utils";
@@ -666,12 +667,11 @@ function Bullet({
 }
 
 function useLocalTime(): string {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 60_000);
+  const now = useNow();
 
-    return () => clearInterval(id);
-  }, []);
-
-  return now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  return new Date(now).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
 }

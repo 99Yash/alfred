@@ -21,7 +21,8 @@ export interface RailInboxItem {
   senderAddress?: string | null | undefined;
   subject: string;
   preview: string;
-  time: string;
+  /** ISO time the mail was written. The row renders it as a relative label that moves on. */
+  authoredAt: string | null;
   authoredAtMs?: number | null | undefined;
   unread?: boolean | undefined;
   initial: string;

@@ -5,6 +5,7 @@ import {
   NodeViewWrapper,
   ReactNodeViewRenderer,
   useEditor,
+  type Editor,
   type JSONContent,
   type NodeViewProps,
 } from "@tiptap/react";
@@ -33,6 +34,63 @@ function textToDoc(text: string): JSONContent {
           : { type: "paragraph" },
       ),
   };
+}
+
+/** A recalled prompt: its place in the history and the text it put in the editor. */
+interface PromptRecall {
+  index: number;
+  text: string;
+}
+
+/**
+ * ArrowUp in an empty editor loads the last sent prompt. More ArrowUp and ArrowDown presses walk
+ * the history only while the editor holds the recalled text unchanged; an edit ends the walk.
+ * ArrowDown past the newest prompt empties the editor. `null` leaves the key to the editor.
+ */
+function stepPromptRecall({
+  direction,
+  history,
+  recall,
+  draft,
+  empty,
+  caretAtEdge,
+}: {
+  direction: "older" | "newer";
+  /** Oldest first. */
+  history: readonly string[];
+  recall: PromptRecall | null;
+  draft: string;
+  empty: boolean;
+  /** The caret is on the first line (older) or the last line (newer). */
+  caretAtEdge: boolean;
+}): { recall: PromptRecall | null; text: string } | null {
+  if (!caretAtEdge) return null;
+  const walking = recall !== null && recall.text === draft && history[recall.index] === recall.text;
+
+  if (direction === "older") {
+    if (!walking && !empty) return null;
+    const index = walking ? recall.index - 1 : history.length - 1;
+    const text = history[index];
+
+    return text === undefined ? null : { recall: { index, text }, text };
+  }
+
+  if (!walking) return null;
+  const index = recall.index + 1;
+  const text = history[index];
+
+  return text === undefined ? { recall: null, text: "" } : { recall: { index, text }, text };
+}
+
+/** The caret is on the first visual line of the document (`up`) or on its last (`down`). */
+function caretOnEdgeLine(view: Editor["view"], direction: "up" | "down"): boolean {
+  const { selection, doc } = view.state;
+
+  if (!selection.empty) return false;
+  const blockIndex = selection.$from.index(0);
+  const edgeBlock = direction === "up" ? 0 : doc.childCount - 1;
+
+  return blockIndex === edgeBlock && view.endOfTextblock(direction);
 }
 
 export interface SuggestionRenderState {
@@ -79,6 +137,8 @@ export interface TiptapComposerProps {
   onGhostDismiss?: (() => void) | undefined;
   /** A plain-text paste with no files. Return `true` to take it; the editor then inserts nothing. */
   onPasteText?: ((text: string) => boolean) | undefined;
+  /** The owner's sent messages in this thread, oldest first. ArrowUp in an empty editor recalls them. */
+  promptHistory?: readonly string[] | undefined;
 }
 
 /**
@@ -100,6 +160,7 @@ export function TiptapComposer({
   onGhostAccept,
   onGhostDismiss,
   onPasteText,
+  promptHistory,
 }: TiptapComposerProps) {
   // Refs keep Tiptap's closures stable. An effect syncs them; a render-phase write can leak from a discarded render.
   const onChangeRef = useRef(onChange);
@@ -111,6 +172,9 @@ export function TiptapComposer({
   const onGhostAcceptRef = useRef(onGhostAccept);
   const onGhostDismissRef = useRef(onGhostDismiss);
   const onPasteTextRef = useRef(onPasteText);
+  const promptHistoryRef = useRef(promptHistory);
+  // The recalled entry and its text. A walk continues only while the editor still holds that text.
+  const recallRef = useRef<PromptRecall | null>(null);
   // Skip Enter-submit while picking a mention.
   const suggestionOpenRef = useRef(false);
   useEffect(() => {
@@ -123,6 +187,7 @@ export function TiptapComposer({
     onGhostAcceptRef.current = onGhostAccept;
     onGhostDismissRef.current = onGhostDismiss;
     onPasteTextRef.current = onPasteText;
+    promptHistoryRef.current = promptHistory;
 
     if (disabled) suggestionOpenRef.current = false;
   }, [
@@ -135,6 +200,7 @@ export function TiptapComposer({
     onGhostAccept,
     onGhostDismiss,
     onPasteText,
+    promptHistory,
   ]);
 
   const editor = useEditor({
@@ -249,6 +315,32 @@ export function TiptapComposer({
           onSubmitRef.current();
 
           return true;
+        }
+
+        if (
+          (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+          !event.shiftKey &&
+          !event.altKey &&
+          !event.metaKey &&
+          !event.ctrlKey &&
+          !event.isComposing
+        ) {
+          const step = stepPromptRecall({
+            direction: event.key === "ArrowUp" ? "older" : "newer",
+            history: promptHistoryRef.current ?? [],
+            recall: recallRef.current,
+            draft: editor.getText({ blockSeparator: "\n" }),
+            empty: editor.isEmpty,
+            caretAtEdge: caretOnEdgeLine(view, event.key === "ArrowUp" ? "up" : "down"),
+          });
+
+          if (step) {
+            event.preventDefault();
+            recallRef.current = step.recall;
+            editor.chain().setContent(textToDoc(step.text)).focus("end").run();
+
+            return true;
+          }
         }
 
         // Ghost text, only while empty. `editor` is set before any keydown fires.
