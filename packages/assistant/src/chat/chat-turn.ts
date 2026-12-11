@@ -78,6 +78,7 @@ import {
   type ChatRunState,
   type PendingToolCall,
 } from "./chat-turn-state";
+import { recordFindCardLineInput } from "./record-find-card-line";
 import { chatTurnRunMetadataSchema, type ChatTurnRunMetadata } from "./chat-turn-run-metadata";
 import { chatMessageIdOf, taggedUserMessage } from "./chat-message-tag";
 import {
@@ -868,6 +869,7 @@ const dispatchToolsStep: Step<ChatRunState> = {
       pendingToolCalls: [...ctx.state.pendingToolCalls],
       activeTools: [...ctx.state.activeTools],
       toolCallsLog: [...ctx.state.toolCallsLog],
+      cardLineInputs: [...ctx.state.cardLineInputs],
       // Set again from this round's results.
       reissuePending: false,
     };
@@ -923,7 +925,9 @@ const dispatchToolsStep: Step<ChatRunState> = {
 
         const roundStartedMs = Date.now();
 
-        const round = await toolRuntimeForRun(chatToolRunIdentity(ctx, state)).dispatch({
+        const runIdentity = chatToolRunIdentity(ctx, state);
+
+        const round = await toolRuntimeForRun(runIdentity).dispatch({
           stepId: "dispatch-tools",
           fence: ctx.fence,
           attempt: ctx.attempt,
@@ -987,6 +991,17 @@ const dispatchToolsStep: Step<ChatRunState> = {
             ...(scriptSources ? { scriptSources } : {}),
             segmentIndex: call.segmentIndex,
           });
+
+          // The model line of a `record.find` card runs after the turn closes (product-flow.md §5).
+          const cardLineInput = recordFindCardLineInput({
+            toolCallId: call.toolCallId,
+            toolName: call.toolName,
+            status,
+            result: completion.result,
+            runContext: runIdentity.runContext,
+          });
+
+          if (cardLineInput) state.cardLineInputs.push(cardLineInput);
 
           await publishEvent({
             untransacted: true,
@@ -1076,6 +1091,7 @@ export const chatTurnWorkflow: Workflow<ChatRunState, string, ChatTurnRunMetadat
       reasoningText: "",
       reasoningMs: 0,
       toolCallsLog: [],
+      cardLineInputs: [],
       deltaSeq: 0,
       reasoningSeq: 0,
       turnCount: 0,

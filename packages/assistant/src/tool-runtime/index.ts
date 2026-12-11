@@ -446,6 +446,8 @@ export type ChatHistorySearchResult =
       readonly ok: true;
       readonly mode: "search";
       readonly query: string;
+      /** The number of matches. The tool preview cuts `results`, never this count. */
+      readonly matchCount: number;
       readonly results: readonly ChatHistoryMessageEvidence[];
     };
 
@@ -980,6 +982,11 @@ export interface ContextSearchToolResult {
   /** Cards dropped by the budget or by the read's own `limit`. */
   readonly omittedCount: number;
   readonly truncated: boolean;
+  /**
+   * The included cards for each source id, in rank order of the first card. The tool preview keeps
+   * it whole, so the chat card can show its line from facts (owner decision, 2026-12-11).
+   */
+  readonly sources: Readonly<Record<string, number>>;
 }
 
 /**

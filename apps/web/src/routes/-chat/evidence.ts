@@ -3,6 +3,7 @@ import {
   currentToolName,
   integrationFromToolName,
   jsonObjectSchema,
+  recordFindCodeLine,
   toFiniteNumber,
   toNonEmptyString,
   type DocumentSource,
@@ -23,6 +24,8 @@ import type { ResolvedToolCall } from "~/lib/chat/resolved-tool-call";
 const WEB_SEARCH_TOOL = "integrations.web.search" satisfies ToolName;
 
 const FETCH_URL_TOOL = "integrations.web.fetch" satisfies ToolName;
+
+const RECORD_FIND_TOOL = "alfred.record.find" satisfies ToolName;
 
 export interface FetchUrlView {
   kind: "fetch_url";
@@ -254,6 +257,21 @@ const LIST_SPECS = new Map<ToolName | MergedToolName, ListSpec>([
     },
   ],
 ]);
+
+/**
+ * The one line of an `alfred.record.find` card (owner decision, 2026-12-11): the stored line when
+ * present, else the code line from the facts of the result. The card renders it as text, never as
+ * a link or markdown. `null` for any other tool, a failed call, and a result with no facts. A call
+ * from before the merge keeps its old card (run-surface.md decision 26).
+ */
+export function presentRecordFindLine(tool: ResolvedToolCall): string | null {
+  if (tool.registeredName !== RECORD_FIND_TOOL || tool.status !== "succeeded") return null;
+
+  return (
+    toNonEmptyString(tool.cardLine) ??
+    recordFindCodeLine({ toolName: tool.toolName, status: tool.status, result: tool.result })
+  );
+}
 
 /** A record list for a read tool. `null` keeps the JSON dump. */
 export function presentEvidence(tool: ResolvedToolCall): RecordListView | null {

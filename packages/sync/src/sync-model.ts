@@ -37,8 +37,10 @@ import {
  * 5 (2026-12-11, run-surface.md decision 26): five tools merge into `alfred.record.find`,
  * `alfred.record.get`, and `alfred.artifacts.append`. A tab from before the merge rejects these
  * paths, so it must reload.
+ * 6 (2026-12-11, owner decision): a chat tool call can carry `cardLine`, the model line of an
+ * `alfred.record.find` card. An older tab drops the field and shows the code line.
  */
-export const REPLICACHE_SCHEMA_VERSION = "5";
+export const REPLICACHE_SCHEMA_VERSION = "6";
 
 /**
  * One synced entity: its key prefix, its schema, and its key builders.

@@ -33,7 +33,14 @@ describe("system-tool chat-history seam without a registered adapter", () => {
 describe("system-tool chat-history seam with a registered adapter", () => {
   test("forwards args verbatim and returns its result unchanged", async () => {
     let seen: Parameters<SystemToolChatHistoryAdapter["searchChatHistory"]>[0] | undefined;
-    const historyResult = { ok: true, mode: "search", query: "invoice", results: [] } as const;
+
+    const historyResult = {
+      ok: true,
+      mode: "search",
+      query: "invoice",
+      matchCount: 0,
+      results: [],
+    } as const;
 
     const adapter: SystemToolChatHistoryAdapter = {
       searchChatHistory: (args) => {
@@ -53,7 +60,7 @@ describe("system-tool chat-history seam with a registered adapter", () => {
   test("a second distinct adapter is rejected", () => {
     const first: SystemToolChatHistoryAdapter = {
       searchChatHistory: () =>
-        Promise.resolve({ ok: true, mode: "search", query: "x", results: [] }),
+        Promise.resolve({ ok: true, mode: "search", query: "x", matchCount: 0, results: [] }),
       fetchChatHistory: () =>
         Promise.resolve({
           ok: true,
