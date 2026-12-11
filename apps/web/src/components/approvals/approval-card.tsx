@@ -1,19 +1,11 @@
 import type { SyncedActionStaging } from "@alfred/sync";
-import { Link, useNavigate } from "@tanstack/react-router";
-import {
-  AlertTriangle,
-  Ban,
-  Check,
-  MessageSquare,
-  Pencil,
-  RefreshCw,
-  Workflow,
-  X,
-} from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { AlertTriangle, Ban, Check, Pencil, RefreshCw, X } from "lucide-react";
 import { requestApprovalModePicker } from "~/lib/chat/approval-mode-picker-request";
 import { AppButton, AppCard, AppTextarea } from "~/components/ui/v2";
 import { cn } from "~/lib/utils";
 import { approvalReasonLine } from "./approval-reason";
+import { ApprovalSource } from "./approval-source";
 import { approveButtonLabel, toolChipLabel } from "./card-spec";
 import { MayHaveRunNotice } from "./may-have-run-notice";
 import { formatDateTime } from "~/lib/date-format";
@@ -37,11 +29,6 @@ const ICON_REVISE = <RefreshCw size={14} />;
 const ICON_REVISE_SM = <RefreshCw size={13} />;
 
 const ICON_CHECK = <Check size={14} />;
-
-const SOURCE_LINK_CLASS = cn(
-  "inline-flex items-center gap-1 rounded-control-xs font-medium transition-colors hover:text-app-fg-4",
-  "app-focus",
-);
 
 /**
  * One staged write in the approvals queue. Questions get `QuestionApprovalCard`
@@ -101,21 +88,7 @@ export function ApprovalCard({
             {approvalReasonLine(staging.approvalReason)}
           </p>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-app-fg-3">
-            {threadId === null ? (
-              <Link
-                to="/workflows/$workflow"
-                params={{ workflow: staging.workflowSlug }}
-                className={SOURCE_LINK_CLASS}
-              >
-                <Workflow size={12} />
-                {staging.workflowName}
-              </Link>
-            ) : (
-              <Link to="/chat/$threadId" params={{ threadId }} className={SOURCE_LINK_CLASS}>
-                <MessageSquare size={12} />
-                Chat
-              </Link>
-            )}
+            <ApprovalSource staging={staging} />
             <span className="text-app-fg-2">·</span>
             <span>{triggerLabel(staging.trigger)}</span>
             <span className="text-app-fg-2">·</span>

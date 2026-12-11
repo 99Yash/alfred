@@ -1,10 +1,8 @@
-import { Link } from "@tanstack/react-router";
 import type { DecisionOutcome } from "./decide-approval";
 import { useApprovalDecision, type QuestionDecision } from "./use-approval-decision";
-import { Workflow } from "lucide-react";
 import { AppCard } from "~/components/ui/v2";
-import { cn } from "~/lib/utils";
 import { formatDateTime } from "~/lib/date-format";
+import { ApprovalSource } from "./approval-source";
 import { shortId, triggerLabel } from "./format";
 import { QuestionSheet } from "./question-sheet";
 import type { QuestionStaging } from "./ask-user";
@@ -50,17 +48,7 @@ export function QuestionApprovalCard({
               {count === 1 ? "Alfred has a question" : `Alfred has ${count} questions`}
             </h2>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-app-fg-3">
-              <Link
-                to="/workflows/$workflow"
-                params={{ workflow: staging.workflowSlug }}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-control-xs font-medium transition-colors hover:text-app-fg-4",
-                  "app-focus",
-                )}
-              >
-                <Workflow size={12} />
-                {staging.workflowName}
-              </Link>
+              <ApprovalSource staging={staging} />
               <span className="text-app-fg-2">·</span>
               <span>{triggerLabel(staging.trigger)}</span>
               <span className="text-app-fg-2">·</span>

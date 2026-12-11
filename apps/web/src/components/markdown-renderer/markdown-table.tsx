@@ -11,11 +11,12 @@ import { tableToCsv, tableToHtml, tableToMarkdown } from "./table-copy";
 type HastElement = NonNullable<ExtraProps["node"]>;
 
 /**
- * A GFM table with a copy menu. The wrapper hugs the table, so the control sits on the table's
- * top-right corner. The table keeps its own horizontal scroll from the host's `[&_table]` rules.
+ * A GFM table with a copy menu. The wrapper hugs the table and keeps a right gutter for the
+ * control, so the control sits next to the table's top-right corner and never covers a cell.
+ * The table keeps its own horizontal scroll from the host's `[&_table]` rules.
  */
 export const MarkdownTable: NonNullable<Components["table"]> = ({ node, ...props }) => (
-  <div className="group/table relative w-fit max-w-full">
+  <div className="group/table relative w-fit max-w-full pr-8">
     <table {...props} />
     {node ? <TableCopyMenu table={node} /> : null}
   </div>
@@ -37,7 +38,7 @@ function TableCopyMenu({ table }: { table: HastElement }) {
         aria-label={label}
         title={label}
         className={cn(
-          "absolute top-1 right-1 grid size-6 place-items-center rounded-control-sm",
+          "absolute top-0 right-0 grid size-6 place-items-center rounded-control-sm",
           "border border-app-bg-3/70 bg-app-bg-1 text-app-fg-2 shadow-sm",
           "app-press transition-[opacity,color] duration-150 hover:text-app-fg-4",
           "outline-none focus-visible:ring-2 focus-visible:ring-app-purple-2",
