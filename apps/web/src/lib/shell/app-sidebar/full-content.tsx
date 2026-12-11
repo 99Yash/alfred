@@ -88,8 +88,8 @@ export function FullContent({
       </div>
 
       <div className="animate-sidebar-reveal space-y-0.5 px-2 pt-1 pb-2">
-        <NavLink icon={SquarePen} label="New chat" to="/chat" kbd="⌘J" active={isChat} />
-        <NavButton icon={Search} label="Search" kbd="⌘K" onClick={onOpenSearch} />
+        <NavLink icon={SquarePen} label="New chat" to="/chat" shortcut="chat.new" active={isChat} />
+        <NavButton icon={Search} label="Search" shortcut="palette.toggle" onClick={onOpenSearch} />
         <NavLink
           icon={Plug}
           label="Integrations"

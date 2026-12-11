@@ -10,7 +10,7 @@ import { useActionStagings } from "~/lib/replicache/use-action-stagings";
 import { useChatThreads } from "~/lib/replicache/use-chat";
 import { useThreadActions } from "~/lib/chat/use-thread-actions";
 import { AppSidebar } from "~/lib/shell/app-sidebar";
-import { SearchPalette } from "~/lib/shell/search-palette";
+import { CommandPalette } from "~/lib/shell/command-palette";
 import type {
   RecentThread,
   ShellThreadViewModel,
@@ -48,7 +48,12 @@ export default function AuthedAppShell({
 
   const chatThreads = useChatThreads();
   const realThreads = useMemo(() => groupChatThreads(chatThreads), [chatThreads]);
-  const realRecentThreads = useMemo(() => recentThreadsForPalette(chatThreads), [chatThreads]);
+
+  // Only while open: the palette lists every thread, and a date label for each costs.
+  const realPaletteThreads = useMemo(
+    () => (paletteOpen ? threadsForPalette(chatThreads) : []),
+    [paletteOpen, chatThreads],
+  );
 
   const sidebarThreads = threadViewModel?.groups ?? realThreads;
   /* The synced rows are the pending approvals, the same list the Approvals page counts. */
@@ -62,7 +67,7 @@ export default function AuthedAppShell({
 
   const attentionCount = useConnectionAttention().length;
   const integrationsBadge = attentionCount > 0 ? String(attentionCount) : undefined;
-  const paletteRecentThreads = threadViewModel?.recent ?? realRecentThreads;
+  const paletteThreads = threadViewModel?.recent ?? realPaletteThreads;
 
   /* Not on preview routes: their rows are demo ids no mutator should touch. */
   const realThreadActions = useThreadActions(activeThread);
@@ -101,7 +106,7 @@ export default function AuthedAppShell({
       </div>
 
       {paletteOpen ? (
-        <SearchPalette onClose={() => setPaletteOpen(false)} recentThreads={paletteRecentThreads} />
+        <CommandPalette onClose={() => setPaletteOpen(false)} threads={paletteThreads} />
       ) : null}
     </AppThemed>
   );
@@ -146,16 +151,16 @@ function groupChatThreads(threads: ReadonlyArray<SyncedChatThread>) {
   return groups;
 }
 
-const PALETTE_THREAD_LIMIT = 12;
+const PALETTE_DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
-/** The newest threads as palette rows. The input is already sorted newest first. */
-function recentThreadsForPalette(threads: ReadonlyArray<SyncedChatThread>): RecentThread[] {
+/** Every thread as a palette row. The input is already sorted newest first. */
+function threadsForPalette(threads: ReadonlyArray<SyncedChatThread>): RecentThread[] {
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
   const startOfYesterday = new Date(startOfToday);
   startOfYesterday.setDate(startOfYesterday.getDate() - 1);
 
-  return threads.slice(0, PALETTE_THREAD_LIMIT).map((thread) => {
+  return threads.map((thread) => {
     const ts = new Date(thread.lastMessageAt ?? thread.createdAt);
 
     const when =
@@ -163,7 +168,7 @@ function recentThreadsForPalette(threads: ReadonlyArray<SyncedChatThread>): Rece
         ? "Today"
         : ts >= startOfYesterday
           ? "Yesterday"
-          : ts.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+          : PALETTE_DATE.format(ts);
 
     return { id: thread.id, title: thread.title?.trim() || "New chat", when };
   });

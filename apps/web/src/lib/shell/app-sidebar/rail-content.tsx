@@ -69,8 +69,14 @@ export function RailContent({
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto px-2 py-1">
-        <RailLink icon={SquarePen} label="New chat" to="/chat" active={isChat} kbd="⌘J" />
-        <RailButton icon={Search} label="Search" onClick={onOpenSearch} />
+        <RailLink
+          icon={SquarePen}
+          label="New chat"
+          to="/chat"
+          active={isChat}
+          shortcut="chat.new"
+        />
+        <RailButton icon={Search} label="Search" shortcut="palette.toggle" onClick={onOpenSearch} />
         <RailLink
           icon={Plug}
           label="Integrations"
