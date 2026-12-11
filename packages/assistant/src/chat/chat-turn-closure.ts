@@ -34,6 +34,7 @@ import { classifyChatTurnFailure } from "./chat-failure-kind";
 import { closeNarrationSegment, type ChatRunState } from "./chat-turn-state";
 import { maybeGenerateFollowUps } from "./chat-follow-ups";
 import { maybeGenerateThreadTitle } from "./chat-thread-title";
+import { writeRecordFindCardLines } from "./record-find-card-line";
 
 /**
  * Persist a terminal chat turn and release the client.
@@ -328,8 +329,8 @@ async function insertFailedRow(
 }
 
 /**
- * Memory capture, compaction, titling, and follow-up prompts. Fire-and-forget: none may
- * delay or fail the reply.
+ * Memory capture, compaction, titling, follow-up prompts, and the `record.find` card lines.
+ * Fire-and-forget: none may delay or fail the reply.
  */
 function armTurnFollowups(userId: string, runId: string, state: ChatRunState): void {
   void scheduleThreadIdleExtraction({
@@ -362,6 +363,13 @@ function armTurnFollowups(userId: string, runId: string, state: ChatRunState): v
     assistantMessageId: state.messageId,
     userMessageId: state.userMessageId,
     assistantText: state.assistantText,
+  });
+  void writeRecordFindCardLines({
+    userId,
+    runId,
+    threadId: state.threadId,
+    messageId: state.messageId,
+    inputs: state.cardLineInputs,
   });
 }
 

@@ -25,6 +25,7 @@ const contextSearchAdapter: SystemToolContextSearchAdapter = {
       query: input.query,
       ...(input.task !== undefined ? { task: input.task } : {}),
       ...(input.objects !== undefined ? { objects: input.objects } : {}),
+      ...(input.source !== undefined ? { source: input.source } : {}),
       limit: input.limit,
     });
 
@@ -52,6 +53,7 @@ const contextSearchAdapter: SystemToolContextSearchAdapter = {
         includedCount: packed.includedIds.length,
         omittedCount: packed.omittedCount,
         truncated: packed.truncated,
+        sources: countBySource(packed.included),
       },
       itemEvidence(
         packed.included.map(({ card, block }) => cardItem(card, block)),
@@ -62,6 +64,19 @@ const contextSearchAdapter: SystemToolContextSearchAdapter = {
     );
   },
 };
+
+/**
+ * The included cards for each source id, in rank order of the first card of each source. One key
+ * for each registered source at most, so the object stays short.
+ */
+function countBySource(included: readonly { readonly card: EvidenceCard }[]) {
+  const counts = new Map<string, number>();
+
+  for (const { card } of included)
+    counts.set(card.source.id, (counts.get(card.source.id) ?? 0) + 1);
+
+  return Object.fromEntries(counts);
+}
 
 /**
  * One included card in the evidence record. A card that IS a provider object names the object. A

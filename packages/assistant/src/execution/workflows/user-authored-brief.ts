@@ -68,7 +68,7 @@ import { appendSystemNote } from "../transcript-notes";
 import { isTerminalStatus } from "@alfred/contracts";
 import type { Step, StepContext, StepResult, Workflow, WorkflowInput } from "../registry";
 import { getRun } from "../run-summary";
-import { pendingToolCallSchema, pendingToolName } from "./pending-tool-call";
+import { pendingToolCallSchema, pendingToolCall } from "./pending-tool-call";
 import {
   BRIEF_SYNTHESIS_LANDING_NOTE,
   BRIEF_TURN_CAP_MAX,
@@ -472,8 +472,7 @@ const bossTurnStep: Step<BriefRunState> = {
       state.pendingToolCalls = result.toolCalls.map(
         (call): BriefRunState["pendingToolCalls"][number] => ({
           toolCallId: call.toolCallId,
-          toolName: pendingToolName(call.toolName),
-          input: call.input,
+          ...pendingToolCall(call.toolName, call.input),
         }),
       );
 

@@ -11,10 +11,9 @@ import {
 } from "./internal/registry";
 import { codeRunTool } from "./internal/tools/code-run";
 import { contactsTools } from "./internal/tools/contacts";
-import { contextSearchTools } from "./internal/tools/context-search";
-import { corpusTools } from "./internal/tools/corpus";
 import { loadResultTool } from "./internal/tools/load-result";
 import { mcpTools } from "./internal/tools/mcp";
+import { recordTools } from "./internal/tools/record";
 import { sheetsTools } from "./internal/tools/sheets";
 import { systemTools } from "./internal/tools/system";
 import { vercelTools } from "./internal/tools/vercel";
@@ -35,8 +34,7 @@ let codeRun: RegisteredTool | undefined;
 
 export function registerBuiltinTools(): BuiltinToolRegistry {
   registerTools(systemTools);
-  registerTools(contextSearchTools);
-  registerTools(corpusTools);
+  registerTools(recordTools);
   registerTools(sheetsTools);
   registerTools(contactsTools);
   registerTools(vercelTools);
@@ -46,7 +44,7 @@ export function registerBuiltinTools(): BuiltinToolRegistry {
   // call registers the same object again, as it does for every other tool.
   codeRun ??= codeRunTool(listRegisteredTools().filter((tool) => tool.codeModeRead));
   registerTools([codeRun]);
-  assertKernelToolsRegistered([...systemTools, ...contextSearchTools]);
+  assertKernelToolsRegistered([...systemTools, ...recordTools]);
   registerToolsRuntimeAdapter();
   registerWorkflowToolCatalog();
 

@@ -11,10 +11,19 @@
  *   of a workflow run, which the user activated.
  * - Tool results: each stored result of a read that declares `outsideText`, in the chat-turn
  *   runs of the thread, in the run, and in its parent run (a sub-agent). The transcript of a
- *   workflow run adds its trigger event.
+ *   workflow run adds its trigger event. A read whose input picks the source, such as
+ *   `alfred.record.find`, declares a rule over the input, so its stored input decides each
+ *   result. A row of a merged tool (run-surface.md decision 26) maps to its current call first,
+ *   so of the old names only `system.corpus_search` counts, as before the merge.
  */
 
-import { storedNamesOfTool } from "@alfred/contracts";
+import {
+  currentToolName,
+  isMergedToolName,
+  mergedNamesOfTool,
+  mergedToolCall,
+  storedNamesOfTool,
+} from "@alfred/contracts";
 import { db, rowsFromExecute } from "@alfred/db";
 import {
   actionStagings,
@@ -26,7 +35,7 @@ import {
 } from "@alfred/db/schemas";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { listRegisteredTools } from "./internal/registry";
+import { getTool, listRegisteredTools } from "./internal/registry";
 import { MCP_CALL_RISK_FLOOR } from "@alfred/assistant/tool-runtime/mcp";
 
 /** The run that asks to fetch. */
@@ -135,36 +144,112 @@ export async function urlAppearsInPriorContext(
   const result = await db().execute(sql`select (${sql.join(sources, sql` or `)}) as "appears"`);
   const [row] = rowsFromExecute(result, appearsRowSchema);
 
-  return row?.appears === true;
+  if (row?.appears === true) return true;
+
+  if (tools.byStoredInput.length === 0) return false;
+
+  // A result whose stored input decides: read the calls that hold the URL, and apply the rule.
+  const calls = await db().execute(sql`
+    select distinct "toolName", "input" from (
+      select ${actionStagings.toolName} as "toolName",
+        coalesce(${actionStagings.decidedInput}, ${actionStagings.proposedInput}) as "input"
+      from ${actionStagings}
+      where ${actionStagings.userId} = ${userId}
+        and ${actionStagings.runId} in ${resultRuns}
+        and ${actionStagings.status} = 'executed'
+        and ${actionStagings.toolName} in ${tools.byStoredInput}
+        and ${appears(sql`${actionStagings.executeResult}::text`)}
+      union all
+      -- A transcript keeps the input on the assistant's tool-call part with the same id. With no
+      -- such part, the input is null, and the result does not count.
+      select part->>'toolName' as "toolName",
+        (select tool_call->'input'
+          from jsonb_array_elements(${agentRuns.transcript}) as call_message,
+            jsonb_array_elements(${jsonArray(sql`call_message->'content'`)}) as tool_call
+          where call_message->>'role' = 'assistant'
+            and tool_call->>'type' = 'tool-call'
+            and tool_call->>'toolCallId' = part->>'toolCallId'
+          limit 1) as "input"
+      from ${agentRuns},
+        jsonb_array_elements(${agentRuns.transcript}) as message,
+        jsonb_array_elements(${jsonArray(sql`message->'content'`)}) as part
+      where ${agentRuns.id} in ${resultRuns}
+        and message->>'role' = 'tool'
+        and part->>'toolName' in ${tools.byStoredInput}
+        and ${appears(sql`(part->'output')::text`)}
+    ) as stored
+  `);
+
+  return rowsFromExecute(calls, storedCallRowSchema).some(({ toolName, input }) =>
+    storedCallIsOutsideText(toolName, input),
+  );
 }
 
 const appearsRowSchema = z.object({ appears: z.boolean() });
 
-/** Tool names for the integrations.web.fetch sources. Each list holds at least one name, so `in (...)` is valid. */
+const storedCallRowSchema = z.object({ toolName: z.string(), input: z.unknown() });
+
+/** A jsonb value as an array, or `[]`, so `jsonb_array_elements` never fails on a scalar. */
+function jsonArray(value: SQL): SQL {
+  return sql`case when jsonb_typeof(${value}) = 'array' then ${value} else '[]'::jsonb end`;
+}
+
+/**
+ * Whether the stored call of a `by_input` tool or a merged tool returned outside text. A merged
+ * name maps to its current call (run-surface.md decision 26), and the current tool's rule decides,
+ * so an old `system.search_context` row (a read of all sources) and an old
+ * `system.read_chat_history` row do not count. An input that does not parse does not count.
+ */
+function storedCallIsOutsideText(storedName: string, input: unknown): boolean {
+  const call = isMergedToolName(storedName)
+    ? mergedToolCall(storedName, input)
+    : { toolName: currentToolName(storedName), input };
+
+  if (call.toolName === null) return false;
+
+  const bound = getTool(call.toolName)?.bind(call.input);
+
+  return bound?.success === true && bound.call.outsideText;
+}
+
+/** Tool names for the integrations.web.fetch sources. */
 interface OutsideTextToolNames {
+  /** Each holds at least one name, so `in (...)` is valid. */
   declaredReads: string[];
   readsByInput: string[];
+  /** The names whose stored input decides: see {@link storedCallIsOutsideText}. Can be empty. */
+  byStoredInput: string[];
 }
 
 /**
  * The tools whose stored read result counts, from their `outsideText` declaration. A declared
  * read always reads. A tool that reads by its input (`mcp.call`) counts only as a confirmed read.
+ * A stage or a transcript from before the rename holds the old name (run-surface.md decision 16),
+ * and its result is still evidence. A merged name and a `by_input` tool go to `byStoredInput`.
  */
 function outsideTextTools(): OutsideTextToolNames {
   const declaredReads: string[] = [];
   const readsByInput: string[] = [];
+  const byStoredInput = new Set<string>();
 
   for (const tool of listRegisteredTools()) {
-    if (!tool.outsideText) continue;
-    // A stage or a transcript from before the rename holds the old name (run-surface.md
-    // decision 16), and its result is still evidence.
-    (tool.codeModeRead ? declaredReads : readsByInput).push(...storedNamesOfTool(tool.name));
+    if (tool.outsideText === "never") continue;
+
+    // An old merged tool can map to a call that does not count, so its input decides.
+    for (const name of mergedNamesOfTool(tool.name)) byStoredInput.add(name);
+
+    if (tool.outsideText === "by_input") {
+      for (const name of storedNamesOfTool(tool.name)) byStoredInput.add(name);
+    } else {
+      (tool.codeModeRead ? declaredReads : readsByInput).push(...storedNamesOfTool(tool.name));
+    }
   }
 
   // `in ()` is not valid SQL, so an empty list holds one name that no tool has.
   return {
     declaredReads: declaredReads.length > 0 ? declaredReads : [""],
     readsByInput: readsByInput.length > 0 ? readsByInput : [""],
+    byStoredInput: [...byStoredInput],
   };
 }
 

@@ -10,6 +10,7 @@ import { RunningToolIcon } from "./animated-tool-icons";
 import {
   presentBrowsing,
   presentEvidence,
+  presentRecordFindLine,
   searchQueryOf,
   type BrowsingView,
   type EvidenceBadge,
@@ -33,6 +34,8 @@ const MAX_STAGGERED_ROWS = 6;
 interface ResolvedCall {
   browsing: BrowsingView | null;
   evidence: RecordListView | null;
+  /** The one line of an `alfred.record.find` card, in place of the JSON dump. */
+  line: string | null;
 }
 
 /** Records found, including ones pruned from the preview. `undefined` when no call returned a list. */
@@ -105,10 +108,12 @@ export function ToolCallCard({
   const resolved: ResolvedCall[] = tools.map((t) => ({
     browsing: presentBrowsing(t),
     evidence: presentEvidence(t),
+    line: presentRecordFindLine(t),
   }));
 
-  // Not gated on `running`, or an open panel would shut when a sibling starts.
-  const expandable = tools.some((t) => Boolean(t.resultPreview));
+  // Not gated on `running`, or an open panel would shut when a sibling starts. A shared page has
+  // no preview, so a card line alone also opens the panel.
+  const expandable = tools.some((t, i) => Boolean(t.resultPreview) || Boolean(resolved[i]?.line));
 
   const title = running ? runningLabel : failed ? (failedLabel ?? `${done} failed`) : done;
   const BrandlessIcon = brand ? undefined : icon;
@@ -316,6 +321,20 @@ export function ToolCallCard({
 
                 if (evidence?.kind === "record-list") {
                   return <EvidenceListDetail key={t.toolCallId} view={evidence} spaced={i > 0} />;
+                }
+
+                // Plain text: the line can come from a model, so it is never a link or markdown.
+                const line = resolved[i]?.line ?? null;
+
+                if (line) {
+                  return (
+                    <p
+                      key={t.toolCallId}
+                      className={cn("text-[12px] leading-relaxed text-app-fg-3", i > 0 && "mt-1.5")}
+                    >
+                      {line}
+                    </p>
+                  );
                 }
 
                 const raw = t.resultPreview;

@@ -73,8 +73,8 @@ export async function streamModelTurn(args: {
   >;
   stopController: TurnStopController;
   /**
-   * How a tool's streamed `markdown` lands, from the tool record. `null` streams nothing:
-   * `append_artifact_page` already shows one page at a time.
+   * How a tool's streamed markdown lands, from the tool record. `null` streams nothing. A `page`
+   * of `alfred.artifacts.append` has no markdown, so it streams nothing: it shows one page at a time.
    */
   artifactStreamMode: (toolName: string) => "replace" | "append" | null;
   /** Injected for tests. */
@@ -184,7 +184,8 @@ export async function streamModelTurn(args: {
     if (final) artifactInputs.delete(toolCallId);
     const parsed = await parsePartialJson(s.buf);
     const value = parsed.value;
-    const markdown = getStringPath(value, "markdown") ?? "";
+    // `alfred.artifacts.append` sends its markdown as `section`. Create and update send `markdown`.
+    const markdown = getStringPath(value, "markdown") ?? getStringPath(value, "section") ?? "";
 
     // This also skips a `pages` create and a rename-only update.
     if (markdown.length <= s.sentLen) return;

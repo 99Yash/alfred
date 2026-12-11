@@ -212,7 +212,15 @@ describe("runtime adapter lifecycle", () => {
       };
 
       const chat: SystemToolChatHistoryAdapter = {
-        readChatHistory: () =>
+        searchChatHistory: () =>
+          Promise.resolve({
+            ok: true,
+            mode: "search",
+            query: "x",
+            matchCount: 0,
+            results: [],
+          } as const),
+        fetchChatHistory: () =>
           Promise.resolve({
             ok: true,
             mode: "fetch",

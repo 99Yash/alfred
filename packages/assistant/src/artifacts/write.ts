@@ -201,7 +201,7 @@ export async function appendArtifactPage(
     return {
       ok: false,
       status: "wrong_kind",
-      reason: "append_artifact_page only works on a 'pages' artifact",
+      reason: "a `page` appends only to a 'pages' artifact; send `section` for a 'document'",
     };
   }
 
@@ -281,7 +281,8 @@ export async function appendArtifactSection(
     return {
       ok: false,
       status: "wrong_kind",
-      reason: "append_artifact_section only works on a 'document' artifact",
+      reason:
+        "a `section` appends only to a 'document' artifact; send `page` for a 'pages' artifact",
     };
   }
 

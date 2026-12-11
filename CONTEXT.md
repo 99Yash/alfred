@@ -222,7 +222,9 @@ _Avoid_: deepen, second pass, escalation call
 
 **Evidence card.** `EvidenceCard` is the canonical shared contract in `packages/contracts/src/evidence-card.ts`; `packEvidenceCards` in `packages/assistant/src/context-search/pack.ts` renders cards as bounded, cited, model-facing text with a per-source missing/failed note, so the model never sees a raw card or provider body. The boundary does not replace its substrate. Document/chunk `search` in `@alfred/corpus` (the epic's `semanticSearch`), memory recall (`recallMemory`) and durable user context (`readUserContext`, the `system.read_user_context` tool) in `@alfred/assistant/knowledge`, the active ADR-0067 projection (`userModelReader`), the object-state store, and the live provider drill-down tools all stay the owners; the fabric aggregates them.
 
-**Context Search (built to the model-facing read).** The documents, memory, and object-state adapters register at boot, and the model-facing `system.search_context` tool reaches the boundary through the `SystemToolContextSearchAdapter` boot seam and returns packed evidence text.
+**Context Search (built to the model-facing read).** The documents, memory, and object-state adapters register at boot, and the model-facing `alfred.record.find` tool reaches the boundary through the `SystemToolContextSearchAdapter` boot seam and returns packed evidence text. `alfred.record.get` reads one item in full by its id, for example a message from a past chat.
+
+**Card line.** The one line on the chat card of an `alfred.record.find` call, so the card shows no raw JSON. Owner decision, ADR-0102 and ADR-0077 amendments. The **code line** comes from the facts of the result at once. The **model line** comes from one cheap call after the turn, and it replaces the code line when it passes the code guards. A shared thread publishes only the code line. [product-flow.md §5](./docs/theory/product-flow.md#5-chat-the-boss-agent).
 
 **Activity record.** The one record of what happened when, across every source: an action by a person on a thing, or a change of a thing's state category, with provider time, actor, verb, object key, and the receipt id — not the body. Table: `observations` (ADR-0118). It is the read-side store the evidence map names for "what did the user do"; `event_receipts` still holds every delivery, and the reducer replay rebuilds it. _Avoid_: event log (it is not per-delivery), feed.
 
@@ -448,8 +450,8 @@ _Avoid_: approval, dry run
 
 Five words name the layers of memory. They replace claim, name link, journal entry, and the check job. The sections _Long-term memory_ and _Workspace memory_ above describe the old model; where they disagree with this section, this section wins.
 
-**Record.** What came in, as it came, in one copy: mail and other bodies in `documents.raw`, chat threads and messages, webhook deliveries, and stored page snapshots. A deleted chat thread stays in the record. A statement in a Note cites the record or the state.
-_Avoid_: raw record (the older word), corpus, inbox
+**Record.** What came in, as it came, in one copy: mail and other bodies in `documents.raw`, chat threads and messages, webhook deliveries, and stored page snapshots. A deleted chat thread stays in the record. A statement in a Note cites the record or the state. The model reads it through one noun, `alfred.record.*`, not a noun for each kind such as `mail` (run-surface.md decision 9). The `source` filter of `alfred.record.find` takes one evidence source id from `RECORD_SOURCES`, not a provider name (decision 22). For now these ids also name two kinds of state, `memory` and `object-state`, until step 5 moves those reads. The activity record is state, not record.
+_Avoid_: raw record (the older word), corpus, inbox, `mail`, `chats`
 
 **State.** What code derives from the record and can rebuild: the activity record (`observations`), the state of things (`integration_objects`), the people store (ADR-0127), and the search index. Only the source that owns a thing sets its state.
 _Avoid_: derived layer, projection (that is one kind of state), user model

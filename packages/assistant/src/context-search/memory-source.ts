@@ -7,6 +7,7 @@ import {
   type EvidenceCard,
   type RetrievalSourceManifest,
   type SourceManifest,
+  type RecordSource,
 } from "@alfred/contracts";
 import { recallMemory, type RecallMemoryHit } from "@alfred/assistant/knowledge";
 import { defineContextSource, type ContextSource } from "./registry";
@@ -20,7 +21,7 @@ import { compareByScoreThenId, renderContent } from "./vector-source";
  */
 
 /** `medium` authority: a distillation can be wrong where a verbatim record cannot. */
-const MEMORY_CONTEXT_SOURCE_ID = "memory";
+const MEMORY_CONTEXT_SOURCE_ID = "memory" satisfies RecordSource;
 
 const MEMORY_CONTEXT_SOURCE_MANIFEST_BASE: Omit<RetrievalSourceManifest, "id" | "read"> = {
   kind: "internal",

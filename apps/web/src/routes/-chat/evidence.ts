@@ -3,10 +3,12 @@ import {
   currentToolName,
   integrationFromToolName,
   jsonObjectSchema,
+  recordFindCodeLine,
   toFiniteNumber,
   toNonEmptyString,
   type DocumentSource,
   type JsonObject,
+  type MergedToolName,
   type ToolName,
 } from "@alfred/contracts";
 import type { LucideIcon } from "lucide-react";
@@ -22,6 +24,8 @@ import type { ResolvedToolCall } from "~/lib/chat/resolved-tool-call";
 const WEB_SEARCH_TOOL = "integrations.web.search" satisfies ToolName;
 
 const FETCH_URL_TOOL = "integrations.web.fetch" satisfies ToolName;
+
+const RECORD_FIND_TOOL = "alfred.record.find" satisfies ToolName;
 
 export interface FetchUrlView {
   kind: "fetch_url";
@@ -139,12 +143,14 @@ function joinMeta(...parts: (string | undefined)[]): string | undefined {
 }
 
 /** Tools whose query is a search intent, for the subline. An allowlist: other tools have a `query` too. */
-const SEARCH_TOOLS = new Set<ToolName>([
+const SEARCH_TOOLS = new Set<ToolName | MergedToolName>([
   "system.search_tools" satisfies ToolName,
-  "system.corpus_search" satisfies ToolName,
-  "system.search_context" satisfies ToolName,
+  "alfred.record.find" satisfies ToolName,
   "integrations.web.search" satisfies ToolName,
-  "system.read_chat_history" satisfies ToolName,
+  // A call from before the merge keeps its old name (run-surface.md decision 26).
+  "system.corpus_search" satisfies MergedToolName,
+  "system.search_context" satisfies MergedToolName,
+  "system.read_chat_history" satisfies MergedToolName,
 ]);
 
 /**
@@ -152,7 +158,9 @@ const SEARCH_TOOLS = new Set<ToolName>([
  * `argsPreview` is dropped on persist, so after reload only an echoed query survives.
  */
 export function searchQueryOf(tool: ResolvedToolCall): string | undefined {
-  if (!tool.registeredName || !SEARCH_TOOLS.has(tool.registeredName)) return undefined;
+  const name = tool.presentedName;
+
+  if (!name || !SEARCH_TOOLS.has(name)) return undefined;
   const { args, result } = tool;
 
   return toNonEmptyString(args?.query) ?? toNonEmptyString(result?.query);
@@ -201,9 +209,10 @@ interface ListSpec {
   hasMore?: ((result: JsonObject) => boolean) | undefined;
 }
 
-const LIST_SPECS = new Map<ToolName, ListSpec>([
+const LIST_SPECS = new Map<ToolName | MergedToolName, ListSpec>([
   [
-    // Hits come from every lane, so each wears its own source's mark.
+    // Hits come from every lane, so each wears its own source's mark. Only a call from before the
+    // merge has this result (run-surface.md decision 26).
     "system.corpus_search",
     {
       arrayKey: "hits",
@@ -249,13 +258,29 @@ const LIST_SPECS = new Map<ToolName, ListSpec>([
   ],
 ]);
 
+/**
+ * The one line of an `alfred.record.find` card (owner decision, 2026-12-11): the stored line when
+ * present, else the code line from the facts of the result. The card renders it as text, never as
+ * a link or markdown. `null` for any other tool, a failed call, and a result with no facts. A call
+ * from before the merge keeps its old card (run-surface.md decision 26).
+ */
+export function presentRecordFindLine(tool: ResolvedToolCall): string | null {
+  if (tool.registeredName !== RECORD_FIND_TOOL || tool.status !== "succeeded") return null;
+
+  return (
+    toNonEmptyString(tool.cardLine) ??
+    recordFindCodeLine({ toolName: tool.toolName, status: tool.status, result: tool.result })
+  );
+}
+
 /** A record list for a read tool. `null` keeps the JSON dump. */
 export function presentEvidence(tool: ResolvedToolCall): RecordListView | null {
-  const { result, registeredName } = tool;
+  const { result } = tool;
+  const name = tool.presentedName;
 
-  if (!result || !registeredName) return null;
+  if (!result || !name) return null;
 
-  const listSpec = LIST_SPECS.get(registeredName);
+  const listSpec = LIST_SPECS.get(name);
 
   if (listSpec) {
     const raw = result[listSpec.arrayKey];

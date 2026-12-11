@@ -6,7 +6,7 @@ import {
   type ToolCategory,
   type ToolName,
   toolCategoryOf,
-  TOOL_LABELS,
+  toolLabel,
   toNonEmptyString,
   type JsonObject,
 } from "@alfred/contracts";
@@ -129,7 +129,7 @@ export function presentTool(
   mcpServers?: McpServerLookup,
 ): ToolPresentation {
   const { args } = tool;
-  const icon = brandlessToolIcon(tool.registeredName);
+  const icon = brandlessToolIcon(tool.presentedName);
 
   const slug = tool.registeredName ? integrationFromToolName(tool.registeredName) : "";
 
@@ -148,8 +148,9 @@ export function presentTool(
     };
   }
 
-  // The fallback is only for unregistered names.
-  const label = tool.registeredName ? TOOL_LABELS[tool.registeredName] : undefined;
+  // The fallback is only for unregistered names. A merged tool keeps its old label.
+  const label = toolLabel(tool.toolName) ?? undefined;
+
   const failed = label ? `Couldn't ${label.title}` : undefined;
   // The wrench is for names this build does not know.
   const fallbackIcon = icon ?? Wrench;

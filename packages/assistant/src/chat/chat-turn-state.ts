@@ -3,7 +3,9 @@ import { ARTIFACT_DOCUMENT_DESIGN_PROMPT } from "@alfred/artifacts-design";
 import {
   artifactFormatSchema,
   approvalReasonSchema,
+  cardLineSchema,
   chatConnectNudgesSchema,
+  recordFindFactsSchema,
   scriptSourcesSchema,
   chatModelTierSchema,
   ianaTimezoneSchema,
@@ -71,9 +73,28 @@ const toolCallLogSchema = z.object({
   // The web pages of a `code_run` script (ADR-0124). The preview prunes them, so they ride apart.
   scriptSources: scriptSourcesSchema.optional().catch(undefined),
   segmentIndex: z.number().int().nonnegative().default(0),
+  // The model line of an `alfred.record.find` card. Only the background write after the turn sets
+  // it on the stored row; the turn log never has it. `.catch`: a bad line reads as none.
+  cardLine: cardLineSchema.optional().catch(undefined),
 } satisfies Record<keyof ChatMessageToolCall | "verifiedRead", z.ZodType>);
 
 export type ToolCallLogEntry = z.infer<typeof toolCallLogSchema>;
+
+/** The most snippet text that one card-line call reads. The line is at most 90 characters. */
+export const CARD_LINE_SNIPPET_CHARS = 3_000;
+
+/**
+ * The input of the model line of one `alfred.record.find` card (owner decision, 2026-12-11): the
+ * facts and a bounded copy of the snippets. The dispatch step saves it, and the turn closure hands
+ * it to the background call. Only a live chat turn of the boss saves one.
+ */
+export const cardLineInputSchema = z.object({
+  toolCallId: z.string().min(1),
+  facts: recordFindFactsSchema,
+  snippets: z.string().max(CARD_LINE_SNIPPET_CHARS),
+});
+
+export type CardLineInput = z.infer<typeof cardLineInputSchema>;
 
 const narrationSegmentSchema = z.object({
   index: z.number().int().nonnegative(),
@@ -142,6 +163,8 @@ export const chatRunStateSchema = z
     reasoningText: z.string().default(""),
     reasoningMs: z.number().int().min(0).default(0),
     toolCallsLog: z.array(toolCallLogSchema).default([]),
+    // The inputs of the `alfred.record.find` card lines of this turn. Empty on an older run.
+    cardLineInputs: z.array(cardLineInputSchema).default([]),
     deltaSeq: z.number().int().min(0).default(0),
     reasoningSeq: z.number().int().min(0).default(0),
     turnCount: z.number().int().min(0).default(0),

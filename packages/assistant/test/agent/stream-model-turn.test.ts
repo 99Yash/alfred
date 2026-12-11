@@ -97,7 +97,7 @@ function artifactStreamMode(toolName: string): "replace" | "append" | null {
     return "replace";
   }
 
-  return toolName === "system.append_artifact_section" ? "append" : null;
+  return toolName === "alfred.artifacts.append" ? "append" : null;
 }
 
 const ctx = {

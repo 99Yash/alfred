@@ -418,7 +418,7 @@ describe("selectByArtifactId — multi-section document", () => {
     // Second append finishes; now every stream for art_1 is done.
     applyArtifactFrame(
       s,
-      toolFrame("t2", { toolName: "system.append_artifact_section", artifactId: "art_1" }),
+      toolFrame("t2", { toolName: "alfred.artifacts.append", artifactId: "art_1" }),
       THREAD,
     );
     const picked = selectByArtifactId(s, "art_1");

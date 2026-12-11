@@ -1,9 +1,11 @@
-import type { readChatHistoryInput } from "@alfred/contracts";
 import type {
   ChatHistoryAttachmentEvidence,
+  ChatHistoryFetchResult,
   ChatHistoryMessageEvidence,
-  ChatHistoryToolResult,
+  ChatHistorySearchRequest,
+  ChatHistorySearchResult,
 } from "@alfred/assistant/tool-runtime";
+import type { RecordGetInput } from "@alfred/contracts";
 import type { ChatMessageToolCall, ChatThread } from "@alfred/db/schemas";
 import { db } from "@alfred/db";
 import { escapeLike } from "@alfred/db/helpers";
@@ -14,7 +16,6 @@ import {
   chatThreads,
 } from "@alfred/db/schemas";
 import { and, desc, eq, ilike, sql } from "drizzle-orm";
-import type { z } from "zod";
 import {
   CHAT_ATTACHMENT_REPRESENTATION_VERSION,
   chatAttachmentRepresentationSchema,
@@ -47,76 +48,68 @@ type AttachmentRow = {
 };
 
 export interface ChatHistoryRetrievalDependencies {
+  threadOfUser?: (args: { userId: string; threadId: string }) => Promise<boolean>;
   searchMessages?: (args: {
     userId: string;
     threadId: string;
     query: string;
     limit: number;
   }) => Promise<MessageRow[]>;
-  fetchMessage?: (args: {
-    userId: string;
-    threadId: string;
-    id: string;
-  }) => Promise<MessageRow | null>;
-  fetchToolCall?: (args: {
-    userId: string;
-    threadId: string;
-    id: string;
-  }) => Promise<MessageRow | null>;
-  fetchAttachment?: (args: {
-    userId: string;
-    threadId: string;
-    id: string;
-  }) => Promise<AttachmentRow | null>;
+  fetchMessage?: (args: { userId: string; id: string }) => Promise<MessageRow | null>;
+  fetchToolCall?: (args: { userId: string; id: string }) => Promise<MessageRow | null>;
+  fetchAttachment?: (args: { userId: string; id: string }) => Promise<AttachmentRow | null>;
 }
 
-export type ReadChatHistoryInput = z.infer<typeof readChatHistoryInput>;
+/**
+ * Authenticated access to raw evidence behind a lossy summary or an excerpt: the keyword search
+ * of one thread of the user, for `alfred.record.find` with `thread` (run-surface.md decision 23).
+ * A thread that does not exist and a thread of another user give the same error, so the result
+ * never tells whether another user's thread exists. A deleted thread stays readable, and each
+ * message carries its mark, as recall reads it (journal.md section 3).
+ */
+export async function searchChatHistory(
+  args: { userId: string; threadId: string; input: ChatHistorySearchRequest },
+  dependencies: ChatHistoryRetrievalDependencies = {},
+): Promise<ChatHistorySearchResult> {
+  const { query } = args.input;
+
+  const owned = await (dependencies.threadOfUser ?? threadOfUser)({
+    userId: args.userId,
+    threadId: args.threadId,
+  });
+
+  if (!owned) return { ok: false, mode: "search", error: `thread '${args.threadId}' not found` };
+
+  const limit = Math.min(Math.max(args.input.limit, 1), CHAT_HISTORY_RESULT_LIMIT);
+
+  const rows = await (dependencies.searchMessages ?? searchMessages)({
+    userId: args.userId,
+    threadId: args.threadId,
+    query,
+    limit,
+  });
+
+  const results = rows.slice(0, limit).map(messageEvidence);
+
+  return { ok: true, mode: "search", query, matchCount: results.length, results };
+}
 
 /**
- * Authenticated access to raw evidence behind a lossy summary or an excerpt. Search, tool calls,
- * and attachments stay in the current thread. A message fetch is owner-scoped, so a recalled or
- * cited turn from another thread can be read in full, with its speaker and date. A message of a
- * deleted thread stays readable, with its mark, as recall reads it (journal.md section 3).
+ * One item by its stable id, for `alfred.record.get` (run-surface.md decision 24): a message, a
+ * tool call, or an attachment from any thread of the user. Each query joins the thread and
+ * filters on its owner, so an id of another user is `found: false`, the same as an id that does
+ * not exist. An item of a deleted thread stays readable; a message carries the mark, as recall
+ * reads it (journal.md section 3).
  */
-export async function readChatHistory(
-  args: { userId: string; threadId: string; input: ReadChatHistoryInput },
+export async function fetchChatHistory(
+  args: { userId: string; input: RecordGetInput },
   dependencies: ChatHistoryRetrievalDependencies = {},
-): Promise<ChatHistoryToolResult> {
-  // The schema refines these but types them optional, and a direct caller may skip the parse.
-  if (args.input.mode === "search") {
-    const { query } = args.input;
-
-    if (query === undefined) {
-      return { ok: false, mode: "search", error: "query is required in search mode" };
-    }
-
-    const limit = Math.min(Math.max(args.input.limit, 1), CHAT_HISTORY_RESULT_LIMIT);
-
-    const rows = await (dependencies.searchMessages ?? searchMessages)({
-      userId: args.userId,
-      threadId: args.threadId,
-      query,
-      limit,
-    });
-
-    return {
-      ok: true,
-      mode: "search",
-      query,
-      results: rows.slice(0, limit).map(messageEvidence),
-    };
-  }
-
+): Promise<ChatHistoryFetchResult> {
   const { kind, id } = args.input;
-
-  if (kind === undefined || id === undefined) {
-    return { ok: false, mode: "fetch", error: "kind and id are required in fetch mode" };
-  }
 
   if (kind === "attachment") {
     const row = await (dependencies.fetchAttachment ?? fetchAttachment)({
       userId: args.userId,
-      threadId: args.threadId,
       id,
     });
 
@@ -130,7 +123,7 @@ export async function readChatHistory(
       ? (dependencies.fetchMessage ?? fetchMessage)
       : (dependencies.fetchToolCall ?? fetchToolCall);
 
-  const row = await loader({ userId: args.userId, threadId: args.threadId, id });
+  const row = await loader({ userId: args.userId, id });
 
   if (!row) return { ok: true, mode: "fetch", found: false, kind, id };
 
@@ -212,6 +205,17 @@ const messageColumns = {
   createdAt: chatMessages.createdAt,
 };
 
+/** Whether the thread exists and belongs to the user. A deleted thread counts. */
+async function threadOfUser(args: { userId: string; threadId: string }) {
+  const [row] = await db()
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(and(eq(chatThreads.id, args.threadId), eq(chatThreads.userId, args.userId)))
+    .limit(1);
+
+  return row !== undefined;
+}
+
 async function searchMessages(args: {
   userId: string;
   threadId: string;
@@ -224,6 +228,7 @@ async function searchMessages(args: {
     .innerJoin(chatThreads, eq(chatThreads.id, chatMessages.threadId))
     .where(
       and(
+        eq(chatThreads.userId, args.userId),
         eq(chatMessages.userId, args.userId),
         eq(chatMessages.threadId, args.threadId),
         ilike(chatMessages.content, `%${escapeLike(args.query)}%`),
@@ -233,27 +238,37 @@ async function searchMessages(args: {
     .limit(args.limit);
 }
 
-/** One message of the owner by its stable id, in any thread. `threadId` is not a filter here. */
-async function fetchMessage(args: { userId: string; threadId: string; id: string }) {
-  const [row] = await db()
-    .select(messageColumns)
-    .from(chatMessages)
-    .innerJoin(chatThreads, eq(chatThreads.id, chatMessages.threadId))
-    .where(and(eq(chatMessages.userId, args.userId), eq(chatMessages.id, args.id)))
-    .limit(1);
-
-  return row ?? null;
-}
-
-async function fetchToolCall(args: { userId: string; threadId: string; id: string }) {
+/** One message of the user by its stable id, in any thread of the user. */
+async function fetchMessage(args: { userId: string; id: string }) {
   const [row] = await db()
     .select(messageColumns)
     .from(chatMessages)
     .innerJoin(chatThreads, eq(chatThreads.id, chatMessages.threadId))
     .where(
       and(
+        eq(chatThreads.userId, args.userId),
         eq(chatMessages.userId, args.userId),
-        eq(chatMessages.threadId, args.threadId),
+        eq(chatMessages.id, args.id),
+      ),
+    )
+    .limit(1);
+
+  return row ?? null;
+}
+
+/**
+ * The message of the user that holds the tool call, in any thread of the user. The containment
+ * test has no index, so it reads the messages of one user (`chat_messages_user_created_idx`).
+ */
+async function fetchToolCall(args: { userId: string; id: string }) {
+  const [row] = await db()
+    .select(messageColumns)
+    .from(chatMessages)
+    .innerJoin(chatThreads, eq(chatThreads.id, chatMessages.threadId))
+    .where(
+      and(
+        eq(chatThreads.userId, args.userId),
+        eq(chatMessages.userId, args.userId),
         sql`${chatMessages.toolCalls} @> ${JSON.stringify([{ toolCallId: args.id }])}::jsonb`,
       ),
     )
@@ -262,7 +277,8 @@ async function fetchToolCall(args: { userId: string; threadId: string; id: strin
   return row ?? null;
 }
 
-async function fetchAttachment(args: { userId: string; threadId: string; id: string }) {
+/** One attachment of the user by its stable id, in any thread of the user. */
+async function fetchAttachment(args: { userId: string; id: string }) {
   const [row] = await db()
     .select({
       id: chatAttachments.id,
@@ -277,6 +293,7 @@ async function fetchAttachment(args: { userId: string; threadId: string; id: str
     })
     .from(chatAttachments)
     .innerJoin(chatMessages, eq(chatMessages.id, chatAttachments.messageId))
+    .innerJoin(chatThreads, eq(chatThreads.id, chatMessages.threadId))
     .leftJoin(
       chatAttachmentRepresentations,
       and(
@@ -290,9 +307,9 @@ async function fetchAttachment(args: { userId: string; threadId: string; id: str
     )
     .where(
       and(
+        eq(chatThreads.userId, args.userId),
         eq(chatAttachments.userId, args.userId),
         eq(chatMessages.userId, args.userId),
-        eq(chatMessages.threadId, args.threadId),
         eq(chatAttachments.id, args.id),
       ),
     )

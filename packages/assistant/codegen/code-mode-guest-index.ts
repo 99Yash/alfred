@@ -14,8 +14,7 @@
 import type { JsonValue, PassthroughResult } from "@alfred/contracts";
 import type { z } from "zod";
 import type {
-  ChatHistoryToolResult,
-  ContextSearchToolResult,
+  ChatHistoryFetchResult,
   ListInstructionsResult,
   ListTodosResult,
   ReadUserContextResult,
@@ -26,10 +25,10 @@ import type {
   ContactsListResult,
   ContactsSearchResult,
 } from "../src/tool-runtime/internal/tools/contacts";
-import type { CorpusSearchToolResult } from "../src/tool-runtime/internal/tools/corpus";
 import type { FetchUrlResult } from "../src/tool-runtime/internal/tools/fetch-url";
 import type { McpInspectToolResult, McpListToolsResult } from "../src/connections/mcp/list-tools";
 import type { LoadResultOutput } from "../src/tool-runtime/internal/tools/load-result";
+import type { RecordFindResult } from "../src/tool-runtime/internal/tools/record";
 import type { McpBrokerToolResult } from "../src/tool-runtime/internal/tools/mcp";
 import type {
   currentTimeSnapshot,
@@ -92,9 +91,8 @@ export const GUEST_OUTPUTS = {
   "integrations.vercel.request": guest<PassthroughResult>(),
   "integrations.web.search": guest<WebSearchToolResult>(),
   "integrations.web.fetch": guest<FetchUrlResult>(),
-  "system.search_context": guest<ContextSearchToolResult>(),
-  "system.corpus_search": guest<CorpusSearchToolResult>(),
-  "system.read_chat_history": guest<ChatHistoryToolResult>(),
+  "alfred.record.find": guest<RecordFindResult>(),
+  "alfred.record.get": guest<ChatHistoryFetchResult>(),
   "system.read_user_context": guest<ReadUserContextResult>(),
   "alfred.instructions.list": guest<ListInstructionsResult>(),
   "alfred.todos.list": guest<ListTodosResult>(),

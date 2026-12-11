@@ -83,6 +83,8 @@ export * from "./inbox-cursor";
 
 export * from "./tool-schemas";
 
+export * from "./merged-tools";
+
 export * from "./tool-fields";
 
 export * from "./mentions";
@@ -182,3 +184,5 @@ export * from "./shared-thread";
 export * from "./text";
 
 export * from "./html-entities";
+
+export * from "./record-find-line";

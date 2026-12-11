@@ -191,20 +191,19 @@ describe("executeToolCallRound", () => {
         dispatchUnlessGated: () => Promise.reject(new Error("no waivable call")),
         forecastApproval: () => Promise.resolve("none"),
         readFullAutonomy: () => Promise.resolve(false),
-        executionLane: (name) =>
-          name.startsWith("system.append_artifact") ? "artifact_mutation" : null,
+        executionLane: (name) => (name === "alfred.artifacts.append" ? "artifact_mutation" : null),
         artifactStreamMode: () => null,
       },
-      ["integrations.web.search", "system.append_artifact_section"],
+      ["integrations.web.search", "alfred.artifacts.append"],
       async () => {
         const pending = executeToolCallRound({
           calls: [
             call("lookup", "integrations.web.search"),
-            call("section-1", "system.append_artifact_section"),
-            call("section-2", "system.append_artifact_section"),
+            call("section-1", "alfred.artifacts.append"),
+            call("section-2", "alfred.artifacts.append"),
           ],
           transcript: [],
-          activeNames: ["integrations.web.search", "system.append_artifact_section"],
+          activeNames: ["integrations.web.search", "alfred.artifacts.append"],
           run: liveRun,
         });
 

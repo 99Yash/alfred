@@ -65,6 +65,13 @@ export interface ChatMessageToolCall {
    * reads them here. The turn log (`toolCallLogSchema`) and `syncedChatToolCallSchema` parse it.
    */
   scriptSources?: ScriptSources | undefined;
+  /**
+   * The model line of an `alfred.record.find` card (owner decision, 2026-12-11). A background
+   * call writes it after the turn closes, and the card shows it in place of the code line. It
+   * comes from private snippets, so a shared thread never publishes it (ADR-0102 amendment
+   * 2026-12-11). The turn log (`toolCallLogSchema`) and `syncedChatToolCallSchema` parse it.
+   */
+  cardLine?: string | undefined;
 }
 
 /** The line the model wrote before a tool step. The final answer is in `content`, not here. */

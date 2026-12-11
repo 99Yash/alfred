@@ -1,6 +1,6 @@
 /**
  * The one Context Search request envelope (ADR-0101).
- * `system.search_context` derives its input from it; do not add a second envelope.
+ * `alfred.record.find` derives its input from it; do not add a second envelope.
  */
 
 import { z } from "zod";
@@ -67,9 +67,24 @@ export const contextObjectRefSchema = z.discriminatedUnion("by", [
 
 export type ContextObjectRef = z.infer<typeof contextObjectRefSchema>;
 
+/**
+ * The ids of the built-in context sources, in their registration order. `alfred.record.find` takes
+ * one of them as its `source` filter (run-surface.md decision 9). A provider filter, for example
+ * `gmail`, is not built.
+ */
+export const RECORD_SOURCES = ["documents", "memory", "chat", "object-state", "drive"] as const;
+
+export type RecordSource = (typeof RECORD_SOURCES)[number];
+
 /** The Context Search request. Every field is bounded, so a bad request fails before any source runs. */
 export const contextSearchRequestSchema = z.object({
   userId: z.string().min(1),
+  source: z
+    .enum(RECORD_SOURCES)
+    .optional()
+    .describe(
+      "Read only this source: `documents` (ingested mail, attachments, provider records), `chat` (past chats), `memory`, `object-state`, or `drive`. Omit it to read all.",
+    ),
   query: z
     .string()
     .trim()
@@ -103,7 +118,7 @@ export const contextSearchRequestSchema = z.object({
     ),
   /**
    * Cost budget for the collect phase; `expand` covers the second phase.
-   * A budget over declared cost, never a source list. An excluded source is reported.
+   * A budget over declared cost. An excluded source is reported. The `source` filter is separate.
    */
   maxSourceCost: sourceCostBudgetSchema
     .default("remote")

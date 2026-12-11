@@ -34,7 +34,7 @@ function registerSurfaceFixtures(): void {
     }),
     liveTool({
       integration: "system",
-      name: "system.read_chat_history",
+      name: "alfred.record.get",
       riskTier: "no_risk",
       replay: "safe",
       lifetime: "thread",
@@ -65,7 +65,7 @@ test("restores a legacy surface through the registered tool catalog", () => {
       integrationNames: ["contacts", "system"],
       pendingNames: ["retired.tool"],
     }),
-    ["integrations.contacts.search", "system.read_chat_history", "system.search_tools"],
+    ["alfred.record.get", "integrations.contacts.search", "system.search_tools"],
   );
 });
 
@@ -73,11 +73,7 @@ test("projects the exact caller-visible schemas and matching metrics", () => {
   registerSurfaceFixtures();
 
   const surface = resolveToolSurface({
-    activeNames: [
-      "integrations.contacts.search",
-      "system.read_chat_history",
-      "system.search_tools",
-    ],
+    activeNames: ["integrations.contacts.search", "alfred.record.get", "system.search_tools"],
     context: { caller: "boss", interaction: "background" },
   });
 

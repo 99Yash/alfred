@@ -68,6 +68,8 @@ Sub-decisions:
 
 ---
 
+**Amendment (2026-12-11) — the request can name one source ([run-surface.md](../theory/run-surface.md) decisions 9, 22, and 26).** The model-facing tool is now `alfred.record.find`. It replaces `system.search_context`, `system.corpus_search`, and the search of `system.read_chat_history`. Its optional `source` field names one source id of `RECORD_SOURCES` (`documents`, `memory`, `chat`, `object-state`, `drive`), and `searchContext` then asks only that source. The other sources get no report, because the caller did not ask for them. This changes the title rule "no source names in consumers" for one case: the caller can narrow a read to one source. The caller still cannot add a source, and the manifest reader still never names one. Without `source`, the read is unchanged. `system.corpus_search` returned raw corpus hits; `record.find({ source: "documents" })` returns the cards of the documents source. A card keeps the page anchor, the URL, and the bounded snippet. It loses the `occurrences` list and the receipt `kind` (owner decision, 2026-12-11).
+
 ## Why a boundary instead of per-integration activity tools
 
 The alternative is a curated `<integration>.recent_activity` tool per provider and a consumer that calls several of them and merges by hand. That answers a one-source question and never the cross-source one: the consumer owns the merge, so every new source edits chat, briefing, todos, and meeting prep. It also pushes source identity — which provider, which freshness, which authority — into prose the model has to reason about. The boundary makes the merge and the source attribution one deterministic surface, and makes the source set data.

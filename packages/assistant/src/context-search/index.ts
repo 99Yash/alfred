@@ -3,7 +3,7 @@
  * `searchContext` selects sources by manifest (#466), reads them, ranks the
  * cards (#427), cuts to `limit`, and expands the survivors live (#1077).
  * `packEvidenceCards` renders the result; the model never sees a card object.
- * Its model-facing caller is `system.search_context`, through the
+ * Its model-facing caller is `alfred.record.find`, through the
  * `SystemToolContextSearchAdapter` boot seam.
  *
  * Built-in sources wrap existing primitives and do not replace them:

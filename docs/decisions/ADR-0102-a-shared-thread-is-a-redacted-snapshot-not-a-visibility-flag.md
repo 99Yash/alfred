@@ -49,3 +49,8 @@ Dimension's social share buttons, email share, recent-contacts list, OG card gen
 ## Amendment 2026-11-24 — a thread delete revokes its shares in the mutator
 
 A chat delete is now a soft delete ([journal.md section 3](../theory/journal.md#3-the-parts)), so the thread row stays and the foreign key does not cascade. Item 9 still applies: the delete (`deleteChatThreadInTx` in `@alfred/assistant`) hard-deletes every `shared_threads` row of the thread in the same transaction. `shareThread` refuses a deleted thread, and it inserts under a share lock on the live thread row, so a share and a concurrent delete cannot leave a live link. The cascade still covers a user wipe.
+
+## Amendment 2026-12-11 — a record.find card publishes its code line, never its model line
+
+Owner decision, 2026-12-11. The card of an `alfred.record.find` call shows one line ([product-flow.md §5](../theory/product-flow.md#5-chat-the-boss-agent)). A shared thread publishes the code line in `cardLine`: counts and source ids, which `recordFindCodeLine` derives from the stored preview at write time. These are facts about the read, not its contents, as the attachment count of item 16 is. The snapshot never copies the stored model line, because a model wrote it from private snippets. Item 4 still applies to every other field of a tool call.
+

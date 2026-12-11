@@ -35,6 +35,7 @@ import {
   workflowBlockedSchema,
   migrateTriageCategory,
   approvalReasonSchema,
+  cardLineSchema,
   chatConnectNudgesSchema,
   scriptSourcesSchema,
   type IntegrationRule,
@@ -391,6 +392,11 @@ export const syncedChatToolCallSchema = z.object({
    * apart. The `catch` stops a bad value from dropping the whole message.
    */
   scriptSources: scriptSourcesSchema.optional().catch(undefined),
+  /**
+   * The model line of an `alfred.record.find` card (owner decision, 2026-12-11). The web shows it
+   * as text in place of the code line. A bad line drops alone, and the card keeps the code line.
+   */
+  cardLine: cardLineSchema.optional().catch(undefined),
 });
 
 export type SyncedChatToolCall = z.infer<typeof syncedChatToolCallSchema>;

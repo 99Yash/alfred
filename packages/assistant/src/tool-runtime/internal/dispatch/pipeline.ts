@@ -22,6 +22,9 @@ import {
   hashToolRequest,
   INTEGRATION_TOOLS,
   currentToolName,
+  isMergedToolName,
+  mergedToolCall,
+  storedNameIsTool,
   toolNameOfStored,
   pathWords,
   toolActionWords,
@@ -132,6 +135,7 @@ import {
   type ToolEffects,
   type ToolExecuteContext,
   type ToolExecution,
+  type ToolInputBinding,
 } from "../registry";
 import { classifyToolFailure } from "../tool-failure";
 import { readIntegrationAvailability } from "@alfred/assistant/connections";
@@ -460,12 +464,43 @@ async function runDispatchStages(
   return cause === null ? result : { ...result, approvalCause: cause };
 }
 
+/**
+ * A call of a merged tool becomes a call of its path, with its input mapped (run-surface.md
+ * decision 26). A checkpoint that a server from before the merge saved can hold such a call. A
+ * staging row that it wrote keeps the old name and the old input: {@link storedNameIsTool} accepts
+ * the name, and {@link bindSavedInput} maps the input before a bind.
+ */
+function withMergedCall(args: ToolCallDispatchArgs): ToolCallDispatchArgs {
+  if (!isMergedToolName(args.toolName)) return args;
+  const mapped = mergedToolCall(args.toolName, args.input);
+
+  return { ...args, toolName: mapped.toolName, input: mapped.input };
+}
+
+/** A saved input of a staging row, mapped for its current tool, and its bind. */
+interface SavedInputBinding {
+  input: unknown;
+  binding: ToolInputBinding;
+}
+
+/**
+ * Binds a saved input of a staging row. A row that a server from before the merge wrote holds the
+ * old name and the old input, so the input maps with `mergedToolCall` before the bind (decision
+ * 26). An input that a restage already mapped does not parse as the old input, so it stays as it
+ * is.
+ */
+function bindSavedInput(row: StagingRow, tool: RegisteredTool, saved: unknown): SavedInputBinding {
+  const input = isMergedToolName(row.toolName) ? mergedToolCall(row.toolName, saved).input : saved;
+
+  return { input, binding: tool.bind(input) };
+}
+
 async function runStages(
   args: ToolCallDispatchArgs,
   deferIfGated: boolean,
   approval: ApprovalNote,
 ): Promise<DispatchResult | DeferredDispatch | DirectRouteHostRead> {
-  const registry = await resolveRegistryStage(args);
+  const registry = await resolveRegistryStage(withMergedCall(args));
 
   if (!isContinue(registry)) return registry;
 
@@ -499,7 +534,7 @@ const resolveRegistryStage: DispatchStage<
   ToolCallDispatchArgs,
   Omit<ResolvedDispatch, "deferIfGated" | "approval">
 > = async (args) => {
-  // A checkpoint saves a path for an old name (`pendingToolName`), and a card that waits holds a
+  // A checkpoint saves a path for an old name (`pendingToolCall`), and a card that waits holds a
   // path (migration 0194). The map stays for a name from a row that the column types as history:
   // a server from before this release can still have saved the model's old name in a checkpoint
   // (run-surface.md decision 16).
@@ -630,7 +665,7 @@ const resumeSavedStagingStage: DispatchStage<ResolvedDispatch, ResolvedDispatch>
 
   if (row === null) return continueWith(resolved);
 
-  if (currentToolName(row.toolName) !== toolName) {
+  if (!storedNameIsTool(row.toolName, toolName)) {
     throw new Error(
       `[dispatch] toolName mismatch on re-dispatch (run=${args.runId}, toolCallId=${args.toolCallId})`,
     );
@@ -638,7 +673,8 @@ const resumeSavedStagingStage: DispatchStage<ResolvedDispatch, ResolvedDispatch>
 
   // A script read's id comes from its request, so a saved row must hold the same input. The
   // check makes a mismatch loud: the saved result of one read must never answer another. It
-  // binds the input the way `validateInputStage` did when the row was written.
+  // binds the input the way `validateInputStage` did when the row was written. A merged read gets a
+  // new hash, so its id finds no row from before the merge (decision 26).
   if (args.runContext.readPath === "code_run_host") {
     const binding = tool.bind(normalizeToolInputKeys(args.input, tool.modelInputSchema).input);
 
@@ -699,7 +735,11 @@ const resumeSavedStagingStage: DispatchStage<ResolvedDispatch, ResolvedDispatch>
 
       return continueWith(resolved);
     case "approved": {
-      const binding = tool.bind(row.decidedInput ?? row.proposedInput);
+      const { input: savedInput, binding } = bindSavedInput(
+        row,
+        tool,
+        row.decidedInput ?? row.proposedInput,
+      );
 
       if (!binding.success) {
         return failApprovedInput(row, resolved, binding.error.issues);
@@ -712,7 +752,7 @@ const resumeSavedStagingStage: DispatchStage<ResolvedDispatch, ResolvedDispatch>
         args: {
           ...args,
           // The question's model input excludes answers; its approved row supplies them later.
-          input: tool.staging === "question" ? args.input : (row.decidedInput ?? row.proposedInput),
+          input: tool.staging === "question" ? args.input : savedInput,
         },
       });
     }
@@ -1514,7 +1554,7 @@ const stageOrResumeStage: DispatchStage<SuppressedDispatch, never> = async (supp
   const insertedNew = upserted.wasInserted;
 
   // Two tools under one call id is a bug. Do not execute one against the other's row.
-  if (currentToolName(row.toolName) !== toolName) {
+  if (!storedNameIsTool(row.toolName, toolName)) {
     throw new Error(
       `[dispatch] toolName mismatch on re-dispatch (run=${args.runId}, toolCallId=${args.toolCallId}, stored='${row.toolName}', got='${toolName}')`,
     );
@@ -1568,7 +1608,7 @@ const stageOrResumeStage: DispatchStage<SuppressedDispatch, never> = async (supp
       const editedByUser = row.decidedInput !== null;
       const useInput = editedByUser ? row.decidedInput : row.proposedInput;
       // A user edit may break the schema. Fail the row instead of throwing.
-      const rebound = tool.bind(useInput);
+      const { binding: rebound } = bindSavedInput(row, tool, useInput);
 
       if (!rebound.success) {
         return failApprovedInput(row, suppressed, rebound.error.issues);
@@ -2102,9 +2142,12 @@ async function restageInterruptedCall(
   resolved: ResolvedDispatch,
 ): Promise<InterruptedRestageResult> {
   const { args, tool, toolName } = resolved;
+
   // Autonomous rows stored redacted input. The step supplies their original raw call.
-  const input = row.status === "approved" ? (row.decidedInput ?? row.proposedInput) : args.input;
-  const binding = tool.bind(input);
+  const { input, binding } =
+    row.status === "approved"
+      ? bindSavedInput(row, tool, row.decidedInput ?? row.proposedInput)
+      : { input: args.input, binding: tool.bind(args.input) };
 
   const restage = await stagingStore().restageInterrupted(row.id, stepLease(args), {
     // A deploy can invalidate the old input. Keep its saved tier and redacted display in that

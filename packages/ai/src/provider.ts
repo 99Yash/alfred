@@ -70,6 +70,13 @@ const MODEL_ROUTES = {
     reasoning: "none",
     providerOptions: { openai: { strictJsonSchema: false } },
   },
+  // The model line of an `alfred.record.find` card (ADR-0077 amendment 2026-12-11, owner
+  // decision). Google can refuse a call for the server's region, as on `cheap`, and that 400 does
+  // not switch legs; the card then keeps its code line.
+  cardLine: {
+    legs: [() => googleLeg("gemini-2.5-flash-lite"), () => anthropicLeg("claude-haiku-5-5")],
+    reasoning: "none",
+  },
   webSearch: {
     legs: [() => googleLeg("gemini-3.8-flash")],
     reasoning: "none",
