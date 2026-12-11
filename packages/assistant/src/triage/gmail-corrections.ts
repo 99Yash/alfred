@@ -4,8 +4,10 @@ import { gmailMailboxWritesEnabled } from "@alfred/env/server";
 import { ensureAlfredLabels, gmailMailbox } from "@alfred/integrations/google";
 import { logger } from "@alfred/logging";
 import { and, eq } from "drizzle-orm";
+import { z } from "zod";
 // Top-level `import type`: the request shape is owned by the ingestion port's zod schema.
 import type { GmailLabelCorrectionsRequest } from "@alfred/assistant/connections/ingestion";
+import { readPossiblyDeliveredMcpCallArguments } from "@alfred/assistant/tool-runtime/mcp";
 import { loadGoogleCredentialOrThrow } from "./gmail-reconcile";
 import { withTriageThreadLock, writeTriageCorrection } from "./store";
 
@@ -14,18 +16,53 @@ import { withTriageThreadLock, writeTriageCorrection } from "./store";
  * slice 5). The Gmail history names the threads whose labels changed. It does not say who changed
  * them, and Alfred's own label writes appear in it too.
  *
- * So no history event is a correction by itself. {@link reconcileThreadLabel} is the one
- * background label writer: it converges Gmail to the row's category and then records the label on
- * `appliedLabelId`. The echo rule covers only that writer. The chat agent's MCP `label_*` tools
- * can also write a triage label after an approval (ADR-0126), and this check reads that write as
- * the user's. A correction is a live disagreement with a confirmed write: the row's
- * `appliedLabelId` is the label of its own category, and the labelled message now carries one
- * other triage label. While an Alfred write is pending, `appliedLabelId` is null, so the check
- * skips the thread. The check holds the thread lock, as the writer does, so it never reads a
- * write in progress.
+ * So no history event is a correction by itself. Principle 5: only what the user did is evidence.
+ * Alfred writes a label in two ways, and the check skips both:
+ *
+ * - {@link reconcileThreadLabel}, the background label writer, converges Gmail to the row's
+ *   category and then records the label on `appliedLabelId`. A correction is a live disagreement
+ *   with that confirmed write: the row's `appliedLabelId` is the label of its own category, and
+ *   the labelled message now carries one other triage label. While a write is pending,
+ *   `appliedLabelId` is null, so the check skips the thread. The check holds the thread lock, as
+ *   the writer does, so it never reads a write in progress.
+ * - The chat agent's Gmail MCP label tools (ADR-0126) do not know the triage labels. The MCP
+ *   ledger (`mcp_invocation` and its staging row) keeps each call with its arguments. When a call
+ *   that can have reached Gmail since the row's last verdict names this thread or the labelled
+ *   message and a triage label, the change is Alfred's, and the check skips the thread.
  */
 
 const CORRECTION_CONCURRENCY = 4;
+
+/** The Gmail MCP tools that add or remove a label (gmailmcp.googleapis.com, ADR-0126). */
+const GMAIL_MCP_LABEL_TOOLS = [
+  "label_thread",
+  "unlabel_thread",
+  "label_message",
+  "unlabel_message",
+] as const;
+
+/** The arguments of a Gmail MCP label tool: a thread or a message, and label ids (not names). */
+const gmailMcpLabelArgumentsSchema = z.object({
+  threadId: z.string().optional(),
+  messageId: z.string().optional(),
+  labelIds: z.array(z.string()),
+});
+
+/** An Alfred MCP label write that names this thread or this message, and a triage label. */
+function isAlfredMcpLabelWrite(
+  args: unknown,
+  target: { threadId: string; messageId: string },
+  triageLabelIds: ReadonlySet<string>,
+): boolean {
+  const parsed = gmailMcpLabelArgumentsSchema.safeParse(args);
+
+  if (!parsed.success) return false;
+
+  const { threadId, messageId, labelIds } = parsed.data;
+  const namesTarget = threadId === target.threadId || messageId === target.messageId;
+
+  return namesTarget && labelIds.some((id) => triageLabelIds.has(id));
+}
 
 export interface ApplyGmailLabelCorrectionsResult {
   /** Threads with a changed triage label. */
@@ -95,6 +132,8 @@ export async function applyGmailLabelCorrections(
             appliedLabelId: emailTriage.appliedLabelId,
             accountId: documents.accountId,
             messageId: documents.sourceId,
+            classifiedAt: emailTriage.classifiedAt,
+            overriddenAt: emailTriage.overriddenAt,
           })
           .from(emailTriage)
           .innerJoin(
@@ -111,6 +150,25 @@ export async function applyGmailLabelCorrections(
 
         // Alfred's write is confirmed only when the row records the label of its own category.
         if (!row.appliedLabelId || row.appliedLabelId !== labels.byCategory[row.category]) {
+          return null;
+        }
+
+        // A chat MCP label write since the last verdict is Alfred's change, not the user's.
+        const since =
+          row.overriddenAt && row.overriddenAt > row.classifiedAt
+            ? row.overriddenAt
+            : row.classifiedAt;
+
+        const mcpCalls = await readPossiblyDeliveredMcpCallArguments(
+          { userId: args.userId, remoteNames: GMAIL_MCP_LABEL_TOOLS, since },
+          tx,
+        );
+
+        const target = { threadId, messageId: row.messageId };
+
+        if (mcpCalls.some((call) => isAlfredMcpLabelWrite(call, target, triageLabelIds))) {
+          logger.info(`[triage.correction] thread=${threadId} skipped: an Alfred MCP label write`);
+
           return null;
         }
 
