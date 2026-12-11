@@ -1,5 +1,6 @@
 import { useMemo, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { SyncedChatThread } from "@alfred/sync";
+import type { CatalogSlug } from "@alfred/contracts";
 import { EventStreamBanner } from "~/components/event-stream-banner";
 import { AppThemed } from "~/components/ui/v2/themed";
 import { useEventBridge } from "~/lib/events/use-event-bridge";
@@ -82,10 +83,15 @@ export default function AuthedAppShell({
   // The same read and the same rule as the catalog row's badge, so the palette adds no fetch.
   const integrations = useResolvedIntegrations();
 
-  const needsReauthSlugs = useMemo(
-    () => new Set(integrations.filter((i) => i.health === "needs_reauth").map((i) => i.slug)),
-    [integrations],
-  );
+  const needsReauthSlugs = useMemo(() => {
+    const slugs = new Set<CatalogSlug>();
+
+    for (const integration of integrations) {
+      if (integration.health === "needs_reauth") slugs.add(integration.slug);
+    }
+
+    return slugs;
+  }, [integrations]);
 
   const paletteThreads = threadViewModel?.recent ?? realPaletteThreads;
 
