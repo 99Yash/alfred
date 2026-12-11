@@ -8,6 +8,7 @@ import { closeRedis } from "@alfred/db/redis";
 import { agentRuns, skills, user } from "@alfred/db/schemas";
 import { eq, inArray, like } from "drizzle-orm";
 
+import { seedBuiltinWorkflowsForUser } from "@alfred/assistant/automation";
 import { agentQueue } from "@alfred/assistant/execution/queue";
 import {
   _resetRegistryForTests,
@@ -58,6 +59,8 @@ async function seedSkill(): Promise<{ userId: string; skillId: string }> {
   await db()
     .insert(user)
     .values({ id: userId, name: "Relearn Test", email: `${userId}@example.test` });
+  // A Learn run names the seeded revision of its built-in row, as at sign-up.
+  await seedBuiltinWorkflowsForUser(userId);
 
   const [row] = await db()
     .insert(skills)
