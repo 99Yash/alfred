@@ -5,7 +5,12 @@ import { startRun, type Workflow } from "@alfred/assistant/execution";
 import { SKILL_DOCUMENTATION_WORKFLOW_SLUG } from "./skill-documentation-workflow-input";
 import { commitSkillRevision, finalizeSkillRun, recordSkillRun } from "./revisions";
 import { collectSkillLearnContext, type SkillLearnContext } from "./context";
-import { distillResultSchema, distillSkill, type DistillSkillResult } from "./distill";
+import {
+  distillResultSchema,
+  distillSkill,
+  SKILL_DISTILL_PROMPTS,
+  type DistillSkillResult,
+} from "./distill";
 import { parsedMentionSchema, type ParsedMention } from "./mentions";
 import {
   LEARN_SKILL_WORKFLOW_SLUG,
@@ -58,6 +63,7 @@ export const learnSkillWorkflow: Workflow<
   slug: LEARN_SKILL_WORKFLOW_SLUG,
   name: "Learn skill",
   definitionVersion: 1,
+  definitionPrompts: SKILL_DISTILL_PROMPTS,
   description:
     "Sync phase of skill authoring — distill the user's prompt + memory into a v1 skill body (ADR-0017).",
   // From the skills API (create and `/:id/relearn`). No cron.

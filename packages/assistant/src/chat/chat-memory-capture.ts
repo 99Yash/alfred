@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { Workflow } from "@alfred/assistant/execution";
 import {
   buildThreadTranscript,
+  CHAT_EXTRACTION_PROMPTS,
   extractPropositionsFromThread,
   renderThreadTranscript,
   selectThreadTurns,
@@ -73,7 +74,10 @@ export const chatMemoryCaptureWorkflow: Workflow<
 > = {
   slug: CHAT_MEMORY_CAPTURE_WORKFLOW_SLUG,
   name: "Chat memory capture",
+  // Seeded per user and never shown, so each run names its revision (workflows.md §3, owner 2026-12-11).
+  implicit: true,
   definitionVersion: 1,
+  definitionPrompts: CHAT_EXTRACTION_PROMPTS,
   description:
     "End-of-thread extraction of crisp, tagged propositions from an idle chat thread (chat-mem v1, #398).",
   // Started by the idle debounce, not a cron or event.

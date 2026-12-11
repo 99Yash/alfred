@@ -1,6 +1,7 @@
 import { DAILY_BRIEFING_WORKFLOW_SLUG } from "@alfred/contracts";
 import type { z } from "zod";
 import type { Workflow } from "@alfred/assistant/execution";
+import { BRIEFING_PROMPTS } from "./agent/prompt";
 import { failBriefingForRun } from "./store";
 import { dailyBriefingWorkflowInputSchema } from "./workflow-input";
 import {
@@ -22,6 +23,7 @@ export const dailyBriefingWorkflow: Workflow<
   slug: DAILY_BRIEFING_WORKFLOW_SLUG,
   name: "Daily briefing (LLM-composed)",
   definitionVersion: 1,
+  definitionPrompts: BRIEFING_PROMPTS,
   description:
     "Watermarked LLM-composed daily briefing in two slots (morning, evening). Reads its own prior briefings as memory. Writes the canonical `briefings` table (ADR-0048).",
   trigger: { kind: "cron", schedule: "0 * * * *" },

@@ -113,6 +113,11 @@ interface WorkflowDefinition<S, N extends string, M, I> {
   /** Registered only so existing runs can finish; it cannot start new runs and is not seeded. */
   resumeOnly?: boolean | undefined;
   /**
+   * An implicit workflow (workflows.md §3): the seeder gives it a row and a revision per user, and
+   * the user never sees or pauses it. Its slug must be internal (`__`), so the sync never shows it.
+   */
+  implicit?: true | undefined;
+  /**
    * Bursty background work, such as one run per inbound email. Its steps wait in the agent queue
    * behind the steps of every other run, so a burst does not delay a chat turn.
    */
@@ -125,6 +130,13 @@ interface WorkflowDefinition<S, N extends string, M, I> {
    * the runs after the deploy name it (workflows.md §4).
    */
   definitionVersion: number;
+  /**
+   * The prompt constants that this module sends to a model, and the step ids, go into the hash of
+   * its built-in revision (owner, 2026-12-11). `pnpm check:builtin-revisions` fails when that hash
+   * changes and `definitionVersion` does not increase, and when a seeded module leaves this unset.
+   * A module that calls no model declares `[]`.
+   */
+  definitionPrompts?: readonly string[] | undefined;
   /** Seeded into `workflows.trigger` for built-ins (ADR-0027). */
   trigger: WorkflowTrigger;
   /** An empty array means no limit beyond the user's connected integrations. */
@@ -184,6 +196,10 @@ export function registerRecipe<S, N extends string, M, I>(workflow: Workflow<S, 
     throw new Error(`[agent] workflow already registered: ${workflow.slug}`);
   }
 
+  if (workflow.implicit && !isInternalWorkflowSlug(workflow.slug)) {
+    throw new Error(`[agent] implicit workflow ${workflow.slug} must have an internal slug`);
+  }
+
   registry.set(workflow.slug, workflow);
 }
 
@@ -199,9 +215,12 @@ export function isInternalWorkflowSlug(slug: string): boolean {
   return slug.startsWith("__");
 }
 
-export function listPublicWorkflows(): Workflow<unknown>[] {
+/** The modules that the seeder gives a row and a revision: the public ones and the implicit ones. */
+export function listSeededWorkflows(): Workflow<unknown>[] {
   return listWorkflows().filter(
-    (workflow) => !isInternalWorkflowSlug(workflow.slug) && !workflow.resumeOnly,
+    (workflow) =>
+      !workflow.resumeOnly &&
+      (workflow.implicit === true || !isInternalWorkflowSlug(workflow.slug)),
   );
 }
 

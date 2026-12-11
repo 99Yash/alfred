@@ -179,3 +179,6 @@ export async function extractFactsFromDocument(
 
   return { proposals: result.output.proposals, model: result.finalStep.response.modelId };
 }
+
+/** The prompt constants of this file, for the hash of the built-in revision (`definitionPrompts`). */
+export const MEMORY_EXTRACTION_PROMPTS: readonly string[] = [SYSTEM_PROMPT];

@@ -210,3 +210,11 @@ export function buildSystemPrompt(args: {
     grounding: [args.selfIdentity, namePart.trim(), delta],
   });
 }
+
+/** The prompt constants of this file, for the hash of the built-in revision (`definitionPrompts`). */
+export const BRIEFING_PROMPTS: readonly string[] = [
+  BASE_PROMPT,
+  MORNING_DELTA,
+  EVENING_DELTA,
+  UNTRUSTED_TEXT_RULE,
+];

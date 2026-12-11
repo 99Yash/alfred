@@ -4,6 +4,7 @@ import { agentRuns } from "@alfred/db/schemas";
 import { logger } from "@alfred/logging";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Workflow } from "@alfred/assistant/execution";
+import { TRIAGE_CLASSIFY_PROMPTS } from "./classify";
 import { triageWorkflowInputSchema, type TriageWorkflowInput } from "./workflow-input";
 import {
   EMAIL_TRIAGE_INITIAL_STEP,
@@ -22,6 +23,7 @@ export const emailTriageWorkflow: Workflow<
   slug: TRIAGE_WORKFLOW_SLUG,
   name: "Email triage",
   definitionVersion: 1,
+  definitionPrompts: TRIAGE_CLASSIFY_PROMPTS,
   description:
     "Classify an inbound Gmail message into one of ten categories and write the corresponding label back, keyed per-thread (ADR-0025).",
   trigger: { kind: "event", source: "gmail", type: "message_received" },

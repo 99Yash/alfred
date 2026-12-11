@@ -28,7 +28,7 @@ export {
   verifyMeteringModels,
 };
 
-export { isInternalWorkflowSlug, listPublicWorkflows, listResumeOnlyWorkflows } from "./registry";
+export { isInternalWorkflowSlug, listResumeOnlyWorkflows, listSeededWorkflows } from "./registry";
 
 export { normalizeDecisionTraceKey } from "./decision-traces";
 

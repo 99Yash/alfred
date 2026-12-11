@@ -1,21 +1,21 @@
 import { db, type DbTransaction } from "@alfred/db";
 import { sha256Canonical } from "@alfred/db/hash";
-import { agentRuns, user as userTable, workflowRevisions, workflows } from "@alfred/db/schemas";
+import { user as userTable, workflowRevisions, workflows } from "@alfred/db/schemas";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
-  listPublicWorkflows,
   listResumeOnlyWorkflows,
+  listSeededWorkflows,
   type Workflow,
 } from "@alfred/assistant/execution";
 
 export interface BuiltinWorkflowSeedPlan {
-  seed: ReturnType<typeof listPublicWorkflows>;
+  seed: ReturnType<typeof listSeededWorkflows>;
   retireSlugs: string[];
 }
 
 export function getBuiltinWorkflowSeedPlan(): BuiltinWorkflowSeedPlan {
   return {
-    seed: listPublicWorkflows(),
+    seed: listSeededWorkflows(),
     retireSlugs: listResumeOnlyWorkflows().map((workflow) => workflow.slug),
   };
 }
@@ -31,12 +31,34 @@ function seededFields(wf: Workflow<unknown>) {
 }
 
 /**
- * Upsert one `workflows` row per builtin for a user, and point it at a revision for its code.
- * Refreshes the definition fields and never touches `status` or `next_run_at`, so a paused
- * builtin stays paused.
+ * The content hash of a built-in revision (workflows.md §4). It covers the module slug, its
+ * `definitionVersion`, its prompt constants, its step ids, and the fields that the seeder copies
+ * (owner, 2026-12-11). `pnpm check:builtin-revisions` reads the same hash, so a changed prompt
+ * with no new `definitionVersion` fails the check.
+ */
+export function builtinRevisionContentHash(wf: Workflow<unknown>): string {
+  const fields = seededFields(wf);
+
+  return sha256Canonical({
+    slug: wf.slug,
+    definitionVersion: wf.definitionVersion,
+    ...fields,
+    allowedIntegrations: fields.allowedIntegrations.toSorted(),
+    prompts: wf.definitionPrompts ?? [],
+    initialStep: wf.initialStep,
+    stepIds: Object.keys(wf.steps).toSorted(),
+  });
+}
+
+/**
+ * Upsert one `workflows` row per seeded module for a user, and point it at a revision for its code.
+ * Seeded modules are the public built-ins and the implicit ones (workflows.md §3).
+ * Refreshes the definition fields and leaves `status` and `next_run_at` alone, so a paused
+ * builtin stays paused. The one exception: an archived built-in whose module is seeded again
+ * becomes active.
  * Cron builtins keep `next_run_at` null: their own ticks (`briefing.tick`,
  * `memory.extract.daily`) run them, and `workflows.tick` skips them.
- * Resume-only definitions are deleted, but only when the row is a builtin.
+ * Resume-only definitions are archived, but only when the row is a builtin.
  * A user row that holds a built-in slug is not this seeder's to change: the upsert and the
  * revision write skip it.
  */
@@ -73,12 +95,15 @@ export async function seedBuiltinWorkflowsForUser(userId: string): Promise<{
             description: sql`excluded.description`,
             trigger: sql`excluded.trigger`,
             allowedIntegrations: sql`excluded.allowed_integrations`,
+            // A retired built-in whose module is seeded again comes back.
+            status: sql`CASE WHEN ${workflows.status} = 'archived' THEN 'active' ELSE ${workflows.status} END`,
             // Bump `row_version` only on a real change, so Replicache gets it and a
             // no-op re-seed at every boot does not churn.
             rowVersion: sql`CASE WHEN (${workflows.name}, ${workflows.description}, ${workflows.trigger}, ${workflows.allowedIntegrations})
               IS DISTINCT FROM (excluded.name, excluded.description, excluded.trigger, excluded.allowed_integrations)
+              OR ${workflows.status} = 'archived'
               THEN ${workflows.rowVersion} + 1 ELSE ${workflows.rowVersion} END`,
-            // `status` and `next_run_at` are left out on purpose.
+            // `next_run_at` is left out on purpose.
             updatedAt: sql`now()`,
           },
         });
@@ -95,9 +120,9 @@ export async function seedBuiltinWorkflowsForUser(userId: string): Promise<{
 }
 
 /**
- * A built-in revision is the registered module and its version (workflows.md §4). The hash also
- * covers the fields the seeder copies, so a changed trigger names a new definition. A boot with
- * no change adds no row. A new revision is active at seed, so both pointers move to it.
+ * A built-in revision is the registered module and its version (workflows.md §4). The hash is
+ * {@link builtinRevisionContentHash}. A boot with no change adds no row. A new revision is active
+ * at seed, so both pointers move to it.
  */
 async function seedBuiltinRevisions(
   tx: DbTransaction,
@@ -138,13 +163,7 @@ async function seedBuiltinRevisions(
   for (const wf of builtins) {
     const row = rowsBySlug.get(wf.slug);
     const fields = seededFields(wf);
-
-    const contentHash = sha256Canonical({
-      slug: wf.slug,
-      definitionVersion: wf.definitionVersion,
-      ...fields,
-      allowedIntegrations: fields.allowedIntegrations.toSorted(),
-    });
+    const contentHash = builtinRevisionContentHash(wf);
 
     // No row: a user row holds the slug.
     if (!row || row.currentHash === contentHash) continue;
@@ -177,34 +196,34 @@ async function seedBuiltinRevisions(
 }
 
 /**
- * Delete the rows of retired builtins. Their revisions go with them, so a run that named one keeps
- * its slug and loses the revision id: a retired definition has no row to show it.
+ * Archive the rows of retired builtins (owner, 2026-12-11). The row and its revisions stay, so each
+ * run keeps the revision that it names, and the History still shows it. No cron or event starts
+ * an archived row, because each trigger reads only `active` rows.
  */
 async function retireBuiltinRows(
   tx: DbTransaction,
   userId: string,
   retireSlugs: string[],
 ): Promise<number> {
-  const retiring = and(
-    eq(workflows.userId, userId),
-    eq(workflows.isBuiltin, true),
-    inArray(workflows.slug, retireSlugs),
-  );
+  const archived = await tx
+    .update(workflows)
+    .set({
+      status: "archived",
+      nextRunAt: null,
+      rowVersion: sql`${workflows.rowVersion} + 1`,
+      updatedAt: sql`now()`,
+    })
+    .where(
+      and(
+        eq(workflows.userId, userId),
+        eq(workflows.isBuiltin, true),
+        inArray(workflows.slug, retireSlugs),
+        sql`${workflows.status} <> 'archived'`,
+      ),
+    )
+    .returning({ id: workflows.id });
 
-  const revisionIds = tx
-    .select({ id: workflowRevisions.id })
-    .from(workflowRevisions)
-    .innerJoin(workflows, eq(workflows.id, workflowRevisions.workflowId))
-    .where(retiring);
-
-  await tx
-    .update(agentRuns)
-    .set({ workflowRevisionId: null })
-    .where(and(eq(agentRuns.userId, userId), inArray(agentRuns.workflowRevisionId, revisionIds)));
-
-  const deleted = await tx.delete(workflows).where(retiring).returning({ id: workflows.id });
-
-  return deleted.length;
+  return archived.length;
 }
 
 /**

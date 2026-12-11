@@ -147,3 +147,6 @@ export async function composeSkillDocumentation(args: ComposeArgs): Promise<Comp
     outputTokens: result.usage.outputTokens,
   };
 }
+
+/** The prompt constants of this file, for the hash of the built-in revision (`definitionPrompts`). */
+export const SKILL_COMPOSE_PROMPTS: readonly string[] = [SYSTEM_PROMPT];
