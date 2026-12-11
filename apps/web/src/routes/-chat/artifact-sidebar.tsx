@@ -37,6 +37,7 @@ import {
 import { printArtifactPages } from "~/lib/artifacts/export-artifact";
 import { easeShownChars } from "~/lib/chat/chat-stream-state";
 import type { LiveArtifactStream } from "~/lib/chat/use-artifact-stream";
+import { useCopyToClipboard } from "~/hooks/use-copy-to-clipboard";
 import { cn } from "~/lib/utils";
 import type { ChatSidePanelMode } from "~/routes/-chat/rail/models";
 import { CHAT_PANEL, CHAT_SWAP, usePrefersReducedMotion, type LiveTransition } from "./motion";
@@ -708,17 +709,10 @@ function DownloadPagesButton({
 }
 
 function CopyMarkdownButton({ markdown }: { markdown: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const onCopy = useCallback(() => {
-    void navigator.clipboard.writeText(markdown).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    });
-  }, [markdown]);
+  const { copied, copy } = useCopyToClipboard();
 
   return (
-    <ArtifactIconButton label={copied ? "Copied" : "Copy markdown"} onClick={onCopy}>
+    <ArtifactIconButton label={copied ? "Copied" : "Copy markdown"} onClick={() => copy(markdown)}>
       {copied ? (
         <Check size={14} className="animate-check-pop text-app-green-4" />
       ) : (

@@ -22,6 +22,7 @@ import { MarkdownRenderer } from "~/components/markdown-renderer";
 import { AppButton } from "~/components/ui/v2";
 import { printArtifactPages } from "~/lib/artifacts/export-artifact";
 import { useArtifact, useRecentArtifacts } from "~/lib/replicache/use-artifacts";
+import { MiddleTruncate } from "~/components/ui/middle-truncate";
 import { cn } from "~/lib/utils";
 import { ARTIFACT_KIND_ICON, artifactTypeLabel } from "~/lib/artifacts/artifact-type";
 import { formatArtifactDate } from "./helpers";
@@ -198,7 +199,7 @@ function ArtifactHeader({
           <KindIcon size={16} />
         </span>
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-app-fg-4">{artifact.title}</p>
+          <MiddleTruncate text={artifact.title} className="text-sm font-medium text-app-fg-4" />
           <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11.5px] text-app-fg-3">
             {artifact.status === "generating" ? (
               <Loader2 size={12} className="animate-spin" />

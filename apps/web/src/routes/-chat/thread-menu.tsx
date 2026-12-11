@@ -20,6 +20,7 @@ import {
   appMenuSurfaceClass,
   useAppTheme,
 } from "~/components/ui/v2";
+import { useCopyToClipboard } from "~/hooks/use-copy-to-clipboard";
 import { callToast } from "~/lib/toast";
 import { cn } from "~/lib/utils";
 import { MODE_OPTIONS } from "./approval-mode-options";
@@ -78,15 +79,15 @@ export function ThreadMenu({
   const { resolved } = useAppTheme();
   const [open, setOpen] = useState(false);
 
+  const { copy } = useCopyToClipboard({
+    onCopy: () => callToast({ message: "Thread copied as Markdown", variant: "success" }),
+    onError: () => callToast({ message: "Could not copy the thread.", variant: "error" }),
+  });
+
   // No thread yet: no menu, because an empty menu is worse.
   if (!threadId) return null;
 
-  const copyMarkdown = () => {
-    navigator.clipboard.writeText(threadToMarkdown(title, messages)).then(
-      () => callToast({ message: "Thread copied as Markdown", variant: "success" }),
-      () => callToast({ message: "Could not copy the thread.", variant: "error" }),
-    );
-  };
+  const copyMarkdown = () => copy(threadToMarkdown(title, messages));
 
   return (
     <DropdownMenu.Root open={open} onOpenChange={setOpen}>

@@ -1,5 +1,5 @@
 import { Check, Copy } from "lucide-react";
-import { useState } from "react";
+import { useCopyToClipboard } from "~/hooks/use-copy-to-clipboard";
 import { cn } from "~/lib/utils";
 
 /**
@@ -63,25 +63,13 @@ export function ToolResultJson({
   json: string;
   plain?: boolean | undefined;
 }) {
-  const [copied, setCopied] = useState(false);
-
-  const onCopy = () => {
-    if (copied) return;
-    // Clipboard rejects in insecure contexts; swallow it.
-    navigator.clipboard.writeText(json).then(
-      () => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      },
-      () => {},
-    );
-  };
+  const { copied, copy } = useCopyToClipboard();
 
   return (
     <div className="group/json relative overflow-hidden rounded-control bg-app-bg-a1">
       <button
         type="button"
-        onClick={onCopy}
+        onClick={() => copy(json)}
         aria-label={copied ? "Copied" : "Copy result"}
         title={copied ? "Copied" : "Copy result"}
         className={cn(

@@ -20,6 +20,7 @@ import {
   type ReactElement,
 } from "react";
 import { ArtifactIconButton } from "~/components/artifacts/artifact-icon-button";
+import { MiddleTruncate } from "~/components/ui/middle-truncate";
 import { cn } from "~/lib/utils";
 
 /** One image the lightbox can show. */
@@ -253,7 +254,7 @@ function AttachmentLightbox({
                   />
                 ) : null}
                 <div className="flex max-w-60 items-center gap-2 rounded-full bg-app-bg-a3 px-3 py-1 text-xs text-app-fg-a4">
-                  <span className="truncate">{image.name}</span>
+                  <MiddleTruncate text={image.name} />
                   {multiple ? (
                     <span className="shrink-0 text-app-fg-a2 tabular-nums">
                       {selectedIndex + 1} / {images.length}
