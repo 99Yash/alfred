@@ -14,7 +14,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { responseErrorMessage } from "~/lib/api-error";
 import { client, type EdenData } from "~/lib/eden";
 import type { IntegrationBrand } from "~/lib/integrations/integration-icons";
-import type { AppTint } from "~/lib/tints";
+import { personTint, type AppTint } from "~/lib/tints";
 import type { RailInboxItem } from "~/routes/-chat/rail/models";
 
 const INITIAL_PAGE_PARAM: string | null = null;
@@ -214,7 +214,7 @@ function senderView(raw: string | null | undefined): SenderView {
     email: mailbox?.address ?? null,
     domain: mailbox?.domain ?? "",
     initial: initialFor(name),
-    tone: toneFor(name),
+    tone: personTint(mailbox?.address ?? name),
   };
 }
 
@@ -261,21 +261,6 @@ function initialFor(name: string): string {
   const first = name.trim().charAt(0).toUpperCase();
 
   return first || "?";
-}
-
-const TONE_PALETTE: ReadonlyArray<AppTint> = ["purple", "sky", "amber", "green", "pink", "orange"];
-
-function toneFor(name: string): AppTint {
-  if (!name) return "purple";
-  let hash = 5381;
-
-  for (let i = 0; i < name.length; i++) {
-    hash = ((hash << 5) + hash + name.charCodeAt(i)) | 0;
-  }
-
-  const idx = Math.abs(hash) % TONE_PALETTE.length;
-
-  return TONE_PALETTE[idx] ?? "purple";
 }
 
 function cleanPreview(snippet: string | null): string {

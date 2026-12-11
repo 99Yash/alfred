@@ -566,6 +566,60 @@
   --app-sidebar-tile-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
 }
 
+/* -----------------------------------------------------------------------------
+ * More contrast, on the OS request (`prefers-contrast: more`). No setting.
+ *
+ * Each text step mixes the brand ink (`--app-fg-4`) with the page, and each
+ * alpha step mixes the ink with transparent. Both flip with the theme, so one
+ * rule serves light, dark, and `.app-media`. The steps keep their order:
+ * fg-1 is 5.4:1 on white and 7.3:1 on #0a0a0a; fg-3 is 11:1 and 12:1.
+ * Borders (`bg-a4`) and the card hairline reach 3:1. The focus ring is solid.
+ *
+ * The selectors repeat the theme blocks above at equal specificity, so this
+ * block, which comes later, wins over each of them.
+ * -------------------------------------------------------------------------- */
+@media (prefers-contrast: more) {
+  :root,
+  .app[data-app-theme],
+  .app:not([data-app-theme="light"]),
+  .app-media {
+    --app-fg-1: color-mix(in srgb, var(--app-fg-4) 65%, var(--app-background));
+    --app-fg-2: color-mix(in srgb, var(--app-fg-4) 75%, var(--app-background));
+    --app-fg-3: color-mix(in srgb, var(--app-fg-4) 85%, var(--app-background));
+    --app-fg-a1: color-mix(in srgb, var(--app-fg-4) 65%, transparent);
+    --app-fg-a2: color-mix(in srgb, var(--app-fg-4) 75%, transparent);
+    --app-fg-a3: color-mix(in srgb, var(--app-fg-4) 85%, transparent);
+    --app-fg-a4: var(--app-fg-4);
+    --app-bg-a1: color-mix(in srgb, var(--app-fg-4) 6%, transparent);
+    --app-bg-a2: color-mix(in srgb, var(--app-fg-4) 10%, transparent);
+    --app-bg-a3: color-mix(in srgb, var(--app-fg-4) 16%, transparent);
+    --app-bg-a4: color-mix(in srgb, var(--app-fg-4) 50%, transparent);
+    --app-shadow-elevated: 0 0 0 1px var(--app-bg-a4);
+    --app-shadow-elevated-hover: 0 0 0 1px var(--app-fg-a2);
+    --app-accent-ring: var(--app-accent-from);
+  }
+}
+
+/* -----------------------------------------------------------------------------
+ * Forced colors (Windows High Contrast). The browser drops box-shadow and
+ * author backgrounds, so a `focus-visible:ring-*` focus and a `bg-*` menu
+ * highlight both disappear. An outline in a system color survives. This
+ * block is unlayered, so it beats an `outline-none` utility.
+ * -------------------------------------------------------------------------- */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight;
+  }
+
+  [data-highlighted],
+  [role="option"][aria-selected="true"],
+  [role="menuitem"][aria-current="true"],
+  .mention-menu-row[data-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

@@ -67,6 +67,7 @@ import { LandingCtaSection } from "~/components/landing/landing-cta-section";
 import { LandingFooter } from "~/components/landing/landing-footer";
 import { MorningBriefingPanel } from "~/components/landing/morning-briefing-panel";
 import { TabPill } from "~/components/landing/tab-pill";
+import { personTint } from "~/lib/tints";
 import { cn } from "~/lib/utils";
 
 /* Module scope keeps these icon elements stable across renders. */
@@ -1664,6 +1665,8 @@ function V2Half() {
       <V2SurfaceSection />
       <V2EmptyAndRowSection />
       <V2LoadingSection />
+      <V2PeopleSection />
+      <V2ContrastSection />
       <V2ModalSection />
       <V2ToastSection />
       <V2FrostOverlaySection />
@@ -1859,14 +1862,14 @@ function V2EmptyAndRowSection() {
             <AppCard padded={false} className="max-w-md divide-y divide-app-bg-2">
               <AppListRow
                 className="px-3 py-2.5"
-                leading={<Avatar initial="Ada" size="lg" />}
+                leading={<Avatar initial="Ada" size="lg" tone={personTint("ada@example.com")} />}
                 title="Ada Lovelace"
                 description="ada@example.com · Gmail"
                 trailing={<AppPill>Open</AppPill>}
               />
               <AppListRow
                 className="px-3 py-2.5"
-                leading={<Avatar initial="Grace" size="lg" />}
+                leading={<Avatar initial="Grace" size="lg" tone={personTint("Grace Hopper")} />}
                 title="Grace Hopper"
                 description="Met in the design review last week"
               />
@@ -1904,6 +1907,91 @@ function V2LoadingSection() {
                 <AppSkeleton className="h-4 w-3/5 rounded-control-xs" />
                 <AppSkeleton className="h-20 w-full rounded-surface" />
               </div>
+            </V2Row>
+          </div>
+        )}
+      />
+    </Section>
+  );
+}
+
+const STYLEGUIDE_PEOPLE = [
+  { name: "Ada Lovelace", email: "ada@example.com" },
+  { name: "Grace Hopper", email: "grace@example.com" },
+  { name: "Alan Turing", email: "alan@example.com" },
+  { name: "Katherine Johnson", email: "katherine@example.com" },
+  { name: "Edsger Dijkstra", email: "edsger@example.com" },
+  { name: "Barbara Liskov", email: "barbara@example.com" },
+  { name: "Linus Torvalds", email: null },
+  { name: "Margaret Hamilton", email: null },
+] as const;
+
+function V2PeopleSection() {
+  return (
+    <Section
+      id="v2-people"
+      title="Avatar · person tint"
+      recipe="components/ui/avatar.tsx with tone={personTint(email ?? name)} from lib/tints.ts. A hash of the key picks one of seven app hues; each -4 meets AA on its -1 in both themes. Without a tone, the avatar keeps the gray gradient."
+    >
+      <ThemePanes
+        render={() => (
+          <div className="space-y-4">
+            <V2Row label="people">
+              {STYLEGUIDE_PEOPLE.map((person) => (
+                <Avatar
+                  key={person.name}
+                  initial={person.name}
+                  tone={personTint(person.email ?? person.name)}
+                  title={person.email ?? person.name}
+                />
+              ))}
+            </V2Row>
+            <V2Row label="sizes">
+              <Avatar size="sm" initial="Ada" tone={personTint("ada@example.com")} />
+              <Avatar size="md" initial="Ada" tone={personTint("ada@example.com")} />
+              <Avatar size="lg" initial="Ada" tone={personTint("ada@example.com")} />
+            </V2Row>
+            <V2Row label="no tone">
+              <Avatar initial="y" />
+            </V2Row>
+          </div>
+        )}
+      />
+    </Section>
+  );
+}
+
+function V2ContrastSection() {
+  return (
+    <Section
+      id="v2-contrast"
+      title="More contrast · forced colors"
+      recipe="index.css: under prefers-contrast: more, the --app-fg-* and --app-bg-a* tokens mix toward --app-fg-4, and the focus ring is solid. To test, open DevTools, then Rendering, then set 'Emulate CSS media feature prefers-contrast' to 'more'. Set 'forced-colors' to 'active' to see the system focus and menu outlines."
+    >
+      <ThemePanes
+        render={() => (
+          <div className="space-y-4">
+            <V2Row label="text">
+              <span className="text-[13px] text-app-fg-4">fg-4</span>
+              <span className="text-[13px] text-app-fg-3">fg-3</span>
+              <span className="text-[13px] text-app-fg-2">fg-2</span>
+              <span className="text-[13px] text-app-fg-1">fg-1</span>
+              <span className="text-[13px] text-app-fg-a3">fg-a3</span>
+              <span className="text-[13px] text-app-fg-a2">fg-a2</span>
+              <span className="text-[13px] text-app-fg-a1">fg-a1</span>
+            </V2Row>
+            <V2Row label="fills">
+              {(["bg-app-bg-a1", "bg-app-bg-a2", "bg-app-bg-a3", "bg-app-bg-a4"] as const).map(
+                (fill) => (
+                  <span key={fill} className={cn("h-8 w-12 rounded-control", fill)} />
+                ),
+              )}
+            </V2Row>
+            <V2Row label="border">
+              <span className="h-8 w-24 rounded-control ring-1 ring-app-bg-a4 ring-inset" />
+              <AppCard padded className="text-[12px] text-app-fg-3">
+                Card hairline
+              </AppCard>
             </V2Row>
           </div>
         )}
