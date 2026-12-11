@@ -61,7 +61,7 @@ export interface OpenAskViolation {
 /**
  * Report each place the briefing asks the user to act on a closed object.
  * Closure comes from this run's `closedLoops` or a live `integration_objects` read.
- * The live read also covers `get_day_shape.shipped` objects.
+ * The live read also covers the shipped objects of the day shape.
  */
 export async function auditComposedBriefing(args: {
   userId: string;

@@ -119,24 +119,24 @@ export const dailyBriefingStateSchema = z.object({
    * before this field: no mail is weighed, which keeps today's weight.
    */
   footprintVerdicts: z.record(z.string(), storedFootprintWeighSchema).optional(),
-  /** The gathered day shape. Compose reads it, so the agent does not repeat the GitHub read. */
+  /** The gathered day shape. The briefing request states it, so compose repeats no GitHub read. */
   dayShape: dayShapeSchema.optional(),
   /**
-   * The gathered calendar read. Compose gives it to `list_calendar_events`, so the list and the
-   * calendar statement in `provenance` come from one read. `null`: the gather could not read the
-   * calendar. Absent on a run persisted before this field; the tool then reads the calendar again.
+   * The gathered calendar read. The briefing request states it, so the events and the calendar
+   * statement in `provenance` come from one read. `null`: the gather could not read the calendar.
+   * Absent on a run persisted before this field; compose then reads the calendar again.
    */
   calendar: briefingGatherSchema.shape.calendar.optional(),
   /**
-   * The gathered official warnings (ADR-0117 decision 4). Compose puts each warning in the
-   * composer's seed and gives the list to `list_official_warnings`. `null`: the gather read no
-   * feed. Absent on a run persisted before this field; the tool then returns `not_recorded`.
+   * The gathered official warnings (ADR-0117 decision 4). Compose puts each warning, with its
+   * headline and link, in the composer's seed. `null`: the gather read no feed. Absent on a run
+   * persisted before this field; the seed then states no warning.
    */
   officialWarnings: briefingGatherSchema.shape.official_warnings,
   /**
-   * The gathered weather read. Compose gives it to `list_weather`, so the value and the weather
+   * The gathered weather read. The briefing request states it, so the value and the weather
    * statement in `provenance` come from one read. `null`: the gather could not read it. Absent on
-   * a run persisted before this field; the tool then returns `not_recorded`.
+   * a run persisted before this field; the request then states nothing about it.
    */
   weather: briefingGatherSchema.shape.weather.optional(),
   /**
