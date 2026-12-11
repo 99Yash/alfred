@@ -1,9 +1,11 @@
 import { useMemo, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { SyncedChatThread } from "@alfred/sync";
+import type { CatalogSlug } from "@alfred/contracts";
 import { EventStreamBanner } from "~/components/event-stream-banner";
 import { AppThemed } from "~/components/ui/v2/themed";
 import { useEventBridge } from "~/lib/events/use-event-bridge";
 import { useConnectionAttention } from "~/lib/integrations/connection-attention";
+import { useResolvedIntegrations } from "~/lib/integrations/use-integration-status";
 import { useArtifactStreamStore } from "~/lib/chat/use-artifact-stream";
 import { useChatStreamStore } from "~/lib/chat/use-chat-stream";
 import { pendingCardsByThread, useActionStagings } from "~/lib/replicache/use-action-stagings";
@@ -77,6 +79,20 @@ export default function AuthedAppShell({
 
   const attentionCount = useConnectionAttention().length;
   const integrationsBadge = attentionCount > 0 ? String(attentionCount) : undefined;
+
+  // The same read and the same rule as the catalog row's badge, so the palette adds no fetch.
+  const integrations = useResolvedIntegrations();
+
+  const needsReauthSlugs = useMemo(() => {
+    const slugs = new Set<CatalogSlug>();
+
+    for (const integration of integrations) {
+      if (integration.health === "needs_reauth") slugs.add(integration.slug);
+    }
+
+    return slugs;
+  }, [integrations]);
+
   const paletteThreads = threadViewModel?.recent ?? realPaletteThreads;
 
   /* Not on preview routes: their rows are demo ids no mutator should touch. */
@@ -116,7 +132,11 @@ export default function AuthedAppShell({
       </div>
 
       {paletteOpen ? (
-        <CommandPalette onClose={() => setPaletteOpen(false)} threads={paletteThreads} />
+        <CommandPalette
+          onClose={() => setPaletteOpen(false)}
+          threads={paletteThreads}
+          needsReauth={needsReauthSlugs}
+        />
       ) : null}
     </AppThemed>
   );

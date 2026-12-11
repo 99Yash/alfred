@@ -38,6 +38,8 @@ export interface CommandPaletteProps {
   onClose: () => void;
   /** Newest first. The first few show as "Recent chats"; "Search all chats" lists all. Empty hides both. */
   threads?: ReadonlyArray<RecentThread> | undefined;
+  /** Integrations whose credential the server reports as `needs_reauth`. Each row gets the catalog's badge. */
+  needsReauth?: ReadonlySet<CatalogSlug> | undefined;
 }
 
 /** A route with no path params, so `navigate({ to })` needs nothing more. */
@@ -52,7 +54,7 @@ type PaletteTarget =
   | { kind: "integration"; slug: CatalogSlug }
   | { kind: "submenu"; view: SubmenuView };
 
-type RowMark = { icon: LucideIcon } | { brand: IntegrationBrand };
+type RowMark = { icon: LucideIcon } | { brand: IntegrationBrand; needsReauth: boolean };
 
 interface PaletteItem {
   /** cmdk's selection value. Unique across every view. */
@@ -77,6 +79,8 @@ interface PaletteGroup {
 const RECENT_THREAD_LIMIT = 12;
 
 const NO_THREADS: ReadonlyArray<RecentThread> = [];
+
+const NO_REAUTH: ReadonlySet<CatalogSlug> = new Set();
 
 const COMMANDS: ReadonlyArray<PaletteItem> = [
   {
@@ -177,14 +181,16 @@ const CHATS_ROW: PaletteItem = {
   keywords: "threads history conversations",
 };
 
-const INTEGRATION_ITEMS: ReadonlyArray<PaletteItem> = INTEGRATION_PAGES.map((page) => ({
-  id: `integration-${page.slug}`,
-  label: page.name,
-  hint: page.description,
-  mark: { brand: page.brand },
-  target: { kind: "integration", slug: page.slug },
-  keywords: `${page.slug} ${page.category}`,
-}));
+function integrationItems(needsReauth: ReadonlySet<CatalogSlug>): ReadonlyArray<PaletteItem> {
+  return INTEGRATION_PAGES.map((page) => ({
+    id: `integration-${page.slug}`,
+    label: page.name,
+    hint: page.description,
+    mark: { brand: page.brand, needsReauth: needsReauth.has(page.slug) },
+    target: { kind: "integration", slug: page.slug },
+    keywords: `${page.slug} ${page.category}`,
+  }));
+}
 
 function threadItem(thread: RecentThread): PaletteItem {
   return {
@@ -201,8 +207,11 @@ function threadItem(thread: RecentThread): PaletteItem {
 function viewGroups(
   view: SubmenuView | null,
   threads: ReadonlyArray<RecentThread>,
+  needsReauth: ReadonlySet<CatalogSlug>,
 ): ReadonlyArray<PaletteGroup> {
-  if (view === "integrations") return [{ heading: "Integrations", items: INTEGRATION_ITEMS }];
+  if (view === "integrations") {
+    return [{ heading: "Integrations", items: integrationItems(needsReauth) }];
+  }
 
   if (view === "chats") return [{ heading: "All chats", items: threads.map(threadItem) }];
 
@@ -261,7 +270,11 @@ function filterGroups(
   return filtered;
 }
 
-export function CommandPalette({ onClose, threads = NO_THREADS }: CommandPaletteProps) {
+export function CommandPalette({
+  onClose,
+  threads = NO_THREADS,
+  needsReauth = NO_REAUTH,
+}: CommandPaletteProps) {
   const navigate = useNavigate();
   const [stack, setStack] = useState<ReadonlyArray<SubmenuView>>([]);
   const [query, setQuery] = useState("");
@@ -278,8 +291,8 @@ export function CommandPalette({ onClose, threads = NO_THREADS }: CommandPalette
   }, []);
 
   const groups = useMemo(
-    () => filterGroups(viewGroups(view, threads), query),
-    [view, threads, query],
+    () => filterGroups(viewGroups(view, threads, needsReauth), query),
+    [view, threads, needsReauth, query],
   );
 
   const resultCount = groups.reduce((n, g) => n + g.items.length, 0);
@@ -498,7 +511,9 @@ function PaletteRow({ item, onSelect }: { item: PaletteItem; onSelect: () => voi
 }
 
 function RowLeading({ mark, active }: { mark: RowMark; active: boolean }) {
-  if ("brand" in mark) return <IntegrationIcon brand={mark.brand} size="sm" />;
+  if ("brand" in mark) {
+    return <IntegrationIcon brand={mark.brand} needsReauth={mark.needsReauth} size="sm" />;
+  }
 
   const Icon = mark.icon;
 
