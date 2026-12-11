@@ -528,6 +528,37 @@ export async function readInvocationByStagingId(
   return row;
 }
 
+/**
+ * The arguments of each call to one of `remoteNames` that can have reached its server at or after
+ * `since`. A call counts when a delivery was possible and no outcome proves that the server
+ * refused it or failed it. The arguments are the ones that ran: dispatch binds `decided_input`
+ * over `proposed_input`, and an `mcp.call` input holds them under `arguments`.
+ */
+export async function readPossiblyDeliveredMcpCallArguments(
+  key: { userId: string; remoteNames: readonly string[]; since: Date },
+  runner: DbRunner = db(),
+): Promise<unknown[]> {
+  const rows = await runner
+    .select({
+      arguments: sql<unknown>`coalesce(${actionStagings.decidedInput}, ${actionStagings.proposedInput}) -> 'arguments'`,
+    })
+    .from(mcpInvocation)
+    .innerJoin(actionStagings, eq(actionStagings.id, mcpInvocation.stagingId))
+    .where(
+      and(
+        eq(mcpInvocation.userId, key.userId),
+        inArray(mcpInvocation.remoteName, [...key.remoteNames]),
+        sql`${mcpInvocation.deliveryPossibleAt} >= ${key.since}`,
+        or(
+          isNull(mcpInvocation.effectOutcome),
+          inArray(mcpInvocation.effectOutcome, ["succeeded", "unknown"]),
+        ),
+      ),
+    );
+
+  return rows.map((row) => row.arguments);
+}
+
 /** The unresolved operation that blocks a repeat, so the broker can explain the block. */
 export async function findUnresolvedBarrier(
   key: { userId: string; connectionId: string; remoteName: string; argsHash: string },

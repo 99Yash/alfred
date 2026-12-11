@@ -75,6 +75,11 @@ export const emailTriage = pgTable(
     source: text("source").notNull().default("auto").$type<TriageTagSource>(),
     /** Set only when `source = 'user'`. */
     overriddenAt: timestamp("overridden_at", { withTimezone: true }),
+    /**
+     * The `documentId` at the time of the user's last correction. `documentId` moves to each newer
+     * message, so the correction evidence reads its sender here. No FK, as `documentId`.
+     */
+    overriddenDocumentId: text("overridden_document_id"),
     /** Replicache version. Bump on every write. */
     rowVersion: integer("row_version").notNull().default(0),
     ...lifecycle_dates,

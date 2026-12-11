@@ -20,6 +20,7 @@ export {
   mcpUnresolvedInvocationGate,
   readCurrentMcpCatalogRevision,
   readCurrentMcpServerTool,
+  readPossiblyDeliveredMcpCallArguments,
   reconcileInflightInvocations,
   resolveMcpToolIdentity,
   type McpToolIdentityResolution,

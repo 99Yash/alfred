@@ -90,6 +90,10 @@ export interface SenderExtractionEvent extends FloorTraceFields, StandingTraceFi
   senderDomain: SenderContextResult["senderDomain"];
   /** The one history line for the sender address (ADR-0127); null on a read failure. */
   senderCorrespondentHistory: string | null;
+  /** The user's corrections on mail from this sender in the prompt (slice 5). Null on the fallback path. */
+  senderCorrectionsSent: number | null;
+  /** The correction read failed, so the prompt carried no correction. */
+  senderCorrectionsReadFailed: boolean;
   persona: AccountPersona | null;
   threadMessages: number;
   threadNewest: Observations["thread"]["newestDirection"];
@@ -141,6 +145,8 @@ export function senderExtractionEvent(args: {
     senderAddress: args.senderContextResult.senderAddress,
     senderDomain: args.senderContextResult.senderDomain,
     senderCorrespondentHistory: args.senderCorrespondentHistory,
+    senderCorrectionsSent: audit?.corrections.sent ?? null,
+    senderCorrectionsReadFailed: obs.senderCorrections?.kind === "read_failed",
     // observations
     persona: obs.persona,
     // floors

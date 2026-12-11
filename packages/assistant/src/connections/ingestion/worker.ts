@@ -21,11 +21,12 @@ import {
   ingestRecentGmail,
   installGmailWatchAndSeedCursor,
   pollGmailHistory,
+  pollGmailLabelChanges,
   pollGmailRecent,
   runGmailMediaIngest,
 } from "./gmail-ingest";
 import { formatMediaTally } from "./gmail-media";
-import { runGmailTriageRelabel } from "./gmail-triage";
+import { runGmailLabelCorrections, runGmailTriageRelabel } from "./gmail-triage";
 import { refoldGmailKindProjection, scheduleGmailKindRefoldSweep } from "./gmail-user-model";
 import { deliverInboundReceipt } from "./inbound-deliver";
 import { ingestionQueue } from "./queue";
@@ -91,6 +92,55 @@ async function enqueueGmailMediaIngest(
   args: JobInput<typeof ingestionQueue, "gmail.media_ingest">,
 ): Promise<void> {
   await ingestionQueue.add("gmail.media_ingest", args);
+}
+
+/**
+ * Read the label changes of the Gmail history, and let triage find the user's relabels among them
+ * (triage-theory-v1 slice 5). A failure does not fail the mail job: it is logged. The label cursor
+ * then stays where it was, so the next poll reads the same changes again. A failed history read,
+ * a failed request, and a thread check that failed with an error a retry can clear all hold the
+ * cursor. A thread that Gmail no longer has (404) does not hold it.
+ */
+async function pollGmailCorrections(credentialId: string): Promise<void> {
+  try {
+    const result = await pollGmailLabelChanges({
+      credentialId,
+      apply: async ({ userId, labelChanges }) => {
+        const corrections = await runGmailLabelCorrections({
+          credentialId,
+          userId,
+          labelChanges,
+        });
+
+        if (corrections.corrected > 0 || corrections.failed > 0) {
+          logger.info(
+            `[ingestion:worker] gmail.label_corrections credential=${credentialId} ` +
+              `threadsChecked=${corrections.threadsChecked} corrected=${corrections.corrected} ` +
+              `failed=${corrections.failed}`,
+          );
+        }
+
+        // Throw, so the reader does not move the label cursor past a thread it did not check.
+        if (corrections.failed > 0) {
+          throw new Error(
+            `[ingestion:worker] gmail.label_corrections: ${corrections.failed} thread checks failed; the label cursor holds`,
+          );
+        }
+      },
+    });
+
+    if (result.reseeded) {
+      logger.info(
+        `[ingestion:worker] gmail.label_changes credential=${credentialId} reseeded ` +
+          `cursor=${result.cursorAfter ?? "-"}`,
+      );
+    }
+  } catch (err) {
+    logger.warn(
+      { err },
+      `[ingestion:worker] gmail.label_changes failed credential=${credentialId}`,
+    );
+  }
 }
 
 /** The `gmail.watch_renew` cadence. It also bounds the delay before a missing watch is installed. */
@@ -166,6 +216,12 @@ export const ingestionWorker = ingestionQueue.consume({
         });
       }
 
+      // A relabel in Gmail also sends a push (the watch has no label filter). The read is before
+      // the publish, so a correction that it finds pins its thread before triage reads the new
+      // mail. A relabel that Gmail records after this read and before triage relabels the thread
+      // is not covered: the triage label write can remove it, and no correction stays.
+      await pollGmailCorrections(data.credentialId);
+
       if (hasGmailPostInsertSideEffects(result)) {
         await publishGmailDocumentsIngested({
           credentialId: data.credentialId,
@@ -190,6 +246,10 @@ export const ingestionWorker = ingestionQueue.consume({
           `skipped=${result.skipped} ignored=${result.ignored} errors=${result.errors} fullResync=${result.fullResync} ` +
           `cursor=${result.cursorBefore ?? "?"}->${result.cursorAfter ?? "?"}`,
       );
+
+      // Before the publish, so a correction that this read finds pins its thread before triage
+      // reads the new mail. `gmail.poll_recent` reads the label changes too.
+      await pollGmailCorrections(data.credentialId);
 
       // `fullResync` makes the triage consumer skip back-catalog triage.
       if (hasGmailPostInsertSideEffects(result)) {

@@ -6,6 +6,7 @@ import {
   enqueueTriageRelabel,
 } from "@alfred/assistant/connections/ingestion";
 import {
+  applyGmailLabelCorrections,
   findNewestLiveInboundGmailDocuments,
   reconcileGmailThreads,
   reconcileThreadLabel,
@@ -22,6 +23,7 @@ interface GmailTriageAdapterDeps {
   enqueueRelabel: typeof enqueueTriageRelabel;
   findNewestLiveInbound: typeof findNewestLiveInboundGmailDocuments;
   reconcileLabel: typeof reconcileThreadLabel;
+  applyLabelCorrections: typeof applyGmailLabelCorrections;
 }
 
 const DEFAULT_DEPS: GmailTriageAdapterDeps = {
@@ -29,6 +31,7 @@ const DEFAULT_DEPS: GmailTriageAdapterDeps = {
   enqueueRelabel: enqueueTriageRelabel,
   findNewestLiveInbound: findNewestLiveInboundGmailDocuments,
   reconcileLabel: reconcileThreadLabel,
+  applyLabelCorrections: applyGmailLabelCorrections,
 };
 
 function connectionRelabelResult(result: ReconcileResult): GmailTriageRelabelResult {
@@ -103,6 +106,27 @@ export function createGmailTriageHandler(
     },
     async relabel(request) {
       return connectionRelabelResult(await deps.reconcileLabel(request));
+    },
+    async labelCorrections(request) {
+      const result = await deps.applyLabelCorrections(request);
+
+      // As after a rail override: the relabel job converges Gmail to the corrected row.
+      await mapConcurrent(result.corrected, RELABEL_ENQUEUE_CONCURRENCY, async ({ threadId }) => {
+        try {
+          await deps.enqueueRelabel(request.userId, threadId);
+        } catch (err) {
+          logger.warn(
+            { err },
+            `[ingestion:worker] correction relabel enqueue failed thread=${threadId}`,
+          );
+        }
+      });
+
+      return {
+        threadsChecked: result.threadsChecked,
+        corrected: result.corrected.length,
+        failed: result.failed.length,
+      };
     },
   };
 }

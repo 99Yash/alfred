@@ -3,7 +3,6 @@ import {
   hasEveryKey,
   isHttpError,
   TRIAGE_CATEGORIES,
-  typedEntries,
   type TriageCategory,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
@@ -51,8 +50,9 @@ const LABEL_COLORS = {
 } satisfies Record<TriageCategory, { backgroundColor: string; textColor: string }>;
 
 /**
- * The numbered names before the rename, each with the category it now maps to. A reader
- * (`categoryFromLabelName`, the slice-5 correction signal) still reads them off old rows.
+ * The numbered names before the rename, each with the category it now maps to. The rename keeps
+ * each label id, so a reader of label ids (the slice-5 correction read) maps them through
+ * `AlfredLabelMap.byCategory` and needs no name.
  */
 const LEGACY_LABEL_NAME_TO_CATEGORY = {
   "1: urgent": "urgent",
@@ -69,11 +69,6 @@ const LEGACY_LABEL_NAME_TO_CATEGORY = {
 export function labelNameFor(category: TriageCategory): string {
   return LABEL_NAMES[category];
 }
-
-const NAME_TO_CATEGORY = new Map<string, TriageCategory>([
-  ...typedEntries(LABEL_NAMES).map(([cat, name]) => [name, cat] as const),
-  ...Object.entries(LEGACY_LABEL_NAME_TO_CATEGORY).map(([name, cat]) => [name, cat] as const),
-]);
 
 export interface AlfredLabelMap {
   byCategory: Record<TriageCategory, string>;
@@ -301,10 +296,6 @@ export async function applyTriageLabel(
   }
 
   return { appliedLabelId: targetId, removedLabelIds: removeLabelIds, strippedSiblings };
-}
-
-export function categoryFromLabelName(name: string): TriageCategory | undefined {
-  return NAME_TO_CATEGORY.get(name);
 }
 
 // Self-mail label

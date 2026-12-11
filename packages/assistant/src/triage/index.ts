@@ -21,7 +21,19 @@ export {
   setAppliedLabelId,
   triageThreadLockKey,
   withTriageThreadLock,
+  writeTriageCorrection,
 } from "./store";
+
+export {
+  readSenderCorrections,
+  type SenderCorrection,
+  type SenderCorrectionsRead,
+} from "./corrections";
+
+export {
+  applyGmailLabelCorrections,
+  type ApplyGmailLabelCorrectionsResult,
+} from "./gmail-corrections";
 
 export type {
   TriageRow,

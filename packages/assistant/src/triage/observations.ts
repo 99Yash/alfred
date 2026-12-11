@@ -2,6 +2,7 @@ import type { AccountPersona } from "@alfred/contracts";
 // Top-level `import type`: an inline `{ type X }` survives as a side-effect import
 // and loads the whole knowledge barrel at runtime.
 import type { InstructionsInWordsRead, UserContextLine } from "../knowledge";
+import type { SenderCorrectionsRead } from "./corrections";
 import type { ThreadState } from "./thread-state";
 
 /**
@@ -123,6 +124,11 @@ export interface Observations {
    * Null means not read (smokes), so the prompt carries none.
    */
   standingInstructions: InstructionsInWordsRead | null;
+  /**
+   * The user's corrections on mail from this sender (slice 5). Their own prompt section. Null
+   * means not read (smokes), so the prompt carries none.
+   */
+  senderCorrections: SenderCorrectionsRead | null;
   /** Cold-start research prior (ADR-0050 D1). Weaker than the body and the user's words. */
   userContext: UserContextLine | null;
   /** A null `userContext` means unknown, not absent. Else a total read failure looks normal. */
@@ -135,6 +141,7 @@ export interface AssembleObservationsArgs {
   persona: AccountPersona | null;
   thread: ThreadState;
   standingInstructions?: InstructionsInWordsRead | null | undefined;
+  senderCorrections?: SenderCorrectionsRead | null | undefined;
   /** Not capped here; `classify.ts` caps it at render. */
   userContext?: UserContextLine | null | undefined;
   userContextReadFailed?: boolean | undefined;
@@ -149,6 +156,7 @@ export function assembleObservations(args: AssembleObservationsArgs): Observatio
     persona: args.persona,
     thread: args.thread,
     standingInstructions: args.standingInstructions ?? null,
+    senderCorrections: args.senderCorrections ?? null,
     userContext: args.userContext ?? null,
     userContextReadFailed: args.userContextReadFailed ?? false,
     gmail: extractGmailSignals(args.labelIds),

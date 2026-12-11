@@ -89,6 +89,9 @@ describe("gmail documents_ingested consumers", () => {
       async relabel() {
         return { applied: false, reason: "document-not-found" };
       },
+      async labelCorrections() {
+        return { threadsChecked: 0, corrected: 0, failed: 0 };
+      },
     });
 
     const unregisterConsumers = registerAllConsumers();
@@ -140,6 +143,9 @@ describe("gmail documents_ingested consumers", () => {
       },
       async relabel() {
         return { applied: false, reason: "document-not-found" };
+      },
+      async labelCorrections() {
+        return { threadsChecked: 0, corrected: 0, failed: 0 };
       },
     });
 
