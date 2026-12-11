@@ -799,7 +799,8 @@ function FollowUpSuggestions({
     if (!isPresent) return;
 
     const handler = (e: KeyboardEvent) => {
-      if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      // An open question's options take ⌥digit first (`question-panel.tsx`).
+      if (e.defaultPrevented || !e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
       const match = /^Digit([1-9])$/.exec(e.code);
 
       if (!match) return;

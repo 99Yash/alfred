@@ -3,7 +3,7 @@ import { Check, Loader2, X } from "lucide-react";
 import { AppButton } from "~/components/ui/v2";
 import { cn } from "~/lib/utils";
 import { parseAskUserInput, unansweredCount, type QuestionStaging } from "./ask-user";
-import { AskUserQuestionPanel } from "./question-panel";
+import { AskUserQuestionPanel, type OptionKeyScope } from "./question-panel";
 
 // Hoisted so `leading` gets a stable element.
 const ICON_X = <X size={13} />;
@@ -22,6 +22,7 @@ export function QuestionSheet({
   onContinue,
   onDismiss,
   settledLabel,
+  optionKeys,
   className,
 }: {
   question: QuestionStaging;
@@ -34,6 +35,8 @@ export function QuestionSheet({
   onContinue: () => void;
   onDismiss: () => void;
   settledLabel: string;
+  /** Where ⌥digit picks an option; see {@link OptionKeyScope}. */
+  optionKeys: OptionKeyScope;
   className?: string | undefined;
 }) {
   // Read the draft. Every control writes a schema-valid value, so a refused
@@ -66,6 +69,7 @@ export function QuestionSheet({
           onChange={onDraftChange}
           disabled={locked}
           idPrefix={idPrefix}
+          optionKeys={optionKeys}
         />
 
         {/* `alert` so a 409 from a stale row is spoken, not only painted. */}

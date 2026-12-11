@@ -6,8 +6,10 @@ import {
   ArrowDown,
   Ban,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   ExternalLink,
   Eye,
   MessageCircleQuestion,
@@ -771,6 +773,9 @@ function DockQuestionCard({
 
   const submitAnswers = () => void decide(approveDecision());
 
+  // Hidden, the sheet gives the owner the thread to read. The answers stay in the draft.
+  const [collapsed, setCollapsed] = useState(false);
+
   // ⌘↵ sends the answers, as the sheet's Continue does.
   useEffect(() => {
     if (busy || decided) return;
@@ -803,11 +808,26 @@ function DockQuestionCard({
               : "Answer to continue this turn."}
           </p>
         </div>
-        {decided ? null : renderPager(busy)}
+        {decided ? null : (
+          <>
+            {renderPager(busy)}
+            <button
+              type="button"
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? "Show the questions" : "Hide the questions"}
+              title={collapsed ? "Show the questions" : "Hide the questions"}
+              onClick={() => setCollapsed((hidden) => !hidden)}
+              className="app-press app-focus inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-control-sm text-app-fg-2 transition-colors duration-150 hover:bg-app-bg-a2 hover:text-app-fg-4"
+            >
+              {collapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+          </>
+        )}
       </div>
 
-      <CollapseOnDecide decided={decided}>
-        <div className="flex min-h-0 flex-col overflow-hidden">
+      <CollapseOnDecide decided={decided || collapsed}>
+        {/* `inert` while hidden: the grid keeps the sheet in the DOM, and Tab must skip it. */}
+        <div inert={collapsed && !decided} className="flex min-h-0 flex-col overflow-hidden">
           <QuestionSheet
             className="flex-1"
             question={question}
@@ -818,6 +838,9 @@ function DockQuestionCard({
             error={error}
             idPrefix={`chat-question-${staging.id}`}
             settledLabel="Continuing…"
+            // One dock, and focus is often in the composer, so ⌥digit works from anywhere.
+            // A hidden sheet is inert, so no focus is inside it and the keys stop.
+            optionKeys={collapsed ? "panel" : "document"}
             onContinue={submitAnswers}
             // A dismissal is a plain reason-less rejection (ADR-0099).
             onDismiss={() =>

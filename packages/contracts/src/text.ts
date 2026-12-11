@@ -26,6 +26,49 @@ export function stripInvisibleChars(text: string): string {
 }
 
 /**
+ * A character that a screen does not draw, or that changes the direction of the text near it:
+ * C0 and C1 controls other than tab, line feed, and the CR of a CRLF; line and paragraph
+ * separators; format characters (zero-width, bidi, and Tag characters); and the other
+ * default-ignorable code points. A ZWJ between two emoji and one variation selector after an
+ * emoji stay, because they only shape the emoji. A Tag character is always named, also inside a
+ * flag, because it can carry hidden ASCII.
+ */
+const HIDDEN_CHAR =
+  // oxlint-disable-next-line no-control-regex, no-misleading-character-class -- naming these characters is the purpose; the last class is a set to subtract, not a sequence.
+  /(?<!\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]?)\u200D|\u200D(?!\p{Extended_Pictographic})|(?<!\p{Emoji})[\uFE0E\uFE0F]|\r(?!\n)|[[\0-\x08\x0B-\x1F\x7F-\x9F\p{Zl}\p{Zp}\p{Cf}\p{Default_Ignorable_Code_Point}]--[\r\u200D\uFE0E\uFE0F]]/gv;
+
+/** A run of text as it is, or one hidden character as its code point, such as `U+202E`. */
+export interface RevealedPart {
+  text: string;
+  hidden: boolean;
+}
+
+/**
+ * Text in parts, each hidden character (see `HIDDEN_CHAR`) named by its code point, so a
+ * reader sees what the text holds. Display only: the value that is sent stays as it is. The
+ * approval views use it, because a hidden character can change what a value says.
+ */
+export function revealHiddenChars(text: string): RevealedPart[] {
+  const parts: RevealedPart[] = [];
+  let end = 0;
+
+  for (const match of text.matchAll(HIDDEN_CHAR)) {
+    if (match.index > end) parts.push({ text: text.slice(end, match.index), hidden: false });
+    const codePoint = match[0].codePointAt(0) ?? 0;
+
+    parts.push({
+      text: `U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}`,
+      hidden: true,
+    });
+    end = match.index + match[0].length;
+  }
+
+  if (end < text.length) parts.push({ text: text.slice(end), hidden: false });
+
+  return parts;
+}
+
+/**
  * A value as text for a reader: a string as it is, anything else as JSON. A
  * missing value reads as `null`, because `JSON.stringify(undefined)` returns
  * `undefined`, not a string. `indent` pretty-prints the JSON form for a block

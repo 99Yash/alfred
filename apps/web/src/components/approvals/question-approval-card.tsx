@@ -83,6 +83,8 @@ export function QuestionApprovalCard({
         error={error}
         idPrefix={`app-question-${staging.id}`}
         settledLabel="Continuing…"
+        // The page can hold many questions, so ⌥digit answers the one that has focus.
+        optionKeys="panel"
         className="p-5"
         onContinue={() => decide(approveDecision())}
         // A dismissal is the answer: a plain reason-less reject.
