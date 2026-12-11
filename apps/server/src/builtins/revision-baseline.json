@@ -4,8 +4,8 @@
     "contentHash": "sha256:db383396c839dc7229c2e91a38dac2d902dcd864d86dad2796d52d585ea58a63"
   },
   "cold-start-research": {
-    "definitionVersion": 1,
-    "contentHash": "sha256:a8b3ee80d20ac6bebd53f2423331a3c9316c5febf66a7056d9ad0ec8f7d7a560"
+    "definitionVersion": 2,
+    "contentHash": "sha256:1969d78674af94aa4129987cc3ed0a1262a7f9ae756dec53844b4fb12894293c"
   },
   "daily-briefing": {
     "definitionVersion": 1,

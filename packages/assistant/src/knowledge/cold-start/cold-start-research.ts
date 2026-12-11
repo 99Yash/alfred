@@ -90,7 +90,7 @@ export const coldStartResearchWorkflow: Workflow<
 > = {
   slug: COLD_START_WORKFLOW_SLUG,
   name: "Cold-start research",
-  definitionVersion: 1,
+  definitionVersion: 2,
   definitionPrompts: [
     ...COLD_START_SEED_PROMPTS,
     ...COLD_START_ASPECT_PROMPTS,
