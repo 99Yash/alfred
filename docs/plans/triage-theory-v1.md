@@ -210,6 +210,7 @@ Open (owner, 2026-11-22): the 2026-09-26 words "remove action items from this an
 - **The write.** `writeTriageCorrection` in `triage/store.ts` is the one correction write. The rail override calls it too, and the relabel job converges Gmail after it, as after a rail override.
 - **The mapping.** The history gives label ids, so the read maps them through `AlfredLabelMap.byCategory`, which the label writer uses. The renamed labels keep their ids. `categoryFromLabelName` had no caller and is deleted.
 - **The evidence.** `readSenderCorrections` reads the newest 5 corrections (rail or Gmail) whose corrected mail has the same sender address. The corrected mail is `overriddenDocumentId`, which the correction write sets, because `documentId` moves to each newer message. The triage prompt shows them in their own section, with the label Yash set and the subject, never Alfred's label. The system prompt is unchanged. The trace counts them (`senderCorrectionsSent`, `senderCorrectionsReadFailed`).
+- **The race (accepted, owner, 2026-12-11).** A relabel that Gmail records after the label read, and before the triage label write of a new mail, is lost. The owner relabels rarely, so this edge case stays. No check before the write exists.
 - **Not run.** The deck and the paired replay, because no case has a correction yet.
 
 ## Slice 6 — The gather
