@@ -51,9 +51,9 @@ One lifecycle for every row; the kinds differ only in who acts at each step.
 | Activation | active at seed | always on | approval card on the exact revision |
 | Run | trigger → one durable occurrence claim → runner → typed outcome | same | same |
 | Pause | user toggle | never | user toggle |
-| Retire | seeder retires the slug | n/a | archive |
+| Retire | seeder archives the row (owner, 2026-12-11) | n/a | archive |
 
-The owner reads theory, not code. One fact from the code belongs in the theory because it *is* the gap: **built-ins and implicit workflows run with no definition reference** (`tick.ts` dispatches built-ins with `revisionId: null`), and cron built-ins bypass the generic dispatch entirely (`briefing.tick`, `memory.extract.daily` run them; `workflows.tick` skips them). Settled, owner word 2026-11-17:
+The owner reads theory, not code. One fact from the code belongs in the theory because it *is* the gap: **built-ins and implicit workflows ran with no definition reference** (`tick.ts` dispatched built-ins with `revisionId: null`; closed for the seeded rows, §8), and cron built-ins bypass the generic dispatch entirely (`briefing.tick`, `memory.extract.daily` run them; `workflows.tick` skips them). Settled, owner word 2026-11-17:
 
 - **Every run names its definition.** A built-in revision is a code-referenced definition — its content hash is the registered module and prompt version, seeded at deploy like the row is today. This deletes the `revisionId: null` special case instead of adding a rule around it, and gives one History tab that does not care who wrote the workflow.
 - **One dispatch path.** Every trigger — a webhook, a cron line, a chat draft — claims its occurrence through the ADR-0027 path. A module that owns its own tick today moves behind the trigger table; the trigger row, not module code, decides when a run happens.
@@ -85,7 +85,7 @@ Owner direction, 2026-11-16: the owner reads the theory of the software, not the
 | --- | --- | --- | --- |
 | One class, five parameters, provenance as metadata | Settled as direction (owner, 2026-11-16) | Not built | Two execution realities behind one table |
 | Implicit workflows in the class, no toggle | Settled (owner, 2026-11-16, conditional on fitting completely) | Not built | Memory extraction is a system process with no definition reference |
-| Built-in and implicit runs name their definition (code-hash revisions) | Settled (owner, 2026-11-17) | Not built | `revisionId: null` on every built-in run |
+| Built-in and implicit runs name their definition (code-hash revisions) | Settled (owner, 2026-11-17) | Partly | The seeder writes a revision for each seeded row. Its hash covers the module slug, its `definitionVersion`, its prompt constants, its step ids, and the seeded fields (owner, 2026-12-11). `pnpm check:builtin-revisions` fails when the hash changes and the version does not. A run of a seeded row names its revision. A retired built-in is archived, so its runs keep their revisions (owner, 2026-12-11). `__chat-memory-capture__` is implicit and seeded, so its runs name a revision (owner, 2026-12-11). Open: the `NOT VALID` CHECK on `agent_runs.workflow_revision_id` |
 | One dispatch path for every trigger | Settled (owner, 2026-11-17) | Not built | `briefing.tick` and `memory.extract.daily` bypass `workflows.tick` |
 | The user lifecycle (draft → revision → activation → run) | Settled (workflows-v1) | Built | — |
 | The runner and the destination on the revision | Settled (core-agent.md) | Not built | Code Mode is built (#535); no blocker remains |
@@ -102,4 +102,4 @@ The owner made workflows and the harness the first focus on 2026-12-02. What eve
 ## 10. Not settled
 
 - **Do chat-visible workflow kinds need names?** The settings page may say "Alfred's workflows" and "Yours" instead of exposing `builtin`/`user`. A wording question, parked until the surface is built.
-- **Whether the eight-seeded-rows reality changes.** The seed plan seeds public slugs only and retires dead ones; whether implicit slugs join the seeded set or stay unseeded rows is a mechanics question for §9 step 3.
+- **Implicit slugs in the seeded set.** Settled (owner, 2026-12-11): an implicit module gets a seeded row, starting with `__chat-memory-capture__`. A retired built-in is archived, not deleted.

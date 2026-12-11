@@ -170,6 +170,11 @@ export async function listWorkflowRunHistory(
     const revisionId = run.workflowRevisionId;
     const isPublished = revisionId !== null && revisionId === workflow.publishedRevisionId;
 
+    const briefRevision = isBriefRevision({
+      brief: run.revisionBrief,
+      codeVersion: run.revisionCodeVersion,
+    });
+
     return {
       id: run.id,
       occurrenceKey: run.occurrenceKey,
@@ -180,6 +185,7 @@ export async function listWorkflowRunHistory(
       endedAt: run.endedAt?.toISOString() ?? null,
       revisionId,
       revisionNumber: run.revisionNumber,
+      revisionKind: briefRevision ? "brief" : run.revisionCodeVersion === null ? null : "builtin",
       isCurrent: revisionId !== null && revisionId === workflow.currentRevisionId,
       isPublished,
       status,
@@ -189,10 +195,7 @@ export async function listWorkflowRunHistory(
       coverageGaps,
       recovery: recoveryFor({
         workflowId: workflow.id,
-        isBriefRevision: isBriefRevision({
-          brief: run.revisionBrief,
-          codeVersion: run.revisionCodeVersion,
-        }),
+        isBriefRevision: briefRevision,
         status,
         outcome,
         revisionId,

@@ -4,6 +4,11 @@ export type WorkflowOccurrenceIdentity =
   | {
       kind: "cron";
       workflowId: string;
+      /**
+       * The approved revision of a `workflows.tick` row. Null for a module that owns its own tick:
+       * its seeded revision selects the work but is not the identity of the occurrence, so a new
+       * seed cannot make a second run for one scheduled instant.
+       */
       revisionId: string | null;
       scheduledFor: string;
     }

@@ -6,6 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { getStringPath, wakeConditionSchema } from "@alfred/contracts";
+import { seedBuiltinWorkflowsForUser } from "@alfred/assistant/automation";
 import { startRun, wakeRun, agentQueue, registerRecipe } from "@alfred/assistant/execution";
 import { warmPool } from "@alfred/db";
 import { db } from "@alfred/db";
@@ -63,6 +64,8 @@ async function main() {
 
   const userId = await findOrCreateSmokeUser();
   console.log(`[smoke] userId=${userId}`);
+  // A run of a registered module names the seeded revision of its row.
+  await seedBuiltinWorkflowsForUser(userId);
 
   const { runId } = await startRun({
     userId,

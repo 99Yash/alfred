@@ -11,6 +11,7 @@ export {
   subAgentJoinWakeWorker,
   verifyMeteringModels,
   isInternalWorkflowSlug,
+  publishedBuiltinRevisionId,
   listResumeOnlyWorkflows,
   listSeededWorkflows,
   normalizeDecisionTraceKey,

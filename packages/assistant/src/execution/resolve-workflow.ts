@@ -10,7 +10,7 @@ import {
   type WorkflowRevision,
 } from "@alfred/db/schemas";
 import { and, eq, sql } from "drizzle-orm";
-import { getWorkflow, type AgentDbExecutor, type Workflow } from "./registry";
+import { getWorkflow, isSeededWorkflow, type AgentDbExecutor, type Workflow } from "./registry";
 import { userAuthoredBriefWorkflow } from "./workflows/user-authored-brief";
 
 type UserAuthoredWorkflowRow = Pick<WorkflowRow, "isBuiltin"> &
@@ -24,7 +24,11 @@ type UserAuthoredWorkflowRow = Pick<WorkflowRow, "isBuiltin"> &
   };
 
 function builtinCannotPinRevision(workflowSlug: string): Error {
-  return new Error(`[agent] builtin workflow slug=${workflowSlug} cannot pin a database revision`);
+  return new Error(`[agent] builtin workflow slug=${workflowSlug} cannot pin a brief revision`);
+}
+
+function rowlessCannotPinRevision(workflowSlug: string): Error {
+  return new Error(`[agent] workflow slug=${workflowSlug} has no row, so it cannot pin a revision`);
 }
 
 /**
@@ -82,12 +86,19 @@ export async function workflowForRun(
 export interface ResolvedWorkflowForRun {
   workflow: Workflow<unknown>;
   workflowSlug: string;
+  /**
+   * The revision the run names (workflows.md §4). Null for a module that no row holds: an internal
+   * slug that is not implicit (a chat turn, a sub-agent) or a resume-only module.
+   */
+  revisionId: string | null;
   userAuthoredRow?: UserAuthoredWorkflowRow;
 }
 
 /**
- * A slug only in the `workflows` table is user-authored and runs the shared brief workflow.
- * A builtin slug missing from the registry is a deploy mismatch, so it throws.
+ * A seeded built-in names the revision that the seeder wrote, and a user workflow names the one
+ * that the owner approved. A slug only in the `workflows` table is user-authored and runs the
+ * shared brief workflow. A builtin slug missing from the registry is a deploy mismatch, so it
+ * throws.
  */
 export async function resolveWorkflowForRun(args: {
   userId: string;
@@ -99,10 +110,10 @@ export async function resolveWorkflowForRun(args: {
 }): Promise<ResolvedWorkflowForRun> {
   const registered = getWorkflow(args.workflowSlug);
 
-  if (registered) {
-    if (args.workflowRevisionId) throw builtinCannotPinRevision(args.workflowSlug);
+  if (registered && !isSeededWorkflow(registered)) {
+    if (args.workflowRevisionId) throw rowlessCannotPinRevision(args.workflowSlug);
 
-    return { workflow: registered, workflowSlug: registered.slug };
+    return { workflow: registered, workflowSlug: registered.slug, revisionId: null };
   }
 
   const ex = args.tx ?? db();
@@ -110,11 +121,11 @@ export async function resolveWorkflowForRun(args: {
   const rows = await ex
     .select({
       workflowId: workflows.id,
+      revisionId: workflowRevisions.id,
       brief: workflowRevisions.brief,
       codeVersion: workflowRevisions.codeVersion,
       allowedIntegrations: workflowRevisions.allowedIntegrations,
       isBuiltin: workflows.isBuiltin,
-      publishedRevisionId: workflows.publishedRevisionId,
       allowedTools: workflowRevisions.allowedTools,
       requiredCapabilities: workflowRevisions.requiredCapabilities,
       approvedAt: workflowRevisions.approvedAt,
@@ -136,6 +147,17 @@ export async function resolveWorkflowForRun(args: {
 
   const row = rows[0];
 
+  if (registered) {
+    // The seeder writes the row and its revision at boot and at sign-up.
+    if (!row?.isBuiltin || !row.revisionId) {
+      throw new Error(
+        `[agent] builtin workflow slug=${args.workflowSlug} has no seeded row with the selected revision`,
+      );
+    }
+
+    return { workflow: registered, workflowSlug: registered.slug, revisionId: row.revisionId };
+  }
+
   if (!row) {
     throw new Error(`[agent] no workflow registered or authored for slug=${args.workflowSlug}`);
   }
@@ -146,8 +168,7 @@ export async function resolveWorkflowForRun(args: {
     );
   }
 
-  const revisionId =
-    args.workflowRevisionId ?? (args.requireSelectedRevision ? null : row.publishedRevisionId);
+  const { revisionId } = row;
 
   if (
     !revisionId ||
@@ -174,6 +195,7 @@ export async function resolveWorkflowForRun(args: {
   return {
     workflow: userAuthoredBriefWorkflow,
     workflowSlug: args.workflowSlug,
+    revisionId,
     userAuthoredRow: {
       brief: row.brief,
       allowedIntegrations: row.allowedIntegrations,
@@ -185,4 +207,36 @@ export async function resolveWorkflowForRun(args: {
       approvedAt: row.approvedAt,
     },
   };
+}
+
+/**
+ * The published revision of a user's seeded builtin. A module that owns its own tick or event
+ * selects it with the occurrence, as `workflows.tick` reads it from the row.
+ * Temporary: workflows.md §4 moves each module tick behind the trigger table. Then the trigger row
+ * supplies the revision, and this function goes away.
+ */
+export async function publishedBuiltinRevisionId(args: {
+  userId: string;
+  workflowSlug: string;
+  tx?: AgentDbExecutor;
+}): Promise<string> {
+  const [row] = await (args.tx ?? db())
+    .select({ revisionId: workflows.publishedRevisionId })
+    .from(workflows)
+    .where(
+      and(
+        eq(workflows.userId, args.userId),
+        eq(workflows.slug, args.workflowSlug),
+        eq(workflows.isBuiltin, true),
+      ),
+    )
+    .limit(1);
+
+  if (!row?.revisionId) {
+    throw new Error(
+      `[agent] builtin workflow slug=${args.workflowSlug} has no seeded revision for this user`,
+    );
+  }
+
+  return row.revisionId;
 }

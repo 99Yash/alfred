@@ -102,18 +102,19 @@ export type CreateRunArgs = CreateRunBase &
   (
     | {
         trigger: Extract<AgentRunTrigger, { kind: "cron" }>;
-        /** Exact approved revision selected with the occurrence; null declares a builtin. */
-        workflowRevisionId: string | null;
+        /** The revision selected with the occurrence: a seeded built-in one or an approved one. */
+        workflowRevisionId: string;
         occurrence: CronOccurrence;
       }
     | {
         trigger: Extract<AgentRunTrigger, { kind: "event" }>;
-        /** Exact approved revision selected with the occurrence; null declares a builtin. */
-        workflowRevisionId: string | null;
+        /** The revision selected with the occurrence: a seeded built-in one or an approved one. */
+        workflowRevisionId: string;
         occurrence: EventOccurrence;
       }
     | {
         trigger: Extract<AgentRunTrigger, { kind: "manual" }>;
+        /** `createRun` names the published revision of the row, if the slug has one. */
         workflowRevisionId?: never;
         occurrence: ManualOccurrenceRequest;
       }
@@ -156,8 +157,7 @@ export async function createRun(
   const ex = tx ?? db();
   const occurrence = "occurrence" in args ? args.occurrence : undefined;
 
-  const selectedRevisionId =
-    "workflowRevisionId" in args ? (args.workflowRevisionId ?? undefined) : undefined;
+  const selectedRevisionId = "workflowRevisionId" in args ? args.workflowRevisionId : undefined;
 
   const replay = occurrence?.kind === "replay";
 
@@ -226,7 +226,7 @@ export async function createRun(
   const insert = ex.insert(agentRuns).values({
     userId: args.userId,
     workflowSlug,
-    workflowRevisionId: resolved.userAuthoredRow?.revisionId ?? null,
+    workflowRevisionId: resolved.revisionId,
     brief,
     state: initialState ?? {},
     transcript: toStoredTranscript(transcript),

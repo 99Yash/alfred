@@ -181,6 +181,11 @@ export const workflowRunHistoryRowSchema = z.object({
   endedAt: z.string().nullable(),
   revisionId: z.string().nullable(),
   revisionNumber: z.number().nullable(),
+  /**
+   * What the revision holds (workflows.md §2): a brief, or a reference to built-in code. Null when
+   * the run names no revision. History shows a built-in one as "Built-in · Revision N".
+   */
+  revisionKind: z.enum(["brief", "builtin"]).nullable(),
   isCurrent: z.boolean(),
   isPublished: z.boolean(),
   status: runStatusSchema,

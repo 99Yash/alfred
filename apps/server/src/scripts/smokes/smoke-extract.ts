@@ -7,6 +7,7 @@
  *
  * Pre-req: a server process running (`pnpm dev`).
  */
+import { seedBuiltinWorkflowsForUser } from "@alfred/assistant/automation";
 import { agentQueue } from "@alfred/assistant/execution";
 import { getPath } from "@alfred/contracts";
 import { warmPool } from "@alfred/db";
@@ -120,6 +121,8 @@ async function main() {
   // So `requireWorkflow` can build the initial state in this process.
   registerBuiltinWorkflows();
   const userId = await findOrCreateSmokeUser();
+  // A run of a registered module names the seeded revision of its row.
+  await seedBuiltinWorkflowsForUser(userId);
   const runTag = Math.random().toString(36).slice(2, 8);
   const docId = await plantDocument(userId, runTag);
   console.log(`[smoke-extract] userId=${userId} docId=${docId} runTag=${runTag}`);

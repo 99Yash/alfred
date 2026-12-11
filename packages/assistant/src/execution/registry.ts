@@ -215,13 +215,19 @@ export function isInternalWorkflowSlug(slug: string): boolean {
   return slug.startsWith("__");
 }
 
+/**
+ * The seeder gives each such module a row and a revision per user: a public built-in, or an
+ * implicit module (workflows.md §3). No row holds the others.
+ */
+export function isSeededWorkflow(workflow: Workflow<unknown>): boolean {
+  return (
+    !workflow.resumeOnly && (workflow.implicit === true || !isInternalWorkflowSlug(workflow.slug))
+  );
+}
+
 /** The modules that the seeder gives a row and a revision: the public ones and the implicit ones. */
 export function listSeededWorkflows(): Workflow<unknown>[] {
-  return listWorkflows().filter(
-    (workflow) =>
-      !workflow.resumeOnly &&
-      (workflow.implicit === true || !isInternalWorkflowSlug(workflow.slug)),
-  );
+  return listWorkflows().filter(isSeededWorkflow);
 }
 
 export function listResumeOnlyWorkflows(): Workflow<unknown>[] {

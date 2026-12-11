@@ -1,7 +1,7 @@
 import { assertNever, toMessage } from "@alfred/contracts";
 import { z } from "zod";
 import { isUniqueViolation } from "@alfred/db/pg-errors";
-import { startRun, type Workflow } from "@alfred/assistant/execution";
+import { publishedBuiltinRevisionId, startRun, type Workflow } from "@alfred/assistant/execution";
 import { SKILL_DOCUMENTATION_WORKFLOW_SLUG } from "./skill-documentation-workflow-input";
 import { commitSkillRevision, finalizeSkillRun, recordSkillRun } from "./revisions";
 import { collectSkillLearnContext, type SkillLearnContext } from "./context";
@@ -209,7 +209,10 @@ export const learnSkillWorkflow: Workflow<
               type: "completed",
               eventId: `learn-skill:${ctx.runId}`,
             },
-            workflowRevisionId: null,
+            workflowRevisionId: await publishedBuiltinRevisionId({
+              userId: ctx.userId,
+              workflowSlug: SKILL_DOCUMENTATION_WORKFLOW_SLUG,
+            }),
             occurrence: {
               kind: "event",
               workflowId: SKILL_DOCUMENTATION_WORKFLOW_SLUG,

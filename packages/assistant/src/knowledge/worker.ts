@@ -26,15 +26,27 @@ export const memoryWorker = memoryQueue.consume({
       const users = await db().select({ id: userTable.id }).from(userTable);
       const scheduledFor = scheduledFireTime(job).toISOString();
       let enqueued = 0;
+      const failures: string[] = [];
 
+      // One user's failure must not stop the others. The occurrence key makes the BullMQ retry of
+      // the whole job safe for the users that already have a run.
       for (const u of users) {
-        await enqueueExtractionForUser(u.id, {
-          trigger: { kind: "cron", scheduledFor },
-        });
-        enqueued++;
+        try {
+          await enqueueExtractionForUser(u.id, {
+            trigger: { kind: "cron", scheduledFor },
+          });
+          enqueued++;
+        } catch (err) {
+          failures.push(`${u.id}: ${toMessage(err)}`);
+          logger.error({ err }, `[memory:worker] memory.extract.daily failed user=${u.id}`);
+        }
       }
 
       logger.info(`[memory:worker] memory.extract.daily fan-out users=${enqueued}`);
+
+      if (failures.length > 0) {
+        throw new Error(`[memory:worker] memory.extract.daily failures: ${failures.join("; ")}`);
+      }
 
       return { enqueued };
     },

@@ -11,8 +11,9 @@ import {
   user,
   workflows,
   type AgentRun,
+  type NewWorkflow,
 } from "@alfred/db/schemas";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { coldStartResearchWorkflow } from "@alfred/assistant/knowledge";
 
 import {
@@ -21,13 +22,14 @@ import {
   registerRecipe,
 } from "@alfred/assistant/execution/registry";
 import { createRun } from "@alfred/assistant/execution/service";
+import { publishedBuiltinRevisionId } from "@alfred/assistant/execution/resolve-workflow";
 import type { StepResult, Workflow } from "@alfred/assistant/execution";
 import {
   registerTriggerConsumers,
   unregisterTriggerConsumers,
 } from "@alfred/assistant/runtime/test-support";
 import { publishDomainEvent } from "@alfred/assistant/triggers";
-import { acceptEvent } from "@alfred/assistant/automation";
+import { acceptEvent, seedBuiltinWorkflowsForUser } from "@alfred/assistant/automation";
 import { publishGoogleCallbackCompleted } from "@alfred/assistant/connections";
 import { uniqueViolationConstraint } from "@alfred/db/pg-errors";
 import { closeRedis } from "@alfred/db/redis";
@@ -43,11 +45,11 @@ const SKIP = dbBackedSkip("database");
 
 const ID_PREFIX = "test-event-dedup-";
 
-const EVENT_WORKFLOW_SLUG = "__test-event-dedup";
+const EVENT_WORKFLOW_SLUG = "test-event-dedup";
 
-const SINGLETON_WORKFLOW_SLUG = "__test-event-dedup-singleton";
+const SINGLETON_WORKFLOW_SLUG = "test-event-dedup-singleton";
 
-const RAW_WORKFLOW_SLUG = "__test-event-dedup-raw";
+const RAW_WORKFLOW_SLUG = "test-event-dedup-raw";
 
 const SOURCE = "gmail";
 
@@ -122,65 +124,48 @@ async function seedUser(): Promise<string> {
   return userId;
 }
 
-/** Seed only one workflow, or every dispatch matches twice and blurs which index fired. */
+/**
+ * The seeder writes each built-in row and its revision, so a run can name it. Then only `slug`
+ * stays active, or every dispatch matches twice and blurs which index fired.
+ */
+async function seedUserWithBuiltinWorkflow(
+  slug: string,
+  trigger?: NewWorkflow["trigger"],
+): Promise<string> {
+  const userId = await seedUser();
+  await seedBuiltinWorkflowsForUser(userId);
+
+  await db()
+    .update(workflows)
+    .set({ status: "paused" })
+    .where(and(eq(workflows.userId, userId), ne(workflows.slug, slug)));
+
+  if (trigger) {
+    await db()
+      .update(workflows)
+      .set({ trigger })
+      .where(and(eq(workflows.userId, userId), eq(workflows.slug, slug)));
+  }
+
+  return userId;
+}
+
 async function seedUserWithEventWorkflow(
   slug = EVENT_WORKFLOW_SLUG,
   accountRef?: string,
 ): Promise<string> {
-  const userId = await seedUser();
-  await db()
-    .insert(workflows)
-    .values({
-      userId,
-      slug,
-      name: "event dedup test",
-      trigger: {
-        kind: "event",
-        source: SOURCE,
-        type: TYPE,
-        ...(accountRef ? { accountRef } : {}),
-      },
-      allowedIntegrations: ["gmail"],
-      status: "active",
-      // Built-ins need no pinned revision; the body is registered above.
-      isBuiltin: true,
-    });
-
-  return userId;
+  return await seedUserWithBuiltinWorkflow(
+    slug,
+    accountRef ? { kind: "event", source: SOURCE, type: TYPE, accountRef } : undefined,
+  );
 }
 
 async function seedUserWithRawEventWorkflow(): Promise<string> {
-  const userId = await seedUser();
-  await db()
-    .insert(workflows)
-    .values({
-      userId,
-      slug: RAW_WORKFLOW_SLUG,
-      name: "event dedup raw kind test",
-      trigger: { kind: "event", source: RAW_SOURCE, type: "raw", rawKind: RAW_KIND },
-      allowedIntegrations: [RAW_SOURCE],
-      status: "active",
-      isBuiltin: true,
-    });
-
-  return userId;
+  return await seedUserWithBuiltinWorkflow(RAW_WORKFLOW_SLUG);
 }
 
 async function seedUserWithGoogleCallbackWorkflow(): Promise<string> {
-  const userId = await seedUser();
-  await db()
-    .insert(workflows)
-    .values({
-      userId,
-      slug: COLD_START_WORKFLOW_SLUG,
-      name: "cold-start callback reason test",
-      trigger: { kind: "event", source: "google.oauth.callback", type: "completed" },
-      allowedIntegrations: [],
-      status: "active",
-      isBuiltin: true,
-    });
-
-  return userId;
+  return await seedUserWithBuiltinWorkflow(COLD_START_WORKFLOW_SLUG);
 }
 
 /** Insert a run row shaped as `createRun` writes it. */
@@ -438,13 +423,18 @@ describe("event-dispatch duplicate-run guard (#531)", { skip: SKIP }, () => {
     assert.equal(second.failed, 0, "not as a failure (#530/#531 review, D7)");
     assert.equal(await countActiveRuns(userId, SINGLETON_WORKFLOW_SLUG), 1);
 
+    const workflowRevisionId = await publishedBuiltinRevisionId({
+      userId,
+      workflowSlug: SINGLETON_WORKFLOW_SLUG,
+    });
+
     // Bypass `acceptEvent`'s catch to pin which index the drop came from.
     const constraint = await expectUniqueViolation(() =>
       createRun({
         userId,
         workflowSlug: SINGLETON_WORKFLOW_SLUG,
         trigger: { kind: "event", source: SOURCE, type: TYPE, eventId: "evt-second" },
-        workflowRevisionId: null,
+        workflowRevisionId,
         occurrence: {
           kind: "event",
           workflowId: SINGLETON_WORKFLOW_SLUG,
