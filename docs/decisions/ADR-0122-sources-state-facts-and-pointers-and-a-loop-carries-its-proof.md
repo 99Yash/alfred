@@ -508,7 +508,7 @@ Each slice keeps the product working. The order is a strangler, not a big-bang r
 
 - Absence never closes a loop (ADR-0048 decision D). A failed read gives `unverified`.
 - Only a fact from the source that owns a thing sets the state of that thing (ADR-0062, ADR-0120 decision 2). A matched event, a todo, and a chat message close a pointer, never a thing.
-- A custom MCP source cannot override the verdict of a built-in source. *Replaced 2026-12-10 by [ADR-0141](./ADR-0141-alfred-writes-its-own-source-handlers.md) decision 9: a declared domain wins over a learned domain. A learned source owns a domain only when no built-in source for it is connected.*
+- A custom MCP source cannot override the verdict of a built-in source. *Replaced 2026-12-10 by [ADR-0141](./ADR-0141-alfred-writes-its-own-source-handlers.md) decision 9: a built-in source closes its declared domains in code. A custom source is evidence for the model, which judges with cites (amendment 2026-12-04, item 2).*
 - The triage tag path reads no activity and no embeddings (ADR-0113). The classifier states targets from the mail text only.
 - Reads run outside the transaction, and one transaction writes the facts of a run (ADR-0120 decision 7).
 - Postgres stays the only store (ADR-0058).
