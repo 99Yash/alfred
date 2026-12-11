@@ -61,7 +61,23 @@ jobs:
         run: corepack pnpm install --frozen-lockfile --filter @alfred/infra...
 
       - name: Deploy (adopt in place — runner state is always empty)
-        run: corepack pnpm --filter @alfred/infra adopt
+        # One bounded retry: a Railway deploy can fail with no logs and no
+        # diagnosis while the previous release keeps serving, and the same
+        # image then deploys fine on the next attempt. The program is
+        # idempotent: a second run adopts the same services in place and
+        # upserts the same variables. Two attempts bound what a real failure
+        # can spend, and the warning keeps a retry visible.
+        run: |
+          for attempt in 1 2; do
+            if corepack pnpm --filter @alfred/infra adopt; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 2 ]; then
+              exit 1
+            fi
+            echo "::warning::Deploy attempt $attempt failed; retrying once."
+            sleep 20
+          done
         # The step, not the job, bounds the deploy: the report below is the
         # recovery basis and the header check must still run, so the deploy
         # cannot spend the job's whole 30 minutes (always() steps get none
