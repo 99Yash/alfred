@@ -7,8 +7,9 @@ import {
   type JsonObject,
   type ToolName,
   jsonObjectSchema,
+  revealHiddenChars,
 } from "@alfred/contracts";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { AppDateTimePicker, AppInput, AppSelect, AppSwitch, AppTextarea } from "~/components/ui/v2";
 import { formatDateTime } from "~/lib/date-format";
 import { formatJson, parseJson } from "./format";
@@ -74,7 +75,7 @@ export function ApprovalInputFacts({ toolName, value }: { toolName: ToolName; va
   if (!parsed.success || !fieldSpecs) {
     return (
       <pre className="overflow-x-auto rounded-surface bg-app-bg-2/60 p-3 font-mono text-[12px] leading-5 whitespace-pre-wrap text-app-fg-3">
-        {formatJson(value)}
+        <RevealedText text={formatJson(value)} />
       </pre>
     );
   }
@@ -94,10 +95,53 @@ export function ApprovalInputFacts({ toolName, value }: { toolName: ToolName; va
       {facts.map(({ field, text }) => (
         <div key={field.key} className="contents">
           <dt className="text-app-fg-2">{field.label}</dt>
-          <dd className="min-w-0 wrap-break-word whitespace-pre-wrap text-app-fg-4">{text}</dd>
+          <dd className="min-w-0 wrap-break-word whitespace-pre-wrap text-app-fg-4">
+            <RevealedText text={text} />
+          </dd>
         </div>
       ))}
     </dl>
+  );
+}
+
+/**
+ * A value as it is sent, with each character that does not show named by its code point in a
+ * highlighted chip (`revealHiddenChars`). A view only: the value itself does not change.
+ */
+function RevealedText({ text }: { text: string }) {
+  return revealHiddenChars(text).map((part, index) =>
+    part.hidden ? (
+      <mark
+        // oxlint-disable-next-line react/no-array-index-key -- the parts of one text never reorder, and two parts can read alike.
+        key={index}
+        title="A character that does not show. It is part of the value."
+        className="mx-px rounded-control-xs bg-app-amber-1 px-0.5 font-mono text-[0.85em] text-app-amber-4 shadow-[0_0_0_1px_var(--app-amber-2)]"
+      >
+        {part.text}
+      </mark>
+    ) : (
+      // oxlint-disable-next-line react/no-array-index-key -- the parts of one text never reorder, and two parts can read alike.
+      <Fragment key={index}>{part.text}</Fragment>
+    ),
+  );
+}
+
+/**
+ * Under a control whose value holds a character that does not show: the value as it is sent,
+ * with each such character named. An input or a textarea cannot mark one, so this line does.
+ */
+function HiddenCharsNote({ text }: { text: string | null }) {
+  if (text === null || !revealHiddenChars(text).some((part) => part.hidden)) return null;
+
+  return (
+    <div className="mt-1.5 rounded-control-sm bg-app-amber-1 px-2 py-1.5 text-[11.5px] leading-5 text-app-amber-4 shadow-[0_0_0_1px_var(--app-amber-2)]">
+      <p className="font-medium">
+        This value has characters that do not show. Each one is named here:
+      </p>
+      <p className="max-h-32 overflow-y-auto wrap-break-word whitespace-pre-wrap text-app-fg-4">
+        <RevealedText text={text} />
+      </p>
+    </div>
   );
 }
 
@@ -127,9 +171,13 @@ function factText(field: FieldSpec, record: JsonObject): string | null {
     case "text":
     case "email":
     case "textarea": {
-      const text = fieldValue(field, record)?.trim();
+      const text = fieldValue(field, record);
 
-      return text ? text : null;
+      if (!text) return null;
+
+      // A blank value hides its row. `trim` also drops a BOM or a line separator, so a value of
+      // only hidden characters still shows, and the shown text is never trimmed.
+      return text.trim() || revealHiddenChars(text).some((part) => part.hidden) ? text : null;
     }
 
     case "number":
@@ -202,6 +250,7 @@ function EditableField({
           disabled={disabled}
           onChange={onChange}
         />
+        <HiddenCharsNote text={factText(field, record)} />
       </div>
     </div>
   );
@@ -415,6 +464,7 @@ function JsonFallbackEditor({
         className="mt-2 min-h-40 font-mono text-[12px]"
       />
       {error ? <p className="mt-1 text-[11px] text-app-red-4">{error}</p> : null}
+      <HiddenCharsNote text={formatJson(value)} />
     </div>
   );
 }
