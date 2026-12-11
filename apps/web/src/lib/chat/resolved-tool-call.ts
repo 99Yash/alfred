@@ -12,7 +12,7 @@ import type { EventPayload } from "@alfred/contracts/events";
 /**
  * A chat tool call as it reaches the web: a live `chat.tool` event folded with the ones before it,
  * or a synced `chat_messages.toolCalls` row. A `Pick` off the `chat.tool` payload, so the field
- * types cannot drift from the event. The synced row satisfies the same pick (its `status` is the
+ * types cannot drift from the event, plus the stored `cardLine`. The synced row satisfies the same pick (its `status` is the
  * narrower `"succeeded" | "failed"`); the stream fold builds it field by field.
  */
 export type RawToolCall = Pick<
@@ -26,7 +26,13 @@ export type RawToolCall = Pick<
   | "sanitized"
   | "segmentIndex"
   | "scriptSources"
->;
+> & {
+  /**
+   * The line that replaces the code line of an `alfred.record.find` card: the model line on a
+   * synced row, or the published code line on a shared page. No live event carries it.
+   */
+  cardLine?: string | undefined;
+};
 
 /**
  * One chat tool call with its previews parsed one time. Every card surface reads this shape.

@@ -89,12 +89,9 @@ export async function searchChatHistory(
     limit,
   });
 
-  return {
-    ok: true,
-    mode: "search",
-    query,
-    results: rows.slice(0, limit).map(messageEvidence),
-  };
+  const results = rows.slice(0, limit).map(messageEvidence);
+
+  return { ok: true, mode: "search", query, matchCount: results.length, results };
 }
 
 /**

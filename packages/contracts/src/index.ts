@@ -184,3 +184,5 @@ export * from "./shared-thread";
 export * from "./text";
 
 export * from "./html-entities";
+
+export * from "./record-find-line";

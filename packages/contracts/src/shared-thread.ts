@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { DOCUMENT_MARKDOWN_MAX } from "./artifacts";
 import { isoDateTimeStringSchema } from "./iso-date-time";
+import { cardLineSchema } from "./record-find-line";
 import { slugBase } from "./slug";
 
 /**
@@ -21,6 +22,11 @@ export const sharedThreadToolCallSchema = z.object({
   status: z.enum(["succeeded", "failed"]),
   /** Keeps tool calls interleaved with narration. */
   segmentIndex: z.number().int().nonnegative().default(0),
+  /**
+   * The code line of an `alfred.record.find` card: counts and source ids only (ADR-0102
+   * amendment 2026-12-11). Never the model line, which comes from private snippets.
+   */
+  cardLine: cardLineSchema.optional(),
 });
 
 export type SharedThreadToolCall = z.infer<typeof sharedThreadToolCallSchema>;

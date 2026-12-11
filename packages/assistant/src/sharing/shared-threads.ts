@@ -2,6 +2,8 @@ import {
   buildSharedThreadSlug,
   canonicalJson,
   Errors,
+  recordFindCodeLine,
+  safeJsonParse,
   SHARED_THREAD_SLUG_SUFFIX_LENGTH,
   sharedThreadArtifactSchema,
   sharedThreadMessageSchema,
@@ -67,14 +69,25 @@ function toSharedMessage(row: ChatMessage, attachmentCount: number): SharedThrea
     reasoning: row.reasoning,
     reasoningMs: row.reasoningMs,
     status: row.status,
-    // Keep the tool trail's shape, drop its contents.
+    // Keep the tool trail's shape, drop its contents. A `record.find` card publishes its code
+    // line, which code derives from counts and source ids. It never publishes the stored model
+    // line (`call.cardLine`): a model wrote it from private snippets (ADR-0102 amendment 2026-12-11).
     toolCalls:
-      row.toolCalls?.map((call) => ({
-        toolCallId: call.toolCallId,
-        toolName: call.toolName,
-        status: call.status,
-        segmentIndex: call.segmentIndex ?? 0,
-      })) ?? null,
+      row.toolCalls?.map((call) => {
+        const cardLine = recordFindCodeLine({
+          toolName: call.toolName,
+          status: call.status,
+          result: safeJsonParse(call.resultPreview ?? ""),
+        });
+
+        return {
+          toolCallId: call.toolCallId,
+          toolName: call.toolName,
+          status: call.status,
+          segmentIndex: call.segmentIndex ?? 0,
+          ...(cardLine === null ? {} : { cardLine }),
+        };
+      }) ?? null,
     narration: row.narration ?? null,
     // A count, never a key or a URL: the files stay behind auth.
     attachmentCount,
