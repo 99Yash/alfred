@@ -246,3 +246,47 @@ describe("alfred.record.find", () => {
     }
   });
 });
+
+// ADR-0130 decision 3: a URL in a result is an integrations.web.fetch source only when the call
+// read text from outside Alfred and the model. The bound call carries the rule for its input.
+describe("alfred.record.find outsideText", () => {
+  before(() => {
+    registerBuiltinTools();
+  });
+
+  /** The `outsideText` of the bound call. A call that does not bind fails the test. */
+  function boundOutsideText(input: Record<string, unknown>): boolean {
+    const tool = getTool("alfred.record.find");
+    assert.ok(tool, "alfred.record.find must be registered at boot");
+    const bound = tool.bind({ query: "roadmap", ...input });
+    assert.ok(bound.success, `expected ${JSON.stringify(input)} to bind`);
+
+    return bound.call.outsideText;
+  }
+
+  test("a call that names one outside source is outside text", () => {
+    assert.equal(boundOutsideText({ source: "documents" }), true);
+    assert.equal(boundOutsideText({ source: "drive" }), true);
+    assert.equal(boundOutsideText({ source: "object-state" }), true);
+  });
+
+  test("a read of all sources, of chat, or of memory is not outside text", () => {
+    assert.equal(boundOutsideText({}), false);
+    assert.equal(boundOutsideText({ source: "chat" }), false);
+    assert.equal(boundOutsideText({ source: "memory" }), false);
+  });
+
+  test("a thread search is not outside text", () => {
+    assert.equal(boundOutsideText({ source: "chat", thread: "current" }), false);
+    assert.equal(boundOutsideText({ source: "chat", thread: "thread_other" }), false);
+  });
+
+  test("a thread with an outside source does not bind", () => {
+    const tool = getTool("alfred.record.find");
+    assert.ok(tool);
+    assert.equal(
+      tool.bind({ query: "roadmap", source: "documents", thread: "current" }).success,
+      false,
+    );
+  });
+});

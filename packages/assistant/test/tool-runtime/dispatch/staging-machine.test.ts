@@ -12,14 +12,19 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { z } from "zod";
 import {
+  appendArtifactInput,
   getStringPath,
   hashToolInput,
   hashToolRequest,
+  isMergedToolName,
   isUnknownEffectEnvelope,
   jsonValueSchema,
+  mergedToolCall,
   parseIanaTimezone,
   unknownEffectEnvelopeSchema,
   type IntegrationAvailabilitySnapshot,
+  type MergedToolName,
+  type StoredToolName,
 } from "@alfred/contracts";
 
 import {
@@ -729,6 +734,116 @@ describe("dispatch staging machine (DB-free)", () => {
     await dispatchToolCall(baseArgs({ toolCallId: "tc_two", input: { slug: "calendar" } }));
     assert.equal(executeCount, 2);
     assert.equal(store.rows().length, 2);
+  });
+
+  // Decision 26: a server from before the merge wrote the row with the old name and the old input.
+  // The resume maps the saved input before the bind, so the new schema does not fail the row.
+  describe("an approved row of an old append tool", () => {
+    /** `StoredToolName` does not hold a merged name, so the seed parses the name into that type. */
+    const oldStoredName = z.custom<StoredToolName>(isMergedToolName);
+
+    beforeEach(() => {
+      registerTool(
+        liveTool({
+          integration: "system",
+          name: "alfred.artifacts.append",
+          riskTier: "no_risk",
+          replay: "unsafe",
+          lifetime: "thread",
+          description: "test double — the real input schema, records what it ran",
+          inputSchema: appendArtifactInput,
+          execute: async (input) => {
+            executeCount += 1;
+            lastExecutedInput = input;
+
+            return { ok: true };
+          },
+        }),
+      );
+    });
+
+    /** Seeds an approved row as the old server wrote it, and returns its id. */
+    async function seedOldApprovedRow(
+      toolCallId: string,
+      name: MergedToolName,
+      oldInput: Record<string, string>,
+    ): Promise<string> {
+      // The premise: the new schema refuses the old input, so only the map lets the row run.
+      assert.equal(appendArtifactInput.safeParse(oldInput).success, false);
+      // The old server's keys: the merge keeps them (see legacy-tool-names.test.ts).
+      const mapped = mergedToolCall(name, oldInput);
+
+      const { row } = await store.upsertStaging({
+        userId: USER_ID,
+        runId: RUN_ID,
+        stepId: "dispatch-tools",
+        toolCallId,
+        toolName: oldStoredName.parse(name),
+        integration: "system",
+        riskTier: "no_risk",
+        proposedInput: jsonValueSchema.parse(oldInput),
+        displayInput: jsonValueSchema.parse(oldInput),
+        proposedInputHash: hashToolInput(mapped.toolName, mapped.input),
+        requestHash: hashToolRequest(mapped.toolName, mapped.input, undefined),
+        requiresApproval: true,
+        status: "pending",
+      });
+
+      store.decide(row.id, { status: "approved" });
+
+      return row.id;
+    }
+
+    test("an old section row resumes from an old checkpoint and runs the mapped input", async () => {
+      const oldInput = { artifactId: "art_1", markdown: "## Old section" };
+
+      const rowId = await seedOldApprovedRow(
+        "tc_old_section",
+        "system.append_artifact_section",
+        oldInput,
+      );
+
+      const result = await dispatchToolCall(
+        baseArgs({
+          toolCallId: "tc_old_section",
+          toolName: "system.append_artifact_section",
+          input: oldInput,
+          activeTools: ["alfred.artifacts.append"],
+        }),
+      );
+
+      assert.equal(result.kind, "executed", JSON.stringify(result));
+      assert.equal(executeCount, 1);
+      assert.deepEqual(lastExecutedInput, { artifactId: "art_1", section: "## Old section" });
+      assert.equal(store.readBack(rowId)?.status, "executed");
+    });
+
+    test("an old page row resumes from a new checkpoint and runs the mapped input", async () => {
+      const oldInput = { artifactId: "art_1", title: "Cover", html: "<p>x</p>" };
+
+      const rowId = await seedOldApprovedRow(
+        "tc_old_page",
+        "system.append_artifact_page",
+        oldInput,
+      );
+
+      const result = await dispatchToolCall(
+        baseArgs({
+          toolCallId: "tc_old_page",
+          toolName: "alfred.artifacts.append",
+          input: { artifactId: "art_1", page: { title: "Cover", html: "<p>x</p>" } },
+          activeTools: ["alfred.artifacts.append"],
+        }),
+      );
+
+      assert.equal(result.kind, "executed", JSON.stringify(result));
+      assert.equal(executeCount, 1);
+      assert.deepEqual(lastExecutedInput, {
+        artifactId: "art_1",
+        page: { title: "Cover", html: "<p>x</p>" },
+      });
+      assert.equal(store.readBack(rowId)?.status, "executed");
+    });
   });
 
   test("an unresolved unknown effect blocks an identical request with no new row", async () => {
