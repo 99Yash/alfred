@@ -3,7 +3,7 @@ status: accepted
 ---
 # ADR-0141 — Alfred writes its own source handlers, and each fact names its source, its receipt, and its handler version
 
-**Status.** Accepted; not built. The owner chose the decisions in a design session on 2026-12-10. On 2026-12-11 the owner settled decision 7: a first version, and a repair that changes stored facts, need an activation card (principle 6). The other parts follow from older ADRs, or they are agent decisions about the mechanism (principle 6). Each such part names its basis. Issue #1996 is slice 1. No part is open.
+**Status.** Accepted; not built. The owner chose the decisions in a design session on 2026-12-10. On 2026-12-11 the owner settled decision 7: a first version, and a repair that changes stored facts, need an activation card (principle 6). The other parts follow from older ADRs, or they are agent decisions about the mechanism (principle 6). Each such part names its basis. Issue #1996 is slice 1. **Amended 2026-12-11 (owner decision):** decision 9 now uses the class of the source that wrote a fact, not a declared domain, to decide who can set a state. The domains of decision 3 only route a read. Two parts are open (Not settled).
 
 Amends:
 
@@ -71,6 +71,8 @@ The state row in `integration_objects` names the fact that set its current state
 A known MCP server resolves to its registry slug (ADR-0118 decision 2). A Linear fact from the Linear MCP server has the source `linear`, not `mcp`. A webhook route and an MCP route of one vendor are one source. The account and the receipt tell the two routes apart.
 
 ### 3. A custom MCP server gets its domains from its endpoint, then from reads
+
+*Amended 2026-12-11 (decision 9): these domains have no authority. They only tell which server to read for a key, and which server Code Mode discovery chooses.*
 
 Alfred finds the domains of a custom server in this order:
 
@@ -168,12 +170,28 @@ The projection orders facts by the vendor's event time, not by the arrival time.
 
 A fact with no event time uses its `observedAt`, for example a poll read. When two facts have one time, the newer read wins, and the receipt sequence breaks a tie. This rule is an agent decision (principle 6).
 
-### 9. A built-in source closes its declared domains in code, and the model judges a custom source
+### 9. The class of the source that wrote a fact decides what the fact can do, and no domain test decides it for a connection
 
-This decision follows the ADR-0122 amendment of 2026-12-04, item 2. Check 1 (who may close) is a code check only for the built-in integrations. Checks 2 and 3 apply to every integration.
+*Amended 2026-12-11 (owner decision).* The first text of this decision gave a built-in source the domains that it declares. A declared domain list is a list of scopes in code, and principle 8 forbids it: "Code reads what a source declares about itself. It does not branch on the slug, and it keeps no list of integrations or their scopes." Principle 4 keeps only guarantees in code.
 
-- **A declared domain.** A built-in source owns the domains that it declares. Check 1 applies in code. A custom server can state facts about such a domain. Alfred stores them with their source. They are evidence for the model only. They do not set the state, and they cannot close a loop.
-- **Any other domain.** For a thing in a domain that no built-in source declares, the model judges the verdict with cites. A learned domain is evidence for the model, not an owner in code. Checks 2 and 3 apply: a closure cites the stored words of a source, and an absence never closes.
+This decision follows the ADR-0122 amendment of 2026-12-04, item 2. Check 1 (who may close) is a code check only for a writer that can prove its origin. Checks 2 and 3 apply to every source.
+
+The class is on the fact: its `SourceIdentity` (decision 1). Code compares the fact with the connection that wrote it.
+
+| Source class | The proof | What the fact can do |
+| --- | --- | --- |
+| A built-in connection | Its credential: a signed webhook, a poll with its token, or a Code Mode read with its token. The key comes from an identifier field of its own receipt. | Set the state of that key |
+| A relayed event | The credential of the relay only. The key is in a field that the relay does not own, for example `client_payload` of a GitHub `repository_dispatch`. | Give a pointer. The pointer can start a read through the credential of the source that owns the thing. |
+| Mail | `dmarc=pass`, and the From domain is a domain of the source (ADR-0122 decision 1a) | Set the state |
+| The user | The user's own word | Close a loop (ADR-0122 decision 3c, check 1) |
+| A custom MCP server, a generated source with no registry slug, or a local file | The user added it | Give evidence only. The model judges it inside the untrusted-text envelope ([untrusted-text.md](../theory/untrusted-text.md)), and code checks the cites. |
+
+- **The key comes from an identifier field.** A fact cites the JSON path in its receipt that holds its key. Code checks that the value at that path is the key. A built-in reducer declares the identifier paths of each receipt kind in code. A generated handler declares them in its descriptor (decision 5), and the activation card shows them (decision 7). Free text is not an identifier field (decision 3). Thus a GitHub issue body that links a Linear issue gives a pointer to the Linear issue, not a fact about it (ADR-0122 decision 2).
+- **A relay is not the owner.** A signature proves who delivered a receipt. It does not prove who wrote each field. Today Vercel deploys arrive as a GitHub `repository_dispatch` (#1167), and any token that can write to the repository can send one. Such a fact has the source `github`, and the Vercel read (#1193) sets the Vercel state.
+- **A generated source with a registry slug** writes facts with that slug (decision 2), so it is in the class of a built-in connection.
+- **Only a mail has a domain test**, because a mail has no credential. A connection has no domain test. Thus the choice between `vercel.com` and `vercel.app` has no role in authority. The domain is only a part of the key (ADR-0122 decision 3c).
+- **The old guard needs no list.** A custom server never sets a state, so it never overrides a built-in source. The rule covers each kind, because it reads the class of the writer, not a list of kinds.
+- **A revoked connection.** The stored keys and facts stay. A new read fails, so the verdict is `unverified` (ADR-0048 decision D). An absence never closes a loop. The history tells what Alfred knew, and only a live read gives a current state.
 
 This rule replaces the old guard "a custom mapping cannot override a built-in verdict" (ADR-0118 decision 5, ADR-0122 Preserved behavior).
 
@@ -199,8 +217,11 @@ This decision reuses existing surfaces (principle 3). ADR-0118 decision 4 shows 
 | Mail | A Linear notification mail with `dmarc=pass` from `linear.app`. | The mail fact names the source, the mailbox account, the mail receipt, the handler version, and the run. ADR-0122 decision 1a still decides when a mail is a fact. |
 | Event or API, with webhooks | A GitHub webhook closes a PR, then a second webhook reopens it, and the two arrive out of order. A new Linear webhook. | Core verifies the signature from the declared scheme. The raw tier stores the delivery. The handler writes facts in event-time order (decision 8). The registration and the version go on one activation card (decision 7). |
 | Event or API, with no webhooks or no signature | A vendor API with a list endpoint only. | A poll program runs at the declared interval and writes a receipt when its output changes. The same handler path turns receipts into facts. |
-| Built-in MCP | The Linear MCP server. | Its facts have the source `linear` and the `mcp_invocation` id as the receipt (decisions 1 and 2). Check 1 applies to the domains that Linear declares (decision 9). |
-| Custom MCP | A self-hosted tracker that the owner adds. | Its first domain is the domain of its endpoint. Reads of its identifier fields extend it. A poll program captures its changes after the owner approves its card. The model judges its verdicts with cites, and no code check makes it the owner of a domain (decision 9). |
+| Built-in MCP | The Linear MCP server. | Its facts have the source `linear` and the `mcp_invocation` id as the receipt (decisions 1 and 2). A fact sets the state of the key in an identifier field of its own output (decision 9). |
+| Relayed event | A Vercel deploy that arrives as a GitHub `repository_dispatch`. | The fact has the source `github`. Its key is in `client_payload`, which GitHub does not own, so it is a pointer. The Vercel read sets the state (decision 9). |
+| Custom MCP | A self-hosted tracker that the owner adds. | Its first domain is the domain of its endpoint. Reads of its identifier fields extend it. The domains only route a read. A poll program captures its changes after the owner approves its card. Its facts are evidence only, and the model judges them with cites (decision 9). |
+| Chat | The user says "that PR is merged". | The user's own word can close a loop (decision 9, ADR-0122 decision 3c). |
+| Local file | A file that the user uploads. | Its words are evidence only (decision 9). |
 | Two custom MCP servers on one domain | Two community servers for one vendor. | Stored facts decide first. Else a web search for the official server, with the citations as the receipt (decision 3). The model judges with both sources as evidence. |
 
 ## Prior art
@@ -228,16 +249,24 @@ The reference has these traps. This design avoids each one:
 - **Generated code that verifies its own signature.** The secret then enters generated code, and a wrong check accepts a forged delivery.
 - **Arrival order.** A late close then overwrites an earlier reopen.
 - **A learned domain makes a custom server the owner in code.** The ADR-0122 amendment of 2026-12-04 adds no new code machinery for loop closing, and it applies check 1 only to the built-in integrations. The model judges a custom source with cites (decision 9).
+- **A domain test for each connection** (the first text of decision 9, until 2026-12-11). It needs a list of scopes in code, and principle 8 forbids it. The choice between `vercel.com` and `vercel.app` shows that a declared list does not match how a vendor names its things.
 
 ## Not settled
 
-None. The owner settled the last item, the card for a repair, on 2026-12-11 (decision 7).
+The owner settled the card for a repair on 2026-12-11 (decision 7). The amendment of decision 9 leaves two parts open:
+
+1. **The seed domains of mail.** ADR-0122 decision 1a puts `mail.domains` on each integration entry. That is a list of scopes for each integration. Keep it as a stated exception for mail, or remove it so that Alfred learns each mail domain only from a confirmed claim. With no seed, a Vercel mail stays a pointer until a read confirms its domain.
+2. **The `SourceIdentity` of a generated source that is not an MCP server and has no registry slug**, for example a webhook from a self-hosted tracker. `SourceIdentity` has only `integration` and `custom_mcp`. Its class is a custom source (decision 9). Its name in stored rows is open.
 
 ## Residual risk
 
 - **The replay gate sees only stored receipts.** A receipt kind that never arrived is not tested. "Needs attention" shows a failure when one comes.
 - **Event time can be absent or wrong.** A vendor can send no event time, or two events with one time. Decision 8 then uses `observedAt` and the receipt sequence, so the order of two such facts can be wrong.
-- **A learned domain can be wrong.** The model then reads a custom server as evidence about the wrong things. No code check acts on a learned domain, and each learned domain is an observation with its receipt, so the proof shows its basis.
+- **A learned domain can be wrong.** Alfred then reads the wrong server for a key. No code check acts on a learned domain, and each learned domain is an observation with its receipt, so the proof shows its basis.
+- **An identifier path can be wrong** (decision 9). A generated handler can declare a field that the source does not own, for example a free-form payload field. The activation card shows the paths, and the owner approves them. A built-in reducer declares its paths in reviewed code.
+- **A built-in identifier field can name a thing of another source.** Code cannot see this without a domain test. The model judges the verdict with cites, and the proof shows the source of each fact.
+- **A custom server can return false words in a valid shape**, or words that try to steer the model. The cite is the stored output of that server, and the model reads it inside the untrusted-text envelope. The user added the server, and the history shows the source of each fact.
+- **The relay writes the Vercel state today.** The current code sets the state of a Vercel deploy from the GitHub `repository_dispatch` (#1167). This stays until slice 2 moves the state to the Vercel read.
 - **The owner approves what the card shows.** A fact kind that no stored receipt has is not on the card.
 - **A repair with no card can change new facts.** The gate proves that the stored facts do not change. A repair can still give a wrong fact for a receipt kind that is not stored yet. The facts name their handler version (decision 1), so a rollback replaces them.
 - **Rule 3 of outbound-data.md is guidance.** A model can still put a private fact in the search query for an official server.
@@ -247,11 +276,11 @@ None. The owner settled the last item, the card for a repair, on 2026-12-11 (dec
 Each slice can ship alone. None is built.
 
 1. **Keys and provenance columns (issue #1996).** This is ADR-0122 slice 1: `ThingRef`, `thingKey`, and the `SourceIdentity` columns with `mcp_server_id`. It also keys each `integration_objects` row by its thing and adds the account column. Not built.
-2. **Fact provenance and event-time order.** The fact rows of ADR-0122 slice 2 carry the five fields of decision 1. The state row gets the column for the fact that set its state. The projection orders facts by event time (decision 8). Not built.
+2. **Fact provenance and event-time order.** The fact rows of ADR-0122 slice 2 carry the five fields of decision 1. The state row gets the column for the fact that set its state. The projection orders facts by event time (decision 8). Each fact cites the identifier path of its key, and code checks it (decision 9). A relayed event writes a pointer, and the Vercel read sets the Vercel state. Not built.
 3. **Receipts for poll output.** Each changed output of a poll program writes a receipt in the raw tier, with the `mcp_invocation` id. Not built.
 4. **Declared signature schemes.** The closed set of schemes in core, with Standard Webhooks as the default, the scheme in the `Proof of origin` field, and a secret reference that the registration code fills. Not built.
 5. **The handler runtime and the replay gate.** Precondition: the `child_process.fork` hardening of the Code Mode runtime. QuickJS runs in the process that holds each credential (ADR-0087), and this slice runs model code there with no person present. The slice holds the pure handler, the JSON-path check, immutable versions with a content hash, the descriptor of a generated source, the rollback, and the failure record with the receipt and the version. Not built.
 6. **The poll runner.** It runs each poll program at its declared interval. Not built.
 7. **The activation card.** The card of decision 7, with the replay-gate result and the webhook registration on one approval. Not built.
-8. **Learned domains.** The endpoint domain, the learned domains from identifier fields, the web search, and the rule of decision 9. Not built.
+8. **Learned domains for the route of a read.** The endpoint domain, the learned domains from identifier fields, and the web search (decision 3). They have no authority (decision 9). Not built.
 9. **Coverage and the "why" answer.** The coverage facts on the existing connection status, handler failures in "Needs attention", and the chat answer from `list_loops` proofs (after ADR-0122 slice 4). Not built.

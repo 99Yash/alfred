@@ -394,10 +394,13 @@ The structured, exact-keyed, reducer-computed sibling of _semantic user-memory_.
 
 ## Sources, facts, pointers, and loops (ADR-0122, proposed)
 
-**Source.** One place that Alfred hears from, named by a `SourceIdentity`: a built-in integration or a custom MCP server. A webhook route and an MCP route of one vendor are one source. A built-in source declares the domains that it owns. A custom MCP server gets its first domain from its endpoint, and reads correct and extend it (ADR-0141 decision 3). A source declares no kinds and no states (ADR-0122 decision 3c).
+**Source.** One place that Alfred hears from, named by a `SourceIdentity`: a built-in integration or a custom MCP server. A webhook route and an MCP route of one vendor are one source. A custom MCP server gets its first domain from its endpoint, and reads correct and extend it (ADR-0141 decision 3). A source declares no kinds and no states (ADR-0122 decision 3c).
 _Avoid_: provider (as a key), `ObjectStateProvider`
 
-**Thing key.** The key of a thing: its owner domain and its canonical URL, or its owner domain and its id exactly as the evidence writes it. One function builds it, and no writer spells it by hand (not built).
+**Source class (designed, not built).** The class of the source that wrote a fact: a built-in connection, a relay, a mail, the user, or a custom source. It decides what the fact can do. A built-in connection sets the state of the key in an identifier field of its own receipt. A relay gives a pointer. A custom source gives evidence only (ADR-0141 decision 9).
+_Avoid_: domain owner, declared scope
+
+**Thing key.** The key of a thing: its domain and its canonical URL, or its domain, its scope, and its id exactly as the receipt writes it. The domain is part of the key only, not a proof of authority. One function builds it, and no writer spells it by hand (not built).
 _Avoid_: identity schema, spelling, kind
 
 **Fact.** One statement from the source that owns a thing: this thing was in this state at this time, in the source's own words. Only a fact sets the state of a thing.
@@ -442,9 +445,9 @@ _Avoid_: generated verifier
 **Replay gate (designed, not built).** A check in code that runs a new handler version over the stored receipts before it goes live. A version that fails it does not go live, and gets no card (ADR-0141).
 _Avoid_: approval, dry run
 
-**Declared domain (designed, not built).** A domain that a built-in source names on its registry entry. A declared domain wins over a learned domain (ADR-0141).
+**Declared domain (designed, not built).** A domain that a built-in source names on its registry entry. A declared domain wins over a learned domain when Alfred routes a read. It gives no authority (ADR-0141 decision 9).
 
-**Learned domain (designed, not built).** A domain that Alfred records for a source from evidence: the endpoint of a custom MCP server, or its reads. Each one is an observation with its receipt (ADR-0141).
+**Learned domain (designed, not built).** A domain that Alfred records for a source from evidence: the endpoint of a custom MCP server, or its reads. Each one is an observation with its receipt. It routes a read and gives no authority (ADR-0141).
 
 ## Memory (docs/theory/memory.md, ADR-0137, settled, designed, not built)
 
