@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { RecentThread } from "~/lib/shell/thread-view-model";
+import type { FileRoutesByTo } from "~/routeTree.gen";
 import { cn } from "~/lib/utils";
 
 /** ⌘K palette over commands and recent threads. Mounted only while open, so state starts fresh. */
@@ -26,24 +27,33 @@ export interface SearchPaletteProps {
   recentThreads?: ReadonlyArray<RecentThread> | undefined;
 }
 
-type CommandKind = "command" | "thread";
+/** A route with no path params, so `navigate({ to })` needs nothing more. */
+type StaticRoutePath = Exclude<keyof FileRoutesByTo, `${string}$${string}`>;
 
-interface CommandItem {
+interface PaletteItemBase {
   id: string;
-  kind: CommandKind;
   label: string;
   hint?: string | undefined;
   icon: LucideIcon;
-  to?: string | undefined;
-  /** Opens `/chat/$threadId`. */
-  threadId?: string | undefined;
-  /** No caller sets this yet. */
-  onRun?: (() => void) | undefined;
   /** Matched besides the label. */
   keywords?: string | undefined;
   /** Shown when the row is not selected. */
   kbd?: string | undefined;
 }
+
+/** Each command names its route, so a command that goes nowhere does not compile. */
+interface CommandItem extends PaletteItemBase {
+  kind: "command";
+  to: StaticRoutePath;
+}
+
+interface ThreadItem extends PaletteItemBase {
+  kind: "thread";
+  /** Opens `/chat/$threadId`. */
+  threadId: string;
+}
+
+type PaletteItem = CommandItem | ThreadItem;
 
 const COMMANDS: ReadonlyArray<CommandItem> = [
   {
@@ -80,6 +90,7 @@ const COMMANDS: ReadonlyArray<CommandItem> = [
     label: "Skills",
     hint: "Tools Alfred can call",
     icon: Wrench,
+    to: "/skills",
     keywords: "tools capabilities",
   },
   {
@@ -88,6 +99,7 @@ const COMMANDS: ReadonlyArray<CommandItem> = [
     label: "Library",
     hint: "Saved artifacts and outputs",
     icon: Library,
+    to: "/library",
     keywords: "files documents artifacts",
   },
   {
@@ -96,6 +108,7 @@ const COMMANDS: ReadonlyArray<CommandItem> = [
     label: "Approvals",
     hint: "Pending decisions",
     icon: ShieldCheck,
+    to: "/approvals",
     keywords: "review approve",
   },
   {
@@ -104,6 +117,7 @@ const COMMANDS: ReadonlyArray<CommandItem> = [
     label: "Memory",
     hint: "Long-term notes Alfred remembers",
     icon: Brain,
+    to: "/memory",
     keywords: "knowledge facts",
   },
   {
@@ -112,6 +126,7 @@ const COMMANDS: ReadonlyArray<CommandItem> = [
     label: "Notes",
     hint: "Your scratch notes",
     icon: NotebookPen,
+    to: "/notes",
     keywords: "scratchpad",
   },
   {
@@ -125,7 +140,7 @@ const COMMANDS: ReadonlyArray<CommandItem> = [
   },
 ];
 
-function matchScore(item: CommandItem, query: string): number {
+function matchScore(item: PaletteItem, query: string): number {
   if (!query) return 1;
   const haystack = `${item.label} ${item.keywords ?? ""}`.toLowerCase();
   const needle = query.toLowerCase().trim();
@@ -150,7 +165,7 @@ export function SearchPalette({ onClose, recentThreads }: SearchPaletteProps) {
   // Focus stays on the input; `aria-activedescendant` tells a screen reader the highlighted row.
   const baseId = useId();
   const listId = `${baseId}-listbox`;
-  const optionId = (item: CommandItem) => `${baseId}-opt-${item.id}`;
+  const optionId = (item: PaletteItem) => `${baseId}-opt-${item.id}`;
 
   useEffect(() => {
     const id = requestAnimationFrame(() => inputRef.current?.focus());
@@ -158,10 +173,10 @@ export function SearchPalette({ onClose, recentThreads }: SearchPaletteProps) {
     return () => cancelAnimationFrame(id);
   }, []);
 
-  const allItems = useMemo<ReadonlyArray<CommandItem>>(() => {
+  const allItems = useMemo<ReadonlyArray<PaletteItem>>(() => {
     if (!recentThreads || recentThreads.length === 0) return COMMANDS;
 
-    const threadItems: CommandItem[] = recentThreads.map((t) => ({
+    const threadItems: ThreadItem[] = recentThreads.map((t) => ({
       id: `thread-${t.id}`,
       kind: "thread",
       label: t.title,
@@ -175,7 +190,7 @@ export function SearchPalette({ onClose, recentThreads }: SearchPaletteProps) {
   }, [recentThreads]);
 
   const results = useMemo(() => {
-    const ranked: { item: CommandItem; score: number }[] = [];
+    const ranked: { item: PaletteItem; score: number }[] = [];
 
     for (const item of allItems) {
       const score = matchScore(item, query);
@@ -190,7 +205,7 @@ export function SearchPalette({ onClose, recentThreads }: SearchPaletteProps) {
 
   const grouped = useMemo(() => {
     const commands: CommandItem[] = [];
-    const threads: CommandItem[] = [];
+    const threads: ThreadItem[] = [];
 
     for (const item of results) {
       if (item.kind === "command") commands.push(item);
@@ -213,15 +228,13 @@ export function SearchPalette({ onClose, recentThreads }: SearchPaletteProps) {
     el?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
 
-  const invoke = (item: CommandItem) => {
+  const invoke = (item: PaletteItem) => {
     onClose();
 
-    if (item.threadId) {
+    if (item.kind === "thread") {
       void navigate({ to: "/chat/$threadId", params: { threadId: item.threadId } });
-    } else if (item.to) {
+    } else {
       void navigate({ to: item.to });
-    } else if (item.onRun) {
-      item.onRun();
     }
   };
 
@@ -418,7 +431,7 @@ function PaletteRow({
 }: {
   /** Referenced by the input's `aria-activedescendant`. */
   id: string;
-  item: CommandItem;
+  item: PaletteItem;
   active: boolean;
   onMouseEnter: () => void;
   onClick: () => void;
