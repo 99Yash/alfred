@@ -13,24 +13,21 @@ import {
   type McpConnectionAlert,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
-import { credentialVault, opensWithCurrentKey } from "@alfred/db/credential-vault";
+import {
+  credentialBinding,
+  credentialVault,
+  MCP_OAUTH_SECRET_FIELDS,
+  opensWithKeyRing,
+} from "@alfred/db/credential-vault";
 import { mcpConnections, mcpOauthCredentials, mcpServers } from "@alfred/db/schemas";
 import { and, asc, eq, ne } from "drizzle-orm";
 import { builtInBorrowsGoogleCredential } from "./built-ins";
 import { mcpConsentAsk } from "./consent";
 
-/** Sealed columns a read checks against the current KEK. */
-export const SEALED_CREDENTIAL_FIELDS = [
-  "clientSecret",
-  "accessToken",
-  "refreshToken",
-  "idToken",
-] as const;
-
 /**
  * One alert per connection the user must repair, oldest first. Alertable: `auth_required`,
- * `failed`, or a sealed secret that does not open with the current key, even on a `ready` row,
- * because only a call finds that otherwise. `disconnected` is the user's own choice and stays
+ * `failed`, or a sealed secret that does not open with the key ring at its row, even on a
+ * `ready` row, because only a call finds that otherwise. `disconnected` is the user's own choice and stays
  * silent, like a deleted credential row.
  *
  * The alert carries facts, not a sentence: a model writes the words from them. The key test is
@@ -64,6 +61,7 @@ export async function readMcpConnectionAlertFacts(
       lastError: mcpConnections.lastError,
       lastConnectedAt: mcpConnections.lastConnectedAt,
       endpointUrl: mcpServers.endpointUrl,
+      credentialId: mcpOauthCredentials.id,
       clientSecret: mcpOauthCredentials.clientSecret,
       accessToken: mcpOauthCredentials.accessToken,
       refreshToken: mcpOauthCredentials.refreshToken,
@@ -89,9 +87,18 @@ export async function readMcpConnectionAlertFacts(
   const vault = credentialVault();
 
   return rows.flatMap((row): McpConnectionAlertFact[] => {
-    const credentialUnopenable = !SEALED_CREDENTIAL_FIELDS.every((field) =>
-      opensWithCurrentKey(vault, row[field]),
-    );
+    const { credentialId } = row;
+
+    // The join holds only the owner's credential row, so `userId` is that row's owner too.
+    const credentialUnopenable =
+      credentialId !== null &&
+      !MCP_OAUTH_SECRET_FIELDS.every((field) =>
+        opensWithKeyRing(
+          vault,
+          row[field],
+          credentialBinding(mcpOauthCredentials[field], { id: credentialId, userId }),
+        ),
+      );
 
     const alertable =
       row.status === "auth_required" || row.status === "failed" || credentialUnopenable;
