@@ -41,7 +41,7 @@ async function seedUser(): Promise<string> {
 describe("handlePull reads the LMIDs before the entity rows (DB-backed)", { skip: SKIP }, () => {
   after(async () => {
     if (createdUserIds.length) {
-      // Notes and Replicache rows cascade from user.
+      // Todos and Replicache rows cascade from user.
       await db().delete(user).where(inArray(user.id, createdUserIds));
     }
 
@@ -53,20 +53,20 @@ describe("handlePull reads the LMIDs before the entity rows (DB-backed)", { skip
     const userId = await seedUser();
     const clientGroupID = `${ID_PREFIX}g-${randomUUID()}`;
     const clientID = `${ID_PREFIX}c-${randomUUID()}`;
-    const noteId = `${ID_PREFIX}n-${randomUUID()}`;
-    const noteKey = `note/${noteId}`;
+    const todoId = `${ID_PREFIX}t-${randomUUID()}`;
+    const todoKey = `todo/${todoId}`;
 
     // The first pull binds the client group, so the push below does not wait on the pull's insert.
     const first = await handlePull(userId, { pullVersion: 1, clientGroupID, cookie: null });
     assert.ok("cookie" in first);
 
-    const noteEntry = SYNC_ENTITIES.find((entry) => entry.slug === "note");
-    assert.ok(noteEntry, "notes are a synced entity");
+    const todoEntry = SYNC_ENTITIES.find((entry) => entry.slug === "todo");
+    assert.ok(todoEntry, "todos are a synced entity");
 
     let pushed = false;
 
-    const readNotesThenPush: EntityFetcher<"note"> = async (tx, readerUserId, previous) => {
-      const result = await ENTITY_FETCHERS.note(tx, readerUserId, previous);
+    const readTodosThenPush: EntityFetcher<"todo"> = async (tx, readerUserId, previous) => {
+      const result = await ENTITY_FETCHERS.todo(tx, readerUserId, previous);
 
       if (!pushed) {
         pushed = true;
@@ -79,8 +79,8 @@ describe("handlePull reads the LMIDs before the entity rows (DB-backed)", { skip
               {
                 id: 1,
                 clientID,
-                name: "noteCreate",
-                args: { id: noteId, userId, text: "pushed", createdAt: new Date().toISOString() },
+                name: "todoCreate",
+                args: { id: todoId, userId, name: "pushed", createdAt: new Date().toISOString() },
                 timestamp: 1,
               },
             ],
@@ -92,7 +92,7 @@ describe("handlePull reads the LMIDs before the entity rows (DB-backed)", { skip
       return result;
     };
 
-    t.mock.method(noteEntry, "fetchRows", readNotesThenPush);
+    t.mock.method(todoEntry, "fetchRows", readTodosThenPush);
 
     const second = await handlePull(userId, {
       pullVersion: 1,
@@ -104,10 +104,10 @@ describe("handlePull reads the LMIDs before the entity rows (DB-backed)", { skip
     assert.ok(pushed, "the push ran inside the pull");
 
     // The LMIDs were read before the push committed, so this pull neither acknowledges nor puts.
-    // The old order acknowledged the push here with no put, and the client dropped the note.
+    // The old order acknowledged the push here with no put, and the client dropped the todo.
     assert.equal(second.lastMutationIDChanges[clientID], undefined);
     assert.equal(
-      second.patch.some((op) => op.op === "put" && op.key === noteKey),
+      second.patch.some((op) => op.op === "put" && op.key === todoKey),
       false,
     );
 
@@ -122,8 +122,8 @@ describe("handlePull reads the LMIDs before the entity rows (DB-backed)", { skip
     assert.ok("cookie" in third);
     assert.equal(third.lastMutationIDChanges[clientID], 1, "the next pull acknowledges the push");
     assert.ok(
-      third.patch.some((op) => op.op === "put" && op.key === noteKey),
-      "the next pull puts the pushed note",
+      third.patch.some((op) => op.op === "put" && op.key === todoKey),
+      "the next pull puts the pushed todo",
     );
   });
 });

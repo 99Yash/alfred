@@ -93,16 +93,6 @@ export type PreferenceValue = z.infer<typeof preferenceValueSchema>;
 
 export { toolNameSchema };
 
-export const syncedNoteSchema = z.object({
-  id: z.string(),
-  userId: z.string(),
-  text: z.string(),
-  createdAt: isoDateTimeStringSchema,
-  rowVersion: z.number(),
-});
-
-export type SyncedNote = z.infer<typeof syncedNoteSchema>;
-
 export const syncedPreferenceSchema = z.object({
   key: z.string(),
   userId: z.string(),

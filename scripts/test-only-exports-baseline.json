@@ -378,7 +378,6 @@
   "packages/integrations/src/shared/index.ts": ["RestPassthroughProfile", "restPassthroughFetch"],
   "packages/logging/src/logger.ts": ["createLogger", "serializeError"],
   "packages/sync/src/index.ts": [
-    "syncedNoteSchema",
     "todoClearClient",
     "todoCompleteClient",
     "todoCompleteSuggestionClient",

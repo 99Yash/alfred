@@ -18,7 +18,6 @@ import { Route as LibraryRouteImport } from './routes/library'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as McpClientRouteImport } from './routes/mcp-client'
 import { Route as MemoryRouteImport } from './routes/memory'
-import { Route as NotesRouteImport } from './routes/notes'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as PrivacyPolicyRouteImport } from './routes/privacy-policy'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -83,11 +82,6 @@ const McpClientRoute = McpClientRouteImport.update({
 const MemoryRoute = MemoryRouteImport.update({
   id: '/memory',
   path: '/memory',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const NotesRoute = NotesRouteImport.update({
-  id: '/notes',
-  path: '/notes',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OnboardingRoute = OnboardingRouteImport.update({
@@ -201,7 +195,6 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/mcp-client': typeof McpClientRoute
   '/memory': typeof MemoryRoute
-  '/notes': typeof NotesRoute
   '/onboarding': typeof OnboardingRoute
   '/privacy-policy': typeof PrivacyPolicyRoute
   '/settings': typeof SettingsRoute
@@ -233,7 +226,6 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/mcp-client': typeof McpClientRoute
   '/memory': typeof MemoryRoute
-  '/notes': typeof NotesRoute
   '/onboarding': typeof OnboardingRoute
   '/privacy-policy': typeof PrivacyPolicyRoute
   '/settings': typeof SettingsRoute
@@ -266,7 +258,6 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/mcp-client': typeof McpClientRoute
   '/memory': typeof MemoryRoute
-  '/notes': typeof NotesRoute
   '/onboarding': typeof OnboardingRoute
   '/privacy-policy': typeof PrivacyPolicyRoute
   '/settings': typeof SettingsRoute
@@ -300,7 +291,6 @@ export interface FileRouteTypes {
     | '/login'
     | '/mcp-client'
     | '/memory'
-    | '/notes'
     | '/onboarding'
     | '/privacy-policy'
     | '/settings'
@@ -332,7 +322,6 @@ export interface FileRouteTypes {
     | '/login'
     | '/mcp-client'
     | '/memory'
-    | '/notes'
     | '/onboarding'
     | '/privacy-policy'
     | '/settings'
@@ -364,7 +353,6 @@ export interface FileRouteTypes {
     | '/login'
     | '/mcp-client'
     | '/memory'
-    | '/notes'
     | '/onboarding'
     | '/privacy-policy'
     | '/settings'
@@ -397,7 +385,6 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   McpClientRoute: typeof McpClientRoute
   MemoryRoute: typeof MemoryRoute
-  NotesRoute: typeof NotesRoute
   OnboardingRoute: typeof OnboardingRoute
   PrivacyPolicyRoute: typeof PrivacyPolicyRoute
   SettingsRoute: typeof SettingsRoute
@@ -476,13 +463,6 @@ declare module '@tanstack/react-router' {
       path: '/memory'
       fullPath: '/memory'
       preLoaderRoute: typeof MemoryRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/notes': {
-      id: '/notes'
-      path: '/notes'
-      fullPath: '/notes'
-      preLoaderRoute: typeof NotesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/onboarding': {
@@ -718,7 +698,6 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   McpClientRoute: McpClientRoute,
   MemoryRoute: MemoryRoute,
-  NotesRoute: NotesRoute,
   OnboardingRoute: OnboardingRoute,
   PrivacyPolicyRoute: PrivacyPolicyRoute,
   SettingsRoute: SettingsRoute,
