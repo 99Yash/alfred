@@ -27,8 +27,7 @@ export function ThreadFindBar({ find }: { find: ThreadFind }) {
   };
 
   return (
-    <div
-      role="search"
+    <search
       aria-label="Find in this chat"
       className={cn(
         "absolute top-2 right-4 z-20 flex items-center gap-1 py-1 pr-1 pl-2.5",
@@ -67,7 +66,7 @@ export function ThreadFindBar({ find }: { find: ThreadFind }) {
       <FindButton label="Close (Escape)" onClick={close}>
         <X size={14} />
       </FindButton>
-    </div>
+    </search>
   );
 }
 
