@@ -15,6 +15,7 @@ import { COMPOSER_EDITOR_BOX, ComposerPlaceholder } from "./composer-editor-chro
 import { MENTION_CHIP_CLASS, MentionChipContent } from "./mention-chip";
 import { useMentionConnections } from "./mention-connection";
 import { filterMentionOptions, getMentionOption, type MentionOption } from "./mention-options";
+import { usePromptRecall } from "./use-prompt-recall";
 
 /** Touch or pen input: Enter inserts a newline there, since Shift+Enter is unreliable. */
 function isCoarsePointer(): boolean {
@@ -79,6 +80,8 @@ export interface TiptapComposerProps {
   onGhostDismiss?: (() => void) | undefined;
   /** A plain-text paste with no files. Return `true` to take it; the editor then inserts nothing. */
   onPasteText?: ((text: string) => boolean) | undefined;
+  /** The owner's sent messages in this thread, oldest first. ArrowUp in an empty editor recalls them. */
+  promptHistory?: readonly string[] | undefined;
 }
 
 /**
@@ -100,6 +103,7 @@ export function TiptapComposer({
   onGhostAccept,
   onGhostDismiss,
   onPasteText,
+  promptHistory,
 }: TiptapComposerProps) {
   // Refs keep Tiptap's closures stable. An effect syncs them; a render-phase write can leak from a discarded render.
   const onChangeRef = useRef(onChange);
@@ -111,6 +115,7 @@ export function TiptapComposer({
   const onGhostAcceptRef = useRef(onGhostAccept);
   const onGhostDismissRef = useRef(onGhostDismiss);
   const onPasteTextRef = useRef(onPasteText);
+  const recallPrompt = usePromptRecall(promptHistory);
   // Skip Enter-submit while picking a mention.
   const suggestionOpenRef = useRef(false);
   useEffect(() => {
@@ -247,6 +252,15 @@ export function TiptapComposer({
           if (isCoarsePointer()) return false;
           event.preventDefault();
           onSubmitRef.current();
+
+          return true;
+        }
+
+        const recalled = recallPrompt(editor, event);
+
+        if (recalled !== null) {
+          event.preventDefault();
+          editor.chain().setContent(textToDoc(recalled)).focus("end").run();
 
           return true;
         }

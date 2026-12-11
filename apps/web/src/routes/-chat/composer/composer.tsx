@@ -82,6 +82,7 @@ export function Composer({
   onClearQuote,
   dock,
   onApproveShortcut,
+  promptHistory,
 }: {
   threadId: string | undefined;
   isStreaming: boolean;
@@ -136,6 +137,8 @@ export function Composer({
   dock?: ReactNode | undefined;
   /** ⌘↵ in an empty composer runs this, the docked card's primary action. */
   onApproveShortcut?: (() => void) | undefined;
+  /** The owner's sent messages in this thread, oldest first, for ArrowUp recall. */
+  promptHistory?: readonly string[] | undefined;
 }) {
   const editorRef = useRef<TiptapComposerHandle | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
@@ -625,6 +628,8 @@ export function Composer({
                 onGhostAccept={onGhostAccept}
                 onGhostDismiss={onGhostDismiss}
                 onPasteText={onPasteText}
+                // An edit holds a queued message; recall would replace it.
+                promptHistory={edit ? undefined : promptHistory}
               />
             </div>
             {mic.recording ? (

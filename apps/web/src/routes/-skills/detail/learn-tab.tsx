@@ -5,7 +5,7 @@ import { useState } from "react";
 import { AppTextarea } from "~/components/ui/v2";
 import { responseErrorMessage } from "~/lib/api-error";
 import { client } from "~/lib/eden";
-import { formatRelative } from "~/lib/date-format";
+import { RelativeTime } from "~/components/relative-time";
 import { cn } from "~/lib/utils";
 import { EmptyMemoryCard } from "./empty-memory-card";
 import { Kbd } from "./kbd";
@@ -120,9 +120,11 @@ export function LearnTab({
         <div className="flex items-baseline gap-2 px-1">
           <h2 className="text-[15px] font-medium text-app-fg-4">Memory update</h2>
           {revision ? (
-            <span className="text-[11px] text-app-fg-2 tabular-nums">
-              Updated {formatRelative(revision.createdAt)}
-            </span>
+            <RelativeTime
+              iso={revision.createdAt}
+              prefix="Updated"
+              className="text-[11px] text-app-fg-2 tabular-nums"
+            />
           ) : null}
         </div>
         {revision ? <MemoryCard body={revision.body} /> : <EmptyMemoryCard />}

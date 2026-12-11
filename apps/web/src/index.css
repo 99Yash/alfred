@@ -758,6 +758,15 @@
     background-color: color-mix(in oklch, var(--color-foreground) 18%, transparent);
   }
 
+  /* Find in a chat thread (`routes/-chat/thread-find.ts`). The active hit is solid. */
+  ::highlight(thread-find) {
+    background-color: color-mix(in oklch, var(--app-amber-3) 40%, transparent);
+  }
+  ::highlight(thread-find-active) {
+    background-color: var(--app-amber-3);
+    color: #000;
+  }
+
   /* Native form reset for the inputs we wire raw (no shadcn primitives yet). */
   input,
   textarea,

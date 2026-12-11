@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MarkdownRenderer } from "~/components/markdown-renderer";
+import { RelativeTime } from "~/components/relative-time";
 import { useInboxDetail, type InboxAttachment, type InboxMessage } from "./use-inbox";
 import { faviconFor as faviconUrl } from "~/lib/favicon";
 import { IntegrationGlyph } from "~/lib/integrations/integration-icons";
@@ -35,6 +36,8 @@ import { hasRemoteEmailMedia } from "./inbox-feed-media";
 import { APP_TINTS, type AppTint } from "~/lib/tints";
 import type { RailInboxItem } from "./models";
 import type { InboxPagination } from "./rail-data";
+
+const COMPACT_TIME = { style: "compact", invalid: "empty" } as const;
 
 const PAGE_SIZE = 8;
 
@@ -384,7 +387,13 @@ function InboxRow({
             {item.category ? (
               <CategoryChip category={item.category} source={item.categorySource} />
             ) : null}
-            <span className="text-[11px] text-app-fg-a2 tabular-nums">{item.time}</span>
+            {item.authoredAt ? (
+              <RelativeTime
+                iso={item.authoredAt}
+                format={COMPACT_TIME}
+                className="text-[11px] text-app-fg-a2 tabular-nums"
+              />
+            ) : null}
           </span>
         </span>
         <span
@@ -759,10 +768,12 @@ function ThreadMessageCard({
             <span className="min-w-0 truncate text-[12.5px] font-medium text-app-fg-4">
               {message.senderDisplay}
             </span>
-            {message.authoredAtRelative ? (
-              <span className="ml-auto shrink-0 text-[11px] text-app-fg-a2 tabular-nums">
-                {message.authoredAtRelative}
-              </span>
+            {message.authoredAt ? (
+              <RelativeTime
+                iso={message.authoredAt}
+                format={COMPACT_TIME}
+                className="ml-auto shrink-0 text-[11px] text-app-fg-a2 tabular-nums"
+              />
             ) : null}
           </span>
           {!open && summary ? (

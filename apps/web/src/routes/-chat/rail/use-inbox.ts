@@ -12,7 +12,6 @@ import {
 import type { InfiniteData } from "@tanstack/react-query";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { responseErrorMessage } from "~/lib/api-error";
-import { formatRelative } from "~/lib/date-format";
 import { client, type EdenData } from "~/lib/eden";
 import type { IntegrationBrand } from "~/lib/integrations/integration-icons";
 import type { AppTint } from "~/lib/tints";
@@ -129,7 +128,6 @@ export interface InboxMessage {
   body: string;
   htmlBody: string | null;
   authoredAt: string | null;
-  authoredAtRelative: string;
   unread: boolean;
   attachments: ReadonlyArray<InboxAttachment>;
   initial: string;
@@ -176,9 +174,6 @@ export function useInboxDetail(documentId: string | null) {
               body: m.body,
               htmlBody: m.htmlBody ?? null,
               authoredAt: m.authoredAt,
-              authoredAtRelative: m.authoredAt
-                ? formatRelative(m.authoredAt, { style: "compact", invalid: "empty" })
-                : "",
               unread: m.unread,
               attachments,
               initial: sender.initial,
@@ -238,9 +233,7 @@ function toInboxItem(row: InboxResponseItem): RailInboxItem {
     senderAddress: sender.email,
     subject: row.subject ?? "(no subject)",
     preview: cleanPreview(row.snippet) || " ",
-    time: row.authoredAt
-      ? formatRelative(row.authoredAt, { style: "compact", invalid: "empty" })
-      : "",
+    authoredAt: row.authoredAt,
     authoredAtMs: row.authoredAt ? new Date(row.authoredAt).getTime() : null,
     unread: row.unread,
     initial: sender.initial,

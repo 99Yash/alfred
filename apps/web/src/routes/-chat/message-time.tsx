@@ -1,4 +1,4 @@
-import { formatDateTime } from "~/lib/date-format";
+import { formatDateTime, formatFullDate } from "~/lib/date-format";
 import { cn } from "~/lib/utils";
 import { Tip } from "./tip";
 
@@ -8,19 +8,9 @@ import { Tip } from "./tip";
  * Opacity, not display: the row keeps its size, so a hover never re-measures the feed.
  */
 export function MessageTime({ iso, revealClassName }: { iso: string; revealClassName: string }) {
-  const date = new Date(iso);
+  const full = formatFullDate(iso);
 
-  if (Number.isNaN(date.getTime())) return null;
-
-  const full = date.toLocaleString(undefined, {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    second: "2-digit",
-  });
+  if (full === null) return null;
 
   return (
     <Tip label={full}>

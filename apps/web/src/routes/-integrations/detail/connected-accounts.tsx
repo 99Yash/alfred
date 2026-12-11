@@ -15,7 +15,8 @@ import {
   useGoogleAccountRepairs,
 } from "~/lib/integrations/use-integration-status";
 import type { IntegrationPage } from "~/lib/integrations/integrations";
-import { formatDateTime, formatRelative } from "~/lib/date-format";
+import { useRelativeTime } from "~/components/relative-time";
+import { formatDateTime } from "~/lib/date-format";
 import { toast } from "~/lib/toast";
 import { ColumnLabel } from "./column-label";
 import { SectionHeading } from "./section-heading";
@@ -98,6 +99,9 @@ export function ConnectedAccounts({
  * Only Gmail has this field; other slugs get the green dot.
  */
 function AccountStatus({ account }: { account: ConnectedAccount }) {
+  // The wrapper's `title` already gives the full date, so this label needs no tooltip.
+  const sinceLabel = useRelativeTime(account.pushStale?.since ?? "", { invalid: "empty" });
+
   if (account.pushStale) {
     const { since, baseline } = account.pushStale;
 
@@ -113,7 +117,7 @@ function AccountStatus({ account }: { account: ConnectedAccount }) {
       >
         <span className="size-1.5 rounded-full bg-app-amber-4" aria-hidden />
         Push stale · {baseline === "watch-installed" ? "Watch installed " : "Last push "}
-        {formatRelative(since)}
+        {sinceLabel}
       </span>
     );
   }

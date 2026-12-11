@@ -316,6 +316,19 @@ export function ChatShell({ threadId, thread, title }: ChatShellProps) {
 
   const onGhostDone = useCallback(() => setGhostDismissedFor(lastMessageId), [lastMessageId]);
 
+  // ArrowUp in the empty composer recalls these. A repeat of the prompt before it is one entry.
+  const promptHistory = useMemo(
+    () =>
+      messages.reduce<string[]>((history, message) => {
+        if (message.role === "user" && message.content.trim().length > 0) {
+          if (history.at(-1) !== message.content) history.push(message.content);
+        }
+
+        return history;
+      }, []),
+    [messages],
+  );
+
   // 600ms skip delay so a sweep across the usage strip does not re-arm the 300ms delay per cell.
   return (
     <Tooltip.Provider delayDuration={300} skipDelayDuration={600}>
@@ -403,6 +416,7 @@ export function ChatShell({ threadId, thread, title }: ChatShellProps) {
                       />
                     }
                     onApproveShortcut={hasPendingApproval ? runDockPrimary : undefined}
+                    promptHistory={promptHistory}
                   />
                 </div>
               </div>

@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import type { SyncedSkill } from "@alfred/sync";
 import { Sparkles } from "lucide-react";
 import { AppPill } from "~/components/ui/v2";
-import { formatRelative } from "~/lib/date-format";
+import { RelativeTime } from "~/components/relative-time";
 import { cn } from "~/lib/utils";
 
 export function SkillRow({ skill, index }: { skill: SyncedSkill; index: number }) {
@@ -49,9 +49,15 @@ export function SkillRow({ skill, index }: { skill: SyncedSkill; index: number }
           ) : (
             <AppPill>Draft</AppPill>
           )}
-          <span className="text-[11px] text-app-fg-2 tabular-nums">
-            {skill.lastInvokedAt ? `Ran ${formatRelative(skill.lastInvokedAt)}` : "Not yet learned"}
-          </span>
+          {skill.lastInvokedAt ? (
+            <RelativeTime
+              iso={skill.lastInvokedAt}
+              prefix="Ran"
+              className="text-[11px] text-app-fg-2 tabular-nums"
+            />
+          ) : (
+            <span className="text-[11px] text-app-fg-2 tabular-nums">Not yet learned</span>
+          )}
         </div>
       </div>
     </Link>
