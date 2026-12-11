@@ -1,7 +1,7 @@
 import type { ArtifactFormat, ArtifactPage } from "@alfred/contracts";
 import type { SyncedArtifact } from "@alfred/sync";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { AlertTriangle, Download, FileText, Layers, Loader2, Maximize2, X } from "lucide-react";
+import { AlertTriangle, Download, FileText, Layers, Maximize2, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -19,7 +19,7 @@ import {
   useArtifactPageKeys,
 } from "~/components/artifacts/use-artifact-pages";
 import { MarkdownRenderer } from "~/components/markdown-renderer";
-import { AppButton } from "~/components/ui/v2";
+import { AppButton, AppSpinner } from "~/components/ui/v2";
 import { printArtifactPages } from "~/lib/artifacts/export-artifact";
 import { useArtifact, useRecentArtifacts } from "~/lib/replicache/use-artifacts";
 import { MiddleTruncate } from "~/components/ui/middle-truncate";
@@ -75,10 +75,7 @@ export function ArtifactViewer() {
     if (loading || (initialPullPending && !error)) {
       return (
         <ArtifactDialog label="Loading artifact" onClose={close} compact>
-          <ViewerState
-            icon={<Loader2 size={22} className="animate-spin" />}
-            title="Loading artifact"
-          />
+          <ViewerState icon={<AppSpinner size={22} />} title="Loading artifact" />
         </ArtifactDialog>
       );
     }
@@ -202,7 +199,7 @@ function ArtifactHeader({
           <MiddleTruncate text={artifact.title} className="text-sm font-medium text-app-fg-4" />
           <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11.5px] text-app-fg-3">
             {artifact.status === "generating" ? (
-              <Loader2 size={12} className="animate-spin" />
+              <AppSpinner size={12} />
             ) : artifact.status === "error" ? (
               <AlertTriangle size={12} />
             ) : null}
@@ -218,12 +215,12 @@ function ArtifactHeader({
       <div className="flex shrink-0 items-center gap-1.5">
         {canDownload ? (
           <ArtifactIconButton label="Download artifact" onClick={onDownload}>
-            <Download size={14} />
+            <Download />
           </ArtifactIconButton>
         ) : null}
         {onPresent ? (
           <ArtifactIconButton label="Present fullscreen" onClick={onPresent}>
-            <Maximize2 size={14} />
+            <Maximize2 />
           </ArtifactIconButton>
         ) : null}
         <button
@@ -266,7 +263,7 @@ function ArtifactBody({
     if (!markdown.trim()) {
       return (
         <ViewerState
-          icon={generating ? <Loader2 className="animate-spin" /> : <FileText />}
+          icon={generating ? <AppSpinner /> : <FileText />}
           title={generating ? "Writing document" : "This document is empty"}
         />
       );
@@ -284,7 +281,7 @@ function ArtifactBody({
   if (pages.length === 0) {
     return (
       <ViewerState
-        icon={generating ? <Loader2 className="animate-spin" /> : <Layers />}
+        icon={generating ? <AppSpinner /> : <Layers />}
         title={generating ? "Creating pages" : "This artifact has no pages"}
       />
     );

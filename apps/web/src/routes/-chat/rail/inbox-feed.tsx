@@ -18,13 +18,13 @@ import {
   FileSpreadsheet,
   Film,
   Image as ImageIcon,
-  Loader2,
   Music,
   Paperclip,
   Search,
   Tag,
   X,
 } from "lucide-react";
+import { AppSpinner } from "~/components/ui/v2";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MarkdownRenderer } from "~/components/markdown-renderer";
 import { RelativeTime } from "~/components/relative-time";
@@ -201,7 +201,7 @@ export function InboxFeed({
       {items.length === 0 && pagination?.isLoading ? (
         // Page still loading after "Next": show a loader, not a flash of "No matches".
         <div className="flex items-center justify-center px-2 py-6">
-          <Loader2 size={14} className="animate-spin text-app-fg-a3" aria-hidden />
+          <AppSpinner size={14} className="text-app-fg-a3" aria-hidden />
         </div>
       ) : filtered.length === 0 ? (
         <div className="px-2 py-6 text-center">
@@ -253,9 +253,7 @@ function Pagination({
         <ChevronLeft size={12} />
       </PaginationButton>
       <span className="inline-flex min-w-[28px] items-center justify-center gap-1 px-1 text-center text-[10.5px] text-app-fg-a3 tabular-nums">
-        {isLoading ? (
-          <Loader2 size={10} className="animate-spin text-app-fg-a3" aria-hidden />
-        ) : null}
+        {isLoading ? <AppSpinner size={10} className="text-app-fg-a3" aria-hidden /> : null}
         {page + 1}/{pageCount}
       </span>
       <PaginationButton label="Next page" onClick={onNext} disabled={nextDisabled}>
@@ -667,7 +665,7 @@ function InboxDetailPane({
 
       {isLoading ? (
         <div className="flex items-center justify-center px-2 py-8">
-          <Loader2 size={16} className="animate-spin text-app-fg-a3" aria-hidden />
+          <AppSpinner size={16} className="text-app-fg-a3" aria-hidden />
         </div>
       ) : isError || !data ? (
         <div className="px-2 py-6 text-center">

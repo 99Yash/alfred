@@ -11,7 +11,7 @@ import type { AppTint } from "~/lib/tints";
 import { AgentRow } from "./agent-row";
 import type { BackgroundAgentDef } from "./helpers";
 
-const RETRY_LEADING = <RefreshCw size={13} aria-hidden />;
+const RETRY_LEADING = <RefreshCw aria-hidden />;
 
 interface PassthroughMeta {
   helper: string;

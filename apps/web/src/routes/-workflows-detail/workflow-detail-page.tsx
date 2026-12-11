@@ -19,11 +19,11 @@ const TABS = [
   { value: "approvals" as const, label: "Approvals" },
 ];
 
-const SHARE_LEADING = <Share2 size={14} />;
+const SHARE_LEADING = <Share2 />;
 
-const PAUSE_LEADING = <Pause size={14} />;
+const PAUSE_LEADING = <Pause />;
 
-const PLAY_LEADING = <Play size={14} />;
+const PLAY_LEADING = <Play />;
 
 export function WorkflowDetailPage() {
   const { workflow: slug } = useParams({ from: "/workflows/$workflow" });

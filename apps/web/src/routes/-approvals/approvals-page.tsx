@@ -2,9 +2,9 @@ import { INTEGRATION_DISPLAY_NAMES, type ToolRiskTier } from "@alfred/contracts"
 import type { SyncedActionStaging } from "@alfred/sync";
 import type { StagedRow } from "~/components/approvals/ask-user";
 import { useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
-import { ClipboardCheck, Loader2, X } from "lucide-react";
+import { ClipboardCheck, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { AppButton, AppCard, AppEmpty, AppPill } from "~/components/ui/v2";
+import { AppButton, AppCard, AppEmpty, AppPill, AppSpinner } from "~/components/ui/v2";
 import { CachedSyncNotice } from "~/components/cached-sync-notice";
 import { IntegrationGlyph } from "~/lib/integrations/integration-icons";
 import { useActionPolicy } from "~/lib/replicache/use-action-policy";
@@ -234,7 +234,7 @@ export function ApprovalsPage() {
 
         {loading ? (
           <AppCard className="flex items-center justify-center gap-2 px-6 py-12 text-sm text-app-fg-3">
-            <Loader2 size={16} className="animate-spin" />
+            <AppSpinner size={16} />
             Loading approvals…
           </AppCard>
         ) : error && rows.length === 0 ? (

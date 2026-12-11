@@ -1,9 +1,9 @@
 import type { SharedThreadArtifact, SharedThreadMessage } from "@alfred/contracts";
 import type { SyncedChatMessage } from "@alfred/sync";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowRight, FileText, Layers, Loader2, Lock, Paperclip, RotateCcw } from "lucide-react";
+import { ArrowRight, FileText, Layers, Lock, Paperclip, RotateCcw } from "lucide-react";
 import { useState } from "react";
-import { AppThemed, AppThemeProvider } from "~/components/ui/v2";
+import { AppSpinner, AppThemed, AppThemeProvider } from "~/components/ui/v2";
 import { FrostButton } from "~/components/landing/frost-button";
 import { MarkdownRenderer } from "~/components/markdown-renderer";
 import { MessageBubble } from "./message-bubble";
@@ -193,7 +193,7 @@ function SharedThreadBody({ urlSlug }: { urlSlug: string }) {
   if (query.isPending) {
     return (
       <Centered>
-        <Loader2 size={18} aria-hidden className="animate-spin text-app-fg-2" />
+        <AppSpinner size={18} aria-hidden className="text-app-fg-2" />
         <p className="text-sm text-app-fg-2">Loading shared thread&hellip;</p>
       </Centered>
     );

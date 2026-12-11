@@ -1,5 +1,6 @@
 import type { SyncedArtifact } from "@alfred/sync";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import { AppSpinner } from "~/components/ui/v2";
 import { ARTIFACT_KIND_ICON, artifactTypeLabel } from "~/lib/artifacts/artifact-type";
 import { cn } from "~/lib/utils";
 
@@ -40,7 +41,7 @@ export function ArtifactTriggerCard({
       )}
     >
       <span className="grid size-9 shrink-0 place-items-center rounded-control bg-app-bg-1 text-app-fg-3 shadow-[0_0_0_1px_rgba(0,0,0,0.04)]">
-        {generating ? <Loader2 size={16} className="animate-spin" /> : <KindIcon size={16} />}
+        {generating ? <AppSpinner size={16} /> : <KindIcon size={16} />}
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium text-app-fg-4">{artifact.title}</p>

@@ -1,6 +1,6 @@
-import { AlertTriangle, Loader2, Search } from "lucide-react";
+import { AlertTriangle, Search } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
-import { AppButton, AppInput } from "~/components/ui/v2";
+import { AppButton, AppInput, AppSpinner } from "~/components/ui/v2";
 import { CachedSyncNotice } from "~/components/cached-sync-notice";
 import { useRecentArtifacts } from "~/lib/replicache/use-artifacts";
 import { cn } from "~/lib/utils";
@@ -62,10 +62,7 @@ export function LibraryPage({ dimmed = false }: { dimmed?: boolean }) {
 
         <div className="mt-10">
           {loading ? (
-            <LibraryState
-              icon={<Loader2 size={22} className="animate-spin" />}
-              title="Loading artifacts"
-            />
+            <LibraryState icon={<AppSpinner size={22} />} title="Loading artifacts" />
           ) : error && !hasCachedArtifacts ? (
             <LibraryState
               icon={<AlertTriangle size={22} />}

@@ -4,10 +4,10 @@ import {
   AlertTriangle,
   FileSpreadsheet,
   FileText,
-  Loader2,
   Presentation,
   type LucideIcon,
 } from "lucide-react";
+import { AppSpinner } from "~/components/ui/v2";
 import { ArtifactPageFrame } from "~/components/artifact-page-frame";
 import { artifactType, artifactTypeLabel, type ArtifactType } from "~/lib/artifacts/artifact-type";
 import { MiddleTruncate } from "~/components/ui/middle-truncate";
@@ -86,7 +86,7 @@ export function ArtifactCard({ artifact, index }: { artifact: SyncedArtifact; in
             ) : (
               <div className="grid flex-1 place-items-center text-app-fg-3">
                 {artifact.status === "generating" ? (
-                  <Loader2 size={18} className="animate-spin" />
+                  <AppSpinner size={18} />
                 ) : artifact.status === "error" ? (
                   <AlertTriangle size={18} />
                 ) : (

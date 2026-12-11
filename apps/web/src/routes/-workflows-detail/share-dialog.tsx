@@ -5,7 +5,7 @@ import { AppButton } from "~/components/ui/v2";
 import { cn } from "~/lib/utils";
 import { WorkflowIcon } from "./workflow-icon";
 
-const COPY_LEADING = <Copy size={13} />;
+const COPY_LEADING = <Copy />;
 
 interface ShareDialogProps {
   workflow: Pick<SyncedWorkflow, "slug" | "name" | "description">;

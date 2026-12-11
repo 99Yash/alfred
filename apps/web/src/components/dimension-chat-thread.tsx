@@ -12,7 +12,6 @@ import {
   FileText,
   FileUp,
   Link2,
-  Loader2,
   Maximize2,
   Mic,
   PanelRightOpen,
@@ -23,6 +22,7 @@ import {
   ThumbsUp,
   X,
 } from "lucide-react";
+import { AppSpinner } from "~/components/ui/v2";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArtifactPageFrame } from "~/components/artifact-page-frame";
 import {
@@ -467,7 +467,7 @@ function ActiveThoughtRow({ children }: { children: ReactNode }) {
   return (
     <div className="max-w-[880px] rounded-xl border border-gray-100 bg-gray-50/55 px-3 py-2 text-sm leading-[21px] text-gray-800">
       <div className="mb-1 flex items-center gap-2 text-[13px] font-medium text-gray-950">
-        <Loader2 size={14} className="animate-spin text-purple-600" />
+        <AppSpinner size={14} className="text-purple-600" />
         Thought for 4s
       </div>
       {children}
@@ -485,7 +485,7 @@ function ActiveToolRow({ title, description }: { title: string; description: str
         <span className="block truncate font-medium text-gray-950">{title}</span>
         <span className="block truncate text-[12.5px] text-gray-700">{description}</span>
       </span>
-      <Loader2 size={15} className="shrink-0 animate-spin text-purple-600" />
+      <AppSpinner size={15} className="shrink-0 text-purple-600" />
     </div>
   );
 }
@@ -1157,7 +1157,7 @@ function ArtifactPanel({ state }: { state: ArtifactPreviewState }) {
           <div className="flex min-w-0 items-center gap-2 text-[12px] text-gray-700">
             {isGenerating ? (
               <>
-                <Loader2 size={13} className="animate-spin text-purple-500" />
+                <AppSpinner size={13} className="text-purple-500" />
                 <span>Generating PDF pages</span>
               </>
             ) : isEmpty ? (
@@ -1208,7 +1208,7 @@ function ArtifactPanel({ state }: { state: ArtifactPreviewState }) {
                           />
                         ) : (
                           <div className="grid aspect-8.5/11 place-items-center bg-gray-100">
-                            <Loader2 size={14} className="animate-spin text-gray-500" />
+                            <AppSpinner size={14} className="text-gray-500" />
                           </div>
                         )}
                       </div>
@@ -1256,7 +1256,7 @@ function ArtifactPanel({ state }: { state: ArtifactPreviewState }) {
                     </div>
                     <div className="grid aspect-8.5/11 place-items-center rounded-xl border border-white/8 bg-[#111] text-center">
                       <div>
-                        <Loader2 size={18} className="mx-auto animate-spin text-purple-400" />
+                        <AppSpinner size={18} className="mx-auto text-purple-400" />
                         <p className="mt-3 text-sm font-medium text-gray-950">
                           Creating Interview Strategy page
                         </p>

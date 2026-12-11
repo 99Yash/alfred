@@ -1,6 +1,6 @@
 import { jsonObjectSchema } from "@alfred/contracts";
-import { Check, Loader2, X } from "lucide-react";
-import { AppButton } from "~/components/ui/v2";
+import { Check, X } from "lucide-react";
+import { AppButton, AppSpinner } from "~/components/ui/v2";
 import { cn } from "~/lib/utils";
 import { parseAskUserInput, unansweredCount, type QuestionStaging } from "./ask-user";
 import { AskUserQuestionPanel, type OptionKeyScope } from "./question-panel";
@@ -88,7 +88,7 @@ export function QuestionSheet({
         </p>
         {decided ? (
           <div className="flex min-h-8 items-center gap-2 text-[13px] font-medium text-app-fg-3">
-            <Loader2 size={14} className="animate-spin" />
+            <AppSpinner size={14} />
             {settledLabel}
           </div>
         ) : (

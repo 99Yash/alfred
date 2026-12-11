@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { AppSpinner } from "~/components/ui/v2/spinner";
 import type { ButtonHTMLAttributes, CSSProperties, Ref } from "react";
 import { cn } from "~/lib/utils";
 
@@ -106,7 +106,7 @@ export function FrostButton({
           aria-hidden
           className="pointer-events-none absolute inset-0 z-2 grid place-items-center"
         >
-          <Loader2 className="animate-spin" size={spinnerSize} strokeWidth={2.25} />
+          <AppSpinner size={spinnerSize} strokeWidth={2.25} />
         </span>
       ) : null}
     </button>

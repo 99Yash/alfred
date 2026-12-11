@@ -3,9 +3,10 @@
  * Identity comes from `app-elevated`, `app-press`, and `app-focus`; variants change fill and text only.
  */
 
-import { Loader2 } from "lucide-react";
+import { LucideProvider } from "lucide-react";
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { cn } from "~/lib/utils";
+import { AppSpinner } from "./spinner";
 
 type AppButtonVariant =
   | "primary" /* brand CTA */
@@ -25,8 +26,9 @@ interface AppButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   ref?: Ref<HTMLButtonElement> | undefined;
 }
 
-/* Matches the 13/14px `leading` icons, so the swap does not resize the button. */
-const SPINNER_SIZE = { sm: 13, md: 14, lg: 14 } satisfies Record<AppButtonSize, number>;
+/* Default size of each lucide icon inside the button, the spinner too, so the swap does not
+ * resize the button. An icon's own `size` prop or `size-*` class still wins. */
+const ICON_SIZE = { sm: 13, md: 14, lg: 14 } satisfies Record<AppButtonSize, number>;
 
 /* Radius follows height (index.css `--radius-*`): the 28px `sm` button is `control-sm`, 32-36px is `control`. */
 const SIZE = {
@@ -103,16 +105,18 @@ export function AppButton({
       )}
       {...rest}
     >
-      {/* Spinner takes the leading slot, so the label does not shift. */}
-      {loading ? (
-        <span className="inline-flex shrink-0">
-          <Loader2 size={SPINNER_SIZE[size]} className="animate-spin" aria-hidden />
-        </span>
-      ) : leading ? (
-        <span className="inline-flex shrink-0">{leading}</span>
-      ) : null}
-      {children}
-      {trailing ? <span className="inline-flex shrink-0">{trailing}</span> : null}
+      <LucideProvider size={ICON_SIZE[size]}>
+        {/* Spinner takes the leading slot, so the label does not shift. */}
+        {loading ? (
+          <span className="inline-flex shrink-0">
+            <AppSpinner />
+          </span>
+        ) : leading ? (
+          <span className="inline-flex shrink-0">{leading}</span>
+        ) : null}
+        {children}
+        {trailing ? <span className="inline-flex shrink-0">{trailing}</span> : null}
+      </LucideProvider>
     </button>
   );
 }

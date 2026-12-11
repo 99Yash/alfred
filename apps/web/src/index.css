@@ -2604,6 +2604,47 @@
     }
   }
 
+  /* Spinner (`AppSpinner`): one turn per second. `observeVisibleAnimation`
+   * (lib/visible-animation.ts) sets `--app-animation-state` to `paused` when
+   * the glyph leaves the screen or the tab hides, so an unseen spinner paints
+   * nothing. Under reduced motion it holds still. */
+  @keyframes app-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .app-spin {
+      animation: app-spin 1s linear infinite;
+      animation-play-state: var(--app-animation-state, running);
+    }
+  }
+
+  /* Skeleton (`AppSkeleton`): one slow opacity breath. Stepped timing makes
+   * the compositor draw a few discrete frames per cycle, not one per vsync
+   * (on a 120 Hz display, about 14 updates instead of about 288). Under
+   * reduced motion it holds still. */
+  @keyframes app-skeleton {
+    0%,
+    42% {
+      opacity: 1;
+      animation-timing-function: steps(4);
+    }
+    50%,
+    92% {
+      opacity: 0.55;
+      animation-timing-function: steps(4);
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .app-skeleton {
+      animation: app-skeleton 2.4s infinite;
+    }
+  }
+
   /* Count pop: a number that appears or changes pings in with a small
    * overshoot. Key the element by its value to replay it on each change.
    * Apply it through `motion-safe:animate-[app-count-pop_…]`. */

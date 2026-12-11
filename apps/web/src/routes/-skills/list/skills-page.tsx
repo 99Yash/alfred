@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { useState } from "react";
-import { AppButton, AppCard } from "~/components/ui/v2";
+import { AppButton, AppCard, AppSkeleton } from "~/components/ui/v2";
 import { CachedSyncNotice } from "~/components/cached-sync-notice";
 import { responseErrorMessage } from "~/lib/api-error";
 import { client } from "~/lib/eden";
@@ -9,7 +9,7 @@ import { useSkills } from "../use-skills";
 import { SkillRow } from "./skill-row";
 
 // Hoisted so AppButton gets a stable node.
-const CREATE_SKILL_LEADING = <Plus size={14} />;
+const CREATE_SKILL_LEADING = <Plus />;
 
 export function SkillsPage() {
   const navigate = useNavigate();
@@ -111,7 +111,7 @@ function SkillsLoading() {
   return (
     <div className="space-y-2" aria-label="Loading skills">
       {[0, 1, 2].map((item) => (
-        <div key={item} className="h-[76px] animate-pulse rounded-surface bg-app-bg-2" />
+        <AppSkeleton key={item} className="h-[76px] rounded-surface" />
       ))}
     </div>
   );

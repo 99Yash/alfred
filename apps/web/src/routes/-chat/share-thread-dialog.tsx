@@ -1,8 +1,8 @@
 import type { SharedThreadSummary } from "@alfred/contracts";
-import { Check, Copy, ExternalLink, Globe, Loader2, Trash2 } from "lucide-react";
+import { Check, Copy, ExternalLink, Globe, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Dialog, DialogContent } from "~/components/ui/dialog";
-import { AppButton } from "~/components/ui/v2";
+import { AppButton, AppSpinner } from "~/components/ui/v2";
 import { toMessage } from "@alfred/contracts";
 import {
   sharedThreadUrl,
@@ -70,7 +70,7 @@ function ShareRow({
           variant="white"
           size="sm"
           onClick={() => copy(url)}
-          leading={copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
+          leading={copied ? <Check aria-hidden /> : <Copy aria-hidden />}
         >
           {copied ? "Copied" : "Copy"}
         </AppButton>
@@ -127,11 +127,7 @@ function ShareRow({
                 disabled={revoking}
                 className={cn(ROW_ACTION_CLASS, "gap-1.5 hover:bg-app-red-1 hover:text-app-red-4")}
               >
-                {revoking ? (
-                  <Loader2 size={12} aria-hidden className="animate-spin" />
-                ) : (
-                  <Trash2 size={12} aria-hidden />
-                )}
+                {revoking ? <AppSpinner size={12} aria-hidden /> : <Trash2 size={12} aria-hidden />}
                 Revoke
               </button>
             </div>
@@ -186,7 +182,7 @@ export function ShareThreadDialog({
           <div className="flex min-h-[44px] flex-col gap-3">
             {shares.isLoading ? (
               <div className="flex items-center gap-2 py-3 text-sm text-app-fg-2">
-                <Loader2 size={14} aria-hidden className="animate-spin" />
+                <AppSpinner size={14} aria-hidden />
                 Checking for existing links&hellip;
               </div>
             ) : null}
@@ -214,7 +210,7 @@ export function ShareThreadDialog({
               size="md"
               loading={share.isPending}
               disabled={!threadId}
-              leading={<Globe size={14} aria-hidden />}
+              leading={<Globe aria-hidden />}
               onClick={() =>
                 // The server's message names the cap that was hit.
                 share.mutate(undefined, {

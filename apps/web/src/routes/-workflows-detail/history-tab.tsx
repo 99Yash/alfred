@@ -1,8 +1,8 @@
 import type { SyncedWorkflow } from "@alfred/sync";
 import { useNavigate } from "@tanstack/react-router";
-import { LoaderCircle, Play } from "lucide-react";
+import { Play } from "lucide-react";
 import { useState } from "react";
-import { AppButton, AppCard } from "~/components/ui/v2";
+import { AppButton, AppCard, AppSpinner } from "~/components/ui/v2";
 import {
   useReplayRun,
   useRunWorkflowNow,
@@ -10,7 +10,7 @@ import {
 } from "~/lib/workflows/use-workflow-run-history";
 import { HistoryRunRow } from "./history-run-row";
 
-const PLAY_LEADING = <Play size={14} />;
+const PLAY_LEADING = <Play />;
 
 /**
  * Run history in keyset pages: frozen outcome, live write ledger, one recovery per row.
@@ -56,7 +56,7 @@ export function HistoryTab({ workflow }: { workflow: SyncedWorkflow }) {
         <div className="mb-2 flex items-center justify-between">
           <p className="text-sm font-medium text-app-fg-4">Runs</p>
           {history.isFetching && !history.isFetchingNextPage ? (
-            <LoaderCircle size={14} className="animate-spin text-app-fg-2" aria-hidden />
+            <AppSpinner size={14} className="text-app-fg-2" aria-hidden />
           ) : null}
         </div>
         {replay.isError ? (

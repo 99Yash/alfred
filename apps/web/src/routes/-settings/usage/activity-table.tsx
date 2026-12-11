@@ -8,7 +8,7 @@ import { USAGE_ACTIVITY_DEFAULT_PAGE_SIZE } from "@alfred/contracts";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { modelLabel, providerOf } from "~/components/provider-marks";
-import { AppButton, AppCard, AppSelect } from "~/components/ui/v2";
+import { AppButton, AppCard, AppSelect, AppSkeleton } from "~/components/ui/v2";
 import { cn } from "~/lib/utils";
 import { CATEGORY_LABELS, CATEGORY_TILE } from "./constants";
 import { formatDateTime } from "~/lib/date-format";
@@ -178,7 +178,7 @@ export function ActivityTable({ start, end, categories }: ActivityTableProps) {
               Array.from({ length: 6 }, (_, i) => (
                 <tr key={i} className="border-b border-app-bg-2 last:border-0">
                   <td colSpan={5} className="px-5 py-3">
-                    <span className="block h-4 w-full animate-pulse rounded-control-xs bg-app-bg-2" />
+                    <AppSkeleton className="h-4 w-full rounded-control-xs" />
                   </td>
                 </tr>
               ))

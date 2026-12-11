@@ -1,5 +1,5 @@
 import type { UsageRunCategory } from "@alfred/contracts";
-import { AppCard } from "~/components/ui/v2";
+import { AppCard, AppSkeleton } from "~/components/ui/v2";
 import { cn } from "~/lib/utils";
 import { CATEGORY_LABELS, CATEGORY_TILE } from "./constants";
 import { formatCost, formatTokens } from "./format";
@@ -21,7 +21,7 @@ export function CategoryCards({ start, end, selected, onToggle }: CategoryCardsP
     return (
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {Array.from({ length: 4 }, (_, i) => (
-          <div key={i} className="h-20 animate-pulse rounded-surface bg-app-bg-2" aria-hidden />
+          <AppSkeleton key={i} className="h-20 rounded-surface" aria-hidden />
         ))}
       </div>
     );

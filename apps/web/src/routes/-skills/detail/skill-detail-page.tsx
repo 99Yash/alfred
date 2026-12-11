@@ -1,7 +1,7 @@
 import { useParams } from "@tanstack/react-router";
 import { Clock } from "lucide-react";
 import { useState } from "react";
-import { AppButton, AppCard, AppPill, AppSegmented } from "~/components/ui/v2";
+import { AppButton, AppCard, AppPill, AppSegmented, AppSkeleton } from "~/components/ui/v2";
 import { useSkillDetail } from "../use-skills";
 import { BackLink } from "./back-link";
 import { DetailShell } from "./detail-shell";
@@ -24,11 +24,8 @@ export function SkillDetailPage() {
     return (
       <DetailShell>
         <BackLink />
-        <div
-          className="h-24 animate-pulse rounded-surface bg-app-bg-2"
-          aria-label="Loading skill"
-        />
-        <div className="h-64 animate-pulse rounded-surface bg-app-bg-2" />
+        <AppSkeleton className="h-24 rounded-surface" aria-label="Loading skill" />
+        <AppSkeleton className="h-64 rounded-surface" />
       </DetailShell>
     );
   }

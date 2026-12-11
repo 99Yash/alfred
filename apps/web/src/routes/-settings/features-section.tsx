@@ -7,7 +7,7 @@ import { BriefingScheduleSection } from "./briefing-schedule-section";
 import { PassthroughSection } from "./passthrough-section";
 import { BACKGROUND_AGENTS } from "./helpers";
 
-const RETRY_LEADING = <RefreshCw size={13} aria-hidden />;
+const RETRY_LEADING = <RefreshCw aria-hidden />;
 
 export function FeaturesSection() {
   const { isOn, setFlag, error, hasData, retry } = useFeatureFlags();

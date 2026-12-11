@@ -1,6 +1,6 @@
 import { Coins, Hash, Layers, Repeat } from "lucide-react";
 import type { ComponentType } from "react";
-import { AppCard } from "~/components/ui/v2";
+import { AppCard, AppSkeleton } from "~/components/ui/v2";
 import { formatCost, formatTokens } from "./format";
 import { useUsageSummary } from "./use-usage";
 
@@ -19,7 +19,7 @@ function Stat({ icon: Icon, label, value, loading }: StatProps) {
         {label}
       </span>
       {loading ? (
-        <span className="h-6 w-16 animate-pulse rounded-control-sm bg-app-bg-2" aria-hidden />
+        <AppSkeleton className="h-6 w-16 rounded-control-sm" aria-hidden />
       ) : (
         <span className="text-lg font-semibold text-app-fg-4 tabular-nums">{value}</span>
       )}

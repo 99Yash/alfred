@@ -47,6 +47,8 @@ import {
   AppModal,
   AppPill,
   AppSelect,
+  AppSkeleton,
+  AppSpinner,
 } from "~/components/ui/v2";
 import { useAppForm } from "~/components/ui/v2/form";
 import { toast } from "~/lib/toast";
@@ -410,24 +412,24 @@ function IconButtonSection() {
     >
       <Row label="size sm">
         <IconButton label="Search" size="sm">
-          <Search size={14} />
+          <Search />
         </IconButton>
         <IconButton label="Add" size="sm">
-          <Plus size={14} />
+          <Plus />
         </IconButton>
         <IconButton label="Confirm" size="sm" disabled>
-          <Check size={14} />
+          <Check />
         </IconButton>
       </Row>
       <Row label="size md">
         <IconButton label="Search" size="md">
-          <Search size={16} />
+          <Search />
         </IconButton>
         <IconButton label="Microphone" size="md">
-          <Mic size={16} />
+          <Mic />
         </IconButton>
         <IconButton label="Add" size="md">
-          <Plus size={16} />
+          <Plus />
         </IconButton>
       </Row>
     </Section>
@@ -1661,6 +1663,7 @@ function V2Half() {
       <V2ButtonSection />
       <V2SurfaceSection />
       <V2EmptyAndRowSection />
+      <V2LoadingSection />
       <V2ModalSection />
       <V2ToastSection />
       <V2FrostOverlaySection />
@@ -1754,6 +1757,17 @@ function V2ButtonSection() {
               </AppButton>
               <AppButton variant="primary" size="lg">
                 lg
+              </AppButton>
+            </V2Row>
+            <V2Row label="loading">
+              <AppButton variant="white" size="sm" loading>
+                Saving
+              </AppButton>
+              <AppButton variant="white" size="md" loading>
+                Saving
+              </AppButton>
+              <AppButton variant="primary" size="lg" loading>
+                Saving
               </AppButton>
             </V2Row>
           </div>
@@ -1860,6 +1874,37 @@ function V2EmptyAndRowSection() {
             <div className="max-w-56 text-sm text-app-fg-4">
               <MiddleTruncate text="quarterly-board-review-final-v3.pdf" />
             </div>
+          </div>
+        )}
+      />
+    </Section>
+  );
+}
+
+function V2LoadingSection() {
+  return (
+    <Section
+      id="v2-loading"
+      title="AppSpinner · AppSkeleton"
+      recipe="components/ui/v2/spinner.tsx spins only on screen in a visible tab, and holds still under reduced motion. Inside AppButton it takes the button's icon size. skeleton.tsx is a stepped opacity pulse."
+    >
+      <ThemePanes
+        render={() => (
+          <div className="space-y-4">
+            <V2Row label="spinner">
+              <AppSpinner size={12} className="text-app-fg-3" />
+              <AppSpinner size={14} className="text-app-fg-3" />
+              <AppSpinner size={16} className="text-app-fg-3" />
+              <AppSpinner size={20} className="text-app-fg-3" />
+              <AppSpinner size={22} className="text-app-fg-3" />
+            </V2Row>
+            <V2Row label="skeleton">
+              <div className="w-full max-w-md space-y-3">
+                <AppSkeleton className="h-4 w-4/5 rounded-control-xs" />
+                <AppSkeleton className="h-4 w-3/5 rounded-control-xs" />
+                <AppSkeleton className="h-20 w-full rounded-surface" />
+              </div>
+            </V2Row>
           </div>
         )}
       />
