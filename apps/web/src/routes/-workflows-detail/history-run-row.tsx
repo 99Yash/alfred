@@ -1,22 +1,20 @@
 import {
-  assertNever,
-  humanizeSlug,
   humanizeToolName,
   integrationDisplayName,
   type WorkflowRunHistoryRow,
 } from "@alfred/contracts";
-import { Ban, CheckCircle2, CircleAlert, Clock, MinusCircle, XCircle } from "lucide-react";
-import { AppButton, AppPill, AppSpinner } from "~/components/ui/v2";
+import { StateMark } from "~/components/state-mark";
+import { AppButton, AppPill } from "~/components/ui/v2";
 import { formatDateTime } from "~/lib/date-format";
 import { API_URL } from "~/lib/eden";
 import { openAuthorizationTab } from "~/lib/integrations/authorization-tab";
+import { EFFECT_OUTCOME_DISPLAY, RUN_STATUS_DISPLAY } from "~/lib/run-status";
 import {
   effectCounts,
   revisionLabel,
   runHeadline,
   timingLabel,
   triggerIdentity,
-  type RunHeadline,
 } from "./history-format";
 import { WorkflowIcon } from "./workflow-icon";
 
@@ -27,29 +25,6 @@ export interface HistoryRunRowProps {
   onRecheck: (revisionId: string) => void;
   onRunAgain: (runId: string, revisionChoice: "original" | "latest") => void;
   runAgainPending: boolean;
-}
-
-function headlineIcon(headline: RunHeadline, status: WorkflowRunHistoryRow["status"]) {
-  if (status === "running" || status === "pending" || status === "runnable") {
-    return <AppSpinner size={16} />;
-  }
-
-  if (status === "waiting" || status === "deferred") return <Clock size={16} />;
-
-  switch (headline.tone) {
-    case "green":
-      return <CheckCircle2 size={16} />;
-    case "red":
-      return <XCircle size={16} />;
-    case "amber":
-      return <CircleAlert size={16} />;
-    case "purple":
-      return <AppSpinner size={16} />;
-    case "muted":
-      return status === "cancelled" ? <Ban size={16} /> : <MinusCircle size={16} />;
-    default:
-      return assertNever(headline.tone, "run headline tone");
-  }
 }
 
 /** One run: what happened, why it fired, and the next step. */
@@ -68,7 +43,10 @@ export function HistoryRunRow({
   return (
     <div className="flex flex-col gap-3 py-4">
       <div className="flex items-start gap-3">
-        <WorkflowIcon tone={headline.tone}>{headlineIcon(headline, row.status)}</WorkflowIcon>
+        {/* The mark is the run's status; the tone is its outcome, which can say more ("No changes"). */}
+        <WorkflowIcon tone={headline.tone}>
+          <StateMark display={RUN_STATUS_DISPLAY[row.status]} />
+        </WorkflowIcon>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-app-fg-4">{headline.title}</p>
           {headline.detail ? (
@@ -154,8 +132,9 @@ export function HistoryRunRow({
                   · {integrationDisplayName(effect.integration)}
                 </span>
               </span>
-              <span className="shrink-0 text-app-fg-3">
-                {humanizeSlug(effect.outcome)}
+              <span className="inline-flex shrink-0 items-center gap-1.5 text-app-fg-3">
+                <StateMark display={EFFECT_OUTCOME_DISPLAY[effect.outcome]} size={12} tinted />
+                {EFFECT_OUTCOME_DISPLAY[effect.outcome].label}
                 {effect.executedAt
                   ? ` · ${formatDateTime(effect.executedAt, { today: "sentence" })}`
                   : ""}

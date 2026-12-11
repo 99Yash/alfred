@@ -10,12 +10,12 @@ import {
   CATEGORY_ORDER,
   matchesIntegration,
   type IntegrationCategory,
-  type IntegrationPage,
 } from "~/lib/integrations/integrations";
+import type { ResolvedIntegration } from "~/lib/integrations/use-integration-status";
 
 export type Section = {
   title: IntegrationCategory;
-  providers: ReadonlyArray<IntegrationPage>;
+  providers: ReadonlyArray<ResolvedIntegration>;
 };
 
 export const MCP_SECTION = {
@@ -76,7 +76,7 @@ export function matches(haystack: string, query: string): boolean {
 }
 
 export function filterSections(
-  providers: ReadonlyArray<IntegrationPage>,
+  providers: ReadonlyArray<ResolvedIntegration>,
   query: string,
 ): ReadonlyArray<Section> {
   return CATEGORY_ORDER.flatMap((category) => {
@@ -90,7 +90,7 @@ export function filterSections(
 
 /** The "Connected" section above the catalog categories, from `useResolvedIntegrations()`. */
 export function buildConnectedSection(
-  resolved: ReadonlyArray<IntegrationPage>,
+  resolved: ReadonlyArray<ResolvedIntegration>,
   query: string,
 ): Section | null {
   const connected = resolved.filter(

@@ -1,3 +1,5 @@
+import { keyGuard } from "@alfred/contracts";
+import type { StatusDotTone } from "~/components/ui/status-dot";
 import type { McpConnection } from "~/lib/integrations/mcp-connections";
 
 /**
@@ -67,6 +69,35 @@ export function mcpConnectionPresentation(
       // The connection list arrives as an unparsed HTTP response, so a newer server value can reach this clause.
       return { statusText: "Unknown status", alert: null };
   }
+}
+
+/** The dot beside a connection's status line. */
+export interface McpStatusDot {
+  readonly tone: StatusDotTone;
+  /** The state is changing, so the dot pings. */
+  readonly ping: boolean;
+}
+
+/**
+ * One dot for each status. `ready` has none: the brand icon has its check, and a settled tile
+ * needs no signal. `failed` always has an alert, and the alert's badge replaces the dot.
+ */
+const MCP_STATUS_DOT = {
+  ready: null,
+  auth_required: { tone: "amber", ping: false },
+  connecting: { tone: "amber", ping: true },
+  disconnected: { tone: "muted", ping: false },
+  stale: { tone: "purple", ping: true },
+  failed: { tone: "red", ping: false },
+} as const satisfies Record<McpConnection["status"], McpStatusDot | null>;
+
+const isDottedStatus = keyGuard(MCP_STATUS_DOT);
+
+export function mcpConnectionStatusDot(
+  connection: Pick<McpConnection, "status">,
+): McpStatusDot | null {
+  // The connection list arrives as an unparsed HTTP response, so a newer server value can reach here.
+  return isDottedStatus(connection.status) ? MCP_STATUS_DOT[connection.status] : null;
 }
 
 /**

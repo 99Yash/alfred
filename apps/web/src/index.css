@@ -3023,6 +3023,33 @@
     }
   }
 
+  /* Status ping: a ring bursts out of a live mark (a dot, or a run state that
+   * is under way), then holds invisible for the rest of the cycle. Stepped
+   * frames, so the compositor paints eight frames, not one each vsync.
+   * Reduced motion keeps a still halo, so a live state still looks live. */
+  @keyframes app-status-ping {
+    0% {
+      opacity: 0.6;
+      scale: 1;
+      animation-timing-function: steps(8);
+    }
+    40%,
+    100% {
+      opacity: 0;
+      scale: 2.2;
+    }
+  }
+  .app-status-ping {
+    animation: app-status-ping 2s infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .app-status-ping {
+      animation: none !important;
+      opacity: 0.25;
+      scale: 1.8;
+    }
+  }
+
   .morning-briefing-surface {
     background:
       radial-gradient(

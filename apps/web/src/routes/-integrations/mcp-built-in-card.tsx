@@ -11,6 +11,7 @@ import { McpActionErrorText, McpConnectionMenu } from "./mcp-connection-menu";
 import {
   mcpConnectionNeedsRepair,
   mcpConnectionPresentation,
+  mcpConnectionStatusDot,
   mcpConnectionSubtitle,
 } from "./mcp-server-status";
 import { McpConnectionWarning } from "./mcp-connection-warning";
@@ -134,6 +135,15 @@ function McpBuiltInCardView({
     mcpConnectionSubtitle(state.connection)
   );
 
+  // Only a loaded row has a status to show: loading, a read error, and no row have none.
+  const statusDot =
+    actions?.error ||
+    state.kind === "loading" ||
+    state.kind === "read_error" ||
+    state.kind === "absent"
+      ? null
+      : mcpConnectionStatusDot(state.connection);
+
   return (
     <McpTile
       // Catalog entries are provider slugs, and every provider has brand artwork.
@@ -144,6 +154,7 @@ function McpBuiltInCardView({
       label={stateConnection?.label ?? entry.label}
       subtitle={subtitle}
       warning={alert !== null}
+      statusDot={statusDot}
     >
       {state.kind === "connected" ? null : (
         <AppButton

@@ -12,7 +12,14 @@ import { RawKinds } from "./raw-kinds";
 import { RelatedSetup } from "./related-setup";
 import { TrustNotice } from "./trust-notice";
 
-export function ProviderDetail({ provider }: { provider: IntegrationPage }) {
+export function ProviderDetail({
+  provider,
+  needsReauth,
+}: {
+  provider: IntegrationPage;
+  /** The server reports `needs_reauth`, so the header icon carries the repair badge. */
+  needsReauth: boolean;
+}) {
   const connected = provider.status === "connected";
   // A planned provider has no Alfred credential. One with a built-in MCP server shows
   // that connection; any other shows the design-only notice.
@@ -21,7 +28,7 @@ export function ProviderDetail({ provider }: { provider: IntegrationPage }) {
 
   return (
     <div className="mt-6 space-y-10">
-      <DetailHeader provider={provider} connected={connected} />
+      <DetailHeader provider={provider} connected={connected} needsReauth={needsReauth} />
       <HeroPanel provider={provider} />
       {liveSlug !== undefined ? (
         <>

@@ -1,16 +1,22 @@
 import { Link } from "@tanstack/react-router";
 import { AppCard, AppListRow } from "~/components/ui/v2";
-import type { IntegrationPage } from "~/lib/integrations/integrations";
+import type { ResolvedIntegration } from "~/lib/integrations/use-integration-status";
 import { cn } from "~/lib/utils";
 import { ActionPill } from "./action-pill";
 import { ProviderTile } from "./provider-tile";
 
-export function ProviderRow({ provider, index }: { provider: IntegrationPage; index: number }) {
+export function ProviderRow({ provider, index }: { provider: ResolvedIntegration; index: number }) {
   const isSoon = provider.status === "soon";
 
   const content = (
     <AppListRow
-      leading={<ProviderTile brand={provider.brand} connected={provider.status === "connected"} />}
+      leading={
+        <ProviderTile
+          brand={provider.brand}
+          connected={provider.status === "connected"}
+          needsReauth={provider.health === "needs_reauth"}
+        />
+      }
       title={provider.name}
       description={provider.description}
       trailing={<ActionPill status={provider.status}>{provider.actionLabel}</ActionPill>}

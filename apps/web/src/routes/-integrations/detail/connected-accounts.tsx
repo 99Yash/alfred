@@ -7,6 +7,7 @@ import {
   type GoogleAccountRepair,
 } from "@alfred/contracts";
 import { useState } from "react";
+import { StatusDot } from "~/components/ui/status-dot";
 import { AppButton, AppCard } from "~/components/ui/v2";
 import { openAuthorizationTab } from "~/lib/integrations/authorization-tab";
 import { googleAccountRepairRoute, repairUrl } from "~/lib/integrations/repair-route";
@@ -115,7 +116,7 @@ function AccountStatus({ account }: { account: ConnectedAccount }) {
         className="inline-flex items-center gap-1.5 text-sm text-app-fg-3"
         title={`${detail} The fallback sweep checks for new mail every five minutes.`}
       >
-        <span className="size-1.5 rounded-full bg-app-amber-4" aria-hidden />
+        <StatusDot tone="amber" size="sm" />
         Push stale · {baseline === "watch-installed" ? "Watch installed " : "Last push "}
         {sinceLabel}
       </span>
@@ -124,7 +125,7 @@ function AccountStatus({ account }: { account: ConnectedAccount }) {
 
   return (
     <span className="inline-flex items-center gap-1.5 text-sm text-app-fg-3">
-      <span className="size-1.5 rounded-full bg-app-green-4" aria-hidden />
+      <StatusDot tone="green" size="sm" />
       Active
     </span>
   );
@@ -154,7 +155,7 @@ function AffectedGoogleAccount({ repair }: { repair: GoogleAccountRepair }) {
       </AppButton>
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-sm text-app-fg-3">
-          <span className="size-1.5 rounded-full bg-app-amber-4" aria-hidden />
+          <StatusDot tone="amber" size="sm" />
           {reason === "reauth" ? "Sign-in failed" : "Permission not granted"}
         </span>
         <DisconnectControl

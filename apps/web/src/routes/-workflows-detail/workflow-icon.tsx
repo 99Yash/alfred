@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
+import type { StateTone } from "~/lib/run-status";
 import { cn } from "~/lib/utils";
-
-export type WorkflowIconTone = "green" | "purple" | "amber" | "red" | "muted";
 
 const TONE = {
   green: "bg-app-green-1 text-app-green-4",
@@ -9,9 +8,9 @@ const TONE = {
   amber: "bg-app-amber-1 text-app-amber-4",
   red: "bg-app-red-1 text-app-red-4",
   muted: "bg-app-bg-2 text-app-fg-3",
-} satisfies Record<WorkflowIconTone, string>;
+} satisfies Record<StateTone, string>;
 
-export function WorkflowIcon({ children, tone }: { children: ReactNode; tone: WorkflowIconTone }) {
+export function WorkflowIcon({ children, tone }: { children: ReactNode; tone: StateTone }) {
   return (
     <span
       aria-hidden

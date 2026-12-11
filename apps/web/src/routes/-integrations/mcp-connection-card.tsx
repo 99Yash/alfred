@@ -11,6 +11,7 @@ import { McpTile } from "./mcp-tile";
 import {
   mcpConnectionNeedsRepair,
   mcpConnectionPresentation,
+  mcpConnectionStatusDot,
   mcpConnectionSubtitle,
 } from "./mcp-server-status";
 
@@ -50,6 +51,7 @@ export function McpConnectionCardView({ connection, actions }: McpConnectionCard
       label={connection.label}
       subtitle={subtitle}
       warning={alert !== null}
+      statusDot={actions.error ? null : mcpConnectionStatusDot(connection)}
     >
       {needsConsent ? (
         <AppButton
