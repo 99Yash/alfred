@@ -26,11 +26,17 @@ import {
 // The reading is part of the fold input, so `object-state` owns it.
 export type { VerifiedPullReading };
 
+/** The reading of one provider's pull event. A Vercel reading also names its project. */
+type PullReadingOf<E extends VerifiedPullEvent> = E["payload"]["reading"];
+
 /**
  * One read's result. `absent`: every read succeeded and none held the target. `null`: a fault, or a
  * target this build cannot read. Neither proves a state, but only `absent` counts toward demotion.
  */
-export type VerifiedPullRead = VerifiedPullReading | "absent" | null;
+export type VerifiedPullRead<Reading extends VerifiedPullReading = VerifiedPullReading> =
+  | Reading
+  | "absent"
+  | null;
 
 export interface VerifiedPullTriggerItem {
   subject?: string | null;
@@ -108,8 +114,8 @@ export interface VerifiedPullProvider<E extends VerifiedPullEvent, Target, Sessi
   accountOf(session: Session): SourceAccount;
   /** Display names only, never identity. */
   resolveNames(session: Session): Promise<Map<string, Names>>;
-  readStatus(session: Session, target: Target): Promise<VerifiedPullRead>;
-  mintReceipt(target: Target, reading: VerifiedPullReading): E;
+  readStatus(session: Session, target: Target): Promise<VerifiedPullRead<PullReadingOf<E>>>;
+  mintReceipt(target: Target, reading: PullReadingOf<E>): E;
   toActivityItem(result: VerifiedPullResult<Target, Names>): IntegrationActivityItem;
 }
 
@@ -163,17 +169,17 @@ export const MAX_VERIFIED_PULL_TARGETS = 5;
 const DEMOTE_AFTER_ABSENT_READS = 3;
 
 /** One read of a target, and the instant just before its request went out. */
-interface VerifiedPullTimedRead {
-  reading: VerifiedPullRead;
+interface VerifiedPullTimedRead<Reading extends VerifiedPullReading> {
+  reading: VerifiedPullRead<Reading>;
   readAt: DeliveryInstant;
 }
 
 /** An open session of one provider. `read` never throws: a fault is a `null` reading. */
-export interface VerifiedPullSession<Target, Session> {
+export interface VerifiedPullSession<Target, Session, Reading extends VerifiedPullReading> {
   session: Session;
   /** The account that the session reads through (ADR-0141 decision 1). */
   account: SourceAccount;
-  read(target: Target, targetId: string): Promise<VerifiedPullTimedRead>;
+  read(target: Target, targetId: string): Promise<VerifiedPullTimedRead<Reading>>;
 }
 
 /**
@@ -184,7 +190,7 @@ export async function openVerifiedPullSession<E extends VerifiedPullEvent, Targe
   source: VerifiedPullProvider<E, Target, Session, Names>,
   userId: string,
   signal: AbortSignal | undefined,
-): Promise<VerifiedPullSession<Target, Session> | null> {
+): Promise<VerifiedPullSession<Target, Session, PullReadingOf<E>> | null> {
   const session = await source.openSession(userId, signal).catch((err: unknown) => {
     logger.warn({ err, provider: source.vocabulary }, "[verified-pull] session open failed");
 

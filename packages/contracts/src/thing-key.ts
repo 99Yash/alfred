@@ -269,6 +269,33 @@ export function thingKey(input: ThingKeyInput): ThingKey | null {
 }
 
 /**
+ * The scope and the id of a scoped key, with `idParts` parts in the id: the inverse of the join in
+ * {@link thingKey}. The split is from the left, so the last part keeps each separator in it. A
+ * scope with the shape of a repository reads as a repository, and any other scope reads as a
+ * project. `null` for a URL key, for a key with fewer parts, or for a key that {@link thingKey}
+ * does not build again byte for byte.
+ */
+export function parseScopedThingKey(thing: ThingKey, idParts: number): ScopedThingId | null {
+  if (!Number.isSafeInteger(idParts) || idParts < 1) return null;
+
+  const [scopeText = "", ...rest] = thing.key.split(SCOPE_SEPARATOR); // drift-ok: a thing key, not an OAuth scope list
+
+  if (rest.length < idParts) return null;
+
+  const last = rest.slice(idParts - 1).join(SCOPE_SEPARATOR); // drift-ok: a thing key, not an OAuth scope list
+  const [first, ...others] = [...rest.slice(0, idParts - 1), last];
+
+  const scope: ThingScope =
+    canonicalScope({ repository: scopeText }) === scopeText
+      ? { repository: scopeText }
+      : { project: scopeText };
+
+  const parsed: ScopedThingId = { domain: thing.domain, scope, id: [first, ...others] };
+
+  return thingKey(parsed)?.key === thing.key ? parsed : null;
+}
+
+/**
  * The parser of the stored `domain` and `key` columns. `null` when the row has no key, or when a
  * column does not have the shape of a key: a domain that is not a normalized host name, an empty
  * key, or a key over {@link MAX_THING_KEY_BYTES}.

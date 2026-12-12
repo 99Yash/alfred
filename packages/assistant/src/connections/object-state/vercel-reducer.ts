@@ -48,29 +48,27 @@ function deploymentAttemptThing(
 }
 
 /**
- * A target is a branch and an environment, and its key does not change when a later attempt
- * changes the target's URL. Its scope is the repository in the same receipt, as for a CI target.
- * ADR-0122 decision 3c (amendment 2026-12-11) names the project as the scope of a deployment, but
- * the pull has no project id in its target, so the scope stays the repository until the owner
- * decides (#2026).
+ * A target is a branch and an environment of one project, and its key does not change when a later
+ * attempt changes the target's URL. Its scope is the project in the same receipt (ADR-0122
+ * decision 3c, amendment 2026-12-11): `client_payload.project.id` of a dispatch, or the project
+ * that a pull read the deployment from. Thus two projects of one repo are two targets. With no
+ * project, the target has no key.
  */
 function deploymentTargetThing(
-  repoFullName: string,
+  projectId: string | undefined,
   branch: string,
   environment: string,
 ): ThingKey | null {
-  return thingKey({
-    domain: VERCEL_DOMAIN,
-    scope: { repository: repoFullName },
-    id: [branch, environment],
-  });
+  return projectId
+    ? thingKey({ domain: VERCEL_DOMAIN, scope: { project: projectId }, id: [branch, environment] })
+    : null;
 }
 
 /**
  * Vercel reducer (#1167). Pure. Folds a verified push, or a verified pull (#1193), into an attempt
- * delta plus a target delta (`owner/repo#branch#environment`), which closes by succession. The push
- * is a GitHub `repository_dispatch`: Vercel writes `client_payload`, and only
- * `repository.full_name` comes from GitHub's envelope. Action and detail meaning live in
+ * delta plus a target delta (`owner/repo#branch#environment`, keyed by its project), which closes
+ * by succession. The push is a GitHub `repository_dispatch`: Vercel writes `client_payload`, and
+ * only `repository.full_name` comes from GitHub's envelope. Action and detail meaning live in
  * `vercelDeploymentOutcome`, shared with the briefing line. Unproven input folds nothing
  * (ADR-0048-D).
  */
@@ -105,7 +103,8 @@ function reduceVercelDispatch(payload: DispatchPayload): ObjectStateDelta[] {
   const environment = clientPayload.environment;
   const url = clientPayload.url;
   const projectName = clientPayload.project?.name;
-  const attemptThing = deploymentAttemptThing(url, deploymentId, clientPayload.project?.id);
+  const projectId = clientPayload.project?.id;
+  const attemptThing = deploymentAttemptThing(url, deploymentId, projectId);
   const deltas: ObjectStateDelta[] = [];
 
   // No key drops this delta only (ADR-0122 decision 3c). The target has its own key.
@@ -133,7 +132,7 @@ function reduceVercelDispatch(payload: DispatchPayload): ObjectStateDelta[] {
   if (!repoFullName || !branch || !environment) return deltas;
 
   const targetId = canonicalizeVercelTargetId({ repoFullName, branch, environment });
-  const targetThing = deploymentTargetThing(repoFullName, branch, environment);
+  const targetThing = deploymentTargetThing(projectId, branch, environment);
 
   if (!targetId || !targetThing) return deltas;
 
@@ -163,7 +162,8 @@ function reduceVercelDispatch(payload: DispatchPayload): ObjectStateDelta[] {
 
 /**
  * Fold a verified pull (#1193) into the same attempt and target identities as the dispatch, so push
- * and pull share one target row. A pull carries the provider time; a dispatch does not.
+ * and pull share one target row. The reading names the project that holds the deployment, as
+ * `client_payload.project.id` does. A pull carries the provider time; a dispatch does not.
  * Re-derives the target id: the canonical form is a runtime fact, not a type.
  */
 function reduceVercelPull({ target, reading }: PullPayload): ObjectStateDelta[] {
@@ -173,10 +173,8 @@ function reduceVercelPull({ target, reading }: PullPayload): ObjectStateDelta[] 
   if (!deploymentId) return [];
 
   const { repoFullName, branch, environment } = target;
-  const url = reading.url;
-  const providerEventTime = reading.providerEventTime;
-  // The read has no project id, so an attempt with no preview URL on a Vercel domain has no key.
-  const attemptThing = deploymentAttemptThing(url, deploymentId, undefined);
+  const { url, providerEventTime, projectId } = reading;
+  const attemptThing = deploymentAttemptThing(url, deploymentId, projectId);
   const deltas: ObjectStateDelta[] = [];
 
   // No key drops this delta only (ADR-0122 decision 3c). The target has its own key.
@@ -202,7 +200,7 @@ function reduceVercelPull({ target, reading }: PullPayload): ObjectStateDelta[] 
 
   const targetId = canonicalizeVercelTargetId({ repoFullName, branch, environment });
   const targetBranch = parseGitBranchRef(branch) ?? branch;
-  const targetThing = deploymentTargetThing(repoFullName, targetBranch, environment);
+  const targetThing = deploymentTargetThing(projectId, targetBranch, environment);
 
   if (!targetId || !targetThing) return deltas;
 

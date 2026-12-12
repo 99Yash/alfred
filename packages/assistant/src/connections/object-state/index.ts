@@ -36,6 +36,7 @@ export {
   type GithubPullRequestReadEvent,
   type RailwayPullEvent,
   type VercelPullEvent,
+  type VercelPullReading,
   type VerifiedPullEvent,
   type VerifiedPullReading,
 } from "./events";

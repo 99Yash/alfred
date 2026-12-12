@@ -22,8 +22,13 @@
 -- - A GitHub check suite (`repositoryThing`): the repository in lower case, `#`, and the suite id.
 -- - A GitHub CI target (`repositoryThing`): the external id, which is already the repository in
 --   lower case, `#`, and the branch.
--- - A Vercel target (`vercel-reducer.ts` `deploymentTargetThing`): the external id, which is
---   already the repository in lower case, `#`, the branch, `#`, and the environment.
+-- - A Vercel target (`vercel-reducer.ts` `deploymentTargetThing`): the project id, `#`, the branch,
+--   `#`, and the environment. The external id is the repository in lower case, `#`, the branch,
+--   `#`, and the environment, so the key is the project id and the external id after its first `#`.
+--   The row does not hold its project. The project comes from the GitHub `repository_dispatch`
+--   receipts in `documents.raw` (`client_payload.project.id`): the receipt of the row's deployment,
+--   or else the one project of the receipts of the row's repository. In production each repository
+--   has one project in its receipts, and this gives a project to each of the 119 target rows.
 -- - A Vercel attempt (`deploymentAttemptThing`): its preview URL, on `vercel.app`. Each production
 --   attempt has one.
 -- - A Railway target (`railway-reducer.ts`): the project id, `#`, the service id, `#`, and the
@@ -41,7 +46,31 @@ ALTER TABLE "integration_objects" ADD COLUMN "key" text;--> statement-breakpoint
 UPDATE "integration_objects" SET "domain" = 'github.com', "key" = lower("url") WHERE "provider" = 'github' AND "kind" = 'pull_request' AND lower("url") ~ '^https://github\.com/[a-z0-9._-]+/[a-z0-9._-]+/pull/[1-9][0-9]*$';--> statement-breakpoint
 UPDATE "integration_objects" SET "domain" = 'github.com', "key" = lower(btrim("repo")) || '#' || btrim("attributes"->>'suite_id') WHERE "provider" = 'github' AND "kind" = 'ci_attempt' AND btrim("repo") ~ '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' AND btrim("attributes"->>'suite_id') <> '';--> statement-breakpoint
 UPDATE "integration_objects" SET "domain" = 'github.com', "key" = "external_id" WHERE "provider" = 'github' AND "kind" = 'ci_target';--> statement-breakpoint
-UPDATE "integration_objects" SET "domain" = 'vercel.com', "key" = "external_id" WHERE "provider" = 'vercel' AND "kind" = 'deployment_target';--> statement-breakpoint
+WITH "dispatch" AS (
+  SELECT "user_id", lower(btrim("raw"->'repository'->>'full_name')) AS "repo", "raw"->'client_payload'->>'id' AS "deployment_id", btrim("raw"->'client_payload'->'project'->>'id') AS "project_id"
+  FROM "documents"
+  WHERE "source" = 'github' AND btrim("raw"->'client_payload'->'project'->>'id') <> '' AND position('#' in "raw"->'client_payload'->'project'->>'id') = 0
+),
+"target_project" AS (
+  SELECT "target"."id", coalesce("linked"."project_id", "single"."project_id") AS "project_id"
+  FROM "integration_objects" AS "target"
+  LEFT JOIN LATERAL (
+    SELECT "dispatch"."project_id"
+    FROM "dispatch"
+    WHERE "dispatch"."user_id" = "target"."user_id" AND "dispatch"."deployment_id" = "target"."attributes"->>'deployment_id'
+    LIMIT 1
+  ) AS "linked" ON true
+  LEFT JOIN LATERAL (
+    SELECT min("dispatch"."project_id") AS "project_id"
+    FROM "dispatch"
+    WHERE "dispatch"."user_id" = "target"."user_id" AND "dispatch"."repo" = split_part("target"."external_id", '#', 1)
+    HAVING count(DISTINCT "dispatch"."project_id") = 1
+  ) AS "single" ON true
+  WHERE "target"."provider" = 'vercel' AND "target"."kind" = 'deployment_target' AND "target"."external_id" ~ '^[^#]+#[^#]+#[^#]+$'
+)
+UPDATE "integration_objects" SET "domain" = 'vercel.com', "key" = "target_project"."project_id" || substring("integration_objects"."external_id" from position('#' in "integration_objects"."external_id"))
+FROM "target_project"
+WHERE "integration_objects"."id" = "target_project"."id" AND "target_project"."project_id" IS NOT NULL;--> statement-breakpoint
 UPDATE "integration_objects" SET "domain" = 'vercel.app', "key" = "url" WHERE "provider" = 'vercel' AND "kind" = 'deployment_attempt' AND "url" ~ '^https://[a-z0-9-]+\.vercel\.app$';--> statement-breakpoint
 UPDATE "integration_objects" SET "domain" = 'railway.com', "key" = btrim("attributes"->>'project_id') || '#' || btrim("attributes"->>'service_id') || '#' || btrim("attributes"->>'environment_id') WHERE "provider" = 'railway' AND "kind" = 'deployment_target' AND btrim("attributes"->>'project_id') <> '' AND btrim("attributes"->>'service_id') <> '' AND btrim("attributes"->>'environment_id') <> '';--> statement-breakpoint
 WITH "attempt_project" AS (

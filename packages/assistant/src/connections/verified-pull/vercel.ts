@@ -4,6 +4,7 @@ import {
   type DeploymentStatus,
   parseGitBranchRef,
 } from "@alfred/contracts";
+import { parseScopedThingKey, type ThingKey } from "@alfred/contracts/thing-key";
 import { activeBearerAccountId } from "@alfred/integrations/shared";
 import {
   vercelClientForUser,
@@ -12,18 +13,21 @@ import {
 } from "@alfred/integrations/vercel";
 import { logger } from "@alfred/logging";
 import { z } from "zod";
-import { VERIFIED_PULL_EVENT_TYPE, type VercelPullEvent } from "../object-state";
+import {
+  VERIFIED_PULL_EVENT_TYPE,
+  type VercelPullEvent,
+  type VercelPullReading,
+} from "../object-state";
 import {
   MAX_VERIFIED_PULL_TARGETS,
   type VerifiedPullProvider,
   type VerifiedPullRead,
-  type VerifiedPullReading,
   verifiedPullVerdict,
 } from "./driver";
 
 /**
  * Vercel's half of the verified pull (#1193). The push half is `reduceVercelEvent`;
- * both fold into one `owner/repo#branch#environment` target row.
+ * both fold into one target row, keyed by the project, the branch, and the environment.
  *
  * Reads go over the curated Vercel grant, not Vercel MCP: its auth server accepts
  * only loopback redirects (`docs/plans/archive/vercel-mcp-retirement.md`). The client reads
@@ -34,7 +38,13 @@ import {
  */
 
 /** The identity the dispatch and the pull share. The fold input owns the shape. */
-export type VercelPullTarget = VercelPullEvent["payload"]["target"];
+type VercelTargetIdentity = VercelPullEvent["payload"]["target"];
+
+/**
+ * A target to read. `projectId` is the project of the row's key, so the read reads that project
+ * only. `null`: the key names no project, so the read finds the projects through the repo.
+ */
+export type VercelPullTarget = VercelTargetIdentity & { projectId: string | null };
 
 interface VercelProjectRef {
   projectId: string;
@@ -43,10 +53,9 @@ interface VercelProjectRef {
 }
 
 interface VercelDeploymentReading {
-  project: VercelProjectRef;
   targetId: string;
-  target: VercelPullTarget;
-  reading: VerifiedPullReading;
+  target: VercelTargetIdentity;
+  reading: VercelPullReading;
 }
 
 /** One project's deployment list. */
@@ -162,15 +171,15 @@ function parseProviderInstant(value: number | string | null | undefined): Date |
 /** Deployments of one project, cached per gather. `null` proves nothing. */
 function readProjectDeployments(
   session: VercelReadSession,
-  project: VercelProjectRef,
+  projectId: string,
 ): Promise<VercelProjectDeployments | null> {
-  const cached = session.deployments.get(project.projectId);
+  const cached = session.deployments.get(projectId);
 
   if (cached) return cached;
 
   const pending = session.client
     .deployments({
-      projectId: project.projectId,
+      projectId,
       limit: VERCEL_DEPLOYMENT_READ_LIMIT,
       signal: session.signal,
     })
@@ -185,7 +194,7 @@ function readProjectDeployments(
         // Only the deployment's own claim names a target; never infer it from the project.
         if (status === null || !branch || !deployment.git || !deployment.environment) continue;
 
-        const target: VercelPullTarget = {
+        const target: VercelTargetIdentity = {
           repoFullName: `${deployment.git.org}/${deployment.git.repo}`,
           branch,
           environment: deployment.environment,
@@ -203,10 +212,10 @@ function readProjectDeployments(
         const url = deployment.url ?? null;
 
         readings.push({
-          project,
           targetId,
           target,
           reading: {
+            projectId,
             status,
             attemptId: deployment.uid,
             providerEventTime: parseProviderInstant(deployment.createdAt),
@@ -226,12 +235,12 @@ function readProjectDeployments(
     })
     // An error proves nothing, so return `null`, never a partial reading.
     .catch((err: unknown) => {
-      logger.warn({ err, projectId: project.projectId }, "[vercel.verify] deployment list failed");
+      logger.warn({ err, projectId }, "[vercel.verify] deployment list failed");
 
       return null;
     });
 
-  session.deployments.set(project.projectId, pending);
+  session.deployments.set(projectId, pending);
 
   return pending;
 }
@@ -269,19 +278,20 @@ function lookupRepoProjects(
 }
 
 /**
- * The newest reading across the projects that names the target. `faulted`: a list faulted, or held
- * a deployment of the target in an unknown state, so a miss proves nothing.
+ * The newest reading across the projects that names the target. The reading names its project.
+ * `faulted`: a list faulted, or held a deployment of the target in an unknown state, so a miss
+ * proves nothing.
  */
 async function newestTargetReading(
   session: VercelReadSession,
-  projects: readonly VercelProjectRef[],
+  projectIds: readonly string[],
   targetId: string,
-): Promise<{ latest: VerifiedPullReading | null; faulted: boolean }> {
-  let latest: VerifiedPullReading | null = null;
+): Promise<{ latest: VercelPullReading | null; faulted: boolean }> {
+  let latest: VercelPullReading | null = null;
   let faulted = false;
 
-  for (const project of projects) {
-    const listed = await readProjectDeployments(session, project);
+  for (const projectId of projectIds) {
+    const listed = await readProjectDeployments(session, projectId);
 
     if (!listed || listed.unknownStateTargets.has(targetId)) faulted = true;
 
@@ -298,19 +308,33 @@ async function newestTargetReading(
   return { latest, faulted };
 }
 
+/** The ids of the projects, in order. */
+function projectIdsOf(projects: readonly VercelProjectRef[]): string[] {
+  return projects.map((project) => project.projectId);
+}
+
 /**
- * The newest deployment that names this target, across scanned projects linked to its repo or with
- * an unknown link. The scan holds only the most recent projects, so the repo is also looked up when
- * the scan links no project to it, and before a miss counts as `absent`. A fault that could hide a
- * match returns `null`.
+ * The newest deployment that names this target. A target whose key names a project reads that
+ * project only: several projects of one repo are several targets. Any other target reads the
+ * scanned projects linked to its repo or with an unknown link. The scan holds only the most recent
+ * projects, so the repo is also looked up when the scan links no project to it, and before a miss
+ * counts as `absent`. A fault that could hide a match returns `null`.
  */
 async function readVercelDeploymentStatusFromSession(
   session: VercelReadSession,
   target: VercelPullTarget,
-): Promise<VerifiedPullRead> {
+): Promise<VerifiedPullRead<VercelPullReading>> {
   const targetId = canonicalizeVercelTargetId(target);
 
   if (!targetId) return null;
+
+  if (target.projectId !== null) {
+    const own = await newestTargetReading(session, [target.projectId], targetId);
+
+    if (own.latest) return own.latest;
+
+    return own.faulted ? null : "absent";
+  }
 
   const repo = target.repoFullName.toLowerCase();
 
@@ -318,7 +342,7 @@ async function readVercelDeploymentStatusFromSession(
     (project) => project.linkedRepo === null || linksRepo(project, repo),
   );
 
-  const fromScan = await newestTargetReading(session, scanned, targetId);
+  const fromScan = await newestTargetReading(session, projectIdsOf(scanned), targetId);
 
   if (fromScan.latest && scanned.some((project) => project.linkedRepo !== null)) {
     return fromScan.latest;
@@ -327,7 +351,11 @@ async function readVercelDeploymentStatusFromSession(
   const repoProjects = await lookupRepoProjects(session, target.repoFullName);
 
   // Cached per gather, so the scanned projects are not read again.
-  const all = await newestTargetReading(session, [...scanned, ...(repoProjects ?? [])], targetId);
+  const all = await newestTargetReading(
+    session,
+    projectIdsOf([...scanned, ...(repoProjects ?? [])]),
+    targetId,
+  );
 
   if (all.latest) return all.latest;
 
@@ -338,7 +366,7 @@ async function readVercelDeploymentStatusFromSession(
 export async function readVercelDeploymentStatus(
   userId: string,
   target: VercelPullTarget,
-): Promise<VerifiedPullReading | null> {
+): Promise<VercelPullReading | null> {
   try {
     const session = await openVercelRead(userId, undefined);
     const reading = session ? await readVercelDeploymentStatusFromSession(session, target) : null;
@@ -349,7 +377,10 @@ export async function readVercelDeploymentStatus(
   }
 }
 
-/** Bootstrap targets before any row exists: the first `limit` distinct ones. A fault finds none. */
+/**
+ * Bootstrap targets before any row exists: the first `limit` distinct ones. Each target names the
+ * project that holds it, so two projects of one repo give two targets. A fault finds none.
+ */
 export async function discoverVercelTargets(
   userId: string,
   limit: number = MAX_VERIFIED_PULL_TARGETS,
@@ -361,11 +392,13 @@ export async function discoverVercelTargets(
 
     const targets = new Map<string, VercelPullTarget>();
 
-    for (const project of session.projects) {
-      for (const item of (await readProjectDeployments(session, project))?.readings ?? []) {
+    for (const { projectId } of session.projects) {
+      for (const item of (await readProjectDeployments(session, projectId))?.readings ?? []) {
         if (targets.size >= limit) return [...targets.values()];
 
-        if (!targets.has(item.targetId)) targets.set(item.targetId, item.target);
+        const seen = JSON.stringify([projectId, item.targetId]);
+
+        if (!targets.has(seen)) targets.set(seen, { ...item.target, projectId });
       }
     }
 
@@ -375,12 +408,37 @@ export async function discoverVercelTargets(
   }
 }
 
-/** The only minter of the pull event `reduceVercelEvent` folds. Takes a parsed reading, never text. */
+/**
+ * The only minter of the pull event `reduceVercelEvent` folds. Takes a parsed reading, never text.
+ * The project of the event is the project of the reading, which holds the deployment.
+ */
 function mintVercelPullReceipt(
-  target: VercelPullTarget,
-  reading: VerifiedPullReading,
+  { repoFullName, branch, environment }: VercelPullTarget,
+  reading: VercelPullReading,
 ): VercelPullEvent {
-  return { provider: "vercel", eventType: VERIFIED_PULL_EVENT_TYPE, payload: { target, reading } };
+  return {
+    provider: "vercel",
+    eventType: VERIFIED_PULL_EVENT_TYPE,
+    payload: { target: { repoFullName, branch, environment }, reading },
+  };
+}
+
+/**
+ * The project of a stored target key `project#branch#environment`, when the key names this branch
+ * and environment. `null` for a key with another scope, such as a repository.
+ */
+function projectOfTargetKey(
+  thing: ThingKey | null,
+  branch: string,
+  environment: string,
+): string | null {
+  const parsed = thing ? parseScopedThingKey(thing, 2) : null;
+
+  if (!parsed || !("project" in parsed.scope)) return null;
+
+  const [keyBranch, keyEnvironment] = parsed.id;
+
+  return keyBranch === branch && keyEnvironment === environment ? parsed.scope.project : null;
 }
 
 export const vercelVerifiedPullProvider: VerifiedPullProvider<
@@ -403,7 +461,7 @@ export const vercelVerifiedPullProvider: VerifiedPullProvider<
 
   /**
    * Segments cannot hold `#`, so a three-part split is exact. The id is lowercased,
-   * so `row.repo` gives the display case when it agrees.
+   * so `row.repo` gives the display case when it agrees. The project comes from the row's key.
    */
   targetFromRow(row) {
     const [repoFullName, branch, environment, ...rest] = row.externalId.split("#");
@@ -412,7 +470,12 @@ export const vercelVerifiedPullProvider: VerifiedPullProvider<
 
     const repo = row.repo?.toLowerCase() === repoFullName ? row.repo : repoFullName;
 
-    return { repoFullName: repo, branch, environment };
+    return {
+      repoFullName: repo,
+      branch,
+      environment,
+      projectId: projectOfTargetKey(row.thing, branch, environment),
+    };
   },
 
   canonicalTargetId: canonicalizeVercelTargetId,
