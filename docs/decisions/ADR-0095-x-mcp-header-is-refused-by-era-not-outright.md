@@ -108,6 +108,8 @@ The rule of this ADR and of #1865 is correct for one tool. Its scope was wrong. 
 4. **The revision records the refusals.** `McpCatalogSnapshot.refusedTools` and `mcp_catalog_revisions.refused_tools` hold each refused name and its reason. The revision hash covers the refused names only, and only when the list is not empty. So every existing revision keeps its hash, and a new library error text does not mint a new revision.
 5. **The owner can see a refusal.** The manager logs `mcp_tools_refused`. A ready tile shows "N tools left out", also when the read endpoint dropped, and its detail names each tool and reason. A call to a refused name fails with `unknown_tool`. The tool runtime gives the model its fixed fallback text for that error, so the server-written reason never reaches the model.
 
+6. **A refused tool that Alfred's own code calls refuses the whole catalog** (owner, 2026-12-12: "fail the row now"). A built-in definition declares the tools that Alfred's own code calls by name (`codeCalledTools`; the lists are in `connections/mcp/constants.ts`), and the readers type their tool names from the same lists, so the compiler refuses a call to an undeclared name. If admission refuses one of them, `refreshCatalog` fails with `invalid_schema` and names the tool and the reason. The row goes `failed` with the repair `none_by_user` (ADR-0100 amendment 2026-12-12), so the card, the tile, the briefing and the email show it. A tool that only the model calls is still refused alone.
+
 ### What this changes in the body above
 
 - Sub-decision 1 says that a pin that fails "closes the gate again by itself". The gate still closes, but now for each tool that declares the keyword. The row stays `ready` with those tools left out.
@@ -122,15 +124,15 @@ The rule applies to every MCP server, built-in or added by the owner, and to the
 ### Residual risk
 
 - A refused tool stays unusable until Alfred's client changes or the server changes its schema. Nothing tells the model that the tool exists.
-- A refusal does not alert. Alfred's own code calls some tools by name: `list-projects`, `list-services` and `list-deployments` (`verified-pull/railway.ts`), and `search_pull_requests` (`verified-pull/github.ts`). Before this amendment, a bad descriptor for one of them failed the row and raised an alert. Now that read gets `unknown_tool` and stops with no alert.
-- A regression of the GitHub pin now leaves 21 tools out with no alert.
+- A refusal of a tool that only the model calls does not alert. Only the tile and the log show it.
+- A regression of the GitHub pin leaves 21 tools out. It fails the row only when one of them is a tool that Alfred's own code calls.
 - A read-endpoint refusal of a tool that the main endpoint serves is a loss of read authority: the main descriptor stays, but its reads ask for approval (ADR-0130 decision 9). `readEndpointFault` does not record it, so the tile does not show it.
 - The log line repeats at each catalog activation while the refusal stays.
 - One new test, at the owner's request: `refuses one tool whose schema is unsafe and keeps the other tools` in `packages/assistant/test/mcp/client.test.ts`. It uses the live `fork-create` pattern. The existing admission cases each list one bad tool, so they now prove decision 3.
 
 ### Not settled
 
-- Whether a refused tool that Alfred's own code calls, or a regression of the pin, must fail the row or raise an alert.
+- Whether an overnight observability workflow watches refusals and other silent losses, and reports them to the operator.
 - How Alfred admits a pattern that RE2 cannot compile, such as the `fork-create` lookahead, which is safe on a backtracking engine.
 - Whether a pattern in an output schema must refuse the tool. The specification says only that a client SHOULD validate a result.
 - Whether the model gets a list of the refused tools, so that it can tell the user why it cannot act.

@@ -8,6 +8,7 @@ import { logger } from "@alfred/logging";
 import {
   builtInProviderForEndpoint,
   getMcpConnectionManager,
+  type GITHUB_MCP_CODE_CALLED_TOOLS,
   listOwnedConnections,
   parseMcpToolResult,
 } from "../mcp";
@@ -93,7 +94,8 @@ async function readGithubMergedPullRequests(args: {
     {
       kind: "mcp",
       connectionId: connection.id,
-      remoteName: "search_pull_requests",
+      // The registry declares this name, so admission fails the catalog when it leaves it out.
+      remoteName: "search_pull_requests" satisfies (typeof GITHUB_MCP_CODE_CALLED_TOOLS)[number],
       catalogRevision: prepared.catalog.revision,
     },
     {

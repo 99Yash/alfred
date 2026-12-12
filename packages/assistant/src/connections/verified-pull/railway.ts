@@ -8,6 +8,7 @@ import {
   builtInProviderForEndpoint,
   getMcpConnectionManager,
   listOwnedConnections,
+  type RAILWAY_MCP_CODE_CALLED_TOOLS,
   RAILWAY_MCP_STORED_ISSUER,
   type McpPreparedToolCall,
 } from "../mcp";
@@ -94,7 +95,8 @@ async function prepareRailwayRead(
 
 async function readRailwayTool<Schema extends z.ZodType>(
   read: RailwayReadSession,
-  remoteName: "list-projects" | "list-services" | "list-deployments",
+  // The registry declares these names, so admission fails the catalog when it leaves one out.
+  remoteName: (typeof RAILWAY_MCP_CODE_CALLED_TOOLS)[number],
   args: Record<string, string | number>,
   schema: Schema,
 ): Promise<z.infer<Schema> | null> {

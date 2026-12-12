@@ -228,10 +228,6 @@ The repair reads only the stored code and the credential. It has no list of serv
 - A `none_by_user` row stops a quiet morning each day (item 2 of the 2026-10-28 amendment). Only a disconnect or a fix clears it.
 - No new test, per repository policy. `satisfies Record<McpClientErrorCode, McpConnectionRepair>` makes the compiler check that the table covers each code.
 
-### Not settled
-
-- Alfred can have a second user, who is not the operator. Whether a `none_by_user` alert reaches that user, or goes to the operator log only, is open.
-
 ## Where the code lives
 
 The health readers moved into `connections/`:

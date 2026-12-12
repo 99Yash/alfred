@@ -20,6 +20,7 @@ import {
   builtInProviderForEndpoint,
   getMcpConnectionManager,
   listOwnedConnections,
+  RAILWAY_MCP_CODE_CALLED_TOOLS,
 } from "@alfred/assistant/connections/mcp";
 
 /** Property and required names from a live `inputSchema`. A bad shape reads as empty. */
@@ -89,8 +90,7 @@ async function main(): Promise<void> {
     try {
       const prepared = await getMcpConnectionManager().prepareToolCall(railway.id);
       const byName = new Map(prepared.catalog.tools.map((tool) => [tool.name, tool]));
-      const required = ["list-projects", "list-services", "list-deployments"];
-      const missing = required.filter((name) => !byName.has(name));
+      const missing = RAILWAY_MCP_CODE_CALLED_TOOLS.filter((name) => !byName.has(name));
 
       console.log(
         `required MCP reads: ${missing.length ? `missing ${missing.join(", ")}` : "available"}`,
@@ -105,7 +105,10 @@ async function main(): Promise<void> {
           optional: ["serviceId", "environmentId", "limit"],
           required: ["projectId"],
         },
-      } as const;
+      } as const satisfies Record<
+        (typeof RAILWAY_MCP_CODE_CALLED_TOOLS)[number],
+        { optional: readonly string[]; required: readonly string[] }
+      >;
 
       for (const [name, expected] of Object.entries(expectedArgs)) {
         const tool = byName.get(name);

@@ -82,8 +82,8 @@ export interface McpCatalogSnapshot {
    * The listed tools that admission left out, in `compareMcpToolNames` order (ADR-0095 amendment
    * 2026-12-12). One tool with a schema that Alfred cannot check safely, a descriptor over the
    * size cap, or a schema the validator cannot compile is refused alone, and the other tools stay
-   * usable. Absent when admission refused none. The revision covers the refused names, not the
-   * reasons.
+   * usable. Absent when admission refused none. A tool that Alfred's own code calls is never here:
+   * its refusal fails the catalog. The revision covers the refused names, not the reasons.
    */
   refusedTools?: readonly McpRefusedTool[];
 }
@@ -170,6 +170,12 @@ export interface McpRawClientOptions extends McpClientLimits {
   readOnlyCatalog?: boolean | undefined;
   /** Negotiate the legacy `2025-11-25` era, which makes `x-mcp-header` inert (ADR-0095). */
   pinLegacyProtocol?: boolean | undefined;
+  /**
+   * The tools that Alfred's own code calls by name. Admission refuses one tool alone, but a
+   * refusal of one of these fails the whole catalog: the code that calls it has no other route.
+   * A tool that the server does not list is not checked. Injected from `builtInClientPolicy`.
+   */
+  codeCalledTools?: readonly string[] | undefined;
   /**
    * A built-in read-only resource beside this endpoint (ADR-0130 decision 9). The client lists it
    * with this connection's token and the ADR-0094 rule. Each tool that it lists replaces the main
@@ -794,6 +800,18 @@ export class McpRawClient {
       ],
       nextToolsByName,
     );
+
+    // A tool that Alfred's own code calls cannot be left out alone: its caller would get
+    // `unknown_tool` from a `ready` row. So fail the catalog, and the row shows the reason.
+    const codeCalledTools = new Set(this.#options.codeCalledTools ?? []);
+    const codeCalledRefusal = refusedTools.find((refusal) => codeCalledTools.has(refusal.name));
+
+    if (codeCalledRefusal !== undefined) {
+      throw new McpClientError(
+        "invalid_schema",
+        `Alfred needs the MCP tool '${codeCalledRefusal.name}', but left it out: ${codeCalledRefusal.reason}`,
+      );
+    }
 
     const [firstRefusal] = refusedTools;
 
