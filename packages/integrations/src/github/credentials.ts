@@ -80,11 +80,14 @@ export interface UserInstallationToken {
   token: string;
 }
 
-/** An installation token for the user's GitHub account row. The loop verifier's REST read uses it. */
-export async function getInstallationTokenForUser(
+/**
+ * The active GitHub account row that a REST read uses. A background reader pins its `accountId`
+ * with `accountRef`, so its facts name the account that read them. `undefined` when none is active.
+ */
+export async function selectActiveGithubCredential(
   userId: string,
   accountRef?: string,
-): Promise<UserInstallationToken> {
+): Promise<GithubCredentialSummary | undefined> {
   const candidates = (await listGithubCredentials(userId)).filter(
     (credential) =>
       credential.status === "active" &&
@@ -93,7 +96,15 @@ export async function getInstallationTokenForUser(
 
   // The one rule both this and the availability card read, so a partial row never
   // shadows the account that the read will actually use.
-  const active = selectGithubAccountRow(candidates);
+  return selectGithubAccountRow(candidates);
+}
+
+/** An installation token for the user's GitHub account row. The loop verifier's REST read uses it. */
+export async function getInstallationTokenForUser(
+  userId: string,
+  accountRef?: string,
+): Promise<UserInstallationToken> {
+  const active = await selectActiveGithubCredential(userId, accountRef);
 
   if (!active) {
     throw new Error(

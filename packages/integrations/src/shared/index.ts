@@ -4,6 +4,7 @@
  */
 
 export {
+  activeBearerAccountId,
   upsertBearerCredential,
   deleteIntegrationCredential,
   findActiveCredentialByInstallationId,

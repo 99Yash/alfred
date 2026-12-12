@@ -9,6 +9,8 @@ import {
   OBJECT_STATE_CATEGORIES,
   type ObjectIdentity,
   type ObjectStateProvider,
+  type SourceAccount,
+  sourceAccountColumns,
   type SourceIdentity,
   sourceIdentityColumns,
   type StateCategory,
@@ -121,10 +123,18 @@ interface ApplyEventArgs {
    * relayed event names the connection that relayed it, not the provider of the object.
    */
   source: SourceIdentity;
+  /**
+   * The account that gave the receipt (ADR-0141 decision 1): the credential of a webhook or a
+   * REST read, or the MCP connection of an MCP read.
+   */
+  account: SourceAccount;
 }
 
-/** One fact for {@link ObjectStateStore.applyEvents}: an event, its source, and its receipt time. */
-type ObjectStateFact = Pick<ApplyEventArgs, "event" | "deliveredAt" | "source">;
+/**
+ * One fact for {@link ObjectStateStore.applyEvents}: an event, its source, its account, and its
+ * receipt time.
+ */
+type ObjectStateFact = Pick<ApplyEventArgs, "event" | "deliveredAt" | "source" | "account">;
 
 interface ApplyEventsArgs {
   userId: string;
@@ -367,10 +377,11 @@ function compareIdentity(a: PendingDelta, b: PendingDelta): number {
   return a.delta.externalId < b.delta.externalId ? -1 : 1;
 }
 
-/** One reduced delta, with the provider, the source, and the receipt time of its fact. */
+/** One reduced delta, with the provider, the source, the account, and the receipt time of its fact. */
 interface PendingDelta {
   provider: ObjectStateProvider;
   source: SourceIdentity;
+  account: SourceAccount;
   delta: ObjectStateDelta;
   deliveredAt: DeliveryInstant;
 }
@@ -417,7 +428,14 @@ export const objectStateStore: ObjectStateStore = {
   applyEvent(args) {
     return objectStateStore.applyEvents({
       userId: args.userId,
-      facts: [{ event: args.event, deliveredAt: args.deliveredAt, source: args.source }],
+      facts: [
+        {
+          event: args.event,
+          deliveredAt: args.deliveredAt,
+          source: args.source,
+          account: args.account,
+        },
+      ],
     });
   },
 
@@ -429,6 +447,7 @@ export const objectStateStore: ObjectStateStore = {
       return reduce(fact.event).map((delta) => ({
         provider: fact.event.provider,
         source: fact.source,
+        account: fact.account,
         delta,
         deliveredAt,
       }));
@@ -440,7 +459,7 @@ export const objectStateStore: ObjectStateStore = {
       // Key upserts lock a second table, so they wait for phase 2.
       const pendingKeys: PendingKeyUpsert[] = [];
 
-      for (const { provider, source, delta, deliveredAt } of inLockOrder(deltas)) {
+      for (const { provider, source, account, delta, deliveredAt } of inLockOrder(deltas)) {
         // No kind def means no absorbing policy, so the guard would fail open.
         if (!getObjectKindDef(provider, delta.kind)) continue;
 
@@ -474,6 +493,7 @@ export const objectStateStore: ObjectStateStore = {
               userId: args.userId,
               provider,
               ...sourceIdentityColumns(source),
+              ...sourceAccountColumns(account),
               kind: delta.kind,
               externalId: delta.externalId,
               stateCategory,
@@ -546,9 +566,10 @@ export const objectStateStore: ObjectStateStore = {
             await tx
               .update(integrationObjects)
               .set({
-                // The row names the source of the last fact that won the guard, as
+                // The row names the source and the account of the last fact that won the guard, as
                 // `stateDeliveredAt` does, also when that fact did not change the state.
                 ...sourceIdentityColumns(source),
+                ...sourceAccountColumns(account),
                 stateCategory,
                 nativeState: delta.nativeState,
                 title: delta.title ?? existing.title,

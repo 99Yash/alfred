@@ -3,6 +3,7 @@ import {
   type DeploymentStatus,
   type IntegrationActivityItem,
   type ObjectStateProvider,
+  type SourceAccount,
   type SourceIdentity,
 } from "@alfred/contracts";
 import { logger } from "@alfred/logging";
@@ -100,6 +101,8 @@ export interface VerifiedPullProvider<E extends VerifiedPullEvent, Target, Sessi
   discoverTargets(userId: string, limit: number): Promise<Target[]>;
   /** The session keeps `signal` for each of its calls. */
   openSession(userId: string, signal: AbortSignal | undefined): Promise<Session | null>;
+  /** The account that the session reads through, so each fact of the read names it. */
+  accountOf(session: Session): SourceAccount;
   /** Display names only, never identity. */
   resolveNames(session: Session): Promise<Map<string, Names>>;
   readStatus(session: Session, target: Target): Promise<VerifiedPullRead>;
@@ -156,10 +159,12 @@ export const MAX_VERIFIED_PULL_TARGETS = 5;
  */
 const DEMOTE_AFTER_ABSENT_READS = 3;
 
-/** One read of a target, and the instant just before its request went out. */
+/** One read of a target, the instant just before its request went out, and its account. */
 interface VerifiedPullTimedRead {
   reading: VerifiedPullRead;
   readAt: DeliveryInstant;
+  /** The account that the session reads through (ADR-0141 decision 1). */
+  account: SourceAccount;
 }
 
 /** An open session of one provider. `read` never throws: a fault is a `null` reading. */
@@ -185,6 +190,8 @@ export async function openVerifiedPullSession<E extends VerifiedPullEvent, Targe
 
   if (session === null) return null;
 
+  const account = source.accountOf(session);
+
   return {
     session,
     async read(target, targetId) {
@@ -196,7 +203,7 @@ export async function openVerifiedPullSession<E extends VerifiedPullEvent, Targe
         return null;
       });
 
-      return { reading, readAt };
+      return { reading, readAt, account };
     },
   };
 }
@@ -239,7 +246,8 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
       continue;
     }
 
-    const reading: VerifiedPullRead = opened ? (await opened.read(target, targetId)).reading : null;
+    const timed = opened ? await opened.read(target, targetId) : null;
+    const reading: VerifiedPullRead = timed?.reading ?? null;
 
     const identity = { provider: source.provider, kind: source.targetKind, externalId: targetId };
 
@@ -255,7 +263,7 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
         });
     }
 
-    if (reading === null || reading === "absent") {
+    if (timed === null || reading === null || reading === "absent") {
       results.push({
         target,
         targetId,
@@ -300,6 +308,7 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
       userId,
       event: source.mintReceipt(target, reading),
       source: source.source,
+      account: timed.account,
       // No receipt row, so a JS clock instant (zero microseconds).
       deliveredAt: deliveryInstantNow(),
     });

@@ -302,6 +302,7 @@ async function readAndCommit(args: {
       facts: [...facts].map((read) => ({
         event: read.fact,
         source: read.source,
+        account: read.account,
         deliveredAt: read.readAt,
       })),
       inTransaction: async (tx) => {

@@ -6,7 +6,7 @@ import {
   sourceIdentitySchema,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
-import { documents, typedEventReceipts } from "@alfred/db/schemas";
+import { documents, integrationCredentials, typedEventReceipts } from "@alfred/db/schemas";
 import { and, eq } from "drizzle-orm";
 import { receiptDocumentJoin } from "../ingestion/receipt-document";
 import { receiptDeliveryInstant } from "./delivery-instant";
@@ -54,9 +54,15 @@ function objectStateFoldConsumer<S extends InboundEventSource>(source: S): Trigg
           body: documents.raw,
           // Not the raw column: a JS `Date` drops the microseconds the store orders on (#1200).
           deliveredAt: receiptDeliveryInstant(),
+          // The account that received the delivery. `NULL` after a Disconnect deleted it.
+          accountId: integrationCredentials.accountId,
         })
         .from(typedEventReceipts)
         .leftJoin(documents, receiptDocumentJoin(typedEventReceipts))
+        .leftJoin(
+          integrationCredentials,
+          eq(integrationCredentials.id, typedEventReceipts.credentialId),
+        )
         .where(
           and(eq(typedEventReceipts.id, receiptId), eq(typedEventReceipts.userId, event.userId)),
         )
@@ -82,10 +88,16 @@ function objectStateFoldConsumer<S extends InboundEventSource>(source: S): Trigg
         );
       }
 
+      // Throw, so the receipt reads `failed`: each fact names its account (ADR-0141 decision 1).
+      if (receipt.accountId === null) {
+        throw new Error(`receipt ${receiptId} has no credential, so its fact has no account`);
+      }
+
       await objectStateStore.applyEvent({
         userId: event.userId,
         event: parsed,
         source: factSource.data,
+        account: { kind: "credential", accountId: receipt.accountId },
         deliveredAt: receipt.deliveredAt,
       });
     },

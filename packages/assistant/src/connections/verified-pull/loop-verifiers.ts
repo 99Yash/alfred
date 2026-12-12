@@ -5,10 +5,11 @@ import {
   type ObjectIdentity,
   type ObjectStateProvider,
   parseGithubPullRequestUrl,
+  type SourceAccount,
   type SourceIdentity,
 } from "@alfred/contracts";
 import type { IntegrationObjectKey } from "@alfred/db/schemas";
-import { githubClientForUser } from "@alfred/integrations/github";
+import { githubClientForUser, selectActiveGithubCredential } from "@alfred/integrations/github";
 import { logger } from "@alfred/logging";
 import {
   deliveryInstantNow,
@@ -34,6 +35,8 @@ export interface LoopVerifierRead {
   readonly fact: GithubPullRequestReadEvent | VerifiedPullEvent;
   /** The connection that read the fact (ADR-0118 decision 2). */
   readonly source: SourceIdentity;
+  /** The account that read the fact (ADR-0141 decision 1). */
+  readonly account: SourceAccount;
   readonly identity: ObjectIdentity;
   /**
    * The native token that the read saw. When the row after the fold holds another token, the
@@ -168,13 +171,25 @@ const githubPullRequestVerifier = defineLoopVerifier<GithubPullTarget>({
       number: target.number,
     }),
   async readTargets(userId, targets, signal) {
+    const reads = new Map<string, LoopVerifierRead>();
+    const credential = await selectActiveGithubCredential(userId);
+
+    if (!credential) {
+      logger.warn("[loops] no active github credential; github pull requests stay unverified");
+
+      return reads;
+    }
+
+    // Pinned, so the account that each fact names is the account that read it.
+    const account: SourceAccount = { kind: "credential", accountId: credential.accountId };
     const readAt = deliveryInstantNow();
 
     // One attempt. A fault of one item lands in `failed`, and its target gets no entry.
-    const batch = await githubClientForUser({ userId, retry: "none" }).getPullRequests(
-      [...targets.values()],
-      { signal },
-    );
+    const batch = await githubClientForUser({
+      userId,
+      retry: "none",
+      accountRef: credential.accountId,
+    }).getPullRequests([...targets.values()], { signal });
 
     if (batch.failed.length > 0) {
       logger.warn(
@@ -189,7 +204,6 @@ const githubPullRequestVerifier = defineLoopVerifier<GithubPullTarget>({
       );
     }
 
-    const reads = new Map<string, LoopVerifierRead>();
     const unknownStates = new Set<string>();
 
     for (const pr of batch.items) {
@@ -228,6 +242,7 @@ const githubPullRequestVerifier = defineLoopVerifier<GithubPullTarget>({
           },
         },
         source: GITHUB_PULL_REQUEST_READ_SOURCE,
+        account,
         identity: { provider: "github", kind: "pull_request", externalId: String(pr.githubId) },
         nativeState,
         readAt,
@@ -261,7 +276,7 @@ function deploymentTargetVerifier<E extends VerifiedPullEvent, Target, Session, 
       if (opened === null) return reads;
 
       for (const [id, target] of targets) {
-        const { reading, readAt } = await opened.read(target, id);
+        const { reading, readAt, account } = await opened.read(target, id);
 
         // `absent` and a fault prove nothing, so the thing stays unverified.
         if (reading === null || reading === "absent") continue;
@@ -269,6 +284,7 @@ function deploymentTargetVerifier<E extends VerifiedPullEvent, Target, Session, 
         reads.set(id, {
           fact: provider.mintReceipt(target, reading),
           source: provider.source,
+          account,
           identity: { provider: provider.provider, kind: provider.targetKind, externalId: id },
           // The reducer gives the target the read status as its token.
           nativeState: reading.status,

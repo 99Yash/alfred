@@ -83,6 +83,34 @@ export type ActiveBearerCredential = Pick<
   accessToken: string;
 };
 
+function activeBearerWhere(userId: string, provider: BearerSlug, accountRef?: string) {
+  return and(
+    eq(integrationCredentials.userId, userId),
+    eq(integrationCredentials.provider, provider),
+    eq(integrationCredentials.status, "active"),
+    accountRef ? eq(integrationCredentials.accountId, accountRef) : undefined,
+  );
+}
+
+/**
+ * The account of the credential that {@link getActiveBearerCredential} picks, with no secret. A
+ * background reader pins it with `accountRef`, so its facts name the account that read them.
+ * `null` when no credential is active.
+ */
+export async function activeBearerAccountId(
+  userId: string,
+  provider: BearerSlug,
+): Promise<string | null> {
+  const [row] = await db()
+    .select({ accountId: integrationCredentials.accountId })
+    .from(integrationCredentials)
+    .where(activeBearerWhere(userId, provider))
+    .orderBy(desc(integrationCredentials.updatedAt))
+    .limit(1);
+
+  return row?.accountId ?? null;
+}
+
 /**
  * Newest first.
  * @internal For provider clients and background callers with no ToolExecuteContext.
@@ -102,14 +130,7 @@ export async function listActiveBearerCredentials(
       metadata: integrationCredentials.metadata,
     })
     .from(integrationCredentials)
-    .where(
-      and(
-        eq(integrationCredentials.userId, userId),
-        eq(integrationCredentials.provider, provider),
-        eq(integrationCredentials.status, "active"),
-        accountRef ? eq(integrationCredentials.accountId, accountRef) : undefined,
-      ),
-    )
+    .where(activeBearerWhere(userId, provider, accountRef))
     .orderBy(desc(integrationCredentials.updatedAt))
     .limit(limit);
 
