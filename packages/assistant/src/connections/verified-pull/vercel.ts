@@ -4,6 +4,7 @@ import {
   type DeploymentStatus,
   parseGitBranchRef,
 } from "@alfred/contracts";
+import { activeBearerAccountId } from "@alfred/integrations/shared";
 import {
   vercelClientForUser,
   type VercelClient,
@@ -57,6 +58,8 @@ interface VercelProjectDeployments {
 }
 
 interface VercelReadSession {
+  /** The credential's account. The client is pinned to it, so each read names it. */
+  accountId: string;
   client: VercelClient;
   /** The caller's abort for every call of the session. */
   signal: AbortSignal | undefined;
@@ -91,11 +94,16 @@ async function openVercelRead(
   signal: AbortSignal | undefined,
 ): Promise<VercelReadSession | null> {
   try {
+    const accountId = await activeBearerAccountId(userId, "vercel");
+
+    if (accountId === null) return null;
+
     // No retry: a gather waits on this, and the next gather tries again (as ADR-0104).
-    const client = vercelClientForUser({ userId, retry: "none" });
+    const client = vercelClientForUser({ userId, retry: "none", accountRef: accountId });
     const listed = await client.projects({ limit: VERCEL_PROJECT_SCAN_LIMIT, signal });
 
     return {
+      accountId,
       client,
       signal,
       projects: listed.map(toProjectRef),
@@ -410,6 +418,7 @@ export const vercelVerifiedPullProvider: VerifiedPullProvider<
   canonicalTargetId: canonicalizeVercelTargetId,
   discoverTargets: discoverVercelTargets,
   openSession: openVercelRead,
+  accountOf: (session) => ({ kind: "credential", accountId: session.accountId }),
   // The target already carries every name the verdict line needs.
   resolveNames: async () => new Map<string, never>(),
   readStatus: readVercelDeploymentStatusFromSession,

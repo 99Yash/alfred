@@ -390,6 +390,8 @@ export const railwayVerifiedPullProvider: VerifiedPullProvider<
   canonicalTargetId: canonicalizeRailwayTargetId,
   discoverTargets: discoverRailwayTargets,
   openSession: prepareRailwayRead,
+  // The read goes through the Railway MCP connection.
+  accountOf: (session) => ({ kind: "mcp_connection", connectionId: session.connectionId }),
   resolveNames: resolveRailwayTargetNames,
   readStatus: readRailwayDeploymentStatusFromSession,
   mintReceipt: mintRailwayPullReceipt,

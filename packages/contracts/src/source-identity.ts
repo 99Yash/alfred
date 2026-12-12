@@ -62,3 +62,24 @@ export function sourceIdentityColumns(source: SourceIdentity): {
     ? { source: source.slug, mcpServerId: null }
     : { source: "custom_mcp", mcpServerId: source.serverId };
 }
+
+/**
+ * The account that gave the receipt of a fact (ADR-0118 decision 2, ADR-0141 decision 1). One
+ * source can have two routes, for example the GitHub webhook and the GitHub MCP server, and the
+ * account tells them apart (ADR-0141 decision 2).
+ */
+export type SourceAccount =
+  /** `integration_credentials.account_id`: the provider's own id, as `documents.account_id`. */
+  | { readonly kind: "credential"; readonly accountId: string }
+  /** `mcp_connections.id`. */
+  | { readonly kind: "mcp_connection"; readonly connectionId: string };
+
+/** The two columns of one account, for a writer. A CHECK allows at most one of them. */
+export function sourceAccountColumns(account: SourceAccount): {
+  accountId: string | null;
+  mcpConnectionId: string | null;
+} {
+  return account.kind === "credential"
+    ? { accountId: account.accountId, mcpConnectionId: null }
+    : { accountId: null, mcpConnectionId: account.connectionId };
+}

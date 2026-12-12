@@ -3,6 +3,7 @@ import {
   DAY_SHAPE_TITLE_MAX,
   parseGithubPullRequestUrl,
   type DayShape,
+  type SourceAccount,
   type SourceIdentity,
 } from "@alfred/contracts";
 import { logger } from "@alfred/logging";
@@ -27,10 +28,18 @@ import type {
   GithubMergedReadOutcome,
 } from "./github-merged-read";
 
-/** A completed read also names the source of the connection that read it, for the fold. */
+/**
+ * A completed read also names the source and the account of the connection that read it, for the
+ * fold.
+ */
 type GithubMergedReadAttempt =
   | Exclude<GithubMergedReadOutcome, { status: "completed" }>
-  | { status: "completed"; read: GithubMergedRead; source: SourceIdentity | null };
+  | {
+      status: "completed";
+      read: GithubMergedRead;
+      source: SourceIdentity | null;
+      account: SourceAccount;
+    };
 
 /**
  * A date-time value for a GitHub search date qualifier (`merged:`, `created:`, `closed:`).
@@ -157,6 +166,7 @@ async function readGithubMergedPullRequests(args: {
       id: connection.serverId,
       endpointUrl: connection.server.endpointUrl,
     }),
+    account: { kind: "mcp_connection", connectionId: connection.id },
   };
 }
 
@@ -167,6 +177,7 @@ async function readGithubMergedPullRequests(args: {
 async function foldGithubMergedPullRequests(
   userId: string,
   source: SourceIdentity,
+  account: SourceAccount,
   items: readonly GithubMergedPullRequest[],
 ): Promise<number> {
   const refs = await objectStateStore.resolveByKeys(
@@ -194,7 +205,13 @@ async function foldGithubMergedPullRequests(
       payload: { externalId: ref.externalId, ...item },
     };
 
-    await objectStateStore.applyEvent({ userId, event, source, deliveredAt: deliveryInstantNow() });
+    await objectStateStore.applyEvent({
+      userId,
+      event,
+      source,
+      account,
+      deliveredAt: deliveryInstantNow(),
+    });
     folded += 1;
   }
 
@@ -241,7 +258,12 @@ export async function gatherGithubMergedPullRequests(args: {
   }
 
   try {
-    await foldGithubMergedPullRequests(args.userId, attempt.source, attempt.read.items);
+    await foldGithubMergedPullRequests(
+      args.userId,
+      attempt.source,
+      attempt.account,
+      attempt.read.items,
+    );
   } catch (err) {
     // The read is still proof for `shipped`. The next gather retries the fold.
     logger.warn({ err }, "[github.merged] fold failed");

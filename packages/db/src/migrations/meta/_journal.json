@@ -1401,6 +1401,13 @@
       "when": 1797046536699,
       "tag": "0199_mcp_refused_tools_and_error_code",
       "breakpoints": true
+    },
+    {
+      "idx": 200,
+      "version": "7",
+      "when": 1797059559460,
+      "tag": "0200_integration_objects_account",
+      "breakpoints": true
     }
   ]
 }

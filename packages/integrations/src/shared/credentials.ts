@@ -84,16 +84,16 @@ export type ActiveBearerCredential = Pick<
 };
 
 /**
- * Newest first.
- * @internal For provider clients and background callers with no ToolExecuteContext.
+ * The one rule for which active credential wins: newest first. The token stays sealed here;
+ * only {@link listActiveBearerCredentials} opens it.
  */
-export async function listActiveBearerCredentials(
+function selectActiveBearerRows(
   userId: string,
   provider: BearerSlug,
-  limit = 100,
+  limit: number,
   accountRef?: string,
-): Promise<ActiveBearerCredential[]> {
-  const rows = await db()
+) {
+  return db()
     .select({
       id: integrationCredentials.id,
       accessToken: integrationCredentials.accessToken,
@@ -112,6 +112,33 @@ export async function listActiveBearerCredentials(
     )
     .orderBy(desc(integrationCredentials.updatedAt))
     .limit(limit);
+}
+
+/**
+ * The account of the credential that {@link getActiveBearerCredential} picks, with no secret. A
+ * background reader pins it with `accountRef`, so its facts name the account that read them.
+ * `null` when no credential is active.
+ */
+export async function activeBearerAccountId(
+  userId: string,
+  provider: BearerSlug,
+): Promise<string | null> {
+  const [row] = await selectActiveBearerRows(userId, provider, 1);
+
+  return row?.accountId ?? null;
+}
+
+/**
+ * Newest first.
+ * @internal For provider clients and background callers with no ToolExecuteContext.
+ */
+export async function listActiveBearerCredentials(
+  userId: string,
+  provider: BearerSlug,
+  limit = 100,
+  accountRef?: string,
+): Promise<ActiveBearerCredential[]> {
+  const rows = await selectActiveBearerRows(userId, provider, limit, accountRef);
 
   const vault = credentialVault();
 
