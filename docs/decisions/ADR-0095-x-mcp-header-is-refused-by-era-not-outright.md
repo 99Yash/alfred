@@ -98,22 +98,39 @@ Owner decision, 2026-12-12, after the Railway MCP incident.
 
 On 2026-12-12 at 01:55 UTC, the Railway MCP server listed 143 tools. Alfred stored 71 tools on 2026-11-11. One new tool, `fork-create`, declares the pattern `^(?!.*\.\.)[A-Za-z0-9._/-]+$`. RE2 cannot compile a negative lookahead, so the #1865 guard refused the tool. The client then refused the whole catalog. The manager wrote `failed` and cleared the catalog pointer, and the weekly sweep emailed the owner to reconnect. The OAuth grant was healthy. A reconnect lists the same catalog, so it cannot repair this.
 
-The rule of this ADR and of #1865 is correct for one tool. Its scope was wrong. A server can add a tool at any time, and one new tool took away 142 tools that Alfred can check safely.
+The rule of this ADR and of #1865 is correct for one tool. Its scope was wrong. A server can add a tool at any time, and one new tool took away 142 tools that Alfred can check safely. The MCP specification of 2026-07-28 takes the same view for `x-mcp-header`: a client must leave out the invalid tool, so that one bad tool does not block the others.
 
 ### Decisions
 
 1. **A fault in one tool's own descriptor refuses that tool only.** These faults are per tool: an unsafe schema (`x-mcp-header` in a mirroring era, `$id`, `$anchor`, a non-local `$ref`, the complexity limits, a pattern that RE2 cannot compile), a descriptor over `MAX_TOOL_DESCRIPTOR_BYTES`, and a schema that the validator cannot compile. `refreshCatalog` leaves the tool out and keeps the other tools. Alfred never compiles a refused schema and never calls a refused tool. So the reasons for each check (header injection, Ajv cache poison, ReDoS) still hold.
-2. **A fault of the catalog's contract still refuses the whole catalog.** These stay: a bad tool name, a repeated name, a write tool on a read-only catalog (ADR-0094), and the catalog caps. A refused tool counts toward `maxCatalogTools`, so a server cannot list without bound.
+2. **A fault of the catalog's contract still refuses the whole catalog.** These stay: a bad tool name, a repeated name, a write tool on a read-only catalog (ADR-0094), and the catalog caps (`assertCatalogContract`). A refused tool counts toward `maxCatalogTools`, so a server cannot list without bound. A refused descriptor does not count toward `MAX_CATALOG_BYTES`, so one large refused tool cannot take the other tools away.
 3. **When every tool is refused, the catalog fails** with `invalid_schema`, as before.
-4. **The revision records the refusals.** `McpCatalogSnapshot.refusedTools` and `mcp_catalog_revisions.refused_tools` hold each refused name and its reason. The revision hash covers them only when the list is not empty, so every existing revision keeps its hash.
-5. **The owner can see a refusal.** The manager logs `mcp_tools_refused`. A ready tile shows "N tools left out", and its detail names each tool and reason. A call to a refused name fails with `unknown_tool` and names the reason.
+4. **The revision records the refusals.** `McpCatalogSnapshot.refusedTools` and `mcp_catalog_revisions.refused_tools` hold each refused name and its reason. The revision hash covers the refused names only, and only when the list is not empty. So every existing revision keeps its hash, and a new library error text does not mint a new revision.
+5. **The owner can see a refusal.** The manager logs `mcp_tools_refused`. A ready tile shows "N tools left out", also when the read endpoint dropped, and its detail names each tool and reason. A call to a refused name fails with `unknown_tool`. The tool runtime gives the model its fixed fallback text for that error, so the server-written reason never reaches the model.
+
+### What this changes in the body above
+
+- Sub-decision 1 says that a pin that fails "closes the gate again by itself". The gate still closes, but now for each tool that declares the keyword. The row stays `ready` with those tools left out.
+- The live-catalog table row "modern, refused, `invalid_schema` on `get_commit`" now reads: publishes 7 and leaves out 21.
+- The failure section says the refresh "would fail one layer later with a message about `get_commit`". It now publishes the tools that pass, and the tile shows "21 tools left out".
+- The residual risk "nothing watches for it other than the connection row's status" is now weaker: the row status does not change. Only the tile and the log show the loss.
 
 ### Across sources
 
-The rule applies to every MCP server, built-in or added by the owner, and to the read endpoint of a built-in (ADR-0130 decision 9). It reads only what the server declares. It has no list of servers or tools. A read-endpoint refusal of a tool that the main endpoint serves is not a loss: the main descriptor stays.
+The rule applies to every MCP server, built-in or added by the owner, and to the read endpoint of a built-in (ADR-0130 decision 9). It reads only what the server declares. It has no list of servers or tools.
 
 ### Residual risk
 
-- A refused tool stays unusable until Alfred's client changes. Nothing tells the model that the tool exists.
+- A refused tool stays unusable until Alfred's client changes or the server changes its schema. Nothing tells the model that the tool exists.
+- A refusal does not alert. Alfred's own code calls some tools by name: `list-projects`, `list-services` and `list-deployments` (`verified-pull/railway.ts`), and `search_pull_requests` (`verified-pull/github.ts`). Before this amendment, a bad descriptor for one of them failed the row and raised an alert. Now that read gets `unknown_tool` and stops with no alert.
+- A regression of the GitHub pin now leaves 21 tools out with no alert.
+- A read-endpoint refusal of a tool that the main endpoint serves is a loss of read authority: the main descriptor stays, but its reads ask for approval (ADR-0130 decision 9). `readEndpointFault` does not record it, so the tile does not show it.
 - The log line repeats at each catalog activation while the refusal stays.
-- No new test, per repository policy. The existing admission cases each list one bad tool, so they now prove decision 3. A scratch run with the live `fork-create` schema proved decisions 1, 4, and 5 for the client.
+- One new test, at the owner's request: `refuses one tool whose schema is unsafe and keeps the other tools` in `packages/assistant/test/mcp/client.test.ts`. It uses the live `fork-create` pattern. The existing admission cases each list one bad tool, so they now prove decision 3.
+
+### Not settled
+
+- Whether a refused tool that Alfred's own code calls, or a regression of the pin, must fail the row or raise an alert.
+- How Alfred admits a pattern that RE2 cannot compile, such as the `fork-create` lookahead, which is safe on a backtracking engine.
+- Whether a pattern in an output schema must refuse the tool. The specification says only that a client SHOULD validate a result.
+- Whether the model gets a list of the refused tools, so that it can tell the user why it cannot act.

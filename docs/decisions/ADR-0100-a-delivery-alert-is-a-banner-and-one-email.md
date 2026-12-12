@@ -208,22 +208,29 @@ The Railway MCP row went to `failed` because the client refused its catalog. The
 
 ### Decisions
 
-1. **The row stores the code of its last error.** `mcp_connections.last_error_code` holds the `McpClientErrorCode` of `last_error`, or null. Each write of `last_error` writes the code too (`withLastErrorCode` in `persistence.ts`), so an old code cannot stay. No reader parses the error text.
-2. **One total table maps a code to a repair.** `MCP_ERROR_REPAIR` in `connections/mcp/errors.ts` maps each code to `reconnect` or `alfred_update`. A catalog that breaks a client rule (`invalid_schema`, `write_tool`, `duplicate_tool`, `catalog_limit`, `unsupported_protocol_version`, `missing_tools_capability`) is `alfred_update`. All other codes, no code, and an unknown code are `reconnect`. Only a `failed` row can be `alfred_update`. A saved sign-in that does not open is always `reconnect`.
-3. **The alert carries the repair as a fact.** `mcpConnectionAlertSchema.repair` defaults to `reconnect`, so an old payload parses. `describeBrokenConnection` gives it to the model, and `BROKEN_CONNECTION_GUIDANCE` tells the model not to ask for a reconnect when the repair is `alfred_update`.
-4. **No surface offers a reconnect that cannot work.** For `alfred_update`: the card has no Reconnect button and says that Alfred needs an update; the tile has no main repair button and its alert says "Needs an Alfred update"; the briefing block row has no link; the email button opens the integration page, and the plain text does not say "Reconnect".
-5. **The email shows the last error.** The template renders it below the body as a code-written line, so the model cannot drop it.
-6. **The alert still speaks.** A `failed` row that only a change to Alfred can repair is still a loss for the user, and the owner is the operator. So it stays in the count, the card, the briefing block, and the weekly email.
+1. **The row stores the code of its last error.** `mcp_connections.last_error_code` holds the `McpClientErrorCode` of `last_error`, or null for a fault with no code or a consent ask. The type `McpConnectionUpdate` makes `lastError` and `lastErrorCode` travel together, so the compiler refuses a write of one without the other. No reader parses the error text.
+2. **One total table maps a code to a repair.** `MCP_ERROR_REPAIR` in `connections/mcp/errors.ts` maps each code to `reconnect` or `none_by_user`. A catalog that breaks a rule of the client (`invalid_schema`, `write_tool`, `duplicate_tool`, `catalog_limit`, `unsupported_protocol_version`, `missing_tools_capability`) is `none_by_user`. The cause can be on Alfred's side or on the server's side, so no surface promises an Alfred update. The codes that occur only during a tool call never reach the row; they map to `reconnect`, the repair before the column existed. No code and an unknown code are `reconnect`.
+3. **One function decides the repair.** `mcpConnectionRepair` reads the status, the code, and whether the saved sign-in opens. A saved sign-in that does not open is always `reconnect`. Only a `failed` row can be `none_by_user`. The alert and the tile list both call it, so the card and the tile cannot disagree.
+4. **The alert carries the repair as a fact.** `mcpConnectionAlertSchema.repair` reads an absent or unknown value as `reconnect`, so an old or newer payload parses. `describeBrokenConnection` gives the fact to the model. `BROKEN_CONNECTION_GUIDANCE` gives the guarantee only: do not ask the user to reconnect or sign in. The model writes the words.
+5. **No surface offers a reconnect that cannot work.** For `none_by_user`: the card has no button and says "A reconnect can't fix this."; the tile has no main repair button and its alert says the same; the briefing block row has no link; the email has no main button, and its plain text has no action line. Each surface decides with an exhaustive record over `McpConnectionRepair`, so a new value fails the compile.
+6. **The email shows the last error.** The template renders it below the body as a line that the code writes, so the model cannot drop it. The model explains it and does not repeat it.
+7. **The alert still speaks, and this overrides the core Decision for this case.** The core Decision says that only a cause "with a recovery the user can perform" is alertable, and that other verdicts stay in the log. A `failed` row that only a change to Alfred or to the server can repair is still a loss for the user, and the owner is the operator. So it stays in the count, the card, the briefing block, and the weekly email. The failed-row sweep retries it, so a fix on the server side clears it without a user action.
 
 ### Across sources
 
-The repair reads only the stored code. It has no list of servers. It applies to every MCP connection, built-in or added by the owner. The delivery-alert arms keep their own `recovery` union from decision 2; this amendment changes only the MCP arm.
+The repair reads only the stored code and the credential. It has no list of servers. It applies to every MCP connection, built-in or added by the owner. The delivery-alert arms keep their own `recovery` union from decision 2; this amendment changes only the MCP arm.
 
 ### Residual risk
 
 - A code that a future release adds reads as `reconnect` in an older reader. That is the behavior before this amendment.
 - Rows that failed before this release have no code, so they read as `reconnect` until their next failure or reconnect.
+- The tile list now runs the vault test of the alert read. A vault fault other than a lost key fails the tile list, as it already fails the status read.
+- A `none_by_user` row stops a quiet morning each day (item 2 of the 2026-10-28 amendment). Only a disconnect or a fix clears it.
 - No new test, per repository policy. `satisfies Record<McpClientErrorCode, McpConnectionRepair>` makes the compiler check that the table covers each code.
+
+### Not settled
+
+- Alfred can have a second user, who is not the operator. Whether a `none_by_user` alert reaches that user, or goes to the operator log only, is open.
 
 ## Where the code lives
 

@@ -97,7 +97,8 @@ export const mcpCatalogRevisions = pgTable(
     /**
      * The listed tools that admission left out, with the reason, in `compareMcpToolNames` order.
      * A tool whose schema Alfred cannot check safely is refused alone; the other tools stay
-     * usable (ADR-0095 amendment 2026-12-12). Part of the revision hash when not empty.
+     * usable (ADR-0095 amendment 2026-12-12). When the list is not empty, its tool names are part
+     * of the revision hash.
      */
     refusedTools: jsonb("refused_tools")
       .$type<McpRefusedTool[]>()
@@ -223,9 +224,10 @@ export const mcpConnections = pgTable(
     lastError: text("last_error"),
     /**
      * The client error code of `lastError` (`McpClientErrorCode`), or null for an error with no
-     * code. Every writer of `lastError` writes it too. The alert reads it to decide whether a
-     * reconnect can repair the fault, so no reader parses the error text (ADR-0100 amendment
-     * 2026-12-12).
+     * code. `McpConnectionUpdate` types the two as a pair, so a patch that writes `lastError`
+     * must write the code too; the two direct writers (a grant-ended verdict, a saved grant) set
+     * both by hand. The alert and the tile read it to decide whether a reconnect can repair the
+     * fault, so no reader parses the error text (ADR-0100 amendment 2026-12-12).
      */
     lastErrorCode: text("last_error_code"),
     /**

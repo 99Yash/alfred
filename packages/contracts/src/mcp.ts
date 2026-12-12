@@ -33,25 +33,35 @@ export type McpConnectionStatus = (typeof mcpConnectionStatusValues)[number];
 
 export const mcpConnectionStatusSchema = z.enum(mcpConnectionStatusValues);
 
+/** The longest MCP tool name that the client admits. A longer name refuses the whole catalog. */
+export const MCP_TOOL_NAME_MAX_LENGTH = 128;
+
+/**
+ * The cap on a refusal reason. The longest reason is a compile refusal: about 60 characters of
+ * client text, the tool name, and the compile error that `boundedMcpErrorText` cuts to about 520.
+ */
+export const MCP_REFUSED_TOOL_REASON_MAX_LENGTH = 1_000;
+
 /**
  * One listed tool that catalog admission left out (`mcp_catalog_revisions.refused_tools`). Its
- * schema broke a safety rule, so Alfred cannot call it; the other tools stay usable (ADR-0095
- * amendment 2026-12-12). `reason` is client text, bounded, and names the rule.
+ * descriptor or schema broke a rule, so Alfred cannot call it; the other tools stay usable
+ * (ADR-0095 amendment 2026-12-12). `reason` is client text that names the rule. It holds no server
+ * text except the tool name and a bounded compile error.
  */
 export const mcpRefusedToolSchema = z.object({
-  name: z.string().min(1),
-  reason: z.string().min(1),
+  name: z.string().min(1).max(MCP_TOOL_NAME_MAX_LENGTH),
+  reason: z.string().min(1).max(MCP_REFUSED_TOOL_REASON_MAX_LENGTH),
 });
 
 export type McpRefusedTool = z.infer<typeof mcpRefusedToolSchema>;
 
 /**
  * What repairs a broken MCP connection (ADR-0100 amendment 2026-12-12). `reconnect`: a new
- * sign-in or a reopen can fix it. `alfred_update`: the server's tool list breaks a rule in
+ * sign-in or a reopen can fix it. `none_by_user`: the server's tool list breaks a rule in
  * Alfred's client, so a reconnect lists the same tools and fails again. Only a change to Alfred
  * (or to the server) repairs it, and no surface offers a reconnect.
  */
-export const mcpConnectionRepairValues = ["reconnect", "alfred_update"] as const;
+export const mcpConnectionRepairValues = ["reconnect", "none_by_user"] as const;
 
 export type McpConnectionRepair = (typeof mcpConnectionRepairValues)[number];
 

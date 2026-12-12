@@ -17,6 +17,7 @@ import { readIntegrationAvailability } from "../availability";
 import { readDeliveryAlerts, type DeliveryAlertVerdict } from "../delivery-alerts";
 import { readMcpConnectionAlerts } from "../mcp/connection-alerts";
 import {
+  brokenConnectionHasRepair,
   deliveryConnectionKey,
   mcpConnectionKey,
   type BrokenConnection,
@@ -45,9 +46,8 @@ const ALERT_LOOKBACK_PAGE_SIZE = 100;
 interface SweepAlert {
   subject: string;
   connection: BrokenConnection;
+  /** The web page of the connection. The email links it only when a repair exists. */
   url: string;
-  /** False when a reconnect cannot repair it, so the email offers none (ADR-0100 amendment 2026-12-12). */
-  reconnects: boolean;
   /** A fact the code shows as it is: the stored last error. The model may explain it. */
   detail: string | null;
   payload: Record<string, string>;
@@ -65,7 +65,6 @@ function fromDeliveryVerdict(verdict: DeliveryAlertVerdict): SweepAlert {
       alert,
     },
     url: `${webOrigin()}/integrations/${verdict.integration}`,
-    reconnects: true,
     detail: null,
     payload: { source: verdict.source, integration: verdict.integration, reason: verdict.reason },
   };
@@ -76,7 +75,6 @@ function fromMcpAlert(alert: McpConnectionAlert): SweepAlert {
     subject: `mcp:${alert.connectionId}`,
     connection: { kind: "mcp", key: mcpConnectionKey(alert), name: alert.label, alert },
     url: `${webOrigin()}/integrations`,
-    reconnects: alert.repair === "reconnect",
     detail: alert.lastError,
     payload: {
       connectionId: alert.connectionId,
@@ -89,14 +87,15 @@ function fromMcpAlert(alert: McpConnectionAlert): SweepAlert {
 
 interface DeliveryAlertSweepResult {
   userId: string;
-  /** Sources and MCP connections that are broken and repairable right now. */
+  /** Sources and MCP connections that are broken right now, with or without a repair. */
   alerts: number;
   /** Of those, the ones this run emailed. */
   sent: number;
 }
 
 /**
- * Email each broken, repairable source at most once per {@link ALERT_REPEAT_MS}. A failed send
+ * Email each broken source at most once per {@link ALERT_REPEAT_MS}. A connection with no repair
+ * still gets its email, with no button. A failed send
  * throws so BullMQ retries; `send` is idempotent on its key.
  */
 async function runDeliveryAlertSweep(
@@ -150,17 +149,18 @@ async function sendDeliveryAlert(
   day: LocalDateKey,
 ): Promise<"sent" | "duplicate"> {
   const { name } = alert.connection;
-  const copy = await composeDeliveryAlertCopy(userId, alert.connection, alert.reconnects);
+  const copy = await composeDeliveryAlertCopy(userId, alert.connection);
 
-  // With no repair, the button still opens the integration page, where the error shows.
-  const action = alert.reconnects ? `Reconnect ${name}` : `Open ${name}`;
+  // A main button means the user can act, so a connection with no repair gets none.
+  const action = brokenConnectionHasRepair(alert.connection)
+    ? { label: `Reconnect ${name}`, url: alert.url }
+    : null;
 
   const html = await renderDeliveryAlertEmail({
     headline: copy.headline,
     body: copy.body,
     detail: alert.detail ?? undefined,
-    actionLabel: action,
-    url: alert.url,
+    action,
     logoUrl: emailLogoUrl(),
   });
 
@@ -168,7 +168,7 @@ async function sendDeliveryAlert(
     copy.headline,
     copy.body,
     alert.detail === null ? "" : `Last error: ${alert.detail}`,
-    `${action}: ${alert.url}`,
+    action === null ? "" : `${action.label}: ${action.url}`,
   ]
     .filter((part) => part.length > 0)
     .join("\n\n");
@@ -238,7 +238,7 @@ async function listRecentAlertKeys(userId: string, since: Date): Promise<string[
 
 export interface DeliveryAlertSweepTally {
   users: number;
-  /** Sources broken and repairable across every user. */
+  /** Sources and MCP connections broken across every user. */
   broken: number;
   sent: number;
 }

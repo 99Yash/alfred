@@ -299,6 +299,7 @@ function liveClientFactory(): McpClientFactory {
               await updateConnection(connection.id, {
                 status: "auth_required",
                 lastError: GOOGLE_RECONNECT_MESSAGE,
+                lastErrorCode: "authorization_required",
               });
             },
             onInsufficientScope: async (requiredScopes: string[]) => {
@@ -308,6 +309,7 @@ function liveClientFactory(): McpClientFactory {
               await updateConnection(connection.id, {
                 status: "auth_required",
                 lastError: `${GOOGLE_RECONNECT_MESSAGE}${suffix}`,
+                lastErrorCode: "insufficient_scope",
               });
             },
           }
@@ -319,6 +321,7 @@ function liveClientFactory(): McpClientFactory {
               await updateConnection(connection.id, {
                 status: "auth_required",
                 lastError: MCP_RECONNECT_MESSAGE,
+                lastErrorCode: "authorization_required",
               });
             },
             onInsufficientScope: async (requiredScopes: string[]) => {
@@ -329,6 +332,7 @@ function liveClientFactory(): McpClientFactory {
                 status: "auth_required",
                 requiredScopes,
                 lastError: `Reconnect this MCP server to grant additional permissions.${suffix}`,
+                lastErrorCode: "insufficient_scope",
               });
             },
           }
@@ -461,7 +465,11 @@ export class McpConnectionManager {
     const { connectionId } = generation;
 
     return Effect.gen({ self: this }, function* () {
-      yield* this.#store.updateConnection(connectionId, { status: "connecting", lastError: null });
+      yield* this.#store.updateConnection(connectionId, {
+        status: "connecting",
+        lastError: null,
+        lastErrorCode: null,
+      });
 
       const connectSpan = startMcpTraceSpan({
         name: "runtime.mcp.connect",
@@ -516,13 +524,17 @@ export class McpConnectionManager {
         yield* this.#store.updateConnection(connectionId, {
           status: "auth_required",
           lastError: consentMessage(err, connection),
+          lastErrorCode: mcpErrorCode(err),
         });
       } else if (err instanceof McpClientError && err.code === "token_rejected") {
         // A renewed token is not a failure: keep the status and the catalog. Record the error, so
         // a second rejection in a row does not leave `connecting` with no error, which the
         // recovery pass skips. The next start writes `lastError: null` again.
         yield* Scope.close(generation.scope, Exit.void);
-        yield* this.#store.updateConnection(connectionId, { lastError: boundedMcpErrorText(err) });
+        yield* this.#store.updateConnection(connectionId, {
+          lastError: boundedMcpErrorText(err),
+          lastErrorCode: mcpErrorCode(err),
+        });
       } else {
         const expectedCurrentRevisionId =
           this.#activeRevisionIds.get(connectionId) ?? connection.currentCatalogRevisionId;
@@ -664,6 +676,7 @@ export class McpConnectionManager {
     await this.#persistence.updateConnection(connectionId, {
       status: "connecting",
       lastError: ADOPTED_GRANT_PENDING_MESSAGE,
+      lastErrorCode: null,
     });
     await this.invalidateLiveClient(connectionId);
 
@@ -861,6 +874,7 @@ export class McpConnectionManager {
           status: "ready",
           lastConnectedAt: new Date(),
           lastError: null,
+          lastErrorCode: null,
           ...(negotiated
             ? {
                 negotiatedProtocolVersion: negotiated.protocolVersion,
@@ -1058,7 +1072,7 @@ export class McpConnectionManager {
           connectionId,
           expectedCurrentRevisionId,
           nextRevisionId: null,
-          patch: { status: "stale", lastError: null },
+          patch: { status: "stale", lastError: null, lastErrorCode: null },
         });
         this.#activeRevisionIds.delete(connectionId);
         yield* this.#prepareAndPersistStable(generation, client, undefined, undefined);

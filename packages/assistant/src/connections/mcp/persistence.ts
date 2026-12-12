@@ -39,13 +39,22 @@ import { MCP_DISCOVERY_SCAN_BUDGET } from "./discovery-policy";
 import { compareMcpToolNames, projectCatalogRevision } from "./hash";
 
 import { BUILT_IN_REGISTRY, type BuiltInProvider } from "./built-ins";
+import type { McpClientErrorCode } from "./errors";
 
 // ===========================================================================
 // Connections
 // ===========================================================================
 
-/** Columns a caller may mutate on a connection after creation. */
-export type McpConnectionUpdate = Partial<
+/**
+ * The error of a connection: both columns or neither. A patch that writes `lastError` also writes
+ * its code, so a new error never keeps the code of an older one.
+ */
+type McpConnectionErrorUpdate =
+  | { lastError?: never; lastErrorCode?: never }
+  | { lastError: string | null; lastErrorCode: McpClientErrorCode | null };
+
+/** The columns other than the error that a caller may mutate after creation. */
+type McpConnectionFieldUpdate = Partial<
   Pick<
     NewMcpConnection,
     | "label"
@@ -54,13 +63,14 @@ export type McpConnectionUpdate = Partial<
     | "serverIdentity"
     | "currentCatalogRevisionId"
     | "lastConnectedAt"
-    | "lastError"
-    | "lastErrorCode"
     | "authServerIdentity"
     | "grantedScopes"
     | "requiredScopes"
   >
 >;
+
+/** Columns a caller may mutate on a connection after creation. */
+export type McpConnectionUpdate = McpConnectionFieldUpdate & McpConnectionErrorUpdate;
 
 type McpServerDefinition = Pick<McpServer, "canonicalResource" | "endpointUrl" | "endpointOrigin">;
 
@@ -292,6 +302,7 @@ export async function markConnectionGrantEnded(
 
   const rows = await runner
     .update(mcpConnections)
+    // The verdict is not a client error, so it has no code.
     .set({ status: "auth_required", lastError: input.lastError, lastErrorCode: null })
     .where(
       and(
@@ -832,15 +843,6 @@ export async function listOwnedCurrentCatalogSlices(
   };
 }
 
-/**
- * A write of `lastError` also writes `lastErrorCode`: the code that the caller gave, or null. So a
- * new error never keeps the code of an older one, and only a caller that holds the fault names
- * its code.
- */
-function withLastErrorCode<T extends McpConnectionUpdate>(patch: T): T {
-  return "lastError" in patch ? { ...patch, lastErrorCode: patch.lastErrorCode ?? null } : patch;
-}
-
 export async function updateConnection(
   id: string,
   patch: McpConnectionUpdate,
@@ -848,7 +850,7 @@ export async function updateConnection(
 ): Promise<McpConnection | undefined> {
   const [row] = await runner
     .update(mcpConnections)
-    .set(withLastErrorCode(patch))
+    .set(patch)
     .where(eq(mcpConnections.id, id))
     .returning();
 
@@ -927,7 +929,8 @@ export async function deleteOwnedConnection(
 export type CompareAndSetCatalogRevisionInput = {
   connectionId: string;
   expectedCurrentRevisionId: string | null;
-  patch: Omit<McpConnectionUpdate, "currentCatalogRevisionId">;
+  // Not `Omit<McpConnectionUpdate, ...>`: `Omit` merges the union, so it loses the error pair.
+  patch: Omit<McpConnectionFieldUpdate, "currentCatalogRevisionId"> & McpConnectionErrorUpdate;
 } & (
   | { nextRevisionId: string; readEndpointFault: McpConnection["readEndpointFault"] }
   | { nextRevisionId: null; readEndpointFault?: never }
@@ -945,7 +948,7 @@ export async function compareAndSetCatalogRevision(
   const [row] = await runner
     .update(mcpConnections)
     .set({
-      ...withLastErrorCode(input.patch),
+      ...input.patch,
       currentCatalogRevisionId: input.nextRevisionId,
       ...(input.nextRevisionId === null ? {} : { readEndpointFault: input.readEndpointFault }),
     })

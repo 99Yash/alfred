@@ -120,8 +120,7 @@ export async function readMcpConnectionAlertFacts(
               ? null
               : sanitizeErrorMessage(row.lastError, MCP_ALERT_ERROR_MAX),
           lastConnectedAt: row.lastConnectedAt?.toISOString() ?? null,
-          // A dead saved sign-in needs a new one, whatever the last error was.
-          repair: credentialUnopenable ? "reconnect" : mcpConnectionRepair(row),
+          repair: mcpConnectionRepair({ ...row, credentialUnopenable }),
         },
         borrowsGoogleCredential: builtInBorrowsGoogleCredential(row.endpointUrl),
       },

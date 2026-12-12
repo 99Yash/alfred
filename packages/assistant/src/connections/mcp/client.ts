@@ -6,6 +6,7 @@ import {
   isNonEmptyString,
   isRecord,
   jsonObjectSchema,
+  MCP_TOOL_NAME_MAX_LENGTH,
   mcpContentKindValues,
   sanitizeToolResult,
   toMessage,
@@ -81,7 +82,8 @@ export interface McpCatalogSnapshot {
    * The listed tools that admission left out, in `compareMcpToolNames` order (ADR-0095 amendment
    * 2026-12-12). One tool with a schema that Alfred cannot check safely, a descriptor over the
    * size cap, or a schema the validator cannot compile is refused alone, and the other tools stay
-   * usable. Absent when admission refused none. Part of the revision when present.
+   * usable. Absent when admission refused none. The revision covers the refused names, not the
+   * reasons.
    */
   refusedTools?: readonly McpRefusedTool[];
 }
@@ -674,7 +676,7 @@ export class McpRawClient {
 
         // A bad name or a write tool on a read-only catalog breaks the catalog's contract, so
         // these still refuse the whole catalog.
-        assertAdmissibleToolIdentity(tool, policy);
+        assertCatalogContract(tool, policy);
 
         if (names.has(tool.name)) {
           throw new McpClientError("duplicate_tool", `MCP catalog repeated tool '${tool.name}'`);
@@ -785,7 +787,7 @@ export class McpRawClient {
 
     // A read-side refusal of a tool that the main endpoint serves is not a loss: the main
     // descriptor stays, and its calls go there.
-    const refusedTools = refusedOutside(
+    const refusedTools = refusalsNotAdmitted(
       [
         ...refused,
         ...(readSide?.kind === "listed" ? (readSide.prepared.catalog.refusedTools ?? []) : []),
@@ -793,22 +795,28 @@ export class McpRawClient {
       nextToolsByName,
     );
 
-    if (sortedTools.length === 0 && refusedTools[0] !== undefined) {
+    const [firstRefusal] = refusedTools;
+
+    if (sortedTools.length === 0 && firstRefusal !== undefined) {
       throw new McpClientError(
         "invalid_schema",
-        `Alfred refused every tool in the MCP catalog (${refusedTools.length}). First: ${refusedTools[0].reason}`,
+        `Alfred refused every tool in the MCP catalog (${refusedTools.length}). First: ${firstRefusal.reason}`,
       );
     }
 
-    // The route and the refusals are authority, so the revision covers them. With neither, the
-    // formula stays the descriptors alone, so existing revisions keep their hash.
+    // The route and the refused names are authority, so the revision covers them. A reason is
+    // not: a compile reason holds validator text, and a validator upgrade must not mint a new
+    // revision for the same tools. With neither, the formula stays the descriptors alone, so
+    // existing revisions keep their hash.
+    const refusedToolNames = refusedTools.map((refusal) => refusal.name);
+
     const revision =
-      readSide === null && refusedTools.length === 0
+      readSide === null && refusedToolNames.length === 0
         ? sha256Canonical(sortedTools)
         : sha256Canonical({
             tools: sortedTools,
             ...(readSide === null ? {} : { readEndpointTools }),
-            ...(refusedTools.length === 0 ? {} : { refusedTools }),
+            ...(refusedToolNames.length === 0 ? {} : { refusedToolNames }),
           });
 
     if (refreshGeneration !== this.#catalogGeneration) {
@@ -1458,14 +1466,19 @@ interface ToolAdmissionPolicy {
 }
 
 /**
- * The checks that refuse the whole catalog: a name that cannot key a tool, and a write tool on a
- * catalog that promised reads only (ADR-0094).
+ * The checks on one tool that refuse the whole catalog, because the tool breaks the catalog's
+ * contract: a name that cannot key a tool, and a write tool on a catalog that promised reads only
+ * (ADR-0094).
  */
-function assertAdmissibleToolIdentity(tool: Tool, policy: ToolAdmissionPolicy): void {
-  if (tool.name.length === 0 || tool.name.length > 128 || hasAsciiControlCharacter(tool.name)) {
+function assertCatalogContract(tool: Tool, policy: ToolAdmissionPolicy): void {
+  if (
+    tool.name.length === 0 ||
+    tool.name.length > MCP_TOOL_NAME_MAX_LENGTH ||
+    hasAsciiControlCharacter(tool.name)
+  ) {
     throw new McpClientError(
       "invalid_schema",
-      "MCP tool name must be 1-128 characters with no control characters",
+      `MCP tool name must be 1-${MCP_TOOL_NAME_MAX_LENGTH} characters with no control characters`,
     );
   }
 
@@ -1497,10 +1510,11 @@ function toolSchemaRefusal(tool: Tool, policy: ToolAdmissionPolicy): string | nu
 }
 
 /**
- * The refusals of tools that the catalog does not hold, one per name, the first reason kept, in
- * `compareMcpToolNames` order.
+ * The refusals whose tool the catalog did not admit, one per name, the first reason kept, in
+ * `compareMcpToolNames` order. A refusal of a tool that the catalog admitted from another
+ * endpoint drops out.
  */
-function refusedOutside(
+function refusalsNotAdmitted(
   refusals: readonly McpRefusedTool[],
   admitted: ReadonlyMap<string, Tool>,
 ): readonly McpRefusedTool[] {

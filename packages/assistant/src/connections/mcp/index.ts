@@ -26,6 +26,8 @@ export {
   mcpConnectionRepair,
 } from "./errors";
 
+export { readMcpConnectionAlerts } from "./connection-alerts";
+
 export {
   getMcpEndpointAuthorizer,
   withMcpEndpointAuthorization,

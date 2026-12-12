@@ -6,6 +6,7 @@ import {
 } from "@alfred/contracts";
 import { repairTargetKey } from "@alfred/contracts/app-errors";
 import { useMemo } from "react";
+import { MCP_NO_RECONNECT_TEXT, MCP_RECONNECT_REPAIRS } from "~/lib/integrations/mcp-connections";
 import { googleAccountRepairRoute, type RepairRoute } from "~/lib/integrations/repair-route";
 import {
   useDeliveryAlerts,
@@ -14,14 +15,14 @@ import {
   useMcpConnectionAlerts,
 } from "~/lib/integrations/use-integration-status";
 
-/** A reconnect lists the same tools and fails again, so the item says what can repair it. */
-const MCP_ALFRED_UPDATE_TEXT = "A reconnect can't fix this. Alfred needs an update.";
-
-/** One connection the user must repair. `key` is unique across every source of alerts. */
+/**
+ * One broken connection that needs the user's attention. `key` is unique across every source of
+ * alerts. Most items have a repair; an item with no `action` only tells the user what broke.
+ */
 export interface ConnectionAttention {
   key: string;
   name: string;
-  /** The fact that makes the repair necessary. */
+  /** The fact that broke the connection. */
   detail: string | null;
   /**
    * Open `repairUrl(action.repair)` with `openAuthorizationTab`, on the click. Null when no click
@@ -95,13 +96,12 @@ export function useConnectionAttention(): readonly ConnectionAttention[] {
         key: `mcp:${alert.connectionId}`,
         name: alert.label,
         detail: mcpAlertDetail(alert),
-        action:
-          alert.repair === "reconnect"
-            ? {
-                label: "Reconnect",
-                repair: { path: mcpConnectionAuthorizePath(alert.connectionId), query: {} },
-              }
-            : null,
+        action: MCP_RECONNECT_REPAIRS[alert.repair]
+          ? {
+              label: "Reconnect",
+              repair: { path: mcpConnectionAuthorizePath(alert.connectionId), query: {} },
+            }
+          : null,
       });
     }
 
@@ -117,10 +117,10 @@ export function useConnectionAttention(): readonly ConnectionAttention[] {
 function mcpAlertDetail(alert: McpConnectionAlert): string | null {
   if (alert.credentialUnopenable) return "Its saved sign-in no longer opens.";
 
-  if (alert.repair === "alfred_update") {
+  if (!MCP_RECONNECT_REPAIRS[alert.repair]) {
     return alert.lastError === null
-      ? MCP_ALFRED_UPDATE_TEXT
-      : `${MCP_ALFRED_UPDATE_TEXT} ${alert.lastError}`;
+      ? `${MCP_NO_RECONNECT_TEXT}.`
+      : `${MCP_NO_RECONNECT_TEXT}. ${alert.lastError}`;
   }
 
   if (alert.missingScopes.length > 0) {

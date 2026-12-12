@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { mcpConnectionPresentation } from "../src/routes/-integrations/mcp-server-status";
 
 /** The fields that a server before 2026-12-12 omitted, at the values the list read fills in. */
-const NO_REPAIR_FACTS = { repair: "reconnect" as const, refusedTools: [] };
+const PRE_AMENDMENT_DEFAULTS = { repair: "reconnect" as const, refusedTools: [] };
 
 describe("MCP connection status presentation", () => {
   test("renders every durable connection state", () => {
@@ -12,7 +12,7 @@ describe("MCP connection status presentation", () => {
         status: "ready",
         lastError: null,
         readEndpointFault: null,
-        ...NO_REPAIR_FACTS,
+        ...PRE_AMENDMENT_DEFAULTS,
       }).statusText,
       "Connected",
     );
@@ -21,7 +21,7 @@ describe("MCP connection status presentation", () => {
         status: "connecting",
         lastError: null,
         readEndpointFault: null,
-        ...NO_REPAIR_FACTS,
+        ...PRE_AMENDMENT_DEFAULTS,
       }).statusText,
       "Connecting…",
     );
@@ -30,7 +30,7 @@ describe("MCP connection status presentation", () => {
         status: "disconnected",
         lastError: null,
         readEndpointFault: null,
-        ...NO_REPAIR_FACTS,
+        ...PRE_AMENDMENT_DEFAULTS,
       }).statusText,
       "Disconnected",
     );
@@ -39,7 +39,7 @@ describe("MCP connection status presentation", () => {
         status: "stale",
         lastError: null,
         readEndpointFault: null,
-        ...NO_REPAIR_FACTS,
+        ...PRE_AMENDMENT_DEFAULTS,
       }).statusText,
       "Refreshing the tool catalog…",
     );
@@ -48,7 +48,7 @@ describe("MCP connection status presentation", () => {
         status: "auth_required",
         lastError: "Grant repo access",
         readEndpointFault: null,
-        ...NO_REPAIR_FACTS,
+        ...PRE_AMENDMENT_DEFAULTS,
       }).statusText,
       "Grant repo access",
     );
@@ -57,7 +57,7 @@ describe("MCP connection status presentation", () => {
         status: "failed",
         lastError: "Server unavailable",
         readEndpointFault: null,
-        ...NO_REPAIR_FACTS,
+        ...PRE_AMENDMENT_DEFAULTS,
       }).statusText,
       "Server unavailable",
     );
