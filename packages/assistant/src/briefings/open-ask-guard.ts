@@ -110,7 +110,7 @@ export async function auditComposedBriefing(args: {
     // `closesAskAs` only nominates. The guard has no live read, so it asserts with
     // stored projection; a `live_confirmation` kind suppresses nothing here (ADR-0103).
     const closes = closesOpenAsk(
-      object.state.provider,
+      object.state.vocabulary,
       object.state.kind,
       object.state.stateCategory,
       "stored_projection",

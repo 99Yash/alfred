@@ -1,12 +1,14 @@
 import {
   getObjectKindDef,
   gmailEmailInterpretationPayloadSchema,
-  isBuiltInObjectStateProvider,
-  isObjectStateProvider,
+  isObjectVocabulary,
+  isSourceObjectVocabulary,
+  type ObjectIdentity,
+  type ObjectVocabulary,
+  type ProviderLink,
+  type SourceObjectVocabulary,
   todoSourcesSchema,
   type GmailEmailInterpretationPayload,
-  type ObjectIdentity,
-  type ObjectStateProvider,
   type TriageCategory,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
@@ -38,20 +40,28 @@ const LOOP_CATEGORIES: ReadonlySet<TriageCategory> = new Set<TriageCategory>([
   "reply",
 ]);
 
+/** One key that triage stored, narrowed to the vocabulary of a source. */
+type StoredMailKey = Omit<
+  GmailEmailInterpretationPayload["objects"]["keys"][number],
+  "provider"
+> & {
+  provider: SourceObjectVocabulary;
+};
+
 /** One mail of the verify set. */
 interface LoopMail {
   documentId: string;
   occurredAt: Date;
   /** The keys that triage stored. Only these can name a thing with no row (case 3). */
-  storedKeys: GmailEmailInterpretationPayload["objects"]["keys"];
+  storedKeys: StoredMailKey[];
   /** The stored keys, and the keys of a read before this run. */
   candidates: CandidateKey<"about">[];
-  links: GmailEmailInterpretationPayload["objects"]["links"];
+  links: ProviderLink[];
 }
 
 /** One thing of the verify set, before the verdict. */
 export interface LoopThing {
-  provider: ObjectStateProvider;
+  provider: ObjectVocabulary;
   kind: string;
   /** The stored row. `null`: a key names the thing, but no row exists (case 3). */
   state: ObjectState | null;
@@ -103,7 +113,15 @@ export async function readLoopMails(
       continue;
     }
 
-    const { keys, links } = parsed.data.objects;
+    // A stored key or link names a registry slug. Triage writes only the slugs of an object
+    // vocabulary, so the narrowing drops nothing.
+    const keys = parsed.data.objects.keys.flatMap((key) =>
+      isSourceObjectVocabulary(key.provider) ? [{ ...key, provider: key.provider }] : [],
+    );
+
+    const links = parsed.data.objects.links.flatMap((link) =>
+      isSourceObjectVocabulary(link.provider) ? [{ ...link, provider: link.provider }] : [],
+    );
 
     mails.push({
       documentId: parsed.data.documentId,
@@ -161,7 +179,7 @@ export async function readOpenTodoIdentities(userId: string): Promise<ObjectIden
     if (!parsed.success) continue;
 
     for (const source of parsed.data) {
-      if (!isObjectStateProvider(source.provider)) continue;
+      if (!isObjectVocabulary(source.provider)) continue;
 
       if (!isLoopKind(source.provider, source.kind)) continue;
 
@@ -173,7 +191,7 @@ export async function readOpenTodoIdentities(userId: string): Promise<ObjectIden
 }
 
 /** A kind that can close an ask. An attempt never resolves, so it is never a loop. */
-function isLoopKind(provider: ObjectStateProvider, kind: string): boolean {
+function isLoopKind(provider: ObjectVocabulary, kind: string): boolean {
   return (getObjectKindDef(provider, kind)?.closesAskOn.length ?? 0) > 0;
 }
 
@@ -196,7 +214,7 @@ export async function collectThings(args: {
   const reconciled = await reconcileEvidence({ userId: args.userId, subjects });
   const byObject = new Map<string, LoopThing>();
   const byKey = new Map<string, LoopThing>();
-  const softEdge: { documentId: string; providers: ObjectStateProvider[] }[] = [];
+  const softEdge: { documentId: string; providers: ObjectVocabulary[] }[] = [];
 
   const point = (thing: LoopThing, mail: LoopMail): void => {
     thing.documentIds.add(mail.documentId);
@@ -223,7 +241,7 @@ export async function collectThings(args: {
       });
     }
 
-    const builtIn = linked.filter((object) => isBuiltInObjectStateProvider(object.state.provider));
+    const builtIn = linked.filter((object) => isSourceObjectVocabulary(object.state.vocabulary));
     const authoritative = builtIn.length > 0 ? builtIn : linked;
 
     // The candidate keys that resolved. A link proved by identity or nomination is no key.
@@ -236,7 +254,7 @@ export async function collectThings(args: {
     );
 
     for (const { state } of authoritative) {
-      if (!isLoopKind(state.provider, state.kind)) continue;
+      if (!isLoopKind(state.vocabulary, state.kind)) continue;
 
       const thing = byObject.get(state.objectId) ?? newThing(state);
 
@@ -295,9 +313,9 @@ export async function collectThings(args: {
  * shows that the pass ran.
  */
 function logSoftEdgeLoops(
-  softEdge: readonly { documentId: string; providers: ObjectStateProvider[] }[],
+  softEdge: readonly { documentId: string; providers: ObjectVocabulary[] }[],
 ): void {
-  const byProvider: Partial<Record<ObjectStateProvider, number>> = {};
+  const byProvider: Partial<Record<ObjectVocabulary, number>> = {};
 
   for (const { providers } of softEdge) {
     for (const provider of providers) byProvider[provider] = (byProvider[provider] ?? 0) + 1;
@@ -315,7 +333,7 @@ function logSoftEdgeLoops(
 
 function newThing(state: ObjectState): LoopThing {
   return {
-    provider: state.provider,
+    provider: state.vocabulary,
     kind: state.kind,
     state,
     keyRead: null,

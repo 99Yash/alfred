@@ -1,6 +1,6 @@
 /** Verified pull (#1192). Off the connections barrel because it reaches the MCP client cache. */
 
-import type { ObjectStateProvider } from "@alfred/contracts";
+import type { ObjectVocabulary } from "@alfred/contracts";
 import {
   defineVerifiedPull,
   type VerifiedPull,
@@ -64,7 +64,7 @@ const VERIFIED_PULLS = {
   vercel: defineVerifiedPull(vercelVerifiedPullProvider),
   // MCP health runs through the briefing loop verifier instead.
   mcp: null,
-} as const satisfies Record<ObjectStateProvider, VerifiedPull | null>;
+} as const satisfies Record<ObjectVocabulary, VerifiedPull | null>;
 
 /**
  * Run every pull in registry order, one outcome per pull. A pull never throws, so one cannot

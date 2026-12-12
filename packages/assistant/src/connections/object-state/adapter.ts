@@ -1,4 +1,4 @@
-import type { ObjectKeyMatch, ObjectStateProvider } from "@alfred/contracts";
+import type { ObjectKeyMatch, ObjectVocabulary, SourceObjectVocabulary } from "@alfred/contracts";
 
 /**
  * Propose-side vocabulary for reconciliation (ADR-0062, #1088). Text may only propose a candidate
@@ -25,7 +25,8 @@ export interface CandidateKey<Reading extends KeyProposalReading> extends Omit<
   ExtractedKey,
   "provider"
 > {
-  provider: ObjectStateProvider;
+  /** The vocabulary of the key, as `integration_object_keys.provider` stores it. */
+  provider: ObjectVocabulary;
   readonly reading: Reading;
 }
 
@@ -107,7 +108,8 @@ export type KeyProposal =
  * closure policy, and `reconcile.ts` owns precedence.
  */
 export interface ObjectStateAdapter {
-  readonly provider: ObjectStateProvider;
+  /** A mail names only a source's things, never an MCP health row. */
+  readonly provider: SourceObjectVocabulary;
   /** Canonical keys in precedence order. Pure. Unrecognized text proposes nothing. */
   proposeKeys(subject: ReconcileSubject, proposal: KeyProposal): ExtractedKey[];
 }

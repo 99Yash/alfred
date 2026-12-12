@@ -2,7 +2,7 @@ import {
   isDeploymentStatus,
   type DeploymentStatus,
   type IntegrationActivityItem,
-  type ObjectStateProvider,
+  type ObjectVocabulary,
   type SourceAccount,
   type SourceIdentity,
 } from "@alfred/contracts";
@@ -62,8 +62,8 @@ export interface VerifiedPullItem {
  * before it produced its lines, so an empty list does not prove that nothing changed.
  */
 export type VerifiedPullOutcome =
-  | { provider: ObjectStateProvider; status: "read"; items: VerifiedPullItem[] }
-  | { provider: ObjectStateProvider; status: "failed" };
+  | { provider: ObjectVocabulary; status: "read"; items: VerifiedPullItem[] }
+  | { provider: ObjectVocabulary; status: "failed" };
 
 export interface VerifiedPullResult<Target, Names> {
   target: Target;
@@ -144,7 +144,7 @@ export function verifiedPullVerdict<Target, Names>(
 }
 
 export interface VerifiedPull {
-  provider: ObjectStateProvider;
+  provider: ObjectVocabulary;
   gather(args: {
     userId: string;
     digestItems: readonly VerifiedPullTriggerItem[];

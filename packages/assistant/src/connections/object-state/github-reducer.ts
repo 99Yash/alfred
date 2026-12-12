@@ -1,8 +1,11 @@
 import {
   assertNever,
   canonicalizeGithubPullRequestUrl,
+  canonicalizeGithubRepoFullName,
   canonicalizeGithubTargetId,
+  integrationEntry,
 } from "@alfred/contracts";
+import { registrableDomain, type ThingKey, thingKey } from "@alfred/contracts/thing-key";
 import {
   GITHUB_MERGED_PULL_READ_EVENT_TYPE,
   GITHUB_PULL_REQUEST_READ_EVENT_TYPE,
@@ -25,6 +28,27 @@ type PullRequestReadPayload = Extract<
   GithubFoldEvent,
   { eventType: typeof GITHUB_PULL_REQUEST_READ_EVENT_TYPE }
 >["payload"];
+
+/**
+ * The domain of a GitHub key with no URL: the `domain` of the registry entry (ADR-0122 decision 3c,
+ * amendment 2026-12-11).
+ */
+const GITHUB_DOMAIN = registrableDomain(integrationEntry("github").domain);
+
+/** A pull request is keyed by its canonical URL. */
+function pullRequestThing(url: string | null): ThingKey | null {
+  return url ? thingKey({ url }) : null;
+}
+
+/**
+ * A thing with no URL in a repository: a check suite by its id, a CI target by its branch. The
+ * scope is the repository in the same receipt (ADR-0122 decision 3c). No repository drops it.
+ */
+function repositoryThing(repoFullName: string | undefined, id: string): ThingKey | null {
+  const scope = repoFullName ? canonicalizeGithubRepoFullName(repoFullName) : null;
+
+  return GITHUB_DOMAIN && scope ? thingKey({ domain: GITHUB_DOMAIN, scope, id }) : null;
+}
 
 /**
  * GitHub reducer (ADR-0062). Pure. Webhooks and the verified read are the only state sources, so a
@@ -85,8 +109,14 @@ function reducePullRequest(payload: PullRequestPayload): ObjectStateDelta[] {
     keys.push({ keyKind: "pull_request_url", keyValue: pullRequestUrl });
   }
 
+  const thing = pullRequestThing(pullRequestUrl);
+
+  // No URL gives no key, so the target is dropped (ADR-0122 decision 3c).
+  if (!thing) return [];
+
   return [
     {
+      thing,
       kind: "pull_request",
       externalId: githubId,
       nativeState,
@@ -111,8 +141,13 @@ function reducePullRequest(payload: PullRequestPayload): ObjectStateDelta[] {
  * keeps the keys and attributes that its webhook wrote.
  */
 function reduceMergedPullRead(payload: MergedPullReadPayload): ObjectStateDelta[] {
+  const thing = pullRequestThing(payload.url);
+
+  if (!thing) return [];
+
   return [
     {
+      thing,
       kind: "pull_request",
       externalId: payload.externalId,
       nativeState: "merged",
@@ -129,8 +164,13 @@ function reduceMergedPullRead(payload: MergedPullReadPayload): ObjectStateDelta[
 
 /** The same identity, url key, and attributes as the webhook delta, so both name one row. */
 function reducePullRequestRead(payload: PullRequestReadPayload): ObjectStateDelta[] {
+  const thing = pullRequestThing(payload.url);
+
+  if (!thing) return [];
+
   return [
     {
+      thing,
       kind: "pull_request",
       externalId: String(payload.githubId),
       nativeState: payload.nativeState,
@@ -181,8 +221,13 @@ function reduceCheckSuite(payload: CheckSuitePayload): ObjectStateDelta[] {
   const branch = suite.head_branch;
   const repoFullName = payload.repository?.full_name;
   const providerEventTime = suite.updated_at;
+  const attemptThing = repositoryThing(repoFullName, suiteId);
+
+  // A suite with no repository has no key, so it folds nothing (ADR-0122 decision 3c).
+  if (!attemptThing) return [];
 
   const attempt: ObjectStateDelta = {
+    thing: attemptThing,
     kind: "ci_attempt",
     externalId: `check_suite:${suiteId}`,
     nativeState: token,
@@ -202,10 +247,12 @@ function reduceCheckSuite(payload: CheckSuitePayload): ObjectStateDelta[] {
   if (!repoFullName || !branch) return [attempt];
 
   const targetId = canonicalizeGithubTargetId({ repoFullName, branch });
+  const targetThing = repositoryThing(repoFullName, branch);
 
-  if (!targetId) return [attempt];
+  if (!targetId || !targetThing) return [attempt];
 
   const target: ObjectStateDelta = {
+    thing: targetThing,
     kind: "ci_target",
     externalId: targetId,
     nativeState: token,

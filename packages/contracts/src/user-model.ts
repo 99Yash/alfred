@@ -12,7 +12,8 @@ import { sourceIdentitySchema } from "./source-identity";
 import { classifyConnectedAccount, domainClassSchema } from "./identity-affiliation";
 import { pluckField, typedKeys } from "./records";
 import { assertNever } from "./errors";
-import { OBJECT_KEY_MATCHES, OBJECT_STATE_PROVIDERS } from "./object-state-vocabulary";
+import { LOADABLE_INTEGRATION_SLUGS } from "./integrations";
+import { OBJECT_KEY_MATCHES } from "./object-state-vocabulary";
 import { triageCategorySchema } from "./triage";
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -442,12 +443,16 @@ export const gmailEmailMessagePayloadSchema = z
 
 export type GmailEmailMessagePayload = z.infer<typeof gmailEmailMessagePayloadSchema>;
 
-const objectStateProviderSchema = z.enum(OBJECT_STATE_PROVIDERS);
+/**
+ * The source whose key vocabulary a stored mail key or link uses: a registry slug. A reader narrows
+ * it with `isObjectVocabulary`. No mail names an MCP health thing, so `mcp` never occurs.
+ */
+const mailKeySourceSchema = z.enum(LOADABLE_INTEGRATION_SLUGS);
 
 /** A key that an adapter read from the mail text (ADR-0062). */
 const mailObjectKeySchema = z
   .object({
-    provider: objectStateProviderSchema,
+    provider: mailKeySourceSchema,
     keyKind: z.string().min(1),
     keyValue: z.string().min(1),
     match: z.enum(OBJECT_KEY_MATCHES),
@@ -474,7 +479,7 @@ export const MAX_MAIL_PROVIDER_LINK_VALUE_LENGTH = 256;
  */
 const mailProviderLinkSchema = z
   .object({
-    provider: objectStateProviderSchema,
+    provider: mailKeySourceSchema,
     values: z
       .array(
         z

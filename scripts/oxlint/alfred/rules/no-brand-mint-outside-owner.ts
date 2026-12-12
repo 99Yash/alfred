@@ -76,7 +76,9 @@ const BRANDS: ReadonlyMap<string, string> = new Map([
   ["PublicAppErrorMessage", "packages/contracts/src/app-errors/index.ts"],
   ["ReceiptProjection", "packages/assistant/src/connections/ingestion/receipt-document.ts"],
   ["RedactedToolInput", "packages/ai/src/metering/langfuse.ts"],
+  ["RegistrableDomain", "packages/contracts/src/thing-key.ts"],
   ["SealedCredentialSecret", "packages/db/src/credential-envelope.ts"],
+  ["ThingKey", "packages/contracts/src/thing-key.ts"],
   ["UntrustedTextElement", "packages/ai/src/untrusted-text.ts"],
 ]);
 

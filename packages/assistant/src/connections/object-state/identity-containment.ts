@@ -7,10 +7,10 @@ import {
   identityValueForms,
   isNotificationSender,
   isStrongIdentityValue,
-  OBJECT_STATE_PROVIDERS,
+  SOURCE_OBJECT_VOCABULARIES,
   type IdentityAttribute,
   type ObjectIdentityDecl,
-  type ObjectStateProvider,
+  type SourceObjectVocabulary,
   type ProviderLink,
 } from "@alfred/contracts";
 import type { KeyProposal, KeyProposalReading, ReconcileSubject } from "./adapter";
@@ -27,7 +27,7 @@ import type { ObjectStateRef, ObjectStateStore } from "./store";
 
 /** One provider link of a subject, reduced to its id values, so the prose stays out. */
 interface IdentityReference {
-  readonly provider: ObjectStateProvider;
+  readonly provider: SourceObjectVocabulary;
   /** Values after a label that the provider declares: `service` → the service id. Any strength. */
   readonly labeled: readonly { readonly label: string; readonly value: string }[];
   /** Every strong value of the link, for a kind that declares no label. */
@@ -47,21 +47,21 @@ export interface ContainedObject {
 }
 
 interface IdentityKind {
-  provider: ObjectStateProvider;
+  provider: SourceObjectVocabulary;
   kind: string;
   decl: ObjectIdentityDecl;
 }
 
 /** Every kind that declares an identity, in registry order. */
-const IDENTITY_KINDS: readonly IdentityKind[] = OBJECT_STATE_PROVIDERS.flatMap((provider) =>
+const IDENTITY_KINDS: readonly IdentityKind[] = SOURCE_OBJECT_VOCABULARIES.flatMap((provider) =>
   Object.entries(getObjectDef(provider).kinds).flatMap(([kind, def]) =>
     def.identity ? [{ provider, kind, decl: def.identity }] : [],
   ),
 );
 
 /** The link labels each provider declares, so a probe keeps only those. */
-const LINK_LABELS: ReadonlyMap<ObjectStateProvider, ReadonlySet<string>> = new Map(
-  OBJECT_STATE_PROVIDERS.map((provider) => [
+const LINK_LABELS: ReadonlyMap<SourceObjectVocabulary, ReadonlySet<string>> = new Map(
+  SOURCE_OBJECT_VOCABULARIES.map((provider) => [
     provider,
     new Set(
       IDENTITY_KINDS.filter((entry) => entry.provider === provider).flatMap(({ decl }) =>
@@ -73,7 +73,7 @@ const LINK_LABELS: ReadonlyMap<ObjectStateProvider, ReadonlySet<string>> = new M
   ]),
 );
 
-const IDENTITY_PROVIDERS: readonly ObjectStateProvider[] = [
+const IDENTITY_PROVIDERS: readonly SourceObjectVocabulary[] = [
   ...new Set(IDENTITY_KINDS.map((entry) => entry.provider)),
 ];
 

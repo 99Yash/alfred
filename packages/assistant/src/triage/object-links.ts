@@ -5,6 +5,7 @@ import {
   MAX_MAIL_PROVIDER_LINK_VALUES,
   MAX_MAIL_PROVIDER_LINKS,
   parseEmailIdentity,
+  isSourceObjectVocabulary,
   parseMailbox,
   type GmailEmailInterpretationPayload,
   type ObservationInsertInput,
@@ -162,12 +163,10 @@ function finishMailObjectLinks(
     accountId: document.accountId,
     category: mail.category,
     objects: {
-      keys: (candidates?.keys ?? []).map(({ provider, keyKind, keyValue, match }) => ({
-        provider,
-        keyKind,
-        keyValue,
-        match,
-      })),
+      // An adapter proposes keys of a source's vocabulary only, so the filter drops nothing.
+      keys: (candidates?.keys ?? []).flatMap(({ provider, keyKind, keyValue, match }) =>
+        isSourceObjectVocabulary(provider) ? [{ provider, keyKind, keyValue, match }] : [],
+      ),
       links,
     },
   } satisfies GmailEmailInterpretationPayload;

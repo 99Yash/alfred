@@ -1,8 +1,8 @@
 import {
   closureCandidate,
-  isBuiltInObjectStateProvider,
+  isSourceObjectVocabulary,
   type LoopClosingStateCategory,
-  type ObjectStateProvider,
+  type SourceObjectVocabulary,
 } from "@alfred/contracts";
 import {
   candidateIdentity,
@@ -22,7 +22,6 @@ import {
   proposeIdentityProbe,
   resolveIdentityProbes,
 } from "./identity-containment";
-import { mcpObjectStateAdapter } from "./mcp-adapter";
 import { railwayObjectStateAdapter } from "./railway-adapter";
 import { vercelObjectStateAdapter } from "./vercel-adapter";
 import {
@@ -95,9 +94,8 @@ const OBJECT_STATE_ADAPTERS = {
   railway: railwayObjectStateAdapter,
   // Proposes no keys from text yet: no Vercel notification in the corpus to ground a grammar on (#1167).
   vercel: vercelObjectStateAdapter,
-  // MCP identities come only from an owner-approved live read, never from free text.
-  mcp: mcpObjectStateAdapter,
-} satisfies Record<ObjectStateProvider, ObjectStateAdapter>;
+  // No `mcp` adapter: MCP identities come only from an owner-approved live read, never from text.
+} satisfies Record<SourceObjectVocabulary, ObjectStateAdapter>;
 
 /**
  * Everything one subject proposes: the adapters' keys and the identity probe. Pure and sync, so a
@@ -284,9 +282,12 @@ export async function reconcileEvidence<Reading extends KeyProposalReading>(args
 
     if (subject.probe) {
       for (const { proves, state } of containedStates(subject)) {
+        // Only a source's vocabulary declares an identity, so an MCP health row is never here.
+        if (!isSourceObjectVocabulary(state.vocabulary)) continue;
+
         linked.push({
           key: {
-            provider: state.provider,
+            provider: state.vocabulary,
             keyKind: state.kind,
             keyValue: state.externalId,
             match: proves ? "identity" : "nomination",
@@ -324,7 +325,7 @@ function closesAskAsFor<Reading extends KeyProposalReading>(
   if (key.match === "nomination") return null;
 
   const closes =
-    closureCandidate(state.provider, state.kind, state.stateCategory)?.closesAskAs ?? null;
+    closureCandidate(state.vocabulary, state.kind, state.stateCategory)?.closesAskAs ?? null;
 
   // SAFETY: `readingClosesAsk` was true, so `Reading` is a `ClosureReading`. TS cannot narrow a
   // deferred generic.
@@ -332,15 +333,20 @@ function closesAskAsFor<Reading extends KeyProposalReading>(
   return closes as ReconciledObject<Reading>["closesAskAs"];
 }
 
-/** Built-in objects win whenever any resolved; MCP state is used only when none did. */
+/**
+ * Built-in objects win whenever any resolved; MCP health state is used only when none did. The
+ * class is the vocabulary of the row, not its `source`: a known MCP server writes its registry slug
+ * as a built-in connection does (ADR-0141 decision 2), and only the MCP health rows have the `mcp`
+ * vocabulary until ADR-0122 slice 4 removes them.
+ */
 function selectReconciledObjectClass<Reading extends KeyProposalReading>(
   resolved: readonly ReconciledObject<Reading>[] | undefined,
 ): readonly ReconciledObject<Reading>[] {
-  const builtIn = resolved?.filter((object) => isBuiltInObjectStateProvider(object.state.provider));
+  const builtIn = resolved?.filter((object) => isSourceObjectVocabulary(object.state.vocabulary));
 
   if (builtIn && builtIn.length > 0) return builtIn;
 
-  return resolved?.filter((object) => object.state.provider === "mcp") ?? [];
+  return resolved?.filter((object) => !isSourceObjectVocabulary(object.state.vocabulary)) ?? [];
 }
 
 /** The authoritative object for a subject. Relevance and closure both use this rule. */

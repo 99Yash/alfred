@@ -1,9 +1,13 @@
 import {
   assertNever,
+  canonicalizeGithubRepoFullName,
   canonicalizeVercelTargetId,
+  getObjectDef,
+  integrationEntry,
   parseGitBranchRef,
   vercelDeploymentOutcome,
 } from "@alfred/contracts";
+import { registrableDomain, type ThingKey, thingKey } from "@alfred/contracts/thing-key";
 import type { ObjectStateEvent } from "./events";
 import type { ObjectStateDelta } from "./store";
 
@@ -12,6 +16,43 @@ type VercelFoldEvent = Extract<ObjectStateEvent, { provider: "vercel" }>;
 type DispatchPayload = Extract<VercelFoldEvent, { eventType: "repository_dispatch" }>["payload"];
 
 type PullPayload = Extract<VercelFoldEvent, { eventType: "deployment_status" }>["payload"];
+
+/**
+ * The domain of a Vercel key with no URL: the `domain` of the registry entry (ADR-0122 decision 3c,
+ * amendment 2026-12-11). The domain does not depend on the relay: a GitHub `repository_dispatch`
+ * carries Vercel's ids, so its keys are the keys of the Vercel read.
+ */
+const VERCEL_DOMAIN = registrableDomain(integrationEntry("vercel").domain);
+
+/**
+ * An attempt is keyed by its preview URL, which starts on `vercel.app`. With no such URL, the
+ * deployment id and its project in the same receipt key it. With neither, it has no key.
+ */
+function attemptThing(
+  url: string | undefined | null,
+  deploymentId: string,
+  projectId: string | undefined,
+): ThingKey | null {
+  const byUrl = url ? thingKey({ url }) : null;
+
+  if (byUrl && getObjectDef("vercel").thingDomains.includes(byUrl.domain)) return byUrl;
+
+  return VERCEL_DOMAIN && projectId
+    ? thingKey({ domain: VERCEL_DOMAIN, scope: projectId, id: deploymentId })
+    : null;
+}
+
+/**
+ * A target is a branch and an environment. Its scope is the repository in the same receipt, as
+ * for a CI target, and its key does not change when a later attempt changes the target's URL.
+ */
+function targetThing(repoFullName: string, branch: string, environment: string): ThingKey | null {
+  const scope = canonicalizeGithubRepoFullName(repoFullName);
+
+  return VERCEL_DOMAIN && scope
+    ? thingKey({ domain: VERCEL_DOMAIN, scope, id: `${branch}#${environment.trim()}` })
+    : null;
+}
 
 /**
  * Vercel reducer (#1167). Pure. Folds a verified push, or a verified pull (#1193), into an attempt
@@ -52,8 +93,13 @@ function reduceVercelDispatch(payload: DispatchPayload): ObjectStateDelta[] {
   const environment = clientPayload.environment;
   const url = clientPayload.url;
   const projectName = clientPayload.project?.name;
+  const thing = attemptThing(url, deploymentId, clientPayload.project?.id);
+
+  // No key drops the target (ADR-0122 decision 3c).
+  if (!thing) return [];
 
   const attempt: ObjectStateDelta = {
+    thing,
     kind: "deployment_attempt",
     externalId: `deployment:${deploymentId}`,
     nativeState: token,
@@ -74,10 +120,12 @@ function reduceVercelDispatch(payload: DispatchPayload): ObjectStateDelta[] {
   if (!repoFullName || !branch || !environment) return [attempt];
 
   const targetId = canonicalizeVercelTargetId({ repoFullName, branch, environment });
+  const targetKey = targetThing(repoFullName, branch, environment);
 
-  if (!targetId) return [attempt];
+  if (!targetId || !targetKey) return [attempt];
 
   const targetDelta: ObjectStateDelta = {
+    thing: targetKey,
     kind: "deployment_target",
     externalId: targetId,
     nativeState: token,
@@ -114,8 +162,13 @@ function reduceVercelPull({ target, reading }: PullPayload): ObjectStateDelta[] 
   const { repoFullName, branch, environment } = target;
   const url = reading.url;
   const providerEventTime = reading.providerEventTime;
+  // The read carries no project id, so an attempt with no preview URL has no key.
+  const thing = attemptThing(url, deploymentId, undefined);
+
+  if (!thing) return [];
 
   const attempt: ObjectStateDelta = {
+    thing,
     kind: "deployment_attempt",
     externalId: `deployment:${deploymentId}`,
     nativeState: token,
@@ -133,10 +186,12 @@ function reduceVercelPull({ target, reading }: PullPayload): ObjectStateDelta[] 
   if (!repoFullName || !branch || !environment) return [attempt];
 
   const targetId = canonicalizeVercelTargetId({ repoFullName, branch, environment });
+  const targetKey = targetThing(repoFullName, parseGitBranchRef(branch) ?? branch, environment);
 
-  if (!targetId) return [attempt];
+  if (!targetId || !targetKey) return [attempt];
 
   const targetDelta: ObjectStateDelta = {
+    thing: targetKey,
     kind: "deployment_target",
     externalId: targetId,
     nativeState: token,

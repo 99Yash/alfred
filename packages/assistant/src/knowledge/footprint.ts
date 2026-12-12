@@ -31,7 +31,8 @@ import {
   isCatalogSlug,
   isDomainOrSubdomain,
   isLiveProviderSlug,
-  isObjectStateProvider,
+  isObjectVocabulary,
+  objectVocabularyOf,
   parseGmailDocumentMetadata,
   parseMailbox,
   type briefingFootprintVerdictSchema,
@@ -407,7 +408,7 @@ function slugIdentityDomains(slug: CatalogSlug): readonly string[] {
 
   if (entry.status === "live") hosts.push(entry.domain);
 
-  if (isObjectStateProvider(slug)) hosts.push(...getObjectDef(slug).domains);
+  if (isObjectVocabulary(slug)) hosts.push(...getObjectDef(slug).domains);
 
   for (const builtIn of builtInMCPProvidersOf(slug)) {
     hosts.push(new URL(builtInEndpointHref(builtIn)).hostname);
@@ -979,10 +980,16 @@ async function readFootprintObjects(
   try {
     // One read per table for the whole set: the union of every query's slugs and domains.
     // The `ILIKE` rows are a prefilter; the admission rule decides per query below.
-    const direct = await db()
+    // A slug's rows are the rows of its vocabulary: their thing key is on one of its domains. A
+    // Vercel row that GitHub relayed is a Vercel row here, whatever its source.
+    const slugThingDomains = slugs.flatMap((slug) =>
+      isObjectVocabulary(slug) ? getObjectDef(slug).thingDomains : [],
+    );
+
+    const directRows = await db()
       .select({
         objectId: integrationObjects.id,
-        provider: integrationObjects.provider,
+        domain: integrationObjects.domain,
         kind: integrationObjects.kind,
         title: integrationObjects.title,
         url: integrationObjects.url,
@@ -995,11 +1002,19 @@ async function readFootprintObjects(
           eq(integrationObjects.userId, userId),
           isNull(integrationObjects.validUntil),
           or(
-            slugs.length > 0 ? inArray(integrationObjects.provider, slugs) : undefined,
+            slugThingDomains.length > 0
+              ? inArray(integrationObjects.domain, slugThingDomains)
+              : undefined,
             ...domains.map((domain) => ilike(integrationObjects.url, `%${domain}%`)),
           ),
         ),
       );
+
+    const direct = directRows.flatMap(({ domain, ...row }) => {
+      const provider = objectVocabularyOf({ domain, kind: row.kind });
+
+      return provider ? [{ ...row, provider }] : [];
+    });
 
     // The keys join checks the parent object's bitemporal validity too: a surviving key on
     // an expired object is not footprint (decision D3).
@@ -1143,7 +1158,7 @@ async function resolveNotices(
       ],
       hits: states.map(({ key: matchedKey, state }) => ({
         objectId: state.objectId,
-        provider: state.provider,
+        provider: state.vocabulary,
         kind: state.kind,
         title: state.title,
         url: state.url,

@@ -1,6 +1,15 @@
 import { canonicalizeRailwayTargetId } from "@alfred/contracts";
+import { registrableDomain, thingKey } from "@alfred/contracts/thing-key";
+import { RAILWAY_MCP_ENDPOINT_HREF } from "../mcp/constants";
 import type { ObjectStateEvent } from "./events";
 import type { ObjectStateDelta } from "./store";
+
+/**
+ * The domain of a Railway key. Railway has no URL key and no `domain` on its registry entry, and
+ * its reads go through its MCP server, so the domain is the endpoint domain of that server
+ * (ADR-0122 decision 3c, amendment 2026-12-11).
+ */
+const RAILWAY_DOMAIN = registrableDomain(new URL(RAILWAY_MCP_ENDPOINT_HREF).hostname);
 
 /**
  * Railway reducer (#1094). Pure. Folds a verified pull into an attempt delta plus a target delta
@@ -20,7 +29,16 @@ export function reduceRailwayEvent({
   const providerEventTime = reading.providerEventTime;
   const url = reading.url;
 
+  // A deployment and a target are keyed by their ids in the scope of the project (ADR-0122
+  // decision 3c). No project drops both.
+  const attemptThing = RAILWAY_DOMAIN
+    ? thingKey({ domain: RAILWAY_DOMAIN, scope: projectId, id: deploymentId })
+    : null;
+
+  if (!attemptThing) return [];
+
   const attempt: ObjectStateDelta = {
+    thing: attemptThing,
     kind: "deployment_attempt",
     externalId: `deployment:${deploymentId}`,
     nativeState: token,
@@ -33,9 +51,14 @@ export function reduceRailwayEvent({
     keys: [{ keyKind: "deployment_id", keyValue: deploymentId }],
   };
 
-  if (!targetId) return [attempt];
+  const targetThing = RAILWAY_DOMAIN
+    ? thingKey({ domain: RAILWAY_DOMAIN, scope: projectId, id: `${serviceId}/${environmentId}` })
+    : null;
+
+  if (!targetId || !targetThing) return [attempt];
 
   const targetDelta: ObjectStateDelta = {
+    thing: targetThing,
     kind: "deployment_target",
     externalId: targetId,
     nativeState: token,

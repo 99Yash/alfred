@@ -13,7 +13,7 @@ import {
 } from "./integrations";
 import { integrationRoutePrefix } from "./integrations/slugs";
 import { LOOP_ENTITY_PROVIDERS } from "./loop-key";
-import { OBJECT_STATE_CATEGORIES, isBuiltInObjectStateProvider } from "./integration-objects";
+import { OBJECT_STATE_CATEGORIES, isObjectVocabulary } from "./integration-objects";
 import { typedKeys } from "./records";
 import { TOOL_OUTPUT_KINDS, TOOL_RISK_TIERS } from "./tools";
 import { TOOL_READ_CLASSES } from "./integrations/registry";
@@ -925,11 +925,11 @@ const mcpHealthStateMappingSchema = z
 
 /**
  * Loop providers an MCP health mapping may name. Not `issue`: that is the fallback for any sender,
- * so a human email could trigger the fold. Not a built-in object-state provider: its own reader
- * stays authoritative (ADR-0062).
+ * so a human email could trigger the fold. Not a slug with its own object vocabulary: its own
+ * reader stays authoritative (ADR-0062).
  */
 const MCP_HEALTH_IDENTITY_PROVIDERS = LOOP_ENTITY_PROVIDERS.filter(
-  (provider) => provider !== "issue" && !isBuiltInObjectStateProvider(provider),
+  (provider) => provider !== "issue" && !isObjectVocabulary(provider),
 );
 
 /**

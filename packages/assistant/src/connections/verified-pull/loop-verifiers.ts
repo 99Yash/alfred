@@ -3,7 +3,7 @@ import {
   type INTEGRATION_OBJECT_DEFS,
   keyGuard,
   type ObjectIdentity,
-  type ObjectStateProvider,
+  type ObjectVocabulary,
   parseGithubPullRequestUrl,
   type SourceAccount,
   type SourceIdentity,
@@ -297,11 +297,11 @@ function deploymentTargetVerifier<E extends VerifiedPullEvent, Target, Session, 
   });
 }
 
-type RegisteredObjectKinds<Provider extends ObjectStateProvider> =
+type RegisteredObjectKinds<Provider extends ObjectVocabulary> =
   keyof (typeof INTEGRATION_OBJECT_DEFS)[Provider]["kinds"];
 
 type LoopVerifierTable = {
-  readonly [Provider in ObjectStateProvider]: {
+  readonly [Provider in ObjectVocabulary]: {
     readonly [Kind in RegisteredObjectKinds<Provider>]: LoopVerifier | null;
   };
 };
@@ -333,7 +333,7 @@ const LOOP_VERIFIERS = {
 } as const satisfies LoopVerifierTable;
 
 /** The reader of one object kind, or `null` when the kind has none. */
-export function loopVerifierFor(provider: ObjectStateProvider, kind: string): LoopVerifier | null {
+export function loopVerifierFor(provider: ObjectVocabulary, kind: string): LoopVerifier | null {
   for (const [registered, verifier] of Object.entries<LoopVerifier | null>(
     LOOP_VERIFIERS[provider],
   )) {
@@ -345,7 +345,7 @@ export function loopVerifierFor(provider: ObjectStateProvider, kind: string): Lo
 
 /** The reader that reads a thing from a key with no stored row (case 3), and its kind. */
 export function loopVerifierForKey(
-  provider: ObjectStateProvider,
+  provider: ObjectVocabulary,
   keyKind: string,
 ): { kind: string; verifier: LoopVerifier } | null {
   for (const [kind, verifier] of Object.entries<LoopVerifier | null>(LOOP_VERIFIERS[provider])) {
