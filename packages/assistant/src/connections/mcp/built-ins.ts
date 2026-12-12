@@ -19,6 +19,7 @@ import { hostedEndpointKey } from "../hosted-endpoint";
 import type { McpEndpointConnection } from "./endpoint-authorization";
 import {
   CLICKUP_MCP_ENDPOINT_HREF,
+  GITHUB_MCP_CODE_CALLED_TOOLS,
   GITHUB_MCP_ENDPOINT_HREF,
   GOOGLE_CALENDAR_MCP_ENDPOINT_HREF,
   GOOGLE_DOCS_MCP_ENDPOINT_HREF,
@@ -32,6 +33,7 @@ import {
   MCP_OAUTH_PENDING_IDENTITY,
   NOTION_MCP_ENDPOINT_HREF,
   POLYLANE_MCP_ENDPOINT_HREF,
+  RAILWAY_MCP_CODE_CALLED_TOOLS,
   RAILWAY_MCP_ENDPOINT_HREF,
   SENTRY_MCP_ENDPOINT_HREF,
 } from "./constants";
@@ -116,6 +118,13 @@ type BuiltInDefinition = {
    * Stripping the keyword fails: GitHub enforces the header in the modern era.
    */
   readonly pinLegacyProtocol: boolean;
+  /**
+   * The tools that Alfred's own code calls by name, not the model. If admission leaves one out,
+   * `McpRawClient` fails the whole catalog, so the row goes `failed` and the caller never gets
+   * `unknown_tool` from a `ready` row. A tool that the server does not list is not checked.
+   * The callers take their names from the same constant, so the two cannot drift.
+   */
+  readonly codeCalledTools?: readonly string[] | undefined;
   /** An `oauth` row starts with the pending identity. A `google_credential` row has no identity. */
   readonly initialState: {
     readonly authServerIdentity?: string;
@@ -167,6 +176,8 @@ export const BUILT_IN_REGISTRY = {
     scopes: [],
     readOnlyCatalog: true,
     pinLegacyProtocol: true,
+    // The merged-pull read (`verified-pull/github.ts`).
+    codeCalledTools: GITHUB_MCP_CODE_CALLED_TOOLS,
     initialState: BUILT_IN_INITIAL_STATE,
   },
   linear: {
@@ -233,9 +244,11 @@ export const BUILT_IN_REGISTRY = {
     // Dynamic registration. The verified pull enforces `RAILWAY_MCP_STORED_ISSUER`.
     // `offline_access` gets the refresh token that keeps the connection `ready`.
     scopes: ["openid", "profile", "email", "offline_access", "workspace:member"],
-    // The catalog has writes (`redeploy`). The verified pull reads over GraphQL instead.
+    // The catalog has writes (`redeploy`), so it is not a read-only catalog.
     readOnlyCatalog: false,
     pinLegacyProtocol: false,
+    // The verified pull's reads (`verified-pull/railway.ts`).
+    codeCalledTools: RAILWAY_MCP_CODE_CALLED_TOOLS,
     initialState: BUILT_IN_INITIAL_STATE,
   },
   gmail: googleWorkspaceServer(GOOGLE_GMAIL_MCP_ENDPOINT_HREF),
@@ -281,7 +294,10 @@ export function builtInAuthorizationScopes(endpointUrl: string): readonly string
  * Client config for a stored endpoint; all off for a user-added server.
  * Kept off the barrel. The risk gate uses {@link builtInReadOnlyResourceTool}.
  */
-type BuiltInClientPolicy = Pick<BuiltInDefinition, "readOnlyCatalog" | "pinLegacyProtocol"> & {
+type BuiltInClientPolicy = Pick<
+  BuiltInDefinition,
+  "readOnlyCatalog" | "pinLegacyProtocol" | "codeCalledTools"
+> & {
   readonly readEndpoint?: McpEndpointConnection;
 };
 
@@ -291,6 +307,7 @@ export function builtInClientPolicy(endpointUrl: string): BuiltInClientPolicy {
   return {
     readOnlyCatalog: definition?.readOnlyCatalog ?? false,
     pinLegacyProtocol: definition?.pinLegacyProtocol ?? false,
+    ...(definition?.codeCalledTools ? { codeCalledTools: definition.codeCalledTools } : {}),
     ...(definition?.readEndpoint ? { readEndpoint: definition.readEndpoint } : {}),
   };
 }

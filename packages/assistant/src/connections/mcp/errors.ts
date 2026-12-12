@@ -1,9 +1,12 @@
 import { SdkError, SdkHttpError, UnauthorizedError } from "@modelcontextprotocol/client";
 import {
   causeChain,
+  enumGuard,
   sanitizeErrorMessage,
   summarizeBody,
   toMessage,
+  type McpConnectionRepair,
+  type McpConnectionStatus,
   type McpResultProvenance,
 } from "@alfred/contracts";
 import { hostedEndpointErrorFrom } from "../hosted-endpoint";
@@ -34,6 +37,77 @@ const MCP_CLIENT_ERROR_CODES = [
 ] as const;
 
 export type McpClientErrorCode = (typeof MCP_CLIENT_ERROR_CODES)[number];
+
+const isMcpClientErrorCode = enumGuard(MCP_CLIENT_ERROR_CODES);
+
+/**
+ * What repairs a connection that failed with each code (ADR-0100 amendment 2026-12-12). The
+ * writers of `mcp_connections.last_error_code` record a failed open, a failed catalog refresh, a
+ * failed consent, or an auth challenge from the server, so only those codes reach the row. A
+ * reconnect lists the same catalog from the same server, so it cannot repair a catalog that
+ * breaks a rule in Alfred's client: only a change to Alfred (or to the server) can. The other
+ * codes that reach the row are auth, session, or transient faults, and a reconnect can repair
+ * them. `catalog_required`, `unknown_tool`, `invalid_arguments`, `arguments_rejected`,
+ * `invalid_output`, `descriptor_mismatch`, `admission_full`, and `outside_scope` are faults of
+ * one call, and no writer stores them. They map to `reconnect`, the repair before the column
+ * existed.
+ */
+const MCP_ERROR_REPAIR = {
+  not_connected: "reconnect",
+  session_expired: "reconnect",
+  unsupported_protocol_version: "none_by_user",
+  missing_tools_capability: "none_by_user",
+  catalog_required: "reconnect",
+  catalog_stale: "reconnect",
+  descriptor_mismatch: "reconnect",
+  catalog_limit: "none_by_user",
+  duplicate_tool: "none_by_user",
+  invalid_schema: "none_by_user",
+  write_tool: "none_by_user",
+  unknown_tool: "reconnect",
+  invalid_arguments: "reconnect",
+  arguments_rejected: "reconnect",
+  invalid_output: "reconnect",
+  insufficient_scope: "reconnect",
+  authorization_required: "reconnect",
+  authorization_unavailable: "reconnect",
+  token_rejected: "reconnect",
+  admission_full: "reconnect",
+  outside_scope: "reconnect",
+} as const satisfies Record<McpClientErrorCode, McpConnectionRepair>;
+
+/**
+ * The code of the first {@link McpClientError} in the cause chain, for
+ * `mcp_connections.last_error_code`. Null for a fault with no code (a socket error, an SDK error).
+ */
+export function mcpErrorCode(err: unknown): McpClientErrorCode | null {
+  for (const link of causeChain(err)) {
+    if (link instanceof McpClientError) return link.code;
+  }
+
+  return null;
+}
+
+/**
+ * The repair of a stored connection, for every surface that shows one. A saved sign-in that no
+ * longer opens needs a new one, so it reads as `reconnect` whatever the last error was. Else only
+ * a `failed` row can hold a fault that a reconnect cannot repair (`none_by_user`), and its
+ * `last_error_code` decides. No code, or a code that this release does not know, reads as
+ * `reconnect`: the repair before the column existed.
+ */
+export function mcpConnectionRepair(row: {
+  status: McpConnectionStatus;
+  lastErrorCode: string | null;
+  credentialUnopenable: boolean;
+}): McpConnectionRepair {
+  const code = row.lastErrorCode;
+
+  if (row.credentialUnopenable || row.status !== "failed") return "reconnect";
+
+  if (code === null || !isMcpClientErrorCode(code)) return "reconnect";
+
+  return MCP_ERROR_REPAIR[code];
+}
 
 /**
  * Codes that prove the call never reached the remote tool, so a retry is safe.

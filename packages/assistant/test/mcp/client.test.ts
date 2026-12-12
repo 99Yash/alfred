@@ -763,6 +763,84 @@ describe("McpRawClient catalog", () => {
     await assertMcpError(anchoredClient.refreshCatalog(), "invalid_schema");
   });
 
+  test("refuses one tool whose schema is unsafe and keeps the other tools (ADR-0095 amendment 2026-12-12)", async () => {
+    // The live Railway `fork-create` pattern (2026-12-12). RE2 cannot compile a negative lookahead.
+    const safe = tool("list-projects", { type: "object", properties: {} });
+
+    const unsafe = tool("fork-create", {
+      type: "object",
+      properties: { name: { type: "string", pattern: "^(?!.*\\.\\.)[A-Za-z0-9._/-]+$" } },
+    });
+
+    const client = makeClient(new FakeProtocol([{ tools: [safe, unsafe] }]));
+    await client.connect();
+
+    const catalog = await client.refreshCatalog();
+
+    assert.deepEqual(
+      catalog.tools.map((listed) => listed.name),
+      ["list-projects"],
+    );
+    assert.deepEqual(catalog.refusedTools, [
+      {
+        name: "fork-create",
+        reason:
+          "MCP tool 'fork-create' input schema contains a regex that the linear-time engine cannot compile",
+      },
+    ]);
+
+    // The refusal is authority, so the revision differs from the same catalog without it.
+    const plain = makeClient(new FakeProtocol([{ tools: [safe] }]));
+    await plain.connect();
+    const plainCatalog = await plain.refreshCatalog();
+    assert.equal(plainCatalog.refusedTools, undefined);
+    assert.notEqual(plainCatalog.revision, catalog.revision);
+
+    // A call to the refused tool names why, and never reaches the server.
+    await assert.rejects(
+      client.callTool(
+        {
+          kind: "mcp",
+          connectionId: "conn_1",
+          remoteName: "fork-create",
+          catalogRevision: catalog.revision,
+        },
+        { name: "main" },
+      ),
+      (error: unknown) =>
+        error instanceof McpClientError &&
+        error.code === "unknown_tool" &&
+        error.message.includes("Alfred refused this MCP tool"),
+    );
+  });
+
+  test("fails the catalog when it refuses a tool that Alfred's own code calls (ADR-0095 amendment 2026-12-12, decision 6)", async () => {
+    // The same unsafe pattern, now on a tool that a built-in declares in `codeCalledTools`.
+    const safe = tool("list-services", { type: "object", properties: {} });
+
+    const codeCalled = tool("list-projects", {
+      type: "object",
+      properties: { name: { type: "string", pattern: "^(?!.*\\.\\.)[A-Za-z0-9._/-]+$" } },
+    });
+
+    const client = makeClient(new FakeProtocol([{ tools: [safe, codeCalled] }]), {
+      codeCalledTools: ["list-projects", "list-services"],
+    });
+
+    await client.connect();
+
+    // The other tool passes, but the caller of the refused one would get `unknown_tool` from a
+    // `ready` row. So the catalog fails, and the error names the tool and the reason.
+    await assert.rejects(
+      client.refreshCatalog(),
+      (error: unknown) =>
+        error instanceof McpClientError &&
+        error.code === "invalid_schema" &&
+        error.message.includes("Alfred needs the MCP tool 'list-projects'") &&
+        error.message.includes("cannot compile"),
+    );
+  });
+
   test("orders tools by code point, not locale collation, for a portable revision", async () => {
     // `localeCompare` depends on the locale; code-point order does not. The revision hash must match across hosts.
     const upperZ = tool("Zebra", { type: "object", properties: {} });

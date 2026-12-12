@@ -22,7 +22,11 @@ export {
   isMcpTransportFailure,
   isPreDeliveryErrorCode,
   McpClientError,
+  mcpErrorCode,
+  mcpConnectionRepair,
 } from "./errors";
+
+export { readMcpConnectionAlerts } from "./connection-alerts";
 
 export {
   getMcpEndpointAuthorizer,
@@ -74,8 +78,10 @@ export { readLiveGoogleWorkspaceCatalogs } from "./built-in-policy-drift";
 export { syncGoogleWorkspaceConnections } from "./google-workspace";
 
 export {
+  GITHUB_MCP_CODE_CALLED_TOOLS,
   GITHUB_MCP_ENDPOINT_HREF,
   LINEAR_MCP_ENDPOINT_HREF,
+  RAILWAY_MCP_CODE_CALLED_TOOLS,
   RAILWAY_MCP_ENDPOINT_HREF,
   RAILWAY_MCP_STORED_ISSUER,
 } from "./constants";
