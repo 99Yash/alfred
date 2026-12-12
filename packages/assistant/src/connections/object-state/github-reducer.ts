@@ -1,11 +1,10 @@
 import {
   assertNever,
   canonicalizeGithubPullRequestUrl,
-  canonicalizeGithubRepoFullName,
   canonicalizeGithubTargetId,
   integrationEntry,
 } from "@alfred/contracts";
-import { registrableDomain, type ThingKey, thingKey } from "@alfred/contracts/thing-key";
+import { declaredRegistrableDomain, type ThingKey, thingKey } from "@alfred/contracts/thing-key";
 import {
   GITHUB_MERGED_PULL_READ_EVENT_TYPE,
   GITHUB_PULL_REQUEST_READ_EVENT_TYPE,
@@ -33,9 +32,9 @@ type PullRequestReadPayload = Extract<
  * The domain of a GitHub key with no URL: the `domain` of the registry entry (ADR-0122 decision 3c,
  * amendment 2026-12-11).
  */
-const GITHUB_DOMAIN = registrableDomain(integrationEntry("github").domain);
+const GITHUB_DOMAIN = declaredRegistrableDomain(integrationEntry("github").domain);
 
-/** A pull request is keyed by its canonical URL. */
+/** A pull request is keyed by its URL. `thingKey` owns the canonical form. */
 function pullRequestThing(url: string | null): ThingKey | null {
   return url ? thingKey({ url }) : null;
 }
@@ -45,9 +44,9 @@ function pullRequestThing(url: string | null): ThingKey | null {
  * scope is the repository in the same receipt (ADR-0122 decision 3c). No repository drops it.
  */
 function repositoryThing(repoFullName: string | undefined, id: string): ThingKey | null {
-  const scope = repoFullName ? canonicalizeGithubRepoFullName(repoFullName) : null;
-
-  return GITHUB_DOMAIN && scope ? thingKey({ domain: GITHUB_DOMAIN, scope, id }) : null;
+  return repoFullName
+    ? thingKey({ domain: GITHUB_DOMAIN, scope: { repository: repoFullName }, id: [id] })
+    : null;
 }
 
 /**
@@ -251,7 +250,7 @@ function reduceCheckSuite(payload: CheckSuitePayload): ObjectStateDelta[] {
 
   if (!targetId || !targetThing) return [attempt];
 
-  const target: ObjectStateDelta = {
+  const targetDelta: ObjectStateDelta = {
     thing: targetThing,
     kind: "ci_target",
     externalId: targetId,
@@ -269,7 +268,7 @@ function reduceCheckSuite(payload: CheckSuitePayload): ObjectStateDelta[] {
     ...(providerEventTime ? { providerEventTime } : {}),
   };
 
-  return [attempt, target];
+  return [attempt, targetDelta];
 }
 
 /** Suite conclusion to `success` or `failure`. Anything else folds nothing. */

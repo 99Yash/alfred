@@ -1,15 +1,13 @@
-import { canonicalizeRailwayTargetId } from "@alfred/contracts";
-import { registrableDomain, thingKey } from "@alfred/contracts/thing-key";
-import { RAILWAY_MCP_ENDPOINT_HREF } from "../mcp/constants";
+import { canonicalizeRailwayTargetId, integrationEntry } from "@alfred/contracts";
+import { declaredRegistrableDomain, thingKey } from "@alfred/contracts/thing-key";
 import type { ObjectStateEvent } from "./events";
 import type { ObjectStateDelta } from "./store";
 
 /**
- * The domain of a Railway key. Railway has no URL key and no `domain` on its registry entry, and
- * its reads go through its MCP server, so the domain is the endpoint domain of that server
- * (ADR-0122 decision 3c, amendment 2026-12-11).
+ * The domain of a Railway key with no URL: the `domain` of the registry entry (ADR-0122 decision 3c,
+ * amendment 2026-12-11).
  */
-const RAILWAY_DOMAIN = registrableDomain(new URL(RAILWAY_MCP_ENDPOINT_HREF).hostname);
+const RAILWAY_DOMAIN = declaredRegistrableDomain(integrationEntry("railway").domain);
 
 /**
  * Railway reducer (#1094). Pure. Folds a verified pull into an attempt delta plus a target delta
@@ -30,51 +28,48 @@ export function reduceRailwayEvent({
   const url = reading.url;
 
   // A deployment and a target are keyed by their ids in the scope of the project (ADR-0122
-  // decision 3c). No project drops both.
-  const attemptThing = RAILWAY_DOMAIN
-    ? thingKey({ domain: RAILWAY_DOMAIN, scope: projectId, id: deploymentId })
-    : null;
+  // decision 3c). No key drops that delta only, because each delta has its own key.
+  const scope = { project: projectId };
+  const attemptThing = thingKey({ domain: RAILWAY_DOMAIN, scope, id: [deploymentId] });
+  const targetThing = thingKey({ domain: RAILWAY_DOMAIN, scope, id: [serviceId, environmentId] });
+  const deltas: ObjectStateDelta[] = [];
 
-  if (!attemptThing) return [];
+  if (attemptThing) {
+    deltas.push({
+      thing: attemptThing,
+      kind: "deployment_attempt",
+      externalId: `deployment:${deploymentId}`,
+      nativeState: token,
+      closureSource: "verified_pull",
+      attributes: {
+        deployment_id: deploymentId,
+        status: token,
+      },
+      // No target key, so an attempt row never shadows a target lookup.
+      keys: [{ keyKind: "deployment_id", keyValue: deploymentId }],
+    });
+  }
 
-  const attempt: ObjectStateDelta = {
-    thing: attemptThing,
-    kind: "deployment_attempt",
-    externalId: `deployment:${deploymentId}`,
-    nativeState: token,
-    closureSource: "verified_pull",
-    attributes: {
-      deployment_id: deploymentId,
-      status: token,
-    },
-    // No target key, so an attempt row never shadows a target lookup.
-    keys: [{ keyKind: "deployment_id", keyValue: deploymentId }],
-  };
+  if (targetId && targetThing) {
+    deltas.push({
+      thing: targetThing,
+      kind: "deployment_target",
+      externalId: targetId,
+      nativeState: token,
+      closureSource: "verified_pull",
+      url: url ?? undefined,
+      attributes: {
+        deployment_id: deploymentId,
+        status: token,
+        ...(projectId ? { project_id: projectId } : {}),
+        ...(serviceId ? { service_id: serviceId } : {}),
+        ...(environmentId ? { environment_id: environmentId } : {}),
+      },
+      // Self-key only. A deployment id key here would shadow the attempt.
+      keys: [{ keyKind: "deployment_target", keyValue: targetId }],
+      ...(providerEventTime ? { providerEventTime } : {}),
+    });
+  }
 
-  const targetThing = RAILWAY_DOMAIN
-    ? thingKey({ domain: RAILWAY_DOMAIN, scope: projectId, id: `${serviceId}/${environmentId}` })
-    : null;
-
-  if (!targetId || !targetThing) return [attempt];
-
-  const targetDelta: ObjectStateDelta = {
-    thing: targetThing,
-    kind: "deployment_target",
-    externalId: targetId,
-    nativeState: token,
-    closureSource: "verified_pull",
-    url: url ?? undefined,
-    attributes: {
-      deployment_id: deploymentId,
-      status: token,
-      ...(projectId ? { project_id: projectId } : {}),
-      ...(serviceId ? { service_id: serviceId } : {}),
-      ...(environmentId ? { environment_id: environmentId } : {}),
-    },
-    // Self-key only. A deployment id key here would shadow the attempt.
-    keys: [{ keyKind: "deployment_target", keyValue: targetId }],
-    ...(providerEventTime ? { providerEventTime } : {}),
-  };
-
-  return [attempt, targetDelta];
+  return deltas;
 }
