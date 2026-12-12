@@ -1387,6 +1387,13 @@
       "when": 1796965173801,
       "tag": "0197_merged_tool_names_contract",
       "breakpoints": true
+    },
+    {
+      "idx": 198,
+      "version": "7",
+      "when": 1797043169205,
+      "tag": "0198_mcp_refused_tools_and_error_code",
+      "breakpoints": true
     }
   ]
 }

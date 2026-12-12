@@ -46,6 +46,10 @@ interface SweepAlert {
   subject: string;
   connection: BrokenConnection;
   url: string;
+  /** False when a reconnect cannot repair it, so the email offers none (ADR-0100 amendment 2026-12-12). */
+  reconnects: boolean;
+  /** A fact the code shows as it is: the stored last error. The model may explain it. */
+  detail: string | null;
   payload: Record<string, string>;
 }
 
@@ -61,6 +65,8 @@ function fromDeliveryVerdict(verdict: DeliveryAlertVerdict): SweepAlert {
       alert,
     },
     url: `${webOrigin()}/integrations/${verdict.integration}`,
+    reconnects: true,
+    detail: null,
     payload: { source: verdict.source, integration: verdict.integration, reason: verdict.reason },
   };
 }
@@ -70,7 +76,14 @@ function fromMcpAlert(alert: McpConnectionAlert): SweepAlert {
     subject: `mcp:${alert.connectionId}`,
     connection: { kind: "mcp", key: mcpConnectionKey(alert), name: alert.label, alert },
     url: `${webOrigin()}/integrations`,
-    payload: { connectionId: alert.connectionId, label: alert.label, status: alert.status },
+    reconnects: alert.repair === "reconnect",
+    detail: alert.lastError,
+    payload: {
+      connectionId: alert.connectionId,
+      label: alert.label,
+      status: alert.status,
+      repair: alert.repair,
+    },
   };
 }
 
@@ -137,17 +150,26 @@ async function sendDeliveryAlert(
   day: LocalDateKey,
 ): Promise<"sent" | "duplicate"> {
   const { name } = alert.connection;
-  const copy = await composeDeliveryAlertCopy(userId, alert.connection);
+  const copy = await composeDeliveryAlertCopy(userId, alert.connection, alert.reconnects);
+
+  // With no repair, the button still opens the integration page, where the error shows.
+  const action = alert.reconnects ? `Reconnect ${name}` : `Open ${name}`;
 
   const html = await renderDeliveryAlertEmail({
     headline: copy.headline,
     body: copy.body,
-    name,
+    detail: alert.detail ?? undefined,
+    actionLabel: action,
     url: alert.url,
     logoUrl: emailLogoUrl(),
   });
 
-  const text = [copy.headline, copy.body, `Reconnect ${name}: ${alert.url}`]
+  const text = [
+    copy.headline,
+    copy.body,
+    alert.detail === null ? "" : `Last error: ${alert.detail}`,
+    `${action}: ${alert.url}`,
+  ]
     .filter((part) => part.length > 0)
     .join("\n\n");
 

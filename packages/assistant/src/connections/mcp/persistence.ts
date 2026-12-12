@@ -3,7 +3,7 @@
  * The invocation ledger lives in `tool-runtime/mcp`; never import it here.
  */
 
-import { BUILT_IN_MCP_CATALOG, summarizeBody } from "@alfred/contracts";
+import { BUILT_IN_MCP_CATALOG, summarizeBody, type McpRefusedTool } from "@alfred/contracts";
 import { db, rowsFromExecute, type DbTransaction } from "@alfred/db";
 import { requireRow, runAtomic, type DbRunner } from "@alfred/db/helpers";
 import {
@@ -55,6 +55,7 @@ export type McpConnectionUpdate = Partial<
     | "currentCatalogRevisionId"
     | "lastConnectedAt"
     | "lastError"
+    | "lastErrorCode"
     | "authServerIdentity"
     | "grantedScopes"
     | "requiredScopes"
@@ -67,9 +68,13 @@ export type McpConnectionWithServer = McpConnection & {
   readonly server: McpServerDefinition;
 };
 
-/** A connection plus its current tool count, `null` before the first revision. */
+/**
+ * A connection plus its current tool count, `null` before the first revision, and the tools that
+ * revision left out (empty before the first revision).
+ */
 export type McpConnectionSummary = McpConnectionWithServer & {
   readonly toolCount: McpCatalogRevision["toolCount"] | null;
+  readonly refusedTools: McpCatalogRevision["refusedTools"];
 };
 
 /** `instanceKey` is the idempotency key: same key, same row; new key, a second instance. */
@@ -287,7 +292,7 @@ export async function markConnectionGrantEnded(
 
   const rows = await runner
     .update(mcpConnections)
-    .set({ status: "auth_required", lastError: input.lastError })
+    .set({ status: "auth_required", lastError: input.lastError, lastErrorCode: null })
     .where(
       and(
         eq(mcpConnections.id, input.connectionId),
@@ -476,6 +481,7 @@ export async function listOwnedConnections(
     .select({
       ...connectionWithServerSelection,
       toolCount: mcpCatalogRevisions.toolCount,
+      refusedTools: mcpCatalogRevisions.refusedTools,
     })
     .from(mcpConnections)
     .innerJoin(mcpServers, eq(mcpConnections.serverId, mcpServers.id))
@@ -488,7 +494,11 @@ export async function listOwnedConnections(
     .orderBy(desc(mcpConnections.updatedAt))
     .limit(100);
 
-  return rows.map(({ toolCount, ...row }) => ({ ...joinConnection(row), toolCount }));
+  return rows.map(({ toolCount, refusedTools, ...row }) => ({
+    ...joinConnection(row),
+    toolCount,
+    refusedTools: refusedTools ?? [],
+  }));
 }
 
 /** One owned connection and its current catalog revision. */
@@ -822,6 +832,15 @@ export async function listOwnedCurrentCatalogSlices(
   };
 }
 
+/**
+ * A write of `lastError` also writes `lastErrorCode`: the code that the caller gave, or null. So a
+ * new error never keeps the code of an older one, and only a caller that holds the fault names
+ * its code.
+ */
+function withLastErrorCode<T extends McpConnectionUpdate>(patch: T): T {
+  return "lastError" in patch ? { ...patch, lastErrorCode: patch.lastErrorCode ?? null } : patch;
+}
+
 export async function updateConnection(
   id: string,
   patch: McpConnectionUpdate,
@@ -829,7 +848,7 @@ export async function updateConnection(
 ): Promise<McpConnection | undefined> {
   const [row] = await runner
     .update(mcpConnections)
-    .set(patch)
+    .set(withLastErrorCode(patch))
     .where(eq(mcpConnections.id, id))
     .returning();
 
@@ -926,7 +945,7 @@ export async function compareAndSetCatalogRevision(
   const [row] = await runner
     .update(mcpConnections)
     .set({
-      ...input.patch,
+      ...withLastErrorCode(input.patch),
       currentCatalogRevisionId: input.nextRevisionId,
       ...(input.nextRevisionId === null ? {} : { readEndpointFault: input.readEndpointFault }),
     })
@@ -997,6 +1016,8 @@ export interface PublishCatalogRevisionInput {
    * (`McpCatalogSnapshot.readEndpointTools`). Absent for a connection with no read endpoint.
    */
   readEndpointTools?: readonly string[] | undefined;
+  /** The tools that admission left out (`McpCatalogSnapshot.refusedTools`). Absent means none. */
+  refusedTools?: readonly McpRefusedTool[] | undefined;
 }
 
 /** Require strict `compareMcpToolNames` order, which also proves names are unique. */
@@ -1063,6 +1084,7 @@ async function insertCatalogRevisionInTx(
       descriptorHashes: projection.descriptorHashes,
       readOnlyHints: projection.readOnlyHints,
       readEndpointTools: projection.readEndpointTools,
+      refusedTools: [...(input.refusedTools ?? [])],
       toolCount: input.descriptors.length,
     })
     .onConflictDoNothing({

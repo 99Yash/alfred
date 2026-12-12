@@ -33,10 +33,15 @@ export function useMcpConnections({ enabled = true }: { enabled?: boolean } = {}
       }
 
       // A server from before ADR-0130 decision 9 omits `readEndpointFault`. Read the gap as "no
-      // fault", or each ready tile warns that its reads ask.
+      // fault", or each ready tile warns that its reads ask. A server from before 2026-12-12
+      // omits `repair` and `refusedTools`: read the repair that it offered, and no refusals.
       return response.data.connections.map((connection) => ({
         ...connection,
         readEndpointFault: connection.readEndpointFault ?? null,
+        // oxlint-disable-next-line typescript/no-unnecessary-condition -- Eden types the new server; an older server in a deploy overlap omits the field.
+        repair: connection.repair ?? "reconnect",
+        // oxlint-disable-next-line typescript/no-unnecessary-condition -- same overlap; an absent list would crash `refusedTools.length` in the tile.
+        refusedTools: connection.refusedTools ?? [],
       }));
     },
     enabled,

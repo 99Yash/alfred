@@ -36,7 +36,13 @@ import {
   GOOGLE_RECONNECT_MESSAGE,
   googleCredentialTokenSession,
 } from "./google-credential-session";
-import { boundedMcpErrorText, isMcpAuthorizationChallenge, McpClientError } from "./errors";
+import {
+  boundedMcpErrorText,
+  isMcpAuthorizationChallenge,
+  McpClientError,
+  mcpErrorCode,
+  type McpClientErrorCode,
+} from "./errors";
 import {
   compareAndSetCatalogRevision,
   deleteOwnedConnection,
@@ -138,7 +144,8 @@ interface McpManagerGeneration {
   /** Set once, by the first close. A closing generation admits no caller. */
   closing: Promise<void> | null;
   closeIntent: McpManagerCloseIntent | null;
-  closeFailure: string | null;
+  /** The fault of a failure close, as the row stores it. */
+  closeFailure: { text: string; code: McpClientErrorCode | null } | null;
 }
 
 function newGeneration(connectionId: string): McpManagerGeneration {
@@ -527,7 +534,11 @@ export class McpConnectionManager {
           connectionId,
           expectedCurrentRevisionId,
           nextRevisionId: null,
-          patch: { status: "failed", lastError: boundedMcpErrorText(err) },
+          patch: {
+            status: "failed",
+            lastError: boundedMcpErrorText(err),
+            lastErrorCode: mcpErrorCode(err),
+          },
         });
       }
 
@@ -606,6 +617,7 @@ export class McpConnectionManager {
         status: before.status,
         currentCatalogRevisionId: before.currentCatalogRevisionId,
         lastError,
+        lastErrorCode: mcpErrorCode(error),
       });
 
       return { outcome: "failed", lastError };
@@ -643,7 +655,7 @@ export class McpConnectionManager {
         connectionId,
         expectedCurrentRevisionId: null,
         nextRevisionId: null,
-        patch: { status: "failed", lastError },
+        patch: { status: "failed", lastError, lastErrorCode: mcpErrorCode(err) },
       });
 
       return { outcome: "failed", lastError };
@@ -804,8 +816,21 @@ export class McpConnectionManager {
         revisionHash: snapshot.revision,
         descriptors: snapshot.tools,
         readEndpointTools: snapshot.readEndpointTools,
+        refusedTools: snapshot.refusedTools,
       })
-      .pipe(Effect.map((revision) => revision.id));
+      .pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            if (!snapshot.refusedTools) return;
+
+            logger.warn(
+              { event: "mcp_tools_refused", connectionId, refusedTools: snapshot.refusedTools },
+              "Left MCP tools out of the catalog; the other tools stay usable",
+            );
+          }),
+        ),
+        Effect.map((revision) => revision.id),
+      );
   }
 
   #activateCatalog(
@@ -1006,17 +1031,15 @@ export class McpConnectionManager {
 
       // An interrupt is a close; a failure during a close is not a refresh failure.
       if (Cause.hasInterruptsOnly(exit.cause) || generation.closing) return;
-      void this.#closeGeneration(
-        generation,
-        "failure",
-        boundedMcpErrorText(Cause.squash(exit.cause)),
-      ).catch((err: unknown) => {
-        // The close writes the `failed` status. When it fails, the row keeps its old status.
-        logger.warn(
-          { err, connectionId: generation.connectionId },
-          "[mcp.manager] close after a failed catalog refresh failed",
-        );
-      });
+      void this.#closeGeneration(generation, "failure", Cause.squash(exit.cause)).catch(
+        (err: unknown) => {
+          // The close writes the `failed` status. When it fails, the row keeps its old status.
+          logger.warn(
+            { err, connectionId: generation.connectionId },
+            "[mcp.manager] close after a failed catalog refresh failed",
+          );
+        },
+      );
     });
   }
 
@@ -1090,7 +1113,7 @@ export class McpConnectionManager {
   #closeGeneration(
     generation: McpManagerGeneration,
     intent: McpManagerCloseIntent,
-    failure?: string,
+    failure?: unknown,
   ): Promise<void> {
     // `disconnect` and `removal` always win; `failure` cannot override them.
     // `shutdown`, `credential_replaced`, and `grant_ended` apply only when nothing stronger is set.
@@ -1105,7 +1128,9 @@ export class McpConnectionManager {
       generation.closeIntent = intent;
     }
 
-    if (failure !== undefined) generation.closeFailure = failure;
+    if (failure !== undefined) {
+      generation.closeFailure = { text: boundedMcpErrorText(failure), code: mcpErrorCode(failure) };
+    }
 
     return (generation.closing ??= Effect.runPromise(
       Effect.gen({ self: this }, function* () {
@@ -1126,7 +1151,8 @@ export class McpConnectionManager {
             nextRevisionId: null,
             patch: {
               status: "failed",
-              lastError: generation.closeFailure ?? "The MCP catalog refresh failed",
+              lastError: generation.closeFailure?.text ?? "The MCP catalog refresh failed",
+              lastErrorCode: generation.closeFailure?.code ?? null,
             },
           });
 

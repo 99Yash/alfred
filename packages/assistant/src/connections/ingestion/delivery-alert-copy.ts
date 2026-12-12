@@ -38,6 +38,7 @@ const ALERT_COPY_INSTRUCTIONS = [
 export async function composeDeliveryAlertCopy(
   userId: string,
   connection: BrokenConnection,
+  reconnects: boolean,
 ): Promise<DeliveryAlertCopy> {
   try {
     const result = await meteredGenerateObject(
@@ -64,6 +65,11 @@ export async function composeDeliveryAlertCopy(
       `[delivery-alert] copy failed for user=${userId} key=${connection.key}; sending a bare alert`,
     );
 
-    return { headline: `Reconnect ${connection.name}`, body: "" };
+    return {
+      headline: reconnects
+        ? `Reconnect ${connection.name}`
+        : `I can't use ${connection.name} until my client is updated`,
+      body: "",
+    };
   }
 }

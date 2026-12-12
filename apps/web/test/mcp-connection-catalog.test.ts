@@ -45,6 +45,8 @@ function render(overrides: Partial<McpCatalogViewProps> = {}) {
       connectionStatus: "ready",
       connectionLastError: null,
       connectionReadEndpointFault: null,
+      connectionRepair: "reconnect",
+      connectionRefusedTools: [],
       searchQuery: "",
       onSearchChange() {},
       loading: false,

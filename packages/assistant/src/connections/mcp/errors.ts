@@ -1,9 +1,12 @@
 import { SdkError, SdkHttpError, UnauthorizedError } from "@modelcontextprotocol/client";
 import {
   causeChain,
+  enumGuard,
   sanitizeErrorMessage,
   summarizeBody,
   toMessage,
+  type McpConnectionRepair,
+  type McpConnectionStatus,
   type McpResultProvenance,
 } from "@alfred/contracts";
 import { hostedEndpointErrorFrom } from "../hosted-endpoint";
@@ -34,6 +37,66 @@ const MCP_CLIENT_ERROR_CODES = [
 ] as const;
 
 export type McpClientErrorCode = (typeof MCP_CLIENT_ERROR_CODES)[number];
+
+const isMcpClientErrorCode = enumGuard(MCP_CLIENT_ERROR_CODES);
+
+/**
+ * What repairs a connection that failed with each code (ADR-0100 amendment 2026-12-12). A
+ * reconnect lists the same catalog from the same server, so it cannot repair a catalog that
+ * breaks a rule in Alfred's client: that needs a change to Alfred (or to the server). Every other
+ * code is an auth, session, or transient fault, and a reconnect can repair it.
+ */
+const MCP_ERROR_REPAIR = {
+  not_connected: "reconnect",
+  session_expired: "reconnect",
+  unsupported_protocol_version: "alfred_update",
+  missing_tools_capability: "alfred_update",
+  catalog_required: "reconnect",
+  catalog_stale: "reconnect",
+  descriptor_mismatch: "reconnect",
+  catalog_limit: "alfred_update",
+  duplicate_tool: "alfred_update",
+  invalid_schema: "alfred_update",
+  write_tool: "alfred_update",
+  unknown_tool: "reconnect",
+  invalid_arguments: "reconnect",
+  arguments_rejected: "reconnect",
+  invalid_output: "reconnect",
+  insufficient_scope: "reconnect",
+  authorization_required: "reconnect",
+  authorization_unavailable: "reconnect",
+  token_rejected: "reconnect",
+  admission_full: "reconnect",
+  outside_scope: "reconnect",
+} as const satisfies Record<McpClientErrorCode, McpConnectionRepair>;
+
+/**
+ * The code of the first {@link McpClientError} in the cause chain, for
+ * `mcp_connections.last_error_code`. Null for a fault with no code (a socket error, an SDK error).
+ */
+export function mcpErrorCode(err: unknown): McpClientErrorCode | null {
+  for (const link of causeChain(err)) {
+    if (link instanceof McpClientError) return link.code;
+  }
+
+  return null;
+}
+
+/**
+ * The repair of a stored connection. Only a `failed` row can hold a fault that a reconnect cannot
+ * repair, and its `last_error_code` decides. No code, or a code that this release does not know,
+ * reads as `reconnect`: the repair before the column existed.
+ */
+export function mcpConnectionRepair(row: {
+  status: McpConnectionStatus;
+  lastErrorCode: string | null;
+}): McpConnectionRepair {
+  const code = row.lastErrorCode;
+
+  if (row.status !== "failed" || code === null || !isMcpClientErrorCode(code)) return "reconnect";
+
+  return MCP_ERROR_REPAIR[code];
+}
 
 /**
  * Codes that prove the call never reached the remote tool, so a retry is safe.

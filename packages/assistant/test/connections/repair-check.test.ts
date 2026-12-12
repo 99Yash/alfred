@@ -48,6 +48,7 @@ function alertFor(connectionId: string): McpConnectionAlert {
     missingScopes: [],
     lastError: null,
     lastConnectedAt: null,
+    repair: "reconnect",
   };
 }
 

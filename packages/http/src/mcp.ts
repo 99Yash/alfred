@@ -47,6 +47,8 @@ import {
   isAddUserMcpServerRefusal,
   isMcpAuthorizationChallenge,
   isMcpTransportFailure,
+  mcpErrorCode,
+  mcpConnectionRepair,
   McpOAuthAuthorizationRequiredError,
   mcpConnectionUsesOAuth,
   mcpConsentAsk,
@@ -175,8 +177,12 @@ function connectionResult(connection: McpConnectionSummary) {
     grantedScopes: connection.grantedScopes,
     requiredScopes: connection.requiredScopes,
     lastError: connection.lastError,
+    // Whether a reconnect can repair a failed row (ADR-0100 amendment 2026-12-12).
+    repair: mcpConnectionRepair(connection),
     // Why the current catalog has no read side; the reads ask (ADR-0130 decision 9).
     readEndpointFault: connection.readEndpointFault,
+    // The listed tools that the current catalog left out (ADR-0095 amendment 2026-12-12).
+    refusedTools: connection.refusedTools,
     lastConnectedAt: connection.lastConnectedAt,
     updatedAt: connection.updatedAt,
     // Null until the first catalog revision exists.
@@ -321,6 +327,7 @@ async function beginAuthorization(input: ConsentInput): Promise<URL | null> {
     await updateConnection(connection.id, {
       status: "failed",
       lastError: boundedMcpErrorText(error),
+      lastErrorCode: mcpErrorCode(error),
     });
     throw error;
   }
@@ -868,6 +875,7 @@ export const mcpIntegrationRoutes = new Elysia({
               ? "connecting"
               : "failed",
           lastError: boundedMcpErrorText(error),
+          lastErrorCode: mcpErrorCode(error),
         });
       }
 

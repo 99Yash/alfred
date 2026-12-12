@@ -3,7 +3,7 @@ status: accepted
 ---
 # ADR-0100 — A delivery alert is a banner and one email, never a briefing line
 
-**Status.** Accepted (issue #1035, PR #1038). Motivated by incident #1033. Refines ADR-0097 item 5. Amends nothing in ADR-0048. **Amended 2026-12-08 (owner; built in PR #1983):** the count shows a failed Google sign-in for each account, and a missing Google permission goes to the account details. **Amended 2026-11-01 (built):** the floating banners are gone. An amber count on the sidebar Integrations item and a "Needs attention" list on the integrations page replace them. **Amended 2026-10-28 (accepted; slices 1 and 2 built):** a broken connection is also a block in the briefing, and a broken connection stops a quiet morning. The code supplies facts and a model writes the words (see **Revision: the model writes the words**). See the amendment of that date; it reverses "never a briefing line" for this case only.
+**Status.** Accepted (issue #1035, PR #1038). Motivated by incident #1033. Refines ADR-0097 item 5. Amends nothing in ADR-0048. **Amended 2026-12-12 (owner):** an MCP alert carries the repair that can fix it, and no surface offers a reconnect that cannot work. **Amended 2026-12-08 (owner; built in PR #1983):** the count shows a failed Google sign-in for each account, and a missing Google permission goes to the account details. **Amended 2026-11-01 (built):** the floating banners are gone. An amber count on the sidebar Integrations item and a "Needs attention" list on the integrations page replace them. **Amended 2026-10-28 (accepted; slices 1 and 2 built):** a broken connection is also a block in the briefing, and a broken connection stops a quiet morning. The code supplies facts and a model writes the words (see **Revision: the model writes the words**). See the amendment of that date; it reverses "never a briefing line" for this case only.
 
 **Decision.** An event source that stopped delivering reaches the user through two surfaces: a live app banner, and at most one pushed `delivery_alert` email per source per week. It never reaches the user through the morning or evening briefing. A delivery verdict names a cause. Only the cause `broken`, with a recovery the user can perform, and with no other surface already asking for the same click, is alertable. Every other verdict is operator text and stays in the log.
 
@@ -197,6 +197,33 @@ PR #1983 listed each Google account by its address (ADR-0138 amendment 2026-12-0
 
 - A second account with a declined permission makes no sound. The owner sees it only on the product page.
 - The weekly email and the briefing do not read the Google account facts. A failed sign-in that stops a delivery still reaches them through the delivery rule.
+
+## Amendment — 2026-12-12: an MCP alert says what repairs it, and offers a reconnect only when a reconnect can
+
+Owner decision, 2026-12-12, after the Railway MCP incident (see the ADR-0095 amendment of the same date).
+
+### What happened
+
+The Railway MCP row went to `failed` because the client refused its catalog. The grant was healthy. The weekly email said "I can't reach Railway tools until you reconnect it", and the card offered Reconnect. A reconnect lists the same catalog and fails again. This breaks the rule of the 2026-09-12 amendment: an instance must not ask for a repair that it cannot perform. Item 4 of the 2026-10-28 amendment made each `failed` MCP row alertable, with one repair for all.
+
+### Decisions
+
+1. **The row stores the code of its last error.** `mcp_connections.last_error_code` holds the `McpClientErrorCode` of `last_error`, or null. Each write of `last_error` writes the code too (`withLastErrorCode` in `persistence.ts`), so an old code cannot stay. No reader parses the error text.
+2. **One total table maps a code to a repair.** `MCP_ERROR_REPAIR` in `connections/mcp/errors.ts` maps each code to `reconnect` or `alfred_update`. A catalog that breaks a client rule (`invalid_schema`, `write_tool`, `duplicate_tool`, `catalog_limit`, `unsupported_protocol_version`, `missing_tools_capability`) is `alfred_update`. All other codes, no code, and an unknown code are `reconnect`. Only a `failed` row can be `alfred_update`. A saved sign-in that does not open is always `reconnect`.
+3. **The alert carries the repair as a fact.** `mcpConnectionAlertSchema.repair` defaults to `reconnect`, so an old payload parses. `describeBrokenConnection` gives it to the model, and `BROKEN_CONNECTION_GUIDANCE` tells the model not to ask for a reconnect when the repair is `alfred_update`.
+4. **No surface offers a reconnect that cannot work.** For `alfred_update`: the card has no Reconnect button and says that Alfred needs an update; the tile has no main repair button and its alert says "Needs an Alfred update"; the briefing block row has no link; the email button opens the integration page, and the plain text does not say "Reconnect".
+5. **The email shows the last error.** The template renders it below the body as a code-written line, so the model cannot drop it.
+6. **The alert still speaks.** A `failed` row that only a change to Alfred can repair is still a loss for the user, and the owner is the operator. So it stays in the count, the card, the briefing block, and the weekly email.
+
+### Across sources
+
+The repair reads only the stored code. It has no list of servers. It applies to every MCP connection, built-in or added by the owner. The delivery-alert arms keep their own `recovery` union from decision 2; this amendment changes only the MCP arm.
+
+### Residual risk
+
+- A code that a future release adds reads as `reconnect` in an older reader. That is the behavior before this amendment.
+- Rows that failed before this release have no code, so they read as `reconnect` until their next failure or reconnect.
+- No new test, per repository policy. `satisfies Record<McpClientErrorCode, McpConnectionRepair>` makes the compiler check that the table covers each code.
 
 ## Where the code lives
 

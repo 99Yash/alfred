@@ -66,6 +66,10 @@ export interface McpCatalogViewProps {
   connectionLastError: string | null;
   /** Why the current catalog dropped its read endpoint (ADR-0130 decision 9). */
   connectionReadEndpointFault: string | null;
+  /** Whether a reconnect can repair a failed connection (ADR-0100 amendment 2026-12-12). */
+  connectionRepair: McpConnection["repair"];
+  /** The tools that the current catalog left out (ADR-0095 amendment 2026-12-12). */
+  connectionRefusedTools: McpConnection["refusedTools"];
   searchQuery: string;
   onSearchChange: (query: string) => void;
   loading: boolean;
@@ -110,6 +114,8 @@ export function McpCatalogView({
   connectionStatus,
   connectionLastError,
   connectionReadEndpointFault,
+  connectionRepair,
+  connectionRefusedTools,
   searchQuery,
   onSearchChange,
   loading,
@@ -136,10 +142,12 @@ export function McpCatalogView({
     status: connectionStatus,
     lastError: connectionLastError,
     readEndpointFault: connectionReadEndpointFault,
+    repair: connectionRepair,
+    refusedTools: connectionRefusedTools,
   });
 
   // The tile shows the alert's cause only on hover, so the panel shows it in full. A ready
-  // connection has an alert only when its catalog dropped the read endpoint.
+  // connection has an alert only when its catalog dropped the read endpoint or left tools out.
   const statusText =
     connectionStatus !== "ready"
       ? presentation.statusText
@@ -429,6 +437,8 @@ export function McpConnectionCatalogPanel({ connection }: { connection: McpConne
       connectionStatus={connection.status}
       connectionLastError={connection.lastError}
       connectionReadEndpointFault={connection.readEndpointFault}
+      connectionRepair={connection.repair}
+      connectionRefusedTools={connection.refusedTools}
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
       loading={toolsQuery.isPending}

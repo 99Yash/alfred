@@ -4,6 +4,7 @@ import type {
   McpEffectClass,
   McpEffectOutcome,
   McpHealthMappingDefinition,
+  McpRefusedTool,
   McpResultProvenance,
   McpRetryContract,
   McpRetryDisposition,
@@ -93,6 +94,15 @@ export const mcpCatalogRevisions = pgTable(
       .notNull()
       .default(sql`'{}'::jsonb`),
     toolCount: integer("tool_count").notNull(),
+    /**
+     * The listed tools that admission left out, with the reason, in `compareMcpToolNames` order.
+     * A tool whose schema Alfred cannot check safely is refused alone; the other tools stay
+     * usable (ADR-0095 amendment 2026-12-12). Part of the revision hash when not empty.
+     */
+    refusedTools: jsonb("refused_tools")
+      .$type<McpRefusedTool[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -211,6 +221,13 @@ export const mcpConnections = pgTable(
     currentCatalogRevisionId: text("current_catalog_revision_id"),
     lastConnectedAt: timestamp("last_connected_at", { withTimezone: true }),
     lastError: text("last_error"),
+    /**
+     * The client error code of `lastError` (`McpClientErrorCode`), or null for an error with no
+     * code. Every writer of `lastError` writes it too. The alert reads it to decide whether a
+     * reconnect can repair the fault, so no reader parses the error text (ADR-0100 amendment
+     * 2026-12-12).
+     */
+    lastErrorCode: text("last_error_code"),
     /**
      * Why the current catalog has no read side (ADR-0130 decision 9), for the owner. The read
      * endpoint failed to list or broke the ADR-0094 rule, so its reads ask for approval. Only the

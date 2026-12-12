@@ -34,6 +34,28 @@ export type McpConnectionStatus = (typeof mcpConnectionStatusValues)[number];
 export const mcpConnectionStatusSchema = z.enum(mcpConnectionStatusValues);
 
 /**
+ * One listed tool that catalog admission left out (`mcp_catalog_revisions.refused_tools`). Its
+ * schema broke a safety rule, so Alfred cannot call it; the other tools stay usable (ADR-0095
+ * amendment 2026-12-12). `reason` is client text, bounded, and names the rule.
+ */
+export const mcpRefusedToolSchema = z.object({
+  name: z.string().min(1),
+  reason: z.string().min(1),
+});
+
+export type McpRefusedTool = z.infer<typeof mcpRefusedToolSchema>;
+
+/**
+ * What repairs a broken MCP connection (ADR-0100 amendment 2026-12-12). `reconnect`: a new
+ * sign-in or a reopen can fix it. `alfred_update`: the server's tool list breaks a rule in
+ * Alfred's client, so a reconnect lists the same tools and fails again. Only a change to Alfred
+ * (or to the server) repairs it, and no surface offers a reconnect.
+ */
+export const mcpConnectionRepairValues = ["reconnect", "alfred_update"] as const;
+
+export type McpConnectionRepair = (typeof mcpConnectionRepairValues)[number];
+
+/**
  * The repair route for one stored connection: OAuth goes to consent, any other connection
  * reconnects. The web tile, the delivery-alert banner, and the briefing block link here.
  */

@@ -33,18 +33,21 @@ export function NeedsAttention() {
                   ) : null}
                 </div>
               </div>
-              <AppButton
-                size="sm"
-                variant="white"
-                className="mr-3.5 shrink-0"
-                aria-label={`${item.actionLabel} ${item.name}`}
-                onClick={() => {
-                  // New tab; the status read refetches on focus, so the item clears on return.
-                  openAuthorizationTab(repairUrl(item.repair));
-                }}
-              >
-                {item.actionLabel}
-              </AppButton>
+              {item.action ? (
+                <AppButton
+                  size="sm"
+                  variant="white"
+                  className="mr-3.5 shrink-0"
+                  aria-label={`${item.action.label} ${item.name}`}
+                  onClick={() => {
+                    if (!item.action) return;
+                    // New tab; the status read refetches on focus, so the item clears on return.
+                    openAuthorizationTab(repairUrl(item.action.repair));
+                  }}
+                >
+                  {item.action.label}
+                </AppButton>
+              ) : null}
             </AppCard>
           </li>
         ))}

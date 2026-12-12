@@ -14,15 +14,20 @@ import {
   useMcpConnectionAlerts,
 } from "~/lib/integrations/use-integration-status";
 
+/** A reconnect lists the same tools and fails again, so the item says what can repair it. */
+const MCP_ALFRED_UPDATE_TEXT = "A reconnect can't fix this. Alfred needs an update.";
+
 /** One connection the user must repair. `key` is unique across every source of alerts. */
 export interface ConnectionAttention {
   key: string;
   name: string;
   /** The fact that makes the repair necessary. */
   detail: string | null;
-  actionLabel: string;
-  /** Open `repairUrl(repair)` with `openAuthorizationTab`, on the click. */
-  repair: RepairRoute;
+  /**
+   * Open `repairUrl(action.repair)` with `openAuthorizationTab`, on the click. Null when no click
+   * here can repair it (ADR-0100 amendment 2026-12-12): the item shows its facts only.
+   */
+  action: { label: string; repair: RepairRoute } | null;
 }
 
 /**
@@ -56,8 +61,7 @@ export function useConnectionAttention(): readonly ConnectionAttention[] {
         key: repairTargetKey(target),
         name: `Google (${target.address})`,
         detail: "Its sign-in no longer works.",
-        actionLabel: "Reconnect",
-        repair: googleAccountRepairRoute(target),
+        action: { label: "Reconnect", repair: googleAccountRepairRoute(target) },
       });
     }
 
@@ -66,8 +70,10 @@ export function useConnectionAttention(): readonly ConnectionAttention[] {
         key: "github:app",
         name: github.accountLabel ? `GitHub (@${github.accountLabel})` : "GitHub",
         detail: "Alfred moved to a GitHub App. Reauthorize to read pull requests and activity.",
-        actionLabel: "Reconnect",
-        repair: { path: integrationConnectPath("github"), query: {} },
+        action: {
+          label: "Reconnect",
+          repair: { path: integrationConnectPath("github"), query: {} },
+        },
       });
     }
 
@@ -76,8 +82,10 @@ export function useConnectionAttention(): readonly ConnectionAttention[] {
         key: `integration:${alert.integration}`,
         name: INTEGRATIONS[alert.integration].displayName,
         detail: `Alfred stopped receiving activity. ${alert.reason}.`,
-        actionLabel: "Reconnect",
-        repair: { path: integrationConnectPath(alert.integration), query: {} },
+        action: {
+          label: "Reconnect",
+          repair: { path: integrationConnectPath(alert.integration), query: {} },
+        },
       });
     }
 
@@ -87,8 +95,13 @@ export function useConnectionAttention(): readonly ConnectionAttention[] {
         key: `mcp:${alert.connectionId}`,
         name: alert.label,
         detail: mcpAlertDetail(alert),
-        actionLabel: "Reconnect",
-        repair: { path: mcpConnectionAuthorizePath(alert.connectionId), query: {} },
+        action:
+          alert.repair === "reconnect"
+            ? {
+                label: "Reconnect",
+                repair: { path: mcpConnectionAuthorizePath(alert.connectionId), query: {} },
+              }
+            : null,
       });
     }
 
@@ -98,10 +111,17 @@ export function useConnectionAttention(): readonly ConnectionAttention[] {
 
 /**
  * The most useful fact for one MCP alert. The server sends facts, not a sentence: a dead saved
- * sign-in first, then the missing scopes, then the connection's own last error.
+ * sign-in first, then the missing scopes, then the connection's own last error. A fault that a
+ * reconnect cannot repair says so first.
  */
 function mcpAlertDetail(alert: McpConnectionAlert): string | null {
   if (alert.credentialUnopenable) return "Its saved sign-in no longer opens.";
+
+  if (alert.repair === "alfred_update") {
+    return alert.lastError === null
+      ? MCP_ALFRED_UPDATE_TEXT
+      : `${MCP_ALFRED_UPDATE_TEXT} ${alert.lastError}`;
+  }
 
   if (alert.missingScopes.length > 0) {
     return `Missing permissions: ${alert.missingScopes.join(", ")}.`;

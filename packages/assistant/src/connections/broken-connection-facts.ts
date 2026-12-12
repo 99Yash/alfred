@@ -108,15 +108,21 @@ export function listBrokenConnections(
   return listed;
 }
 
-/** The repair route, relative to the API origin. The banner uses the same routes. */
-export function brokenConnectionRepairPath(connection: BrokenConnection): string {
+/**
+ * The repair route, relative to the API origin. The banner uses the same routes. Null when no
+ * route can repair it: an MCP fault that only a change to Alfred fixes (ADR-0100 amendment
+ * 2026-12-12), so no surface offers a reconnect that fails again.
+ */
+export function brokenConnectionRepairPath(connection: BrokenConnection): string | null {
   switch (connection.kind) {
     case "delivery":
       return integrationConnectPath(connection.alert.integration);
     case "input":
       return integrationConnectPath(connection.entry.recovery.integration);
     case "mcp":
-      return mcpConnectionAuthorizePath(connection.alert.connectionId);
+      return connection.alert.repair === "reconnect"
+        ? mcpConnectionAuthorizePath(connection.alert.connectionId)
+        : null;
     default:
       return assertNever(connection, "broken connection kind");
   }
@@ -136,7 +142,8 @@ export const BROKEN_CONNECTION_GUIDANCE = [
   "- Missing scopes mean that the grant is narrower than the tools need. Say what the missing access covers in plain words; name a scope only when it helps the user choose the right box on the consent screen.",
   "- A saved sign-in that does not open means you lost the key on your side. The user's account is fine, and one new sign-in fixes it.",
   "- A last error is the client's own record. Use what it tells you; do not paste it raw.",
-  "Do not write a URL, a button, or a sign-off, and do not mention the link or the email. The repair link appears after your words.",
+  "- `repair: alfred update` means the server lists tools that break a safety rule in your own client, so a reconnect lists the same tools and fails again. Do not ask the user to reconnect or sign in. Say that your client needs an update before you can use that server again.",
+  "Do not write a URL, a button, or a sign-off, and do not mention the link or the email. When a repair link exists, it appears after your words.",
 ].join("\n");
 
 /**
@@ -184,6 +191,7 @@ export function describeBrokenConnection(connection: BrokenConnection): string {
     `  missing scopes: ${alert.missingScopes.length > 0 ? untrustedText({ source: "mcp", field: "missing_scopes" }, alert.missingScopes.join(", ")) : "none"}`,
     `  last error: ${alert.lastError === null ? "none recorded" : untrustedText({ source: "mcp", field: "last_error" }, alert.lastError)}`,
     `  last connected: ${alert.lastConnectedAt ?? "never"}`,
+    `  repair: ${alert.repair === "reconnect" ? "reconnect (a new sign-in or a reopen can fix it)" : "alfred update (a reconnect cannot fix it)"}`,
   );
 
   return lines.join("\n");

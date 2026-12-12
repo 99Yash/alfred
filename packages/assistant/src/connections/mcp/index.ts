@@ -22,6 +22,8 @@ export {
   isMcpTransportFailure,
   isPreDeliveryErrorCode,
   McpClientError,
+  mcpErrorCode,
+  mcpConnectionRepair,
 } from "./errors";
 
 export {

@@ -504,6 +504,7 @@ class DbMcpOAuthCredentialStore implements McpOAuthCredentialStore {
         grantedScopes: input.grantedScopes,
         requiredScopes: [],
         lastError: null,
+        lastErrorCode: null,
         updatedAt: new Date(),
       })
       .where(
