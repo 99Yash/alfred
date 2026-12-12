@@ -132,7 +132,8 @@ export interface IntegrationObjectDef {
    * The registrable domains of the thing keys that this vocabulary's reducer writes (ADR-0122
    * decision 3c). A reader finds the vocabulary of a row from the domain of its key. The domain only
    * names the vocabulary. It is not a proof of authority (ADR-0141 decision 9). Empty: the rows
-   * have no thing key (the MCP health rows, ADR-0141 decision 11).
+   * have no thing key (the MCP health rows, ADR-0141 decision 11). Temporary: ADR-0122 slice 6
+   * deletes it with the kinds (owner, 2026-12-12).
    */
   readonly thingDomains: readonly string[];
   /**
