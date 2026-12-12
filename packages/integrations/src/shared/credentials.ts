@@ -83,13 +83,35 @@ export type ActiveBearerCredential = Pick<
   accessToken: string;
 };
 
-function activeBearerWhere(userId: string, provider: BearerSlug, accountRef?: string) {
-  return and(
-    eq(integrationCredentials.userId, userId),
-    eq(integrationCredentials.provider, provider),
-    eq(integrationCredentials.status, "active"),
-    accountRef ? eq(integrationCredentials.accountId, accountRef) : undefined,
-  );
+/**
+ * The one rule for which active credential wins: newest first. The token stays sealed here;
+ * only {@link listActiveBearerCredentials} opens it.
+ */
+function selectActiveBearerRows(
+  userId: string,
+  provider: BearerSlug,
+  limit: number,
+  accountRef?: string,
+) {
+  return db()
+    .select({
+      id: integrationCredentials.id,
+      accessToken: integrationCredentials.accessToken,
+      accountId: integrationCredentials.accountId,
+      accountLabel: integrationCredentials.accountLabel,
+      metadata: integrationCredentials.metadata,
+    })
+    .from(integrationCredentials)
+    .where(
+      and(
+        eq(integrationCredentials.userId, userId),
+        eq(integrationCredentials.provider, provider),
+        eq(integrationCredentials.status, "active"),
+        accountRef ? eq(integrationCredentials.accountId, accountRef) : undefined,
+      ),
+    )
+    .orderBy(desc(integrationCredentials.updatedAt))
+    .limit(limit);
 }
 
 /**
@@ -101,12 +123,7 @@ export async function activeBearerAccountId(
   userId: string,
   provider: BearerSlug,
 ): Promise<string | null> {
-  const [row] = await db()
-    .select({ accountId: integrationCredentials.accountId })
-    .from(integrationCredentials)
-    .where(activeBearerWhere(userId, provider))
-    .orderBy(desc(integrationCredentials.updatedAt))
-    .limit(1);
+  const [row] = await selectActiveBearerRows(userId, provider, 1);
 
   return row?.accountId ?? null;
 }
@@ -121,18 +138,7 @@ export async function listActiveBearerCredentials(
   limit = 100,
   accountRef?: string,
 ): Promise<ActiveBearerCredential[]> {
-  const rows = await db()
-    .select({
-      id: integrationCredentials.id,
-      accessToken: integrationCredentials.accessToken,
-      accountId: integrationCredentials.accountId,
-      accountLabel: integrationCredentials.accountLabel,
-      metadata: integrationCredentials.metadata,
-    })
-    .from(integrationCredentials)
-    .where(activeBearerWhere(userId, provider, accountRef))
-    .orderBy(desc(integrationCredentials.updatedAt))
-    .limit(limit);
+  const rows = await selectActiveBearerRows(userId, provider, limit, accountRef);
 
   const vault = credentialVault();
 

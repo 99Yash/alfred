@@ -16,6 +16,7 @@ import {
   MCP_HEALTH_MAPPING_TOKEN_MAX,
   type LoopEntityRef,
   type McpHealthMappingDefinition,
+  type SourceAccount,
   type SourceIdentity,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
@@ -175,16 +176,16 @@ async function foldAndRead(
   input: {
     userId: string;
     source: SourceIdentity;
-    connectionId: string;
+    account: SourceAccount;
   } & ApprovedMcpHealthEvent["payload"],
 ): Promise<ObjectState | null> {
-  const { userId, source, connectionId, ...payload } = input;
+  const { userId, source, account, ...payload } = input;
 
   await objectStateStore.applyEvent({
     userId,
     event: { provider: "mcp", eventType: MCP_APPROVED_HEALTH_EVENT_TYPE, payload },
     source,
-    account: { kind: "mcp_connection", connectionId },
+    account,
     deliveredAt: deliveryInstantNow(),
   });
 
@@ -405,7 +406,7 @@ async function verifyLoop(args: {
     state = await foldAndRead({
       userId: args.userId,
       source: match.read.source,
-      connectionId: match.read.connectionId,
+      account: { kind: "mcp_connection", connectionId: match.read.connectionId },
       externalId,
       state: match.item.state,
       title: match.item.title,

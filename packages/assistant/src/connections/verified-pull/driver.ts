@@ -159,17 +159,17 @@ export const MAX_VERIFIED_PULL_TARGETS = 5;
  */
 const DEMOTE_AFTER_ABSENT_READS = 3;
 
-/** One read of a target, the instant just before its request went out, and its account. */
+/** One read of a target, and the instant just before its request went out. */
 interface VerifiedPullTimedRead {
   reading: VerifiedPullRead;
   readAt: DeliveryInstant;
-  /** The account that the session reads through (ADR-0141 decision 1). */
-  account: SourceAccount;
 }
 
 /** An open session of one provider. `read` never throws: a fault is a `null` reading. */
 export interface VerifiedPullSession<Target, Session> {
   session: Session;
+  /** The account that the session reads through (ADR-0141 decision 1). */
+  account: SourceAccount;
   read(target: Target, targetId: string): Promise<VerifiedPullTimedRead>;
 }
 
@@ -190,10 +190,9 @@ export async function openVerifiedPullSession<E extends VerifiedPullEvent, Targe
 
   if (session === null) return null;
 
-  const account = source.accountOf(session);
-
   return {
     session,
+    account: source.accountOf(session),
     async read(target, targetId) {
       const readAt = deliveryInstantNow();
 
@@ -203,8 +202,26 @@ export async function openVerifiedPullSession<E extends VerifiedPullEvent, Targe
         return null;
       });
 
-      return { reading, readAt, account };
+      return { reading, readAt };
     },
+  };
+}
+
+/** A target that no read proved: no status, no attempt. */
+function unverifiedResult<Target, Names>(
+  target: Target,
+  targetId: string,
+  names: Names | null,
+): VerifiedPullResult<Target, Names> {
+  return {
+    target,
+    targetId,
+    names,
+    status: null,
+    outcome: "unverified",
+    attemptId: null,
+    url: null,
+    occurredAt: null,
   };
 }
 
@@ -222,32 +239,28 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
 ): Promise<VerifiedPullResult<Target, Names>[]> {
   // The gather has no caller signal yet; each request keeps its own transport timeout.
   const opened = await openVerifiedPullSession(source, userId, undefined);
+  const capped = targets.slice(0, MAX_VERIFIED_PULL_TARGETS);
 
-  const names = opened
-    ? await source.resolveNames(opened.session).catch(() => new Map<string, Names>())
-    : new Map<string, Names>();
+  // No session reads nothing, so each target is unverified, as a `null` reading is.
+  if (opened === null) {
+    return capped.map((target) =>
+      unverifiedResult<Target, Names>(target, source.canonicalTargetId(target) ?? "", null),
+    );
+  }
+
+  const names = await source.resolveNames(opened.session).catch(() => new Map<string, Names>());
 
   const results: VerifiedPullResult<Target, Names>[] = [];
 
-  for (const target of targets.slice(0, MAX_VERIFIED_PULL_TARGETS)) {
+  for (const target of capped) {
     const targetId = source.canonicalTargetId(target);
 
     if (!targetId) {
-      results.push({
-        target,
-        targetId: "",
-        names: null,
-        status: null,
-        outcome: "unverified",
-        attemptId: null,
-        url: null,
-        occurredAt: null,
-      });
+      results.push(unverifiedResult<Target, Names>(target, "", null));
       continue;
     }
 
-    const timed = opened ? await opened.read(target, targetId) : null;
-    const reading: VerifiedPullRead = timed?.reading ?? null;
+    const { reading } = await opened.read(target, targetId);
 
     const identity = { provider: source.provider, kind: source.targetKind, externalId: targetId };
 
@@ -263,17 +276,8 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
         });
     }
 
-    if (timed === null || reading === null || reading === "absent") {
-      results.push({
-        target,
-        targetId,
-        names: names.get(targetId) ?? null,
-        status: null,
-        outcome: "unverified",
-        attemptId: null,
-        url: null,
-        occurredAt: null,
-      });
+    if (reading === null || reading === "absent") {
+      results.push(unverifiedResult(target, targetId, names.get(targetId) ?? null));
       continue;
     }
 
@@ -308,7 +312,7 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
       userId,
       event: source.mintReceipt(target, reading),
       source: source.source,
-      account: timed.account,
+      account: opened.account,
       // No receipt row, so a JS clock instant (zero microseconds).
       deliveredAt: deliveryInstantNow(),
     });

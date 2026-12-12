@@ -28,7 +28,10 @@ import type {
   GithubMergedReadOutcome,
 } from "./github-merged-read";
 
-/** A completed read also names the source of the connection that read it, for the fold. */
+/**
+ * A completed read also names the source and the account of the connection that read it, for the
+ * fold.
+ */
 type GithubMergedReadAttempt =
   | Exclude<GithubMergedReadOutcome, { status: "completed" }>
   | {

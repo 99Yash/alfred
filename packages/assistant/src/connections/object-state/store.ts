@@ -134,7 +134,7 @@ interface ApplyEventArgs {
  * One fact for {@link ObjectStateStore.applyEvents}: an event, its source, its account, and its
  * receipt time.
  */
-type ObjectStateFact = Pick<ApplyEventArgs, "event" | "deliveredAt" | "source" | "account">;
+type ObjectStateFact = Omit<ApplyEventArgs, "userId">;
 
 interface ApplyEventsArgs {
   userId: string;
@@ -425,18 +425,8 @@ function inKeyLockOrder(upserts: readonly PendingKeyUpsert[]): PendingKeyUpsert[
 }
 
 export const objectStateStore: ObjectStateStore = {
-  applyEvent(args) {
-    return objectStateStore.applyEvents({
-      userId: args.userId,
-      facts: [
-        {
-          event: args.event,
-          deliveredAt: args.deliveredAt,
-          source: args.source,
-          account: args.account,
-        },
-      ],
-    });
+  applyEvent({ userId, ...fact }) {
+    return objectStateStore.applyEvents({ userId, facts: [fact] });
   },
 
   async applyEvents(args) {

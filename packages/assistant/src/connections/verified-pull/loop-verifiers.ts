@@ -276,7 +276,7 @@ function deploymentTargetVerifier<E extends VerifiedPullEvent, Target, Session, 
       if (opened === null) return reads;
 
       for (const [id, target] of targets) {
-        const { reading, readAt, account } = await opened.read(target, id);
+        const { reading, readAt } = await opened.read(target, id);
 
         // `absent` and a fault prove nothing, so the thing stays unverified.
         if (reading === null || reading === "absent") continue;
@@ -284,7 +284,7 @@ function deploymentTargetVerifier<E extends VerifiedPullEvent, Target, Session, 
         reads.set(id, {
           fact: provider.mintReceipt(target, reading),
           source: provider.source,
-          account,
+          account: opened.account,
           identity: { provider: provider.provider, kind: provider.targetKind, externalId: id },
           // The reducer gives the target the read status as its token.
           nativeState: reading.status,
