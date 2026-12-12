@@ -3,7 +3,7 @@ status: accepted
 ---
 # ADR-0141 — Alfred writes its own source handlers, and each fact names its source, its receipt, and its handler version
 
-**Status.** Accepted; slice 1 partly built (noted 2026-12-12). #2022 adds `source` and `mcp_server_id` to `integration_objects` (expand). #2025 adds the account columns and the CHECK that requires `source` (contract). The owner chose the decisions in a design session on 2026-12-10. On 2026-12-11 the owner settled decision 7: a first version, and a repair that changes stored facts, need an activation card (principle 6). The other parts follow from older ADRs, or they are agent decisions about the mechanism (principle 6). Each such part names its basis. Issue #1996 is slice 1. **Amended 2026-12-11 (owner decision):** decision 9 now uses the class of the source that wrote a fact, not a declared domain, to decide who can set a state. The domains of decision 3 only route a read. Two parts are open (Not settled).
+**Status.** Accepted; slice 1 partly built (noted 2026-12-12). #2022 adds `source` and `mcp_server_id` to `integration_objects` (expand). #2025 adds the account columns and the CHECK that requires `source` (contract). The owner chose the decisions in a design session on 2026-12-10. On 2026-12-11 the owner settled decision 7: a first version, and a repair that changes stored facts, need an activation card (principle 6). The other parts follow from older ADRs, or they are agent decisions about the mechanism (principle 6). Each such part names its basis. Issue #1996 is slice 1. **Amended 2026-12-11 (owner decision):** decision 9 now uses the class of the source that wrote a fact, not a declared domain, to decide who can set a state. The domains of decision 3 only route a read. Three parts are open (Not settled).
 
 Amends:
 
@@ -253,10 +253,11 @@ The reference has these traps. This design avoids each one:
 
 ## Not settled
 
-The owner settled the card for a repair on 2026-12-11 (decision 7). The amendment of decision 9 leaves two parts open:
+The owner settled the card for a repair on 2026-12-11 (decision 7). The amendment of decision 9 leaves two parts open. Item 3 came on 2026-12-12:
 
 1. **The seed domains of mail.** ADR-0122 decision 1a puts `mail.domains` on each integration entry. That is a list of scopes for each integration. Keep it as a stated exception for mail, or remove it so that Alfred learns each mail domain only from a confirmed claim. With no seed, a Vercel mail stays a pointer until a read confirms its domain.
 2. **The `SourceIdentity` of a generated source that is not an MCP server and has no registry slug**, for example a webhook from a self-hosted tracker. `SourceIdentity` has only `integration` and `custom_mcp`. Its class is a custom source (decision 9). Its name in stored rows is open.
+3. **The account of a fact from the user's own word.** `SourceAccount` has only a credential and an MCP connection. The owner chose a direction on 2026-12-12. The user's word closes a loop as a cite (ADR-0122 decision 3c). It does not set the state of a thing. Thus a state row keeps a credential account or an MCP connection account. A user fact has no account, and the chat message is its receipt. Slice 2 decides the shape of the account field on a user fact.
 
 ## Residual risk
 
