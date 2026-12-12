@@ -18,6 +18,8 @@ import {
   type StateCategory,
   type JsonObject,
   toRecord,
+  vocabularyHoldsDomain,
+  vocabularyRows,
 } from "@alfred/contracts";
 import { parseStoredThingKey, type ThingKey, thingKeyColumns } from "@alfred/contracts/thing-key";
 import { db, type DbTransaction } from "@alfred/db";
@@ -29,6 +31,7 @@ import {
   integrationObjects,
 } from "@alfred/db/schemas";
 import { escapeLike } from "@alfred/db/helpers";
+import { logger } from "@alfred/logging";
 import {
   and,
   desc,
@@ -43,6 +46,7 @@ import {
   lte,
   or,
   sql,
+  type SQL,
 } from "drizzle-orm";
 import {
   type DeliveryInstant,
@@ -316,16 +320,32 @@ function clampListLimit(limit: number): number {
 const isStateCategory = enumGuard(OBJECT_STATE_CATEGORIES);
 
 /**
- * Only the typed fold writes these columns, so a value outside the registry is a corrupt row.
- * `null`: no vocabulary names the row. That is a row with no thing key that the old server inserted
- * during the predeploy of #1996. Its next fold fills its key, so a reader skips it until then.
+ * A row that a by-id or by-reference read found, with the vocabulary from the domain of its thing
+ * key. `null` when no vocabulary holds the row, and the reader skips it. Two cases give `null`:
+ * - A row with no thing key that the old server inserted during the predeploy of #1996. Its next
+ *   fold fills its key.
+ * - A row with a thing key on a domain outside the `thingDomains` of each vocabulary. Before #2026
+ *   such a row threw here.
+ * Each skip writes a warning log.
  */
-function rowToObjectState(row: IntegrationObject): ObjectState | null {
-  const { stateCategory } = row;
+function rowToObjectStateOfDomain(row: IntegrationObject): ObjectState | null {
   const vocabulary = objectVocabularyOf(row);
 
-  if (!vocabulary) return null;
+  if (!vocabulary) {
+    logger.warn(
+      { objectId: row.id, kind: row.kind, domain: row.domain },
+      "[object-state] a reader skipped a row that no vocabulary holds",
+    );
 
+    return null;
+  }
+
+  return rowToObjectState(row, vocabulary);
+}
+
+/** Only the typed fold writes these columns, so a value outside the registry is a corrupt row. */
+function rowToObjectState(row: IntegrationObject, vocabulary: ObjectVocabulary): ObjectState {
+  const { stateCategory } = row;
   const thing = parseStoredThingKey(row);
 
   if (!isStateCategory(stateCategory) || (row.key !== null && thing === null)) {
@@ -351,23 +371,21 @@ function rowToObjectState(row: IntegrationObject): ObjectState | null {
   };
 }
 
-function rowsToObjectStates(rows: readonly IntegrationObject[]): ObjectState[] {
-  return rows.flatMap((row) => rowToObjectState(row) ?? []);
+function rowsToObjectStatesOfDomain(rows: readonly IntegrationObject[]): ObjectState[] {
+  return rows.flatMap((row) => rowToObjectStateOfDomain(row) ?? []);
 }
 
 /**
- * The rows of one vocabulary: each row whose thing key is on one of its domains. A vocabulary with
- * no thing domains holds the rows with no key of its kinds (the MCP health rows).
+ * The SQL form of `vocabularyRows`. `domain IN (…)` also holds `key IS NOT NULL`, because the CHECK
+ * `integration_objects_thing_key_pair` sets both parts or neither. Thus a limit on a read with this
+ * filter counts only rows of the vocabulary, and the read returns each row that it counts.
  */
-function vocabularyWhere(vocabulary: ObjectVocabulary) {
-  const def = getObjectDef(vocabulary);
+function vocabularyWhere(vocabulary: ObjectVocabulary): SQL {
+  const rows = vocabularyRows(getObjectDef(vocabulary));
 
-  return def.thingDomains.length > 0
-    ? inArray(integrationObjects.domain, [...def.thingDomains])
-    : and(
-        isNull(integrationObjects.domain),
-        inArray(integrationObjects.kind, Object.keys(def.kinds)),
-      );
+  return rows.by === "thing_domain"
+    ? inArray(integrationObjects.domain, [...rows.domains])
+    : sql`(${isNull(integrationObjects.domain)} and ${inArray(integrationObjects.kind, [...rows.kinds])})`;
 }
 
 /**
@@ -401,6 +419,10 @@ function identityLookupKey(identity: ObjectIdentity): string {
  * `(provider, kind, external_id)`: a row that the old server inserted during the predeploy of #1996
  * has no thing key, and the old unique index still holds it. The contract step removes the
  * fallback. An MCP health delta has no thing key, so it locks by the old key only.
+ *
+ * A row of the thing key with another kind throws {@link ThingKeyKindConflictError}: the keys of two
+ * kinds of one domain can be equal. A row of the old key with another thing key writes a warning
+ * log and the fold uses it. That log is the proof that the contract step can remove the fallback.
  */
 async function lockDeltaRow(
   tx: DbTransaction,
@@ -412,31 +434,59 @@ async function lockDeltaRow(
   if (thing) {
     const byThing = await lockRowWhere(
       tx,
-      and(
-        eq(integrationObjects.userId, userId),
-        eq(integrationObjects.domain, thing.domain),
-        eq(integrationObjects.key, thing.key),
-      ),
+      sql`${eq(integrationObjects.userId, userId)} and ${eq(integrationObjects.domain, thing.domain)} and ${eq(integrationObjects.key, thing.key)}`,
     );
 
-    if (byThing) return byThing;
+    if (byThing) {
+      if (byThing.kind !== kind) {
+        throw new ThingKeyKindConflictError({
+          objectId: byThing.id,
+          domain: thing.domain,
+          storedKind: byThing.kind,
+          deltaKind: kind,
+        });
+      }
+
+      return byThing;
+    }
   }
 
-  return lockRowWhere(
+  const byOldKey = await lockRowWhere(
     tx,
-    and(
-      eq(integrationObjects.userId, userId),
-      eq(integrationObjects.provider, pending.vocabulary),
-      eq(integrationObjects.kind, kind),
-      eq(integrationObjects.externalId, externalId),
-    ),
+    sql`${eq(integrationObjects.userId, userId)} and ${eq(integrationObjects.provider, pending.vocabulary)} and ${eq(integrationObjects.kind, kind)} and ${eq(integrationObjects.externalId, externalId)}`,
   );
+
+  if (thing && byOldKey && byOldKey.key !== null && byOldKey.key !== thing.key) {
+    logger.warn(
+      {
+        userId,
+        objectId: byOldKey.id,
+        kind,
+        storedDomain: byOldKey.domain,
+        storedKey: byOldKey.key,
+        domain: thing.domain,
+        key: thing.key,
+      },
+      "[object-state] the old key found a row with another thing key",
+    );
+  }
+
+  return byOldKey;
 }
 
-function lockRowWhere(
-  tx: DbTransaction,
-  where: ReturnType<typeof and>,
-): Promise<LockedIdentityRow | undefined> {
+/** A delta's thing key names a row of another kind, so the fold would write into the wrong row. */
+class ThingKeyKindConflictError extends Error {
+  constructor(args: { objectId: string; domain: string; storedKind: string; deltaKind: string }) {
+    super(
+      `[object-state] the ${args.deltaKind} delta has the thing key of row ${args.objectId} ` +
+        `(${args.domain}), which is a ${args.storedKind}`,
+    );
+    this.name = "ThingKeyKindConflictError";
+  }
+}
+
+/** `where` is `SQL`, not the `SQL | undefined` of `and`: no filter would lock any row. */
+function lockRowWhere(tx: DbTransaction, where: SQL): Promise<LockedIdentityRow | undefined> {
   return tx
     .select({
       ...getTableColumns(integrationObjects),
@@ -463,10 +513,13 @@ function compareIdentity(a: PendingDelta, b: PendingDelta): number {
   return compareTuples(lockOrderTuple(a), lockOrderTuple(b));
 }
 
+/** The first part of a lock order tuple. The values sort the thing keys first. */
+const LOCK_ORDER_GROUP = { thingKey: "0", oldKey: "1" } as const;
+
 function lockOrderTuple({ vocabulary, delta }: PendingDelta): readonly string[] {
   return delta.thing
-    ? ["0", delta.thing.domain, delta.thing.key]
-    : ["1", vocabulary, delta.kind, delta.externalId];
+    ? [LOCK_ORDER_GROUP.thingKey, delta.thing.domain, delta.thing.key]
+    : [LOCK_ORDER_GROUP.oldKey, vocabulary, delta.kind, delta.externalId];
 }
 
 function compareTuples(a: readonly string[], b: readonly string[]): number {
@@ -504,13 +557,11 @@ function inLockOrder(deltas: readonly PendingDelta[]): PendingDelta[] {
 }
 
 /**
- * True when the delta's key fits its vocabulary: a key on one of its thing domains, or no key for a
- * vocabulary with none. A reducer that breaks this is a bug, so the fold fails, not the reader.
+ * True when the delta's key fits its vocabulary (`vocabularyHoldsDomain`). A reducer that breaks
+ * this is a bug, so the fold fails, not the reader.
  */
 function deltaKeyFitsVocabulary(vocabulary: ObjectVocabulary, thing: ThingKey | null): boolean {
-  const domains: readonly string[] = getObjectDef(vocabulary).thingDomains;
-
-  return thing === null ? domains.length === 0 : domains.includes(thing.domain);
+  return vocabularyHoldsDomain(vocabularyRows(getObjectDef(vocabulary)), thing?.domain ?? null);
 }
 
 /** One deferred key upsert, bound to the object its delta resolved. */
@@ -599,7 +650,9 @@ export const objectStateStore: ObjectStateStore = {
             .insert(integrationObjects)
             .values({
               userId: args.userId,
-              // The old server keys rows by it during the predeploy (#1996). No reader reads it.
+              // The old server keys rows by it during the predeploy (#1996). In the new server, only
+              // the old-key fallback of `lockDeltaRow`, the old unique index, and the CHECK
+              // `integration_objects_source_present` read it. No read method of the store reads it.
               provider: vocabulary,
               ...thingKeyColumns(delta.thing),
               ...sourceIdentityColumns(source),
@@ -665,7 +718,7 @@ export const objectStateStore: ObjectStateStore = {
           // state: the old server inserted it during the predeploy of #1996. A row keeps its first
           // key, so a later fact does not build it again (ADR-0122 decision 3c).
           const fillThing =
-            existing.key === null && delta.thing ? thingKeyColumns(delta.thing) : {};
+            existing.key === null && delta.thing ? thingKeyColumns(delta.thing) : null;
 
           if (isNewer && !wouldLeaveAbsorbingState) {
             // `providerEventAt` stays with the native state that it timed. A fact with no provider
@@ -692,7 +745,7 @@ export const objectStateStore: ObjectStateStore = {
                 providerEventAt,
               })
               .where(eq(integrationObjects.id, objectId));
-          } else if (Object.keys(fillThing).length > 0) {
+          } else if (fillThing) {
             await tx
               .update(integrationObjects)
               .set(fillThing)
@@ -874,7 +927,7 @@ export const objectStateStore: ObjectStateStore = {
       .where(and(eq(integrationObjects.id, ref.objectId), eq(integrationObjects.userId, userId)))
       .limit(1);
 
-    return row ? rowToObjectState(row) : null;
+    return row ? rowToObjectStateOfDomain(row) : null;
   },
 
   async getStates(userId, refs) {
@@ -889,7 +942,7 @@ export const objectStateStore: ObjectStateStore = {
 
     const byObjectId = new Map<string, ObjectState>();
 
-    for (const state of rowsToObjectStates(rows)) {
+    for (const state of rowsToObjectStatesOfDomain(rows)) {
       byObjectId.set(state.objectId, state);
     }
 
@@ -903,7 +956,7 @@ export const objectStateStore: ObjectStateStore = {
       .where(objectIdentityWhere(userId, identity))
       .limit(1);
 
-    return row ? rowToObjectState(row) : null;
+    return row ? rowToObjectStateOfDomain(row) : null;
   },
 
   async getByIdentities(userId, identities) {
@@ -915,7 +968,7 @@ export const objectStateStore: ObjectStateStore = {
       .where(or(...identities.map((identity) => objectIdentityWhere(userId, identity))));
 
     const byLookupKey = new Map(
-      rowsToObjectStates(rows).map((state) => [
+      rowsToObjectStatesOfDomain(rows).map((state) => [
         identityLookupKey({
           provider: state.vocabulary,
           kind: state.kind,
@@ -968,7 +1021,8 @@ export const objectStateStore: ObjectStateStore = {
       .orderBy(...order)
       .limit(limit);
 
-    return rowsToObjectStates(rows);
+    // `vocabularyWhere` chose each row, so each row is of `vocabulary` and none drops.
+    return rows.map((row) => rowToObjectState(row, vocabulary));
   },
 
   async listPullCandidates(userId, vocabulary, filter) {
@@ -1003,7 +1057,8 @@ export const objectStateStore: ObjectStateStore = {
       )
       .limit(limit);
 
-    return rowsToObjectStates(rows);
+    // `vocabularyWhere` chose each row, so each row is of `vocabulary` and none drops.
+    return rows.map((row) => rowToObjectState(row, vocabulary));
   },
 
   async markPulled(userId, objectIds, pulledAt) {

@@ -39,9 +39,11 @@ export const integrationObjects = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     /**
      * The vocabulary of the kind (ADR-0062). Kept for the old server, which keys rows by
-     * `(user_id, provider, kind, external_id)` during the predeploy. The new server writes it, and
-     * no reader reads it: a reader finds the vocabulary from the domain of the key. The contract
-     * step drops it (#1996).
+     * `(user_id, provider, kind, external_id)` during the predeploy. The new server writes it. Three
+     * things read it: the unique index `integration_objects_identity_idx`, the CHECK
+     * `integration_objects_source_present`, and the old-key fallback of the store's row lock. A
+     * read of state does not read it: the store finds the vocabulary from the domain of the key. The
+     * contract step drops it (#1996).
      */
     provider: text("provider").notNull(),
     /**
@@ -117,6 +119,9 @@ export const integrationObjects = pgTable(
   },
   (t) => [
     uniqueIndex("integration_objects_identity_idx").on(t.userId, t.provider, t.kind, t.externalId),
+    // A read by a stored reference filters on the domain of the key, not on `provider`, so it
+    // cannot use the full identity index.
+    index("integration_objects_kind_external_idx").on(t.userId, t.kind, t.externalId),
     // One row for each thing. `NULL` keys are distinct, so the rows with no key do not conflict.
     uniqueIndex("integration_objects_thing_idx").on(t.userId, t.domain, t.key),
     index("integration_objects_state_idx").on(t.userId, t.stateCategory),

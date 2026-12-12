@@ -11,6 +11,11 @@ import {
   isLoadableIntegrationSlug,
   type LoadableIntegrationSlug,
 } from "./integrations";
+import {
+  assertThingDomainsDisjoint,
+  vocabularyHoldsRow,
+  vocabularyRows,
+} from "./object-state-vocabulary";
 import { typedKeys } from "./records";
 import { canonicalizeIdentityValue } from "./user-model";
 
@@ -561,6 +566,10 @@ export function isSourceObjectVocabulary(value: unknown): value is SourceObjectV
 export const SOURCE_OBJECT_VOCABULARIES: readonly SourceObjectVocabulary[] =
   OBJECT_VOCABULARIES.filter(isSourceObjectVocabulary);
 
+// `objectVocabularyOf` takes the first vocabulary that holds a row, so two vocabularies on one
+// thing domain would give one of them the rows of the other.
+assertThingDomainsDisjoint(INTEGRATION_OBJECT_DEFS);
+
 export function getObjectDef(vocabulary: ObjectVocabulary): IntegrationObjectDef {
   return INTEGRATION_OBJECT_DEFS[vocabulary];
 }
@@ -575,13 +584,9 @@ export function objectVocabularyOf(row: {
   kind: string;
 }): ObjectVocabulary | null {
   return (
-    OBJECT_VOCABULARIES.find((vocabulary) => {
-      const def = getObjectDef(vocabulary);
-
-      return row.domain === null
-        ? def.thingDomains.length === 0 && Object.hasOwn(def.kinds, row.kind)
-        : def.thingDomains.includes(row.domain);
-    }) ?? null
+    OBJECT_VOCABULARIES.find((vocabulary) =>
+      vocabularyHoldsRow(vocabularyRows(getObjectDef(vocabulary)), row),
+    ) ?? null
   );
 }
 
@@ -737,7 +742,8 @@ export interface ProviderLinkValue {
 
 /** One link in a text on a provider domain, reduced to its id-like values (ADR-0109 rule 2). */
 export interface ProviderLink {
-  readonly provider: SourceObjectVocabulary;
+  /** The vocabulary whose domain serves the link. A stored mail link keeps the name `provider`. */
+  readonly vocabulary: SourceObjectVocabulary;
   readonly values: readonly ProviderLinkValue[];
 }
 
@@ -805,11 +811,11 @@ function parseProviderLink(raw: string): ProviderLink | null {
 }
 
 function providerLink({ host, segments, query }: LinkParts): ProviderLink | null {
-  const provider = SOURCE_OBJECT_VOCABULARIES.find((candidate) =>
+  const vocabulary = SOURCE_OBJECT_VOCABULARIES.find((candidate) =>
     isProviderDomain(candidate, host),
   );
 
-  if (!provider) return null;
+  if (!vocabulary) return null;
 
   const values: ProviderLinkValue[] = [];
 
@@ -821,7 +827,7 @@ function providerLink({ host, segments, query }: LinkParts): ProviderLink | null
     if (isLinkIdValue(value)) values.push({ label, value });
   }
 
-  return { provider, values };
+  return { vocabulary, values };
 }
 
 /**
@@ -839,15 +845,15 @@ export function collectProviderLinks(text: string): ProviderLink[] {
  * prove a link.
  */
 export function linkNamesObject(
-  provider: ObjectVocabulary,
+  vocabulary: ObjectVocabulary,
   kind: string,
   url: string,
   attributes: Readonly<Record<string, string>>,
 ): boolean {
-  const decl = getObjectDef(provider).kinds[kind]?.identity;
+  const decl = getObjectDef(vocabulary).kinds[kind]?.identity;
   const link = parseProviderLink(url);
 
-  if (!decl || !identityProvesLink(decl) || link?.provider !== provider) return false;
+  if (!decl || !identityProvesLink(decl) || link?.vocabulary !== vocabulary) return false;
 
   return identityAttributes(decl).every((attribute) => {
     const expected = attributes[attribute.attribute];
