@@ -53,6 +53,31 @@ export const STORED_SOURCES: readonly StoredSource[] = [
   "custom_mcp",
 ];
 
+/**
+ * The parser of the stored columns `source` and `mcp_server_id` (ADR-0118 decision 2). `null` when
+ * the row has no source: only an `mcp` row that no fold touched since #1996 (ADR-0141 decision 11).
+ * A value that the union does not hold throws, because the CHECKs on the table forbid it, so the
+ * row is corrupt.
+ */
+export function parseStoredSourceIdentity(columns: {
+  source: string | null;
+  mcpServerId: string | null;
+}): SourceIdentity | null {
+  if (columns.source === null) return null;
+
+  const parsed = sourceIdentitySchema.safeParse(
+    columns.source === "custom_mcp"
+      ? { kind: "custom_mcp", serverId: columns.mcpServerId }
+      : { kind: "integration", slug: columns.source },
+  );
+
+  if (!parsed.success) {
+    throw new Error(`[source-identity] stored source "${columns.source}" is not a source identity`);
+  }
+
+  return parsed.data;
+}
+
 /** The two columns of one source, for a writer. */
 export function sourceIdentityColumns(source: SourceIdentity): {
   source: StoredSource;

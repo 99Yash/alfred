@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import type { ObjectState } from "@alfred/assistant/connections";
+import { thingKey } from "@alfred/contracts/thing-key";
 import { searchContext } from "@alfred/assistant/context-search";
 
 import {
@@ -20,7 +21,9 @@ const SHA = "a1b2c3d4".repeat(5);
 function objectState(overrides: Partial<ObjectState> = {}): ObjectState {
   return {
     objectId: "iobj_101",
-    provider: "github",
+    vocabulary: "github",
+    thing: thingKey({ url: "https://github.com/o/r/pull/101" }),
+    source: { kind: "integration", slug: "github" },
     kind: "pull_request",
     externalId: "101",
     stateCategory: "active",
@@ -68,7 +71,7 @@ describe("object-state adapter — exact references", () => {
       async resolveByKey() {
         return {
           objectId: "iobj_101",
-          provider: "github",
+          vocabulary: "github",
           kind: "pull_request",
           externalId: "101",
         };
@@ -127,7 +130,12 @@ describe("object-state adapter — exact references", () => {
   test("a key that resolves to a dropped row degrades without inventing state", async () => {
     const store = reader({
       async resolveByKey() {
-        return { objectId: "iobj_gone", provider: "github", kind: "pull_request", externalId: "9" };
+        return {
+          objectId: "iobj_gone",
+          vocabulary: "github",
+          kind: "pull_request",
+          externalId: "9",
+        };
       },
       async getState() {
         return null;

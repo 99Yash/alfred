@@ -939,7 +939,7 @@ function todoObjectOf(
   const { state } = primary;
 
   return {
-    provider: state.provider,
+    provider: state.vocabulary,
     kind: state.kind,
     externalId: state.externalId,
     url: state.url,

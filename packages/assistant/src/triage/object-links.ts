@@ -5,6 +5,7 @@ import {
   MAX_MAIL_PROVIDER_LINK_VALUES,
   MAX_MAIL_PROVIDER_LINKS,
   parseEmailIdentity,
+  isSourceObjectVocabulary,
   parseMailbox,
   type GmailEmailInterpretationPayload,
   type ObservationInsertInput,
@@ -162,12 +163,13 @@ function finishMailObjectLinks(
     accountId: document.accountId,
     category: mail.category,
     objects: {
-      keys: (candidates?.keys ?? []).map(({ provider, keyKind, keyValue, match }) => ({
-        provider,
-        keyKind,
-        keyValue,
-        match,
-      })),
+      // An adapter proposes keys of a source's vocabulary only, so the filter drops nothing. The
+      // stored field keeps the name `provider`.
+      keys: (candidates?.keys ?? []).flatMap(({ vocabulary, keyKind, keyValue, match }) =>
+        isSourceObjectVocabulary(vocabulary)
+          ? [{ provider: vocabulary, keyKind, keyValue, match }]
+          : [],
+      ),
       links,
     },
   } satisfies GmailEmailInterpretationPayload;
@@ -217,7 +219,7 @@ function storedProviderLinks(text: string, sender: string | null): MailObjectLin
   for (const link of collectProviderLinks(text)) {
     if (links.length >= MAX_MAIL_PROVIDER_LINKS) break;
 
-    if (!isNotificationSender(link.provider, sender)) continue;
+    if (!isNotificationSender(link.vocabulary, sender)) continue;
 
     const values = [
       ...new Map(
@@ -227,11 +229,12 @@ function storedProviderLinks(text: string, sender: string | null): MailObjectLin
       ).values(),
     ].slice(0, MAX_MAIL_PROVIDER_LINK_VALUES);
 
-    const key = JSON.stringify([link.provider, values]);
+    const key = JSON.stringify([link.vocabulary, values]);
 
     if (values.length === 0 || seen.has(key)) continue;
     seen.add(key);
-    links.push({ provider: link.provider, values });
+    // The stored field keeps the name `provider`.
+    links.push({ provider: link.vocabulary, values });
   }
 
   return links;

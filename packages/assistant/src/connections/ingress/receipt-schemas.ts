@@ -96,7 +96,7 @@ const GITHUB_EVENT_SCHEMAS = {
         url: text,
         environment: text,
         git: lenient(z.object({ ref: text })),
-        project: lenient(z.object({ name: text })),
+        project: lenient(z.object({ id: text, name: text })),
         // The deletion detail: `isVercelDeploymentDeletion` reads it.
         state: lenient(z.object({ detail: text })),
       }),

@@ -1,4 +1,4 @@
-import type { ObjectKeyMatch, ObjectStateProvider } from "@alfred/contracts";
+import type { ObjectKeyMatch, ObjectVocabulary, SourceObjectVocabulary } from "@alfred/contracts";
 
 /**
  * Propose-side vocabulary for reconciliation (ADR-0062, #1088). Text may only propose a candidate
@@ -12,20 +12,21 @@ export interface ExtractedKey {
   keyKind: string;
   keyValue: string;
   match: ObjectKeyMatch;
-  /** Attached at claim time, never here. Else `keyIdentity` would merge two providers' keys. */
-  provider?: never;
+  /** Attached at claim time, never here. Else `keyIdentity` would merge two vocabularies' keys. */
+  vocabulary?: never;
 }
 
 /**
- * An extracted key that an adapter claimed. The provider makes it resolvable. `reading` is
+ * An extracted key that an adapter claimed. The vocabulary makes it resolvable. `reading` is
  * required, so an `annotates` result is type-distinct from an `about` one, and `reconcile.ts` reads
  * it to decide closure.
  */
 export interface CandidateKey<Reading extends KeyProposalReading> extends Omit<
   ExtractedKey,
-  "provider"
+  "vocabulary"
 > {
-  provider: ObjectStateProvider;
+  /** The vocabulary of the key. The column `integration_object_keys.provider` stores it. */
+  vocabulary: ObjectVocabulary;
   readonly reading: Reading;
 }
 
@@ -37,15 +38,15 @@ export function keyIdentity(key: ExtractedKey): string {
 }
 
 /**
- * `keyIdentity` plus provider. Not the reading: closure is decided per key, so it cannot change a
+ * `keyIdentity` plus vocabulary. Not the reading: closure is decided per key, so it cannot change a
  * result.
  */
 export function candidateIdentity<Reading extends KeyProposalReading>(
   key: CandidateKey<Reading>,
 ): string {
-  const { provider, ...extracted } = key;
+  const { vocabulary, ...extracted } = key;
 
-  return [provider, keyIdentity(extracted)].join("\u0000");
+  return [vocabulary, keyIdentity(extracted)].join("\u0000");
 }
 
 /** Untrusted text; both fields may be empty. */
@@ -107,7 +108,8 @@ export type KeyProposal =
  * closure policy, and `reconcile.ts` owns precedence.
  */
 export interface ObjectStateAdapter {
-  readonly provider: ObjectStateProvider;
+  /** A mail names only a source's things, never an MCP health row. */
+  readonly vocabulary: SourceObjectVocabulary;
   /** Canonical keys in precedence order. Pure. Unrecognized text proposes nothing. */
   proposeKeys(subject: ReconcileSubject, proposal: KeyProposal): ExtractedKey[];
 }

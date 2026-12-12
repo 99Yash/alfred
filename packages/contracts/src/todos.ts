@@ -3,8 +3,7 @@
 import { z } from "zod";
 
 import { attributionRecordSchema } from "./attribution";
-import { getObjectKindDef } from "./integration-objects";
-import type { ObjectStateProvider } from "./object-state-vocabulary";
+import { getObjectKindDef, type ObjectVocabulary } from "./integration-objects";
 import { deriveLoopEntityRef } from "./loop-key";
 
 // ─── Status ────────────────────────────────────────────────────────────────
@@ -194,7 +193,8 @@ function newestIndexes(
  * not the row id: the row id is random, and the tuple names the thing (ADR-0111 D2a).
  */
 export interface TodoObjectRef {
-  provider: ObjectStateProvider;
+  /** The vocabulary of the row. The stored todo source keeps the name `provider`. */
+  provider: ObjectVocabulary;
   kind: string;
   externalId: string;
   url: string | null;

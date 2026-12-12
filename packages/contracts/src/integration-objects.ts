@@ -1,13 +1,22 @@
 /**
- * Object-state registry (ADR-0062): each provider's object kinds, key kinds, and
- * how a native state maps to a `StateCategory`. `satisfies` forces a complete
- * definition per provider, which Postgres cannot check.
+ * Object-state registry (ADR-0062): each vocabulary's object kinds, key kinds, and how a native
+ * state maps to a `StateCategory`. ADR-0122 slice 6 removes the kinds and the lifecycles.
  */
 
 import { z } from "zod";
 import { emailDomain, isDomainOrSubdomain, normalizeDomain } from "./domain";
-import { enumGuard, parseEmailAddress } from "./guards";
-import { OBJECT_STATE_PROVIDERS, type ObjectStateProvider } from "./object-state-vocabulary";
+import { enumGuard, keyGuard, parseEmailAddress } from "./guards";
+import {
+  type IntegrationSlug,
+  isLoadableIntegrationSlug,
+  type LoadableIntegrationSlug,
+} from "./integrations";
+import {
+  assertThingDomainsDisjoint,
+  vocabularyHoldsRow,
+  vocabularyRows,
+} from "./object-state-vocabulary";
+import { typedKeys } from "./records";
 import { canonicalizeIdentityValue } from "./user-model";
 
 export const OBJECT_STATE_CATEGORIES = ["active", "resolved", "failed", "abandoned"] as const;
@@ -125,6 +134,14 @@ export function identityProvesLink(decl: ObjectIdentityDecl): boolean {
 
 export interface IntegrationObjectDef {
   /**
+   * The registrable domains of the thing keys that this vocabulary's reducer writes (ADR-0122
+   * decision 3c). A reader finds the vocabulary of a row from the domain of its key. The domain only
+   * names the vocabulary. It is not a proof of authority (ADR-0141 decision 9). Empty: the rows
+   * have no thing key (the MCP health rows, ADR-0141 decision 11). Temporary: ADR-0122 slice 6
+   * deletes it with the kinds (owner, 2026-12-12).
+   */
+  readonly thingDomains: readonly string[];
+  /**
    * Domains that send this provider's notification mail and serve its links. A mail from one may
    * be `about` an object of the provider, and only a link on one can name an identity. A subdomain
    * also counts.
@@ -139,6 +156,20 @@ export interface IntegrationObjectDef {
 
 const GITHUB_PULL_REQUEST_URL_RE =
   /^https?:\/\/github\.com\/([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)\/pull\/(\d+)(?:[/?#].*)?$/i;
+
+/**
+ * The canonical `owner/repo` of a GitHub repository, or `null` for a malformed name. Repo names are
+ * case-insensitive, so it lowercases them.
+ */
+export function canonicalizeGithubRepoFullName(repoFullName: string): string | null {
+  const repoParts = repoFullName.trim().split("/");
+
+  if (repoParts.length !== 2 || repoParts.some((part) => !/^[A-Za-z0-9._-]+$/.test(part))) {
+    return null;
+  }
+
+  return canonicalizeIdentityValue("github_repository_full_name", repoFullName);
+}
 
 /** Canonical `pull_request_url` key. Repo names are case-insensitive, so it lowercases them. */
 export function canonicalizeGithubPullRequestUrl(
@@ -160,15 +191,9 @@ export function canonicalizeGithubPullRequestUrl(
 
   if (!Number.isSafeInteger(number) || number < 1) return null;
 
-  const repoParts = repoFullName.trim().split("/");
+  const repo = canonicalizeGithubRepoFullName(repoFullName);
 
-  if (repoParts.length !== 2 || repoParts.some((part) => !/^[A-Za-z0-9._-]+$/.test(part))) {
-    return null;
-  }
-
-  const repo = canonicalizeIdentityValue("github_repository_full_name", repoFullName);
-
-  return `https://github.com/${repo}/pull/${number}`;
+  return repo && `https://github.com/${repo}/pull/${number}`;
 }
 
 /** Inverse of {@link canonicalizeGithubPullRequestUrl}. Parses the canonical form, never the raw input. */
@@ -199,17 +224,13 @@ export function canonicalizeGithubTargetId(input: {
   repoFullName: string;
   branch: string;
 }): string | null {
-  const repoParts = input.repoFullName.trim().split("/");
+  const repo = canonicalizeGithubRepoFullName(input.repoFullName);
 
-  if (repoParts.length !== 2 || repoParts.some((part) => !/^[A-Za-z0-9._-]+$/.test(part))) {
-    return null;
-  }
+  if (!repo) return null;
 
   const branch = input.branch.trim();
 
   if (branch.length < 1 || branch.length > 255) return null;
-
-  const repo = canonicalizeIdentityValue("github_repository_full_name", input.repoFullName);
 
   return `${repo}#${branch}`;
 }
@@ -349,21 +370,18 @@ export function vercelDeploymentOutcome(
   return VERCEL_DISPATCH_ACTION_OUTCOMES.get(action) ?? null;
 }
 
-export const isObjectStateProvider = enumGuard(OBJECT_STATE_PROVIDERS);
-
-/** Excludes `mcp`, so an MCP result cannot override a provider's own verdict. */
-export function isBuiltInObjectStateProvider(
-  provider: string,
-): provider is Exclude<ObjectStateProvider, "mcp"> {
-  return provider !== "mcp" && isObjectStateProvider(provider);
-}
-
 /**
  * The registry. Reducers collapse provider payloads to these native tokens:
  * a PR to `open`/`merged`/`closed`, CI and deployments to `success`/`failure`/`pending`.
+ *
+ * Each entry is a vocabulary: the kinds, the key kinds, and the states that one reducer writes. It
+ * is keyed by a registry slug, and it is not a source. A Vercel row that a GitHub
+ * `repository_dispatch` relayed has the source `github` (ADR-0141 decision 9) and the vocabulary
+ * `vercel`.
  */
 export const INTEGRATION_OBJECT_DEFS = {
   github: {
+    thingDomains: ["github.com"],
     // Gates the GitHub `about` keys (object-state adapter) and the soft-edge count. GitHub
     // declares no identity, so identity containment never reads it (ADR-0109).
     domains: ["github.com"],
@@ -424,6 +442,8 @@ export const INTEGRATION_OBJECT_DEFS = {
     },
   },
   railway: {
+    // The domain of the Railway MCP endpoint, because the reads go through that server.
+    thingDomains: ["railway.com"],
     // Failure mails come from `notify.railway.app` and link to `railway.com`.
     domains: ["railway.app", "railway.com"],
     kinds: {
@@ -461,6 +481,9 @@ export const INTEGRATION_OBJECT_DEFS = {
    * only the transport. The payload is Vercel's state. Kind names reuse Railway's.
    */
   vercel: {
+    // A target and an attempt with no URL key on `vercel.com`. An attempt URL is a preview on
+    // `vercel.app` (ADR-0122 decision 3c, amendment 2026-12-11).
+    thingDomains: ["vercel.com", "vercel.app"],
     domains: ["vercel.com"],
     kinds: {
       // The fallback when a dispatch has no branch or environment. Never closes an ask.
@@ -492,6 +515,9 @@ export const INTEGRATION_OBJECT_DEFS = {
    * a `mcp_health_mapping` row, not code. The mapping emits canonical tokens.
    */
   mcp: {
+    // No thing key: these rows stay as they are until ADR-0122 slice 4 deletes them (ADR-0141
+    // decision 11).
+    thingDomains: [],
     // MCP identities come only from an owner-approved live read, never from mail.
     domains: [],
     kinds: {
@@ -518,21 +544,58 @@ export const INTEGRATION_OBJECT_DEFS = {
       }
     },
   },
-} as const satisfies Record<ObjectStateProvider, IntegrationObjectDef>;
+} as const satisfies Partial<Record<IntegrationSlug, IntegrationObjectDef>>; // drift-ok: a slug with no entry has no object rows, and ADR-0122 slice 6 removes the kinds
 
-export function getObjectDef(provider: ObjectStateProvider): IntegrationObjectDef {
-  return INTEGRATION_OBJECT_DEFS[provider];
+/**
+ * The vocabulary that names the kind of a row (ADR-0062), until ADR-0122 slice 6 removes the kinds.
+ * Code that asks which source wrote a fact reads its `SourceIdentity`, not this.
+ */
+export type ObjectVocabulary = keyof typeof INTEGRATION_OBJECT_DEFS;
+
+export const OBJECT_VOCABULARIES: readonly ObjectVocabulary[] = typedKeys(INTEGRATION_OBJECT_DEFS);
+
+export const isObjectVocabulary = keyGuard(INTEGRATION_OBJECT_DEFS);
+
+/** A vocabulary that a source declares, so a mail or a link can name its things. */
+export type SourceObjectVocabulary = Extract<ObjectVocabulary, LoadableIntegrationSlug>;
+
+export function isSourceObjectVocabulary(value: unknown): value is SourceObjectVocabulary {
+  return isObjectVocabulary(value) && isLoadableIntegrationSlug(value);
+}
+
+export const SOURCE_OBJECT_VOCABULARIES: readonly SourceObjectVocabulary[] =
+  OBJECT_VOCABULARIES.filter(isSourceObjectVocabulary);
+
+// `objectVocabularyOf` takes the first vocabulary that holds a row, so two vocabularies on one
+// thing domain would give one of them the rows of the other.
+assertThingDomainsDisjoint(INTEGRATION_OBJECT_DEFS);
+
+export function getObjectDef(vocabulary: ObjectVocabulary): IntegrationObjectDef {
+  return INTEGRATION_OBJECT_DEFS[vocabulary];
+}
+
+/**
+ * The vocabulary of a row, from the domain of its thing key. A row with no key has the vocabulary
+ * whose entry has no thing domains and declares its kind. `null`: no vocabulary names it, for
+ * example a row that the old server wrote with no key during a predeploy.
+ */
+export function objectVocabularyOf(row: {
+  domain: string | null;
+  kind: string;
+}): ObjectVocabulary | null {
+  return (
+    OBJECT_VOCABULARIES.find((vocabulary) =>
+      vocabularyHoldsRow(vocabularyRows(getObjectDef(vocabulary)), row),
+    ) ?? null
+  );
 }
 
 /**
  * The policy for a kind, or `null` if undeclared. `kind` is open text, so an old row
  * or a prototype key (`__proto__`) must read as undeclared.
  */
-export function getObjectKindDef(
-  provider: ObjectStateProvider,
-  kind: string,
-): ObjectKindDef | null {
-  const kinds: Readonly<Record<string, ObjectKindDef>> = getObjectDef(provider).kinds;
+export function getObjectKindDef(vocabulary: ObjectVocabulary, kind: string): ObjectKindDef | null {
+  const kinds: Readonly<Record<string, ObjectKindDef>> = getObjectDef(vocabulary).kinds;
 
   if (!Object.prototype.hasOwnProperty.call(kinds, kind)) return null;
 
@@ -544,11 +607,11 @@ export function getObjectKindDef(
  * never put it in user or model text. Assert with {@link closesOpenAsk} (ADR-0103).
  */
 export function closureCandidate(
-  provider: ObjectStateProvider,
+  vocabulary: ObjectVocabulary,
   kind: string,
   category: StateCategory,
 ): { closesAskAs: LoopClosingStateCategory; proof: ClosureProof } | null {
-  const def = getObjectKindDef(provider, kind);
+  const def = getObjectKindDef(vocabulary, kind);
 
   if (!def) return null;
 
@@ -565,12 +628,12 @@ export function closureCandidate(
  * `"active" | "failed"`.
  */
 export function closesOpenAsk(
-  provider: ObjectStateProvider,
+  vocabulary: ObjectVocabulary,
   kind: string,
   category: StateCategory,
   proof: ClosureProof,
 ): LoopClosingStateCategory | null {
-  const candidate = closureCandidate(provider, kind, category);
+  const candidate = closureCandidate(vocabulary, kind, category);
 
   if (!candidate) return null;
 
@@ -581,11 +644,11 @@ export function closesOpenAsk(
 
 /** True if no later delivery may move the object out of this state. */
 export function isAbsorbingState(
-  provider: ObjectStateProvider,
+  vocabulary: ObjectVocabulary,
   kind: string,
   category: string,
 ): boolean {
-  const def = getObjectKindDef(provider, kind);
+  const def = getObjectKindDef(vocabulary, kind);
 
   if (!def) return false;
 
@@ -653,19 +716,19 @@ export function identityValueForms(
   return isStrongIdentityValue(value) ? [value] : null;
 }
 
-/** True when `domain` is one of the provider's {@link IntegrationObjectDef.domains}. */
-function isProviderDomain(provider: ObjectStateProvider, domain: string): boolean {
-  return getObjectDef(provider).domains.some((base) => isDomainOrSubdomain(domain, base));
+/** True when `domain` is one of the vocabulary's {@link IntegrationObjectDef.domains}. */
+function isProviderDomain(vocabulary: ObjectVocabulary, domain: string): boolean {
+  return getObjectDef(vocabulary).domains.some((base) => isDomainOrSubdomain(domain, base));
 }
 
-/** True when a mail from `from` may be `about` an object of this provider. */
+/** True when a mail from `from` may be `about` an object of this vocabulary. */
 export function isNotificationSender(
-  provider: ObjectStateProvider,
+  vocabulary: ObjectVocabulary,
   from: string | null | undefined,
 ): boolean {
   const domain = emailDomain(parseEmailAddress(from));
 
-  return domain !== null && isProviderDomain(provider, domain);
+  return domain !== null && isProviderDomain(vocabulary, domain);
 }
 
 /**
@@ -679,7 +742,8 @@ export interface ProviderLinkValue {
 
 /** One link in a text on a provider domain, reduced to its id-like values (ADR-0109 rule 2). */
 export interface ProviderLink {
-  readonly provider: ObjectStateProvider;
+  /** The vocabulary whose domain serves the link. A stored mail link keeps the name `provider`. */
+  readonly vocabulary: SourceObjectVocabulary;
   readonly values: readonly ProviderLinkValue[];
 }
 
@@ -747,9 +811,11 @@ function parseProviderLink(raw: string): ProviderLink | null {
 }
 
 function providerLink({ host, segments, query }: LinkParts): ProviderLink | null {
-  const provider = OBJECT_STATE_PROVIDERS.find((candidate) => isProviderDomain(candidate, host));
+  const vocabulary = SOURCE_OBJECT_VOCABULARIES.find((candidate) =>
+    isProviderDomain(candidate, host),
+  );
 
-  if (!provider) return null;
+  if (!vocabulary) return null;
 
   const values: ProviderLinkValue[] = [];
 
@@ -761,7 +827,7 @@ function providerLink({ host, segments, query }: LinkParts): ProviderLink | null
     if (isLinkIdValue(value)) values.push({ label, value });
   }
 
-  return { provider, values };
+  return { vocabulary, values };
 }
 
 /**
@@ -779,15 +845,15 @@ export function collectProviderLinks(text: string): ProviderLink[] {
  * prove a link.
  */
 export function linkNamesObject(
-  provider: ObjectStateProvider,
+  vocabulary: ObjectVocabulary,
   kind: string,
   url: string,
   attributes: Readonly<Record<string, string>>,
 ): boolean {
-  const decl = getObjectDef(provider).kinds[kind]?.identity;
+  const decl = getObjectDef(vocabulary).kinds[kind]?.identity;
   const link = parseProviderLink(url);
 
-  if (!decl || !identityProvesLink(decl) || link?.provider !== provider) return false;
+  if (!decl || !identityProvesLink(decl) || link?.vocabulary !== vocabulary) return false;
 
   return identityAttributes(decl).every((attribute) => {
     const expected = attributes[attribute.attribute];

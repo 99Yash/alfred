@@ -15,6 +15,8 @@ export const MCP_APPROVED_HEALTH_KEY_KIND = "approved_loop_key";
 export function reduceMcpEvent({ payload }: ApprovedMcpHealthEvent): ObjectStateDelta[] {
   return [
     {
+      // No thing key: these rows stay as they are until ADR-0122 slice 4 (ADR-0141 decision 11).
+      thing: null,
       kind: MCP_APPROVED_HEALTH_KIND,
       externalId: payload.externalId,
       nativeState: payload.state,

@@ -754,6 +754,9 @@ importers:
 
   packages/contracts:
     dependencies:
+      tldts:
+        specifier: 7.4.11
+        version: 7.4.11
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -3877,6 +3880,7 @@ packages:
   '@sentry/cli@3.6.2':
     resolution: {integrity: sha512-/OcDsuz005C1tuauNhTd8/XNBHCfHiy46Wru4hAKBaziywgSA52lMSEznh6mWmHjPe/FoaDLpYt3Zd9qk3G0RA==}
     engines: {node: '>= 18'}
+    deprecated: Use the sentry package instead.
     hasBin: true
 
   '@sentry/conventions@0.16.0':

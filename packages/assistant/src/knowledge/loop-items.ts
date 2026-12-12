@@ -3,11 +3,11 @@ import {
   BRIEFING_LOOP_TITLE_MAX,
   briefingLoopSchema,
   closesOpenAsk,
+  isSourceObjectVocabulary,
   sanitizeErrorMessage,
-  sourceIdentitySchema,
   type BriefingLoop,
   type ClosureProof,
-  type ObjectStateProvider,
+  type ObjectVocabulary,
   type SourceIdentity,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
@@ -95,11 +95,11 @@ function checkedItem(
   servers: ReadonlyMap<string, McpThingServer>,
 ): BriefingLoop | null {
   const { state } = outcome;
-  const source = sourceOf(thing.provider, state, servers);
+  const source = sourceOf(thing, state, servers);
 
   if (!source) {
     logger.warn(
-      { userId, provider: thing.provider, kind: thing.kind, objectId: state?.objectId ?? null },
+      { userId, provider: thing.vocabulary, kind: thing.kind, objectId: state?.objectId ?? null },
       "[loops] thing has no source; no item, and its mails stay",
     );
 
@@ -179,7 +179,7 @@ function verdictOf(outcome: ThingOutcome): BriefingLoop["verdict"] {
   const proof: ClosureProof =
     outcome.evidence === "live_read" ? "live_confirmation" : "stored_projection";
 
-  return closesOpenAsk(state.provider, state.kind, state.stateCategory, proof)
+  return closesOpenAsk(state.vocabulary, state.kind, state.stateCategory, proof)
     ? "closed"
     : "unverified";
 }
@@ -191,14 +191,17 @@ function httpsUrlOrNull(value: string | null): string | null {
 /** The server fields that name the source of an MCP thing. */
 type McpThingServer = Pick<McpServer, "id" | "endpointUrl">;
 
-/** The server of each MCP thing, from the connection that its external id names. */
+/**
+ * The server of each MCP thing with no stored source, from the connection that its external id
+ * names.
+ */
 async function readMcpServers(
   userId: string,
   things: readonly LoopThing[],
 ): Promise<ReadonlyMap<string, McpThingServer>> {
   const connectionIds = things.flatMap((thing) => {
     const connectionId =
-      thing.state?.provider === "mcp"
+      thing.state && thing.state.source === null
         ? approvedMcpHealthConnectionId(thing.state.externalId)
         : null;
 
@@ -230,21 +233,32 @@ function serverOf(
 }
 
 /**
- * The source of a thing (ADR-0118 decision 2). An MCP thing names the server of its connection,
- * and a known server resolves to its registry slug (ADR-0141 decision 2).
+ * The source label of a thing (ADR-0118 decision 2). It does not depend on which fact wrote last:
+ * - A row with a thing key: the vocabulary that holds the domain of the key (ADR-0141 decision 11).
+ *   The store sets `state.vocabulary` with that one domain rule, so a Vercel deploy that GitHub
+ *   relayed shows Vercel.
+ * - A row with no thing key (an `mcp` health row): the stored source of the row's last fact. An
+ *   `mcp` row from before #1996 stores none, so the server of its connection names it, and a known
+ *   server resolves to its registry slug (ADR-0141 decision 2).
+ * - A thing with no row (case 3): the vocabulary whose reader reads its key.
  */
 function sourceOf(
-  provider: ObjectStateProvider,
+  thing: LoopThing,
   state: ObjectState | null,
   servers: ReadonlyMap<string, McpThingServer>,
 ): SourceIdentity | null {
-  if (provider === "mcp") {
-    const server = serverOf(state, servers);
+  if (!state) return vocabularySource(thing.vocabulary);
 
-    return server ? mcpServerSource(server) : null;
-  }
+  if (state.thing) return vocabularySource(state.vocabulary);
 
-  const parsed = sourceIdentitySchema.safeParse({ kind: "integration", slug: provider });
+  if (state.source) return state.source;
 
-  return parsed.success ? parsed.data : null;
+  const server = serverOf(state, servers);
+
+  return server ? mcpServerSource(server) : null;
+}
+
+/** `null` for a vocabulary that no source declares (`mcp`), which has no thing domain. */
+function vocabularySource(vocabulary: ObjectVocabulary): SourceIdentity | null {
+  return isSourceObjectVocabulary(vocabulary) ? { kind: "integration", slug: vocabulary } : null;
 }

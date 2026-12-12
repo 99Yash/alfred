@@ -1,12 +1,12 @@
 import {
   getObjectKindDef,
   gmailEmailInterpretationPayloadSchema,
-  isBuiltInObjectStateProvider,
-  isObjectStateProvider,
-  todoSourcesSchema,
-  type GmailEmailInterpretationPayload,
+  isObjectVocabulary,
+  isSourceObjectVocabulary,
   type ObjectIdentity,
-  type ObjectStateProvider,
+  type ObjectVocabulary,
+  type ProviderLink,
+  todoSourcesSchema,
   type TriageCategory,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
@@ -43,15 +43,15 @@ interface LoopMail {
   documentId: string;
   occurredAt: Date;
   /** The keys that triage stored. Only these can name a thing with no row (case 3). */
-  storedKeys: GmailEmailInterpretationPayload["objects"]["keys"];
+  storedKeys: CandidateKey<"about">[];
   /** The stored keys, and the keys of a read before this run. */
   candidates: CandidateKey<"about">[];
-  links: GmailEmailInterpretationPayload["objects"]["links"];
+  links: ProviderLink[];
 }
 
 /** One thing of the verify set, before the verdict. */
 export interface LoopThing {
-  provider: ObjectStateProvider;
+  vocabulary: ObjectVocabulary;
   kind: string;
   /** The stored row. `null`: a key names the thing, but no row exists (case 3). */
   state: ObjectState | null;
@@ -103,14 +103,24 @@ export async function readLoopMails(
       continue;
     }
 
-    const { keys, links } = parsed.data.objects;
+    // The stored fields keep the name `provider`. The parse admits only a source's vocabulary.
+    const keys = parsed.data.objects.keys.map(
+      ({ provider, ...key }): CandidateKey<"about"> => ({
+        ...key,
+        vocabulary: provider,
+        reading: "about",
+      }),
+    );
 
     mails.push({
       documentId: parsed.data.documentId,
       occurredAt: row.occurredAt,
       storedKeys: keys,
-      candidates: keys.map((key) => ({ ...key, reading: "about" })),
-      links,
+      candidates: keys,
+      links: parsed.data.objects.links.map(({ provider, values }) => ({
+        vocabulary: provider,
+        values,
+      })),
     });
   }
 
@@ -161,7 +171,7 @@ export async function readOpenTodoIdentities(userId: string): Promise<ObjectIden
     if (!parsed.success) continue;
 
     for (const source of parsed.data) {
-      if (!isObjectStateProvider(source.provider)) continue;
+      if (!isObjectVocabulary(source.provider)) continue;
 
       if (!isLoopKind(source.provider, source.kind)) continue;
 
@@ -173,8 +183,8 @@ export async function readOpenTodoIdentities(userId: string): Promise<ObjectIden
 }
 
 /** A kind that can close an ask. An attempt never resolves, so it is never a loop. */
-function isLoopKind(provider: ObjectStateProvider, kind: string): boolean {
-  return (getObjectKindDef(provider, kind)?.closesAskOn.length ?? 0) > 0;
+function isLoopKind(vocabulary: ObjectVocabulary, kind: string): boolean {
+  return (getObjectKindDef(vocabulary, kind)?.closesAskOn.length ?? 0) > 0;
 }
 
 /**
@@ -196,7 +206,7 @@ export async function collectThings(args: {
   const reconciled = await reconcileEvidence({ userId: args.userId, subjects });
   const byObject = new Map<string, LoopThing>();
   const byKey = new Map<string, LoopThing>();
-  const softEdge: { documentId: string; providers: ObjectStateProvider[] }[] = [];
+  const softEdge: { documentId: string; vocabularies: ObjectVocabulary[] }[] = [];
 
   const point = (thing: LoopThing, mail: LoopMail): void => {
     thing.documentIds.add(mail.documentId);
@@ -219,11 +229,11 @@ export async function collectThings(args: {
     if (linked.length === 0 && mail.links.length > 0) {
       softEdge.push({
         documentId: mail.documentId,
-        providers: [...new Set(mail.links.map((link) => link.provider))],
+        vocabularies: [...new Set(mail.links.map((link) => link.vocabulary))],
       });
     }
 
-    const builtIn = linked.filter((object) => isBuiltInObjectStateProvider(object.state.provider));
+    const builtIn = linked.filter((object) => isSourceObjectVocabulary(object.state.vocabulary));
     const authoritative = builtIn.length > 0 ? builtIn : linked;
 
     // The candidate keys that resolved. A link proved by identity or nomination is no key.
@@ -236,7 +246,7 @@ export async function collectThings(args: {
     );
 
     for (const { state } of authoritative) {
-      if (!isLoopKind(state.provider, state.kind)) continue;
+      if (!isLoopKind(state.vocabulary, state.kind)) continue;
 
       const thing = byObject.get(state.objectId) ?? newThing(state);
 
@@ -249,16 +259,16 @@ export async function collectThings(args: {
     for (const key of mail.storedKeys) {
       if (key.match !== "exact") continue;
 
-      const ref = candidateIdentity({ ...key, reading: "about" });
+      const ref = candidateIdentity(key);
 
       if (resolvedKeys.has(ref)) continue;
 
-      const reader = loopVerifierForKey(key.provider, key.keyKind);
+      const reader = loopVerifierForKey(key.vocabulary, key.keyKind);
 
-      if (!reader || !isLoopKind(key.provider, reader.kind)) continue;
+      if (!reader || !isLoopKind(key.vocabulary, reader.kind)) continue;
 
       const thing = byKey.get(ref) ?? {
-        provider: key.provider,
+        vocabulary: key.vocabulary,
         kind: reader.kind,
         state: null,
         keyRead: { verifier: reader.verifier, key },
@@ -295,12 +305,14 @@ export async function collectThings(args: {
  * shows that the pass ran.
  */
 function logSoftEdgeLoops(
-  softEdge: readonly { documentId: string; providers: ObjectStateProvider[] }[],
+  softEdge: readonly { documentId: string; vocabularies: ObjectVocabulary[] }[],
 ): void {
-  const byProvider: Partial<Record<ObjectStateProvider, number>> = {};
+  const byProvider: Partial<Record<ObjectVocabulary, number>> = {};
 
-  for (const { providers } of softEdge) {
-    for (const provider of providers) byProvider[provider] = (byProvider[provider] ?? 0) + 1;
+  for (const { vocabularies } of softEdge) {
+    for (const vocabulary of vocabularies) {
+      byProvider[vocabulary] = (byProvider[vocabulary] ?? 0) + 1;
+    }
   }
 
   logger.info(
@@ -315,7 +327,7 @@ function logSoftEdgeLoops(
 
 function newThing(state: ObjectState): LoopThing {
   return {
-    provider: state.provider,
+    vocabulary: state.vocabulary,
     kind: state.kind,
     state,
     keyRead: null,
