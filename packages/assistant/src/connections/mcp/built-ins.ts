@@ -12,6 +12,7 @@ import {
   type BuiltInMCPProvider,
   type SourceIdentity,
 } from "@alfred/contracts";
+import type { McpServer } from "@alfred/db/schemas";
 import { serverEnv } from "@alfred/env/server";
 
 import { hostedEndpointKey } from "../hosted-endpoint";
@@ -341,10 +342,9 @@ export function builtInProviderForEndpoint(endpointUrl: string): BuiltInProvider
  * The source of an MCP server (ADR-0118 decision 2): a built-in resolves to its registry slug, and
  * a server that the user added is named by its id. `null` for an id that the parser refuses.
  */
-export function mcpServerSource(server: {
-  id: string;
-  endpointUrl: string;
-}): SourceIdentity | null {
+export function mcpServerSource(
+  server: Pick<McpServer, "id" | "endpointUrl">,
+): SourceIdentity | null {
   const provider = builtInProviderForEndpoint(server.endpointUrl);
 
   const parsed = sourceIdentitySchema.safeParse(

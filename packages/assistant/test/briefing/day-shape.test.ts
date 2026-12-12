@@ -69,6 +69,7 @@ async function foldPr(
   await objectStateStore.applyEvent({
     userId,
     event,
+    source: { kind: "integration", slug: "github" },
     deliveredAt: deliveryInstantFromDate(deliveredAt),
   });
 }

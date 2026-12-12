@@ -3,6 +3,7 @@ import {
   type DeploymentStatus,
   type IntegrationActivityItem,
   type ObjectStateProvider,
+  type SourceIdentity,
 } from "@alfred/contracts";
 import { logger } from "@alfred/logging";
 import {
@@ -83,6 +84,8 @@ export interface VerifiedPullResult<Target, Names> {
 export interface VerifiedPullProvider<E extends VerifiedPullEvent, Target, Session, Names> {
   /** Tied to the minted member, so a Railway minter cannot fill a Vercel event. */
   provider: E["provider"];
+  /** The connection that reads the target, so each fact of the read names its source. */
+  source: SourceIdentity;
   targetKind: string;
   attemptKeyKind: string;
   /**
@@ -296,6 +299,7 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
     await objectStateStore.applyEvent({
       userId,
       event: source.mintReceipt(target, reading),
+      source: source.source,
       // No receipt row, so a JS clock instant (zero microseconds).
       deliveredAt: deliveryInstantNow(),
     });

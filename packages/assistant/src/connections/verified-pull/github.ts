@@ -3,12 +3,14 @@ import {
   DAY_SHAPE_TITLE_MAX,
   parseGithubPullRequestUrl,
   type DayShape,
+  type SourceIdentity,
 } from "@alfred/contracts";
 import { logger } from "@alfred/logging";
 import {
   builtInProviderForEndpoint,
   getMcpConnectionManager,
   listOwnedConnections,
+  mcpServerSource,
   parseMcpToolResult,
 } from "../mcp";
 import {
@@ -23,6 +25,11 @@ import type {
   GithubMergedRead,
   GithubMergedReadOutcome,
 } from "./github-merged-read";
+
+/** A completed read also names the source of the connection that read it, for the fold. */
+type GithubMergedReadAttempt =
+  | Exclude<GithubMergedReadOutcome, { status: "completed" }>
+  | { status: "completed"; read: GithubMergedRead; source: SourceIdentity | null };
 
 /**
  * A date-time value for a GitHub search date qualifier (`merged:`, `created:`, `closed:`).
@@ -75,7 +82,7 @@ async function readGithubMergedPullRequests(args: {
   userId: string;
   windowStart: Date;
   windowEnd: Date;
-}): Promise<GithubMergedReadOutcome> {
+}): Promise<GithubMergedReadAttempt> {
   const connections = await listOwnedConnections(args.userId);
 
   // No issuer pin: the stored identity is GitHub's OAuth path, not the registry issuer.
@@ -144,6 +151,10 @@ async function readGithubMergedPullRequests(args: {
   return {
     status: "completed",
     read: { items, total: Math.max(parsed.total_count, items.length) },
+    source: mcpServerSource({
+      id: connection.serverId,
+      endpointUrl: connection.server.endpointUrl,
+    }),
   };
 }
 
@@ -153,6 +164,7 @@ async function readGithubMergedPullRequests(args: {
  */
 async function foldGithubMergedPullRequests(
   userId: string,
+  source: SourceIdentity,
   items: readonly GithubMergedPullRequest[],
 ): Promise<number> {
   const refs = await objectStateStore.resolveByKeys(
@@ -180,7 +192,7 @@ async function foldGithubMergedPullRequests(
       payload: { externalId: ref.externalId, ...item },
     };
 
-    await objectStateStore.applyEvent({ userId, event, deliveredAt: deliveryInstantNow() });
+    await objectStateStore.applyEvent({ userId, event, source, deliveredAt: deliveryInstantNow() });
     folded += 1;
   }
 
@@ -196,27 +208,38 @@ export async function gatherGithubMergedPullRequests(args: {
   windowStart: Date;
   windowEnd: Date;
 }): Promise<GithubMergedReadOutcome> {
-  let outcome: GithubMergedReadOutcome;
+  let attempt: GithubMergedReadAttempt;
 
   try {
-    outcome = await readGithubMergedPullRequests(args);
+    attempt = await readGithubMergedPullRequests(args);
   } catch (err) {
-    outcome = { status: "failed", err };
+    attempt = { status: "failed", err };
   }
 
-  if (outcome.status === "failed") {
-    logger.warn({ err: outcome.err }, "[github.merged] read failed");
-  } else if (outcome.status === "truncated" || outcome.status === "bad_shape") {
+  if (attempt.status === "failed") {
+    logger.warn({ err: attempt.err }, "[github.merged] read failed");
+  } else if (attempt.status === "truncated" || attempt.status === "bad_shape") {
     logger.warn(
-      outcome.status === "bad_shape" ? { detail: outcome.detail } : {},
+      attempt.status === "bad_shape" ? { detail: attempt.detail } : {},
       "[github.merged] unreadable result; shipped falls back to the store",
     );
   }
 
-  if (outcome.status !== "completed" || outcome.read.items.length === 0) return outcome;
+  if (attempt.status !== "completed") return attempt;
+
+  const outcome: GithubMergedReadOutcome = { status: "completed", read: attempt.read };
+
+  if (attempt.read.items.length === 0) return outcome;
+
+  // The read is still proof for `shipped`, but a fact with no source must not set a state.
+  if (!attempt.source) {
+    logger.warn("[github.merged] connection has no source; the fold is skipped");
+
+    return outcome;
+  }
 
   try {
-    await foldGithubMergedPullRequests(args.userId, outcome.read.items);
+    await foldGithubMergedPullRequests(args.userId, attempt.source, attempt.read.items);
   } catch (err) {
     // The read is still proof for `shipped`. The next gather retries the fold.
     logger.warn({ err }, "[github.merged] fold failed");

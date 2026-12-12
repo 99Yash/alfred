@@ -157,7 +157,13 @@ async function listCurrentMappings(userId: string): Promise<readonly CurrentMcpH
     const parsed = mcpHealthMappingDefinitionSchema.safeParse(row.definition);
     const source = mcpServerSource({ id: serverId, endpointUrl });
 
-    if (!parsed.success || !source) continue;
+    if (!parsed.success) continue;
+
+    // A gap is visible, never silent (ADR-0141 decision 10). Without a source, no fact can fold.
+    if (!source) {
+      logger.warn({ serverId }, "[mcp.health] server has no source; its mapping is skipped");
+      continue;
+    }
 
     mappings.push({ ...row, definition: parsed.data, source });
   }
@@ -166,13 +172,14 @@ async function listCurrentMappings(userId: string): Promise<readonly CurrentMcpH
 }
 
 async function foldAndRead(
-  input: { userId: string } & ApprovedMcpHealthEvent["payload"],
+  input: { userId: string; source: SourceIdentity } & ApprovedMcpHealthEvent["payload"],
 ): Promise<ObjectState | null> {
-  const { userId, ...payload } = input;
+  const { userId, source, ...payload } = input;
 
   await objectStateStore.applyEvent({
     userId,
     event: { provider: "mcp", eventType: MCP_APPROVED_HEALTH_EVENT_TYPE, payload },
+    source,
     deliveredAt: deliveryInstantNow(),
   });
 

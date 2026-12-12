@@ -45,7 +45,7 @@ import {
   deliveryInstantSchema,
   deliveryInstantValue,
 } from "./delivery-instant";
-import { VERIFIED_PULL_EVENT_TYPE, type ObjectStateEvent } from "./events";
+import type { ObjectStateEvent } from "./events";
 import { reduceGithubEvent } from "./github-reducer";
 import { reduceMcpEvent } from "./mcp-reducer";
 import { reduceRailwayEvent } from "./railway-reducer";
@@ -115,10 +115,16 @@ interface ApplyEventArgs {
    * which has no row, mints it with `deliveryInstantNow()`.
    */
   deliveredAt: DeliveryInstant;
+  /**
+   * The connection that verified the fact (ADR-0118 decision 2, ADR-0141 decision 1). The caller
+   * knows it: a receipt from its inbound source, a read from the connection that read it. A
+   * relayed event names the connection that relayed it, not the provider of the object.
+   */
+  source: SourceIdentity;
 }
 
-/** One fact for {@link ObjectStateStore.applyEvents}: an event and its receipt time. */
-type ObjectStateFact = Pick<ApplyEventArgs, "event" | "deliveredAt">;
+/** One fact for {@link ObjectStateStore.applyEvents}: an event, its source, and its receipt time. */
+type ObjectStateFact = Pick<ApplyEventArgs, "event" | "deliveredAt" | "source">;
 
 interface ApplyEventsArgs {
   userId: string;
@@ -251,51 +257,19 @@ interface IdentityCandidateRow {
 /** Postgres caps one statement at 65535 parameters. A text can hold many provider links. */
 const IDENTITY_VALUE_CHUNK = 1000;
 
-/** The deltas of one event, and the source that stated them. */
-interface ReducedEvent {
-  source: SourceIdentity;
-  deltas: ObjectStateDelta[];
-}
-
-/**
- * The only per-provider code in the store. A provider with no reducer does not compile. It also
- * names the source of the event (ADR-0118 decision 2): the connection that wrote the fact. That is
- * the registry slug of a built-in provider, except for a relayed event, and an MCP event names its
- * server, because the `mcp` provider spans every server.
- */
-function reduce(event: ObjectStateEvent): ReducedEvent {
+/** The only per-provider code in the store. A provider with no reducer does not compile. */
+function reduce(event: ObjectStateEvent): ObjectStateDelta[] {
   switch (event.provider) {
     case "github":
-      return { source: { kind: "integration", slug: "github" }, deltas: reduceGithubEvent(event) };
+      return reduceGithubEvent(event);
     case "railway":
-      return {
-        source: { kind: "integration", slug: "railway" },
-        deltas: reduceRailwayEvent(event),
-      };
+      return reduceRailwayEvent(event);
     case "vercel":
-      return { source: vercelEventSource(event), deltas: reduceVercelEvent(event) };
+      return reduceVercelEvent(event);
     case "mcp":
-      return { source: event.payload.source, deltas: reduceMcpEvent(event) };
+      return reduceMcpEvent(event);
     default:
       return assertNever(event, "object-state event provider");
-  }
-}
-
-/**
- * A relayed event is not the owner (ADR-0141 decision 9). A Vercel deploy that arrives as a GitHub
- * `repository_dispatch` (#1167) was written by the GitHub connection, so its source is `github`.
- * The Vercel read (#1193) is the Vercel connection.
- */
-function vercelEventSource(
-  event: Extract<ObjectStateEvent, { provider: "vercel" }>,
-): SourceIdentity {
-  switch (event.eventType) {
-    case "repository_dispatch":
-      return { kind: "integration", slug: "github" };
-    case VERIFIED_PULL_EVENT_TYPE:
-      return { kind: "integration", slug: "vercel" };
-    default:
-      return assertNever(event, "Vercel event type");
   }
 }
 
@@ -443,7 +417,7 @@ export const objectStateStore: ObjectStateStore = {
   applyEvent(args) {
     return objectStateStore.applyEvents({
       userId: args.userId,
-      facts: [{ event: args.event, deliveredAt: args.deliveredAt }],
+      facts: [{ event: args.event, deliveredAt: args.deliveredAt, source: args.source }],
     });
   },
 
@@ -452,11 +426,9 @@ export const objectStateStore: ObjectStateStore = {
       // The lexical comparison below needs the fixed-width shape, so parse, not trust.
       const deliveredAt = deliveryInstantSchema.parse(fact.deliveredAt);
 
-      const { source, deltas: reduced } = reduce(fact.event);
-
-      return reduced.map((delta) => ({
+      return reduce(fact.event).map((delta) => ({
         provider: fact.event.provider,
-        source,
+        source: fact.source,
         delta,
         deliveredAt,
       }));
@@ -574,7 +546,8 @@ export const objectStateStore: ObjectStateStore = {
             await tx
               .update(integrationObjects)
               .set({
-                // The row names the source of the fact that set its state.
+                // The row names the source of the last fact that won the guard, as
+                // `stateDeliveredAt` does, also when that fact did not change the state.
                 ...sourceIdentityColumns(source),
                 stateCategory,
                 nativeState: delta.nativeState,

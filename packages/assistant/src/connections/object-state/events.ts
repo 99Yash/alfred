@@ -4,7 +4,6 @@ import type {
   InboundEventSource,
   McpHealthObjectTitle,
   McpHealthObjectUrl,
-  SourceIdentity,
   StateCategory,
 } from "@alfred/contracts";
 import { type GithubPayload, parseGithubEvent } from "../ingress/receipt-schemas";
@@ -143,8 +142,6 @@ export type ObjectStateEvent =
       provider: "mcp";
       eventType: typeof MCP_APPROVED_HEALTH_EVENT_TYPE;
       payload: {
-        /** The server of the connection that read it (ADR-0118 decision 2). */
-        source: SourceIdentity;
         externalId: ApprovedMcpHealthExternalId;
         state: StateCategory;
         title: McpHealthObjectTitle | null;
