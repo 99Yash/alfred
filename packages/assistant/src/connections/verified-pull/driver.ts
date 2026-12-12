@@ -62,8 +62,8 @@ export interface VerifiedPullItem {
  * before it produced its lines, so an empty list does not prove that nothing changed.
  */
 export type VerifiedPullOutcome =
-  | { provider: ObjectVocabulary; status: "read"; items: VerifiedPullItem[] }
-  | { provider: ObjectVocabulary; status: "failed" };
+  | { vocabulary: ObjectVocabulary; status: "read"; items: VerifiedPullItem[] }
+  | { vocabulary: ObjectVocabulary; status: "failed" };
 
 export interface VerifiedPullResult<Target, Names> {
   target: Target;
@@ -83,8 +83,11 @@ export interface VerifiedPullResult<Target, Names> {
 
 /** One provider's half of the verified pull. `Session` is opaque to the driver. */
 export interface VerifiedPullProvider<E extends VerifiedPullEvent, Target, Session, Names> {
-  /** Tied to the minted member, so a Railway minter cannot fill a Vercel event. */
-  provider: E["provider"];
+  /**
+   * The vocabulary of the target rows. Tied to the minted member, so a Railway minter cannot fill a
+   * Vercel event.
+   */
+  vocabulary: E["provider"];
   /** The connection that reads the target, so each fact of the read names its source. */
   source: SourceIdentity;
   targetKind: string;
@@ -144,7 +147,7 @@ export function verifiedPullVerdict<Target, Names>(
 }
 
 export interface VerifiedPull {
-  provider: ObjectVocabulary;
+  vocabulary: ObjectVocabulary;
   gather(args: {
     userId: string;
     digestItems: readonly VerifiedPullTriggerItem[];
@@ -183,7 +186,7 @@ export async function openVerifiedPullSession<E extends VerifiedPullEvent, Targe
   signal: AbortSignal | undefined,
 ): Promise<VerifiedPullSession<Target, Session> | null> {
   const session = await source.openSession(userId, signal).catch((err: unknown) => {
-    logger.warn({ err, provider: source.provider }, "[verified-pull] session open failed");
+    logger.warn({ err, provider: source.vocabulary }, "[verified-pull] session open failed");
 
     return null;
   });
@@ -197,7 +200,7 @@ export async function openVerifiedPullSession<E extends VerifiedPullEvent, Targe
       const readAt = deliveryInstantNow();
 
       const reading = await source.readStatus(session, target).catch((err: unknown) => {
-        logger.warn({ err, provider: source.provider, targetId }, "[verified-pull] read failed");
+        logger.warn({ err, provider: source.vocabulary, targetId }, "[verified-pull] read failed");
 
         return null;
       });
@@ -262,7 +265,7 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
 
     const { reading } = await opened.read(target, targetId);
 
-    const identity = { provider: source.provider, kind: source.targetKind, externalId: targetId };
+    const identity = { provider: source.vocabulary, kind: source.targetKind, externalId: targetId };
 
     if (reading !== null) {
       // A lost count only delays demotion, so it must not drop the gather's lines.
@@ -270,7 +273,7 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
         .recordPullRead(userId, identity, reading === "absent" ? "absent" : "proved")
         .catch((err: unknown) => {
           logger.warn(
-            { err, provider: source.provider, targetId },
+            { err, provider: source.vocabulary, targetId },
             "[verified-pull] read count write failed",
           );
         });
@@ -297,7 +300,7 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
     // The reducer writes one attempt key per folded attempt.
     const folded = await objectStateStore.resolveByKey(
       userId,
-      source.provider,
+      source.vocabulary,
       source.attemptKeyKind,
       reading.attemptId,
     );
@@ -352,7 +355,7 @@ async function gatherVerifiedPull<E extends VerifiedPullEvent, Target, Session, 
   args: { userId: string; digestItems: readonly VerifiedPullTriggerItem[] },
 ): Promise<VerifiedPullOutcome> {
   const read = (items: VerifiedPullItem[]): VerifiedPullOutcome => ({
-    provider: source.provider,
+    vocabulary: source.vocabulary,
     status: "read",
     items,
   });
@@ -360,7 +363,7 @@ async function gatherVerifiedPull<E extends VerifiedPullEvent, Target, Session, 
   try {
     const failureMailed = source.digestSignalsFailure?.(args.digestItems) ?? false;
 
-    const candidates = await objectStateStore.listPullCandidates(args.userId, source.provider, {
+    const candidates = await objectStateStore.listPullCandidates(args.userId, source.vocabulary, {
       kind: source.targetKind,
       stateCategories: failureMailed ? ["failed", "active", "resolved"] : ["failed", "active"],
       limit: MAX_VERIFIED_PULL_TARGETS,
@@ -377,7 +380,7 @@ async function gatherVerifiedPull<E extends VerifiedPullEvent, Target, Session, 
     let targets = rowsToTargets(source, candidates);
 
     if (targets.length === 0) {
-      const known = await objectStateStore.list(args.userId, source.provider, {
+      const known = await objectStateStore.list(args.userId, source.vocabulary, {
         kind: source.targetKind,
         limit: 1,
       });
@@ -398,9 +401,9 @@ async function gatherVerifiedPull<E extends VerifiedPullEvent, Target, Session, 
       })),
     );
   } catch (err) {
-    logger.warn({ err, provider: source.provider }, "[verified-pull] gather failed");
+    logger.warn({ err, provider: source.vocabulary }, "[verified-pull] gather failed");
 
-    return { provider: source.provider, status: "failed" };
+    return { vocabulary: source.vocabulary, status: "failed" };
   }
 }
 
@@ -411,7 +414,7 @@ async function readTargetRow<E extends VerifiedPullEvent, Target, Session, Names
   targetId: string,
 ): Promise<{ row: ObjectState | null; status: DeploymentStatus | null }> {
   const row = await objectStateStore.getByIdentity(userId, {
-    provider: source.provider,
+    provider: source.vocabulary,
     kind: source.targetKind,
     externalId: targetId,
   });
@@ -442,7 +445,7 @@ export function defineVerifiedPull<E extends VerifiedPullEvent, Target, Session,
   source: VerifiedPullProvider<E, Target, Session, Names>,
 ): VerifiedPull {
   return {
-    provider: source.provider,
+    vocabulary: source.vocabulary,
     gather: (args) => gatherVerifiedPull(source, args),
   };
 }

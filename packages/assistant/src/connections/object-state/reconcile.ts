@@ -88,7 +88,7 @@ export interface ReconcileCandidates<Reading extends KeyProposalReading> {
   probe: IdentityProbe<Reading> | null;
 }
 
-/** `satisfies` makes a registry provider without an adapter a compile error. */
+/** `satisfies` makes a source vocabulary without an adapter a compile error. */
 const OBJECT_STATE_ADAPTERS = {
   github: githubObjectStateAdapter,
   railway: railwayObjectStateAdapter,
@@ -114,7 +114,7 @@ export function proposeReconcileCandidates<Reading extends KeyProposalReading>(
   return { id: subject.id, keys, probe };
 }
 
-/** Every key the adapters propose for one subject, tagged with provider and reading. */
+/** Every key the adapters propose for one subject, tagged with vocabulary and reading. */
 function proposeObjectKeys<Reading extends KeyProposalReading>(
   subject: ReconcileSubject,
   proposal: Extract<KeyProposal, { reading: Reading }>,
@@ -123,7 +123,7 @@ function proposeObjectKeys<Reading extends KeyProposalReading>(
 
   for (const adapter of Object.values(OBJECT_STATE_ADAPTERS)) {
     for (const key of adapter.proposeKeys(subject, proposal)) {
-      keys.push({ ...key, provider: adapter.provider, reading: proposal.reading });
+      keys.push({ ...key, vocabulary: adapter.vocabulary, reading: proposal.reading });
     }
   }
 
@@ -132,7 +132,7 @@ function proposeObjectKeys<Reading extends KeyProposalReading>(
 
 /**
  * Resolve each subject's candidate keys to object state. Subjects with nothing resolved are absent.
- * Exact keys batch per `(provider, keyKind)` and dedupe across subjects (#1087). Prefix keys stay
+ * Exact keys batch per `(vocabulary, keyKind)` and dedupe across subjects (#1087). Prefix keys stay
  * per key, because their ambiguity check has no single-query shape. Callers pass one reading per
  * call. A mixed array still closes correctly per key.
  */
@@ -164,16 +164,21 @@ export async function reconcileEvidence<Reading extends KeyProposalReading>(args
   // state, so a coincidental abbreviation cannot report the wrong object.
   const exactByGroup = new Map<
     string,
-    { provider: CandidateKey<Reading>["provider"]; keyKind: string; keys: CandidateKey<Reading>[] }
+    {
+      vocabulary: CandidateKey<Reading>["vocabulary"];
+      keyKind: string;
+      keys: CandidateKey<Reading>[];
+    }
   >();
 
   for (const key of candidates) {
     if (key.match !== "exact") continue;
-    const groupId = [key.provider, key.keyKind].join("\0");
+    const groupId = [key.vocabulary, key.keyKind].join("\0");
     const group = exactByGroup.get(groupId);
 
     if (group) group.keys.push(key);
-    else exactByGroup.set(groupId, { provider: key.provider, keyKind: key.keyKind, keys: [key] });
+    else
+      exactByGroup.set(groupId, { vocabulary: key.vocabulary, keyKind: key.keyKind, keys: [key] });
   }
 
   const refByKey = new Map<string, ObjectStateRef>();
@@ -183,7 +188,7 @@ export async function reconcileEvidence<Reading extends KeyProposalReading>(args
 
     const resolved = await store.resolveByKeys(
       args.userId,
-      group.provider,
+      group.vocabulary,
       group.keyKind,
       group.keys.map((key) => key.keyValue),
     );
@@ -287,7 +292,7 @@ export async function reconcileEvidence<Reading extends KeyProposalReading>(args
 
         linked.push({
           key: {
-            provider: state.vocabulary,
+            vocabulary: state.vocabulary,
             keyKind: state.kind,
             keyValue: state.externalId,
             match: proves ? "identity" : "nomination",
@@ -359,9 +364,9 @@ export function selectPrimaryReconciledObject<Reading extends KeyProposalReading
 /** Exhaustive over {@link ObjectKeyMatch}, so a new mode is a compile error. */
 const KEY_RESOLVERS = {
   exact: (store: ObjectStateStore, userId: string, key: CandidateKey<KeyProposalReading>) =>
-    store.resolveByKey(userId, key.provider, key.keyKind, key.keyValue),
+    store.resolveByKey(userId, key.vocabulary, key.keyKind, key.keyValue),
   prefix: (store: ObjectStateStore, userId: string, key: CandidateKey<KeyProposalReading>) =>
-    store.resolveByKeyPrefix(userId, key.provider, key.keyKind, key.keyValue),
+    store.resolveByKeyPrefix(userId, key.vocabulary, key.keyKind, key.keyValue),
 } satisfies Record<
   ObjectKeyMatch,
   (

@@ -389,7 +389,7 @@ export const vercelVerifiedPullProvider: VerifiedPullProvider<
   VercelReadSession,
   never
 > = {
-  provider: "vercel",
+  vocabulary: "vercel",
   // The session reads through the Vercel credential (#1193), not the GitHub relay of the push.
   source: { kind: "integration", slug: "vercel" },
   targetKind: "deployment_target",

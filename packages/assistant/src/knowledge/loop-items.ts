@@ -3,10 +3,11 @@ import {
   BRIEFING_LOOP_TITLE_MAX,
   briefingLoopSchema,
   closesOpenAsk,
+  isSourceObjectVocabulary,
   sanitizeErrorMessage,
-  sourceIdentitySchema,
   type BriefingLoop,
   type ClosureProof,
+  type ObjectVocabulary,
   type SourceIdentity,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
@@ -98,7 +99,7 @@ function checkedItem(
 
   if (!source) {
     logger.warn(
-      { userId, provider: thing.provider, kind: thing.kind, objectId: state?.objectId ?? null },
+      { userId, provider: thing.vocabulary, kind: thing.kind, objectId: state?.objectId ?? null },
       "[loops] thing has no source; no item, and its mails stay",
     );
 
@@ -232,25 +233,32 @@ function serverOf(
 }
 
 /**
- * The source of a thing (ADR-0118 decision 2): the stored source of the row's last fact. An `mcp`
- * row from before #1996 stores none, so the server of its connection names it, and a known server
- * resolves to its registry slug (ADR-0141 decision 2). A thing with no row (case 3) names the
- * source whose reader reads its key.
+ * The source label of a thing (ADR-0118 decision 2). It does not depend on which fact wrote last:
+ * - A row with a thing key: the vocabulary that holds the domain of the key (ADR-0141 decision 11).
+ *   The store sets `state.vocabulary` with that one domain rule, so a Vercel deploy that GitHub
+ *   relayed shows Vercel.
+ * - A row with no thing key (an `mcp` health row): the stored source of the row's last fact. An
+ *   `mcp` row from before #1996 stores none, so the server of its connection names it, and a known
+ *   server resolves to its registry slug (ADR-0141 decision 2).
+ * - A thing with no row (case 3): the vocabulary whose reader reads its key.
  */
 function sourceOf(
   thing: LoopThing,
   state: ObjectState | null,
   servers: ReadonlyMap<string, McpThingServer>,
 ): SourceIdentity | null {
-  if (state?.source) return state.source;
+  if (!state) return vocabularySource(thing.vocabulary);
 
-  if (state) {
-    const server = serverOf(state, servers);
+  if (state.thing) return vocabularySource(state.vocabulary);
 
-    return server ? mcpServerSource(server) : null;
-  }
+  if (state.source) return state.source;
 
-  const parsed = sourceIdentitySchema.safeParse({ kind: "integration", slug: thing.provider });
+  const server = serverOf(state, servers);
 
-  return parsed.success ? parsed.data : null;
+  return server ? mcpServerSource(server) : null;
+}
+
+/** `null` for a vocabulary that no source declares (`mcp`), which has no thing domain. */
+function vocabularySource(vocabulary: ObjectVocabulary): SourceIdentity | null {
+  return isSourceObjectVocabulary(vocabulary) ? { kind: "integration", slug: vocabulary } : null;
 }

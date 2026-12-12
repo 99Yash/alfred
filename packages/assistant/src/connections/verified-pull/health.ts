@@ -432,7 +432,7 @@ async function verifyLoop(args: {
   return {
     documentId: args.loop.documentId,
     candidate: {
-      provider: "mcp",
+      vocabulary: "mcp",
       keyKind: MCP_APPROVED_HEALTH_KEY_KIND,
       keyValue: externalId,
       match: "exact",

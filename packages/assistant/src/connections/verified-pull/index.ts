@@ -56,7 +56,7 @@ export {
   type CurrentMcpHealthMapping,
 } from "./health";
 
-/** `null` for a provider with no pull. A new provider without a row is a type error. */
+/** `null` for a vocabulary with no pull. A new vocabulary without a row is a type error. */
 const VERIFIED_PULLS = {
   // GitHub reads merged pull requests per window, not one target per trigger mail. See `./github`.
   github: null,

@@ -27,8 +27,8 @@ import type { ObjectStateRef, ObjectStateStore } from "./store";
 
 /** One provider link of a subject, reduced to its id values, so the prose stays out. */
 interface IdentityReference {
-  readonly provider: SourceObjectVocabulary;
-  /** Values after a label that the provider declares: `service` → the service id. Any strength. */
+  readonly vocabulary: SourceObjectVocabulary;
+  /** Values after a label that the vocabulary declares: `service` → the service id. Any strength. */
   readonly labeled: readonly { readonly label: string; readonly value: string }[];
   /** Every strong value of the link, for a kind that declares no label. */
   readonly strong: readonly string[];
@@ -47,24 +47,24 @@ export interface ContainedObject {
 }
 
 interface IdentityKind {
-  provider: SourceObjectVocabulary;
+  vocabulary: SourceObjectVocabulary;
   kind: string;
   decl: ObjectIdentityDecl;
 }
 
 /** Every kind that declares an identity, in registry order. */
-const IDENTITY_KINDS: readonly IdentityKind[] = SOURCE_OBJECT_VOCABULARIES.flatMap((provider) =>
-  Object.entries(getObjectDef(provider).kinds).flatMap(([kind, def]) =>
-    def.identity ? [{ provider, kind, decl: def.identity }] : [],
+const IDENTITY_KINDS: readonly IdentityKind[] = SOURCE_OBJECT_VOCABULARIES.flatMap((vocabulary) =>
+  Object.entries(getObjectDef(vocabulary).kinds).flatMap(([kind, def]) =>
+    def.identity ? [{ vocabulary, kind, decl: def.identity }] : [],
   ),
 );
 
-/** The link labels each provider declares, so a probe keeps only those. */
+/** The link labels each vocabulary declares, so a probe keeps only those. */
 const LINK_LABELS: ReadonlyMap<SourceObjectVocabulary, ReadonlySet<string>> = new Map(
-  SOURCE_OBJECT_VOCABULARIES.map((provider) => [
-    provider,
+  SOURCE_OBJECT_VOCABULARIES.map((vocabulary) => [
+    vocabulary,
     new Set(
-      IDENTITY_KINDS.filter((entry) => entry.provider === provider).flatMap(({ decl }) =>
+      IDENTITY_KINDS.filter((entry) => entry.vocabulary === vocabulary).flatMap(({ decl }) =>
         identityAttributes(decl).flatMap((attribute) =>
           attribute.linkLabel ? [attribute.linkLabel] : [],
         ),
@@ -73,13 +73,13 @@ const LINK_LABELS: ReadonlyMap<SourceObjectVocabulary, ReadonlySet<string>> = ne
   ]),
 );
 
-const IDENTITY_PROVIDERS: readonly SourceObjectVocabulary[] = [
-  ...new Set(IDENTITY_KINDS.map((entry) => entry.provider)),
+const IDENTITY_VOCABULARIES: readonly SourceObjectVocabulary[] = [
+  ...new Set(IDENTITY_KINDS.map((entry) => entry.vocabulary)),
 ];
 
 /**
  * The probe for one subject, or `null` when it can name nothing. Pure. Under `about`, a link counts
- * only when the sender passes its provider's gate, because the briefing drops an item on the result.
+ * only when the sender passes the gate of its vocabulary, because the briefing drops an item on the result.
  */
 export function proposeIdentityProbe<Reading extends KeyProposalReading>(
   subject: ReconcileSubject,
@@ -88,15 +88,15 @@ export function proposeIdentityProbe<Reading extends KeyProposalReading>(
   // Widen, so `reading` narrows the union. A deferred generic `Extract` does not narrow.
   const gate: KeyProposal = proposal;
 
-  const providers =
+  const vocabularies =
     gate.reading === "about"
-      ? IDENTITY_PROVIDERS.filter((provider) => isNotificationSender(provider, gate.sender))
-      : IDENTITY_PROVIDERS;
+      ? IDENTITY_VOCABULARIES.filter((vocabulary) => isNotificationSender(vocabulary, gate.sender))
+      : IDENTITY_VOCABULARIES;
 
-  if (providers.length === 0) return null;
+  if (vocabularies.length === 0) return null;
 
   const links = collectProviderLinks(`${subject.text.subject}\n${subject.text.content}`).filter(
-    (link) => providers.includes(link.provider),
+    (link) => vocabularies.includes(link.vocabulary),
   );
 
   return identityProbeFromGatedLinks(links, proposal.reading);
@@ -104,8 +104,8 @@ export function proposeIdentityProbe<Reading extends KeyProposalReading>(
 
 /**
  * The probe for links that already passed the sender gate. This function does not apply the gate:
- * the caller must keep only the links whose sender passes `isNotificationSender` for the link's
- * provider, as {@link proposeIdentityProbe} does under `about`. The stored links of an ADR-0120
+ * the caller must keep only the links whose sender passes `isNotificationSender` for the
+ * vocabulary of the link, as {@link proposeIdentityProbe} does under `about`. The stored links of an ADR-0120
  * `email_interpretation` row are gated at write time. Pure. `null` when no link holds a labeled or
  * a strong value.
  */
@@ -116,7 +116,7 @@ export function identityProbeFromGatedLinks<Reading extends KeyProposalReading>(
   const references: IdentityReference[] = [];
 
   for (const link of links) {
-    const labels = LINK_LABELS.get(link.provider);
+    const labels = LINK_LABELS.get(link.vocabulary);
 
     const labeled = link.values.flatMap(({ label, value }) =>
       label !== null && labels?.has(label) ? [{ label, value }] : [],
@@ -127,7 +127,7 @@ export function identityProbeFromGatedLinks<Reading extends KeyProposalReading>(
     ];
 
     if (labeled.length > 0 || strong.length > 0) {
-      references.push({ provider: link.provider, labeled, strong });
+      references.push({ vocabulary: link.vocabulary, labeled, strong });
     }
   }
 
@@ -171,10 +171,10 @@ type KindCandidate =
  * does not store, so the text alone decides the ambiguity (ADR-0103).
  */
 function kindCandidates(
-  { provider, decl }: IdentityKind,
+  { vocabulary, decl }: IdentityKind,
   probe: IdentityProbe<KeyProposalReading>,
 ): KindCandidate[] {
-  const references = probe.references.filter((reference) => reference.provider === provider);
+  const references = probe.references.filter((reference) => reference.vocabulary === vocabulary);
 
   if (!identityProvesLink(decl)) {
     return references.map((reference) => ({ proves: false, strong: new Set(reference.strong) }));
@@ -267,7 +267,7 @@ export async function resolveIdentityProbes(args: {
     // Query on the first attribute only. `candidateMatches` checks the whole tuple after.
     const rows = await args.store.listByIdentityValue(
       args.userId,
-      identityKind.provider,
+      identityKind.vocabulary,
       identityKind.kind,
       first.attribute,
       [...values],

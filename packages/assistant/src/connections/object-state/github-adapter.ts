@@ -186,7 +186,7 @@ function pullRequestUrlKeys(text: string): ExtractedKey[] {
  *   of hash.
  */
 export const githubObjectStateAdapter: ObjectStateAdapter = {
-  provider: "github",
+  vocabulary: "github",
   proposeKeys(subject: ReconcileSubject, proposal: KeyProposal): ExtractedKey[] {
     if (proposal.reading === "mentions") return pullRequestUrlKeys(wholeText(subject.text));
 

@@ -1010,10 +1010,11 @@ async function readFootprintObjects(
         ),
       );
 
+    // The hit keeps the name `provider`, which the key rows read from their stored column.
     const direct = directRows.flatMap(({ domain, ...row }) => {
-      const provider = objectVocabularyOf({ domain, kind: row.kind });
+      const vocabulary = objectVocabularyOf({ domain, kind: row.kind });
 
-      return provider ? [{ ...row, provider }] : [];
+      return vocabulary ? [{ ...row, provider: vocabulary }] : [];
     });
 
     // The keys join checks the parent object's bitemporal validity too: a surviving key on

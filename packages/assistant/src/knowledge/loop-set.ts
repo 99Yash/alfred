@@ -6,9 +6,7 @@ import {
   type ObjectIdentity,
   type ObjectVocabulary,
   type ProviderLink,
-  type SourceObjectVocabulary,
   todoSourcesSchema,
-  type GmailEmailInterpretationPayload,
   type TriageCategory,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
@@ -40,20 +38,12 @@ const LOOP_CATEGORIES: ReadonlySet<TriageCategory> = new Set<TriageCategory>([
   "reply",
 ]);
 
-/** One key that triage stored, narrowed to the vocabulary of a source. */
-type StoredMailKey = Omit<
-  GmailEmailInterpretationPayload["objects"]["keys"][number],
-  "provider"
-> & {
-  provider: SourceObjectVocabulary;
-};
-
 /** One mail of the verify set. */
 interface LoopMail {
   documentId: string;
   occurredAt: Date;
   /** The keys that triage stored. Only these can name a thing with no row (case 3). */
-  storedKeys: StoredMailKey[];
+  storedKeys: CandidateKey<"about">[];
   /** The stored keys, and the keys of a read before this run. */
   candidates: CandidateKey<"about">[];
   links: ProviderLink[];
@@ -61,7 +51,7 @@ interface LoopMail {
 
 /** One thing of the verify set, before the verdict. */
 export interface LoopThing {
-  provider: ObjectVocabulary;
+  vocabulary: ObjectVocabulary;
   kind: string;
   /** The stored row. `null`: a key names the thing, but no row exists (case 3). */
   state: ObjectState | null;
@@ -113,22 +103,24 @@ export async function readLoopMails(
       continue;
     }
 
-    // A stored key or link names a registry slug. Triage writes only the slugs of an object
-    // vocabulary, so the narrowing drops nothing.
-    const keys = parsed.data.objects.keys.flatMap((key) =>
-      isSourceObjectVocabulary(key.provider) ? [{ ...key, provider: key.provider }] : [],
-    );
-
-    const links = parsed.data.objects.links.flatMap((link) =>
-      isSourceObjectVocabulary(link.provider) ? [{ ...link, provider: link.provider }] : [],
+    // The stored fields keep the name `provider`. The parse admits only a source's vocabulary.
+    const keys = parsed.data.objects.keys.map(
+      ({ provider, ...key }): CandidateKey<"about"> => ({
+        ...key,
+        vocabulary: provider,
+        reading: "about",
+      }),
     );
 
     mails.push({
       documentId: parsed.data.documentId,
       occurredAt: row.occurredAt,
       storedKeys: keys,
-      candidates: keys.map((key) => ({ ...key, reading: "about" })),
-      links,
+      candidates: keys,
+      links: parsed.data.objects.links.map(({ provider, values }) => ({
+        vocabulary: provider,
+        values,
+      })),
     });
   }
 
@@ -191,8 +183,8 @@ export async function readOpenTodoIdentities(userId: string): Promise<ObjectIden
 }
 
 /** A kind that can close an ask. An attempt never resolves, so it is never a loop. */
-function isLoopKind(provider: ObjectVocabulary, kind: string): boolean {
-  return (getObjectKindDef(provider, kind)?.closesAskOn.length ?? 0) > 0;
+function isLoopKind(vocabulary: ObjectVocabulary, kind: string): boolean {
+  return (getObjectKindDef(vocabulary, kind)?.closesAskOn.length ?? 0) > 0;
 }
 
 /**
@@ -214,7 +206,7 @@ export async function collectThings(args: {
   const reconciled = await reconcileEvidence({ userId: args.userId, subjects });
   const byObject = new Map<string, LoopThing>();
   const byKey = new Map<string, LoopThing>();
-  const softEdge: { documentId: string; providers: ObjectVocabulary[] }[] = [];
+  const softEdge: { documentId: string; vocabularies: ObjectVocabulary[] }[] = [];
 
   const point = (thing: LoopThing, mail: LoopMail): void => {
     thing.documentIds.add(mail.documentId);
@@ -237,7 +229,7 @@ export async function collectThings(args: {
     if (linked.length === 0 && mail.links.length > 0) {
       softEdge.push({
         documentId: mail.documentId,
-        providers: [...new Set(mail.links.map((link) => link.provider))],
+        vocabularies: [...new Set(mail.links.map((link) => link.vocabulary))],
       });
     }
 
@@ -267,16 +259,16 @@ export async function collectThings(args: {
     for (const key of mail.storedKeys) {
       if (key.match !== "exact") continue;
 
-      const ref = candidateIdentity({ ...key, reading: "about" });
+      const ref = candidateIdentity(key);
 
       if (resolvedKeys.has(ref)) continue;
 
-      const reader = loopVerifierForKey(key.provider, key.keyKind);
+      const reader = loopVerifierForKey(key.vocabulary, key.keyKind);
 
-      if (!reader || !isLoopKind(key.provider, reader.kind)) continue;
+      if (!reader || !isLoopKind(key.vocabulary, reader.kind)) continue;
 
       const thing = byKey.get(ref) ?? {
-        provider: key.provider,
+        vocabulary: key.vocabulary,
         kind: reader.kind,
         state: null,
         keyRead: { verifier: reader.verifier, key },
@@ -313,12 +305,14 @@ export async function collectThings(args: {
  * shows that the pass ran.
  */
 function logSoftEdgeLoops(
-  softEdge: readonly { documentId: string; providers: ObjectVocabulary[] }[],
+  softEdge: readonly { documentId: string; vocabularies: ObjectVocabulary[] }[],
 ): void {
   const byProvider: Partial<Record<ObjectVocabulary, number>> = {};
 
-  for (const { providers } of softEdge) {
-    for (const provider of providers) byProvider[provider] = (byProvider[provider] ?? 0) + 1;
+  for (const { vocabularies } of softEdge) {
+    for (const vocabulary of vocabularies) {
+      byProvider[vocabulary] = (byProvider[vocabulary] ?? 0) + 1;
+    }
   }
 
   logger.info(
@@ -333,7 +327,7 @@ function logSoftEdgeLoops(
 
 function newThing(state: ObjectState): LoopThing {
   return {
-    provider: state.vocabulary,
+    vocabulary: state.vocabulary,
     kind: state.kind,
     state,
     keyRead: null,

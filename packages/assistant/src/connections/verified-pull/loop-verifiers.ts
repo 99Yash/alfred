@@ -285,7 +285,7 @@ function deploymentTargetVerifier<E extends VerifiedPullEvent, Target, Session, 
           fact: provider.mintReceipt(target, reading),
           source: provider.source,
           account: opened.account,
-          identity: { provider: provider.provider, kind: provider.targetKind, externalId: id },
+          identity: { provider: provider.vocabulary, kind: provider.targetKind, externalId: id },
           // The reducer gives the target the read status as its token.
           nativeState: reading.status,
           readAt,
@@ -297,12 +297,12 @@ function deploymentTargetVerifier<E extends VerifiedPullEvent, Target, Session, 
   });
 }
 
-type RegisteredObjectKinds<Provider extends ObjectVocabulary> =
-  keyof (typeof INTEGRATION_OBJECT_DEFS)[Provider]["kinds"];
+type RegisteredObjectKinds<Vocabulary extends ObjectVocabulary> =
+  keyof (typeof INTEGRATION_OBJECT_DEFS)[Vocabulary]["kinds"];
 
 type LoopVerifierTable = {
-  readonly [Provider in ObjectVocabulary]: {
-    readonly [Kind in RegisteredObjectKinds<Provider>]: LoopVerifier | null;
+  readonly [Vocabulary in ObjectVocabulary]: {
+    readonly [Kind in RegisteredObjectKinds<Vocabulary>]: LoopVerifier | null;
   };
 };
 
@@ -333,9 +333,9 @@ const LOOP_VERIFIERS = {
 } as const satisfies LoopVerifierTable;
 
 /** The reader of one object kind, or `null` when the kind has none. */
-export function loopVerifierFor(provider: ObjectVocabulary, kind: string): LoopVerifier | null {
+export function loopVerifierFor(vocabulary: ObjectVocabulary, kind: string): LoopVerifier | null {
   for (const [registered, verifier] of Object.entries<LoopVerifier | null>(
-    LOOP_VERIFIERS[provider],
+    LOOP_VERIFIERS[vocabulary],
   )) {
     if (registered === kind) return verifier;
   }
@@ -345,10 +345,10 @@ export function loopVerifierFor(provider: ObjectVocabulary, kind: string): LoopV
 
 /** The reader that reads a thing from a key with no stored row (case 3), and its kind. */
 export function loopVerifierForKey(
-  provider: ObjectVocabulary,
+  vocabulary: ObjectVocabulary,
   keyKind: string,
 ): { kind: string; verifier: LoopVerifier } | null {
-  for (const [kind, verifier] of Object.entries<LoopVerifier | null>(LOOP_VERIFIERS[provider])) {
+  for (const [kind, verifier] of Object.entries<LoopVerifier | null>(LOOP_VERIFIERS[vocabulary])) {
     if (verifier?.keyKinds.includes(keyKind)) return { kind, verifier };
   }
 
