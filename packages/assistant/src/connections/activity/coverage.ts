@@ -2,7 +2,6 @@ import {
   assertNever,
   INTEGRATIONS,
   isCatalogSlug,
-  sourceIdentitySchema,
   typedKeys,
   type ActivityObservationSource,
   type CredentialRowsByProvider,
@@ -16,7 +15,7 @@ import { and, eq, lt } from "drizzle-orm";
 import { readIntegrationAvailability } from "../availability";
 import type { EventDeliveryFailure } from "../ingress/descriptor";
 import { readInboundTriggerHealth } from "../ingress/health";
-import { builtInProviderForEndpoint } from "../mcp/built-ins";
+import { mcpServerSource } from "../mcp/built-ins";
 import { listOwnedConnections } from "../mcp/persistence";
 import type { GithubMergedReadOutcome } from "../verified-pull/github-merged-read";
 import { silentDeliveryGaps, type DeliveryGap, type GapProof } from "./delivery-gaps";
@@ -271,15 +270,12 @@ export async function readActivityCoverage(args: {
   for (const connection of connections) {
     if (connection.status === "disconnected") continue;
 
-    const provider = builtInProviderForEndpoint(connection.server.endpointUrl);
+    const source = mcpServerSource({
+      id: connection.serverId,
+      endpointUrl: connection.server.endpointUrl,
+    });
 
-    const source = sourceIdentitySchema.safeParse(
-      provider
-        ? { kind: "integration", slug: provider }
-        : { kind: "custom_mcp", serverId: connection.serverId },
-    );
-
-    if (source.success) add(source.data);
+    if (source) add(source);
   }
 
   for (const slug of recordedHistory) add({ kind: "integration", slug });

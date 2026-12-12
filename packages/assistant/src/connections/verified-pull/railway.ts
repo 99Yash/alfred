@@ -369,6 +369,8 @@ export const railwayVerifiedPullProvider: VerifiedPullProvider<
   RailwayTargetNames
 > = {
   provider: "railway",
+  // The session reads through the Railway MCP server, a built-in, so the source is its slug.
+  source: { kind: "integration", slug: "railway" },
   targetKind: "deployment_target",
   attemptKeyKind: "deployment_id",
 

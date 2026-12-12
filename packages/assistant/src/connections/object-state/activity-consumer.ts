@@ -3,6 +3,7 @@ import {
   type InboundEventSource,
   isEventTypeForSource,
   isRawEventType,
+  sourceIdentitySchema,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
 import { documents, typedEventReceipts } from "@alfred/db/schemas";
@@ -26,6 +27,10 @@ export function objectStateFoldConsumers(): TriggerConsumer[] {
 }
 
 function objectStateFoldConsumer<S extends InboundEventSource>(source: S): TriggerConsumer {
+  // The verified inbound source is the connection that wrote each fact of this consumer, also for a
+  // relayed event: a Vercel `repository_dispatch` arrives through GitHub, so it names `github`.
+  const factSource = sourceIdentitySchema.safeParse({ kind: "integration", slug: source });
+
   return {
     // Docs cite `github-activity-fold`, so the name pattern stays.
     name: `${source}-activity-fold`,
@@ -70,9 +75,17 @@ function objectStateFoldConsumer<S extends InboundEventSource>(source: S): Trigg
 
       if (!parsed) return;
 
+      // Throw, so the receipt reads `failed`: a fact with no source must not set a state.
+      if (!factSource.success) {
+        throw new Error(
+          `inbound source ${source} is not a registry slug, so its fact has no source`,
+        );
+      }
+
       await objectStateStore.applyEvent({
         userId: event.userId,
         event: parsed,
+        source: factSource.data,
         deliveredAt: receipt.deliveredAt,
       });
     },

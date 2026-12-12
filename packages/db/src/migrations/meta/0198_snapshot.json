@@ -1,5 +1,5 @@
 {
-  "id": "6641b7df-d3d0-43c1-8f99-01fef9409b52",
+  "id": "16894008-51d2-461f-9bab-2cb0dfa2af23",
   "prevId": "3b586e27-015b-46c5-a5aa-7db22b8dce17",
   "version": "7",
   "dialect": "postgresql",
@@ -5125,6 +5125,18 @@
           "primaryKey": false,
           "notNull": true
         },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mcp_server_id": {
+          "name": "mcp_server_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "kind": {
           "name": "kind",
           "type": "text",
@@ -5274,6 +5286,28 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "integration_objects_mcp_server_idx": {
+          "name": "integration_objects_mcp_server_idx",
+          "columns": [
+            {
+              "expression": "mcp_server_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"integration_objects\".\"mcp_server_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -5289,12 +5323,36 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "integration_objects_mcp_server_owner_fk": {
+          "name": "integration_objects_mcp_server_owner_fk",
+          "tableFrom": "integration_objects",
+          "tableTo": "mcp_servers",
+          "columnsFrom": [
+            "mcp_server_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "integration_objects_source_valid": {
+          "name": "integration_objects_source_valid",
+          "value": "\"integration_objects\".\"source\" IN ('calendar', 'clickup', 'contacts', 'custom_mcp', 'docs', 'drive', 'github', 'gmail', 'imessage', 'linear', 'notion', 'polylane', 'railway', 'sentry', 'sheets', 'slack', 'slides', 'vercel')"
+        },
+        "integration_objects_source_server": {
+          "name": "integration_objects_source_server",
+          "value": "(\"integration_objects\".\"source\" IS NOT DISTINCT FROM 'custom_mcp') = (\"integration_objects\".\"mcp_server_id\" IS NOT NULL)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.loop_verification_runs": {
@@ -6192,13 +6250,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "refused_tools": {
-          "name": "refused_tools",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -6371,12 +6422,6 @@
         },
         "last_error": {
           "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error_code": {
-          "name": "last_error_code",
           "type": "text",
           "primaryKey": false,
           "notNull": false

@@ -814,6 +814,33 @@ describe("McpRawClient catalog", () => {
     );
   });
 
+  test("fails the catalog when it refuses a tool that Alfred's own code calls (ADR-0095 amendment 2026-12-12, decision 6)", async () => {
+    // The same unsafe pattern, now on a tool that a built-in declares in `codeCalledTools`.
+    const safe = tool("list-services", { type: "object", properties: {} });
+
+    const codeCalled = tool("list-projects", {
+      type: "object",
+      properties: { name: { type: "string", pattern: "^(?!.*\\.\\.)[A-Za-z0-9._/-]+$" } },
+    });
+
+    const client = makeClient(new FakeProtocol([{ tools: [safe, codeCalled] }]), {
+      codeCalledTools: ["list-projects", "list-services"],
+    });
+
+    await client.connect();
+
+    // The other tool passes, but the caller of the refused one would get `unknown_tool` from a
+    // `ready` row. So the catalog fails, and the error names the tool and the reason.
+    await assert.rejects(
+      client.refreshCatalog(),
+      (error: unknown) =>
+        error instanceof McpClientError &&
+        error.code === "invalid_schema" &&
+        error.message.includes("Alfred needs the MCP tool 'list-projects'") &&
+        error.message.includes("cannot compile"),
+    );
+  });
+
   test("orders tools by code point, not locale collation, for a portable revision", async () => {
     // `localeCompare` depends on the locale; code-point order does not. The revision hash must match across hosts.
     const upperZ = tool("Zebra", { type: "object", properties: {} });

@@ -128,7 +128,7 @@ The rule applies to every MCP server, built-in or added by the owner, and to the
 - A regression of the GitHub pin leaves 21 tools out. It fails the row only when one of them is a tool that Alfred's own code calls.
 - A read-endpoint refusal of a tool that the main endpoint serves is a loss of read authority: the main descriptor stays, but its reads ask for approval (ADR-0130 decision 9). `readEndpointFault` does not record it, so the tile does not show it.
 - The log line repeats at each catalog activation while the refusal stays.
-- One new test, at the owner's request: `refuses one tool whose schema is unsafe and keeps the other tools` in `packages/assistant/test/mcp/client.test.ts`. It uses the live `fork-create` pattern. The existing admission cases each list one bad tool, so they now prove decision 3.
+- Two new tests, at the owner's request, in `packages/assistant/test/mcp/client.test.ts`. Both use the live `fork-create` pattern. `refuses one tool whose schema is unsafe and keeps the other tools` proves decisions 1, 4 and 5. `fails the catalog when it refuses a tool that Alfred's own code calls` proves decision 6. The existing admission cases each list one bad tool, so they now prove decision 3.
 
 ### Not settled
 

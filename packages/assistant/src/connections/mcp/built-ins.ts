@@ -5,7 +5,14 @@
  * A rotated secret applies only after a restart.
  */
 
-import { integrationDisplayName, typedEntries, type BuiltInMCPProvider } from "@alfred/contracts";
+import {
+  integrationDisplayName,
+  sourceIdentitySchema,
+  typedEntries,
+  type BuiltInMCPProvider,
+  type SourceIdentity,
+} from "@alfred/contracts";
+import type { McpServer } from "@alfred/db/schemas";
 import { serverEnv } from "@alfred/env/server";
 
 import { hostedEndpointKey } from "../hosted-endpoint";
@@ -346,6 +353,24 @@ export function builtInEndpointHref(provider: BuiltInProvider): string {
 /** The built-in provider for a stored endpoint. Derived, never stored (ADR-0093). */
 export function builtInProviderForEndpoint(endpointUrl: string): BuiltInProvider | undefined {
   return lookupBuiltInHref(endpointUrl)?.provider;
+}
+
+/**
+ * The source of an MCP server (ADR-0118 decision 2): a built-in resolves to its registry slug, and
+ * a server that the user added is named by its id. `null` for an id that the parser refuses.
+ */
+export function mcpServerSource(
+  server: Pick<McpServer, "id" | "endpointUrl">,
+): SourceIdentity | null {
+  const provider = builtInProviderForEndpoint(server.endpointUrl);
+
+  const parsed = sourceIdentitySchema.safeParse(
+    provider
+      ? { kind: "integration", slug: provider }
+      : { kind: "custom_mcp", serverId: server.id },
+  );
+
+  return parsed.success ? parsed.data : null;
 }
 
 type ResolvedDefinition = BuiltInDefinition & {
