@@ -5,6 +5,7 @@ import {
   type ObjectIdentity,
   type ObjectStateProvider,
   parseGithubPullRequestUrl,
+  type SourceIdentity,
 } from "@alfred/contracts";
 import type { IntegrationObjectKey } from "@alfred/db/schemas";
 import { githubClientForUser } from "@alfred/integrations/github";
@@ -31,6 +32,8 @@ import { vercelVerifiedPullProvider } from "./vercel";
 /** One read that proved a state: the fact to fold, and the row that the fact folds into. */
 export interface LoopVerifierRead {
   readonly fact: GithubPullRequestReadEvent | VerifiedPullEvent;
+  /** The connection that read the fact (ADR-0118 decision 2). */
+  readonly source: SourceIdentity;
   readonly identity: ObjectIdentity;
   /**
    * The native token that the read saw. When the row after the fold holds another token, the
@@ -148,6 +151,9 @@ const NATIVE_STATE_BY_GITHUB_PULL_STATE = {
 
 const isKnownGithubPullState = keyGuard(NATIVE_STATE_BY_GITHUB_PULL_STATE);
 
+/** The pull request read goes through the GitHub credential, so its facts name `github`. */
+const GITHUB_PULL_REQUEST_READ_SOURCE: SourceIdentity = { kind: "integration", slug: "github" };
+
 /**
  * One REST read for each pull request. `getPullRequests` sends the reads concurrently, because
  * GitHub has no batch read of pull requests.
@@ -221,6 +227,7 @@ const githubPullRequestVerifier = defineLoopVerifier<GithubPullTarget>({
             number: parsed.number,
           },
         },
+        source: GITHUB_PULL_REQUEST_READ_SOURCE,
         identity: { provider: "github", kind: "pull_request", externalId: String(pr.githubId) },
         nativeState,
         readAt,
@@ -261,6 +268,7 @@ function deploymentTargetVerifier<E extends VerifiedPullEvent, Target, Session, 
 
         reads.set(id, {
           fact: provider.mintReceipt(target, reading),
+          source: provider.source,
           identity: { provider: provider.provider, kind: provider.targetKind, externalId: id },
           // The reducer gives the target the read status as its token.
           nativeState: reading.status,

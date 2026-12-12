@@ -1387,6 +1387,13 @@
       "when": 1796965173801,
       "tag": "0197_merged_tool_names_contract",
       "breakpoints": true
+    },
+    {
+      "idx": 198,
+      "version": "7",
+      "when": 1797044769689,
+      "tag": "0198_integration_objects_source",
+      "breakpoints": true
     }
   ]
 }

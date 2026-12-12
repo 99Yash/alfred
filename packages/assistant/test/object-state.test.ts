@@ -218,6 +218,7 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
     await objectStateStore.applyEvent({
       userId,
       event,
+      source: { kind: "integration", slug: "github" },
       deliveredAt: deliveryInstantFromDate(deliveredAt),
     });
   }
