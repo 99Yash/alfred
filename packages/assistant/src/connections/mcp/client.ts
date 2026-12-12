@@ -27,7 +27,7 @@ import type {
 } from "@modelcontextprotocol/client";
 import { InsufficientScopeError } from "@modelcontextprotocol/client";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
-import { Ajv } from "ajv";
+import { Ajv, type CodeOptions } from "ajv";
 import addFormats from "ajv-formats";
 import { Ajv2019 } from "ajv/dist/2019.js";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -211,8 +211,7 @@ const encoder = new TextEncoder();
  * Compile a server-written schema regex on RE2, a linear-time engine (#1865). The native engine
  * backtracks, so a pattern such as `^(a+)+$` on a short value would block the event loop, and no
  * timeout stops a synchronous regex. Ajv compiles with `/u`; fall back to non-Unicode only for a
- * pattern that fails to compile. RE2 refuses lookaround and backreferences, so admission refuses
- * a pattern that compiles in neither mode (`assertSafeSchema`).
+ * pattern that fails to compile. RE2 refuses lookaround and backreferences.
  */
 function compileSchemaPattern(pattern: string, flags: string): RE2 {
   try {
@@ -221,6 +220,29 @@ function compileSchemaPattern(pattern: string, flags: string): RE2 {
     if (error instanceof SyntaxError) return new RE2(pattern);
 
     throw error;
+  }
+}
+
+/** What Ajv's `code.regExp` engine returns: an object with `test`. */
+type SchemaPatternMatcher = ReturnType<NonNullable<CodeOptions["regExp"]>>;
+
+/**
+ * The validator's matcher for a schema regex. A `pattern` that RE2 cannot compile (lookaround, a
+ * backreference) is not checked here: the model reads it in the descriptor, and the server checks
+ * its own input (ADR-0095 amendment 2026-12-12, decision 7). Alfred never runs it on a
+ * backtracking engine. Admission still refuses such a `patternProperties` key (`assertSafeSchema`),
+ * because a key decides which properties exist, so this matcher never serves one that is called.
+ */
+function schemaPatternMatcher(pattern: string, flags: string): SchemaPatternMatcher {
+  try {
+    return compileSchemaPattern(pattern, flags);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+
+    // Ajv caches a matcher by its `toString()`, so the key names the pattern.
+    const unchecked = { test: () => true, toString: () => `unchecked:${flags}:${pattern}` };
+
+    return unchecked;
   }
 }
 
@@ -265,7 +287,7 @@ function createSchemaValidator(): McpSchemaValidator {
   // The only Ajv instances that read server-written schemas. `code` names the engine only for
   // Ajv's standalone code output, which Alfred does not use.
   const re2RegExp = Object.assign(
-    (pattern: string, flags: string) => compileSchemaPattern(pattern, flags),
+    (pattern: string, flags: string) => schemaPatternMatcher(pattern, flags),
     { code: 'require("re2")' },
   );
 
@@ -1559,8 +1581,18 @@ function hasAsciiControlCharacter(value: string): boolean {
   return false;
 }
 
-/** Bound the length, and refuse a pattern that the RE2 validator engine cannot compile (#1865). */
-function assertSafePattern(toolName: string, direction: "input" | "output", pattern: string): void {
+/**
+ * Bound the length of a schema regex (#1865). A `pattern` that RE2 cannot compile passes: the
+ * validator does not check it (`schemaPatternMatcher`). A `patternProperties` key that RE2 cannot
+ * compile refuses the tool, because skipping the key would change which properties the schema
+ * allows (ADR-0095 amendment 2026-12-12, decision 7).
+ */
+function assertSafePattern(
+  toolName: string,
+  direction: "input" | "output",
+  pattern: string,
+  keyword: "pattern" | "patternProperties",
+): void {
   if (pattern.length > MAX_SCHEMA_REGEX_CHARS) {
     throw new McpClientError(
       "invalid_schema",
@@ -1568,10 +1600,10 @@ function assertSafePattern(toolName: string, direction: "input" | "output", patt
     );
   }
 
-  if (!compilesOnRe2(pattern)) {
+  if (keyword === "patternProperties" && !compilesOnRe2(pattern)) {
     throw new McpClientError(
       "invalid_schema",
-      `MCP tool '${toolName}' ${direction} schema contains a regex that the linear-time engine cannot compile`,
+      `MCP tool '${toolName}' ${direction} schema has a patternProperties key that the linear-time engine cannot compile`,
     );
   }
 }
@@ -1632,11 +1664,13 @@ function assertSafeSchema(
       }
 
       if (key === "pattern" && isNonEmptyString(child)) {
-        assertSafePattern(toolName, direction, child);
+        assertSafePattern(toolName, direction, child, "pattern");
       }
 
       if (key === "patternProperties" && isRecord(child)) {
-        for (const pattern of Object.keys(child)) assertSafePattern(toolName, direction, pattern);
+        for (const pattern of Object.keys(child)) {
+          assertSafePattern(toolName, direction, pattern, "patternProperties");
+        }
       }
 
       visit(child, depth + 1);

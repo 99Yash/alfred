@@ -764,12 +764,12 @@ describe("McpRawClient catalog", () => {
   });
 
   test("refuses one tool whose schema is unsafe and keeps the other tools (ADR-0095 amendment 2026-12-12)", async () => {
-    // The live Railway `fork-create` pattern (2026-12-12). RE2 cannot compile a negative lookahead.
+    // `$anchor` is a per-tool fault: Ajv caches by it, so admission refuses this tool alone.
     const safe = tool("list-projects", { type: "object", properties: {} });
 
-    const unsafe = tool("fork-create", {
+    const unsafe = tool("anchored-tool", {
       type: "object",
-      properties: { name: { type: "string", pattern: "^(?!.*\\.\\.)[A-Za-z0-9._/-]+$" } },
+      properties: { name: { $anchor: "a", type: "string" } },
     });
 
     const client = makeClient(new FakeProtocol([{ tools: [safe, unsafe] }]));
@@ -783,9 +783,8 @@ describe("McpRawClient catalog", () => {
     );
     assert.deepEqual(catalog.refusedTools, [
       {
-        name: "fork-create",
-        reason:
-          "MCP tool 'fork-create' input schema contains a regex that the linear-time engine cannot compile",
+        name: "anchored-tool",
+        reason: "MCP tool 'anchored-tool' input schema declares a forbidden $anchor",
       },
     ]);
 
@@ -802,7 +801,7 @@ describe("McpRawClient catalog", () => {
         {
           kind: "mcp",
           connectionId: "conn_1",
-          remoteName: "fork-create",
+          remoteName: "anchored-tool",
           catalogRevision: catalog.revision,
         },
         { name: "main" },
@@ -815,12 +814,12 @@ describe("McpRawClient catalog", () => {
   });
 
   test("fails the catalog when it refuses a tool that Alfred's own code calls (ADR-0095 amendment 2026-12-12, decision 6)", async () => {
-    // The same unsafe pattern, now on a tool that a built-in declares in `codeCalledTools`.
+    // The same per-tool fault, now on a tool that a built-in declares in `codeCalledTools`.
     const safe = tool("list-services", { type: "object", properties: {} });
 
     const codeCalled = tool("list-projects", {
       type: "object",
-      properties: { name: { type: "string", pattern: "^(?!.*\\.\\.)[A-Za-z0-9._/-]+$" } },
+      properties: { name: { $anchor: "a", type: "string" } },
     });
 
     const client = makeClient(new FakeProtocol([{ tools: [safe, codeCalled] }]), {
@@ -837,8 +836,43 @@ describe("McpRawClient catalog", () => {
         error instanceof McpClientError &&
         error.code === "invalid_schema" &&
         error.message.includes("Alfred needs the MCP tool 'list-projects'") &&
-        error.message.includes("cannot compile"),
+        error.message.includes("forbidden $anchor"),
     );
+  });
+
+  test("admits a tool whose pattern RE2 cannot compile, and checks the rest of its schema (ADR-0095 amendment 2026-12-12, decision 7)", async () => {
+    // The live Railway `fork-create` pattern (2026-12-12). RE2 cannot compile a negative lookahead.
+    const forkCreate = tool("fork-create", {
+      type: "object",
+      properties: { name: { type: "string", pattern: "^(?!.*\\.\\.)[A-Za-z0-9._/-]+$" } },
+      required: ["name"],
+    });
+
+    const protocol = new FakeProtocol([{ tools: [forkCreate] }]);
+    const client = makeClient(protocol);
+    await client.connect();
+
+    const catalog = await client.refreshCatalog();
+    assert.deepEqual(
+      catalog.tools.map((listed) => listed.name),
+      ["fork-create"],
+    );
+    assert.equal(catalog.refusedTools, undefined);
+
+    const ref = {
+      kind: "mcp" as const,
+      connectionId: "conn_1",
+      remoteName: "fork-create",
+      catalogRevision: catalog.revision,
+    };
+
+    // Alfred does not check the pattern: the server does, and the model reads it.
+    await client.callTool(ref, { name: "a..b" });
+    assert.deepEqual(protocol.calls.at(-1)?.args, { name: "a..b" });
+
+    // Every other keyword is still checked before the call.
+    await assertMcpError(client.callTool(ref, { name: 5 }), "arguments_rejected");
+    await assertMcpError(client.callTool(ref, {}), "arguments_rejected");
   });
 
   test("orders tools by code point, not locale collation, for a portable revision", async () => {
