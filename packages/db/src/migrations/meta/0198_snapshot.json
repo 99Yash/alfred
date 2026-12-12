@@ -1,5 +1,5 @@
 {
-  "id": "86b0746d-2599-4f35-96dc-10f14e72d256",
+  "id": "16894008-51d2-461f-9bab-2cb0dfa2af23",
   "prevId": "3b586e27-015b-46c5-a5aa-7db22b8dce17",
   "version": "7",
   "dialect": "postgresql",
@@ -5286,6 +5286,28 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "integration_objects_mcp_server_idx": {
+          "name": "integration_objects_mcp_server_idx",
+          "columns": [
+            {
+              "expression": "mcp_server_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"integration_objects\".\"mcp_server_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -5302,17 +5324,19 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "integration_objects_mcp_server_id_mcp_servers_id_fk": {
-          "name": "integration_objects_mcp_server_id_mcp_servers_id_fk",
+        "integration_objects_mcp_server_owner_fk": {
+          "name": "integration_objects_mcp_server_owner_fk",
           "tableFrom": "integration_objects",
           "tableTo": "mcp_servers",
           "columnsFrom": [
-            "mcp_server_id"
+            "mcp_server_id",
+            "user_id"
           ],
           "columnsTo": [
-            "id"
+            "id",
+            "user_id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
@@ -5322,7 +5346,7 @@
       "checkConstraints": {
         "integration_objects_source_valid": {
           "name": "integration_objects_source_valid",
-          "value": "\"integration_objects\".\"source\" IN ('calendar', 'clickup', 'contacts', 'custom_mcp', 'docs', 'drive', 'github', 'gmail', 'imessage', 'linear', 'mcp', 'notion', 'polylane', 'railway', 'sentry', 'sheets', 'slack', 'slides', 'system', 'vercel')"
+          "value": "\"integration_objects\".\"source\" IN ('calendar', 'clickup', 'contacts', 'custom_mcp', 'docs', 'drive', 'github', 'gmail', 'imessage', 'linear', 'notion', 'polylane', 'railway', 'sentry', 'sheets', 'slack', 'slides', 'vercel')"
         },
         "integration_objects_source_server": {
           "name": "integration_objects_source_server",

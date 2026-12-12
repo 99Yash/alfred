@@ -1,10 +1,13 @@
 import { z } from "zod";
-import { INTEGRATION_SLUGS, type IntegrationSlug } from "./integrations";
+import { LOADABLE_INTEGRATION_SLUGS, type LoadableIntegrationSlug } from "./integrations";
 
 /**
  * The one name of a source in every layer (ADR-0118 decision 2): the activity record, object
  * state, documents, and Context Search. A known MCP server resolves to its registry slug. A server
  * that the user added is named by its `mcp_servers.id`, never by the name it reports.
+ *
+ * The slug is a provider or a channel. An internal entry (`system`, `mcp`) is not a source, so the
+ * parser refuses it (ADR-0141 decision 2: a Linear fact is `linear`, not `mcp`).
  */
 
 declare const mcpServerIdBrand: unique symbol;
@@ -27,7 +30,7 @@ const mcpServerIdSchema: z.ZodType<McpServerId, string> = z
 /** The parser at every boundary that reads a stored source identity. */
 export const sourceIdentitySchema = z.discriminatedUnion("kind", [
   z
-    .object({ kind: z.literal("integration"), slug: z.enum(INTEGRATION_SLUGS) })
+    .object({ kind: z.literal("integration"), slug: z.enum(LOADABLE_INTEGRATION_SLUGS) })
     .strict()
     .readonly(),
   z
@@ -43,9 +46,12 @@ export type SourceIdentity = z.infer<typeof sourceIdentitySchema>;
  * The closed column that stores a source (ADR-0118 decision 2): a registry slug, or `custom_mcp`
  * with the server id in a second column. A CHECK requires that id only for `custom_mcp`.
  */
-export type StoredSource = IntegrationSlug | "custom_mcp";
+export type StoredSource = LoadableIntegrationSlug | "custom_mcp";
 
-export const STORED_SOURCES: readonly StoredSource[] = [...INTEGRATION_SLUGS, "custom_mcp"];
+export const STORED_SOURCES: readonly StoredSource[] = [
+  ...LOADABLE_INTEGRATION_SLUGS,
+  "custom_mcp",
+];
 
 /** The two columns of one source, for a writer. */
 export function sourceIdentityColumns(source: SourceIdentity): {
