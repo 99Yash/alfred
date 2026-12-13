@@ -11,10 +11,11 @@ import {
   type SourceIdentity,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
-import { mcpConnections } from "@alfred/db/schemas";
+import { mcpConnections, mcpServers, type McpServer } from "@alfred/db/schemas";
 import { logger } from "@alfred/logging";
 import { and, eq, inArray } from "drizzle-orm";
 import { approvedMcpHealthConnectionId, type ObjectState } from "@alfred/assistant/connections";
+import { mcpServerSource } from "@alfred/assistant/connections/mcp";
 import { factTime, type LoopThing } from "./loop-set";
 import type { ThingOutcome } from "./loops";
 
@@ -47,13 +48,13 @@ export async function toLoopItems(args: {
   windowStart: Date;
 }): Promise<LoopItems> {
   const { userId } = args;
-  const serverIds = await readMcpServerIds(userId, args.things);
+  const servers = await readMcpServers(userId, args.things);
   const loops: BriefingLoop[] = [];
   // Each mail, and for each thing that it points to the closed item or `null`.
   const pointed = new Map<string, (ClosedLoopItem | null)[]>();
 
   for (const { thing, outcome } of mergeByObject(args.things, args.outcomes)) {
-    const item = checkedItem(userId, thing, outcome, serverIds);
+    const item = checkedItem(userId, thing, outcome, servers);
     const closing = item?.verdict === "closed" ? item : null;
 
     for (const documentId of thing.documentIds) {
@@ -91,10 +92,10 @@ function checkedItem(
   userId: string,
   thing: LoopThing,
   outcome: ThingOutcome,
-  serverIds: ReadonlyMap<string, string>,
+  servers: ReadonlyMap<string, McpThingServer>,
 ): BriefingLoop | null {
   const { state } = outcome;
-  const source = sourceOf(thing.provider, state, serverIds);
+  const source = sourceOf(thing.provider, state, servers);
 
   if (!source) {
     logger.warn(
@@ -187,11 +188,14 @@ function httpsUrlOrNull(value: string | null): string | null {
   return value?.startsWith("https://") ? value : null;
 }
 
+/** The server fields that name the source of an MCP thing. */
+type McpThingServer = Pick<McpServer, "id" | "endpointUrl">;
+
 /** The server of each MCP thing, from the connection that its external id names. */
-async function readMcpServerIds(
+async function readMcpServers(
   userId: string,
   things: readonly LoopThing[],
-): Promise<ReadonlyMap<string, string>> {
+): Promise<ReadonlyMap<string, McpThingServer>> {
   const connectionIds = things.flatMap((thing) => {
     const connectionId =
       thing.state?.provider === "mcp"
@@ -204,36 +208,43 @@ async function readMcpServerIds(
   if (connectionIds.length === 0) return new Map();
 
   const rows = await db()
-    .select({ id: mcpConnections.id, serverId: mcpConnections.serverId })
+    .select({
+      connectionId: mcpConnections.id,
+      id: mcpServers.id,
+      endpointUrl: mcpServers.endpointUrl,
+    })
     .from(mcpConnections)
+    .innerJoin(mcpServers, eq(mcpServers.id, mcpConnections.serverId))
     .where(and(eq(mcpConnections.userId, userId), inArray(mcpConnections.id, connectionIds)));
 
-  return new Map(rows.map((row) => [row.id, row.serverId]));
+  return new Map(rows.map(({ connectionId, ...server }) => [connectionId, server]));
 }
 
-function serverIdOf(
+function serverOf(
   state: ObjectState | null,
-  serverIds: ReadonlyMap<string, string>,
-): string | undefined {
+  servers: ReadonlyMap<string, McpThingServer>,
+): McpThingServer | undefined {
   const connectionId = state ? approvedMcpHealthConnectionId(state.externalId) : null;
 
-  return connectionId === null ? undefined : serverIds.get(connectionId);
+  return connectionId === null ? undefined : servers.get(connectionId);
 }
 
+/**
+ * The source of a thing (ADR-0118 decision 2). An MCP thing names the server of its connection,
+ * and a known server resolves to its registry slug (ADR-0141 decision 2).
+ */
 function sourceOf(
   provider: ObjectStateProvider,
   state: ObjectState | null,
-  serverIds: ReadonlyMap<string, string>,
+  servers: ReadonlyMap<string, McpThingServer>,
 ): SourceIdentity | null {
-  const candidate =
-    provider === "mcp"
-      ? {
-          kind: "custom_mcp",
-          serverId: serverIdOf(state, serverIds),
-        }
-      : { kind: "integration", slug: provider };
+  if (provider === "mcp") {
+    const server = serverOf(state, servers);
 
-  const parsed = sourceIdentitySchema.safeParse(candidate);
+    return server ? mcpServerSource(server) : null;
+  }
+
+  const parsed = sourceIdentitySchema.safeParse({ kind: "integration", slug: provider });
 
   return parsed.success ? parsed.data : null;
 }

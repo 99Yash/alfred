@@ -64,6 +64,20 @@ export const RAILWAY_MCP_ENDPOINT_HREF = "https://mcp.railway.com/mcp" as const;
 export const RAILWAY_MCP_STORED_ISSUER = "https://backboard.railway.com/" as const;
 
 /**
+ * The Railway MCP tools that Alfred's own code calls by name: the verified pull's reads
+ * (`verified-pull/railway.ts`). The registry declares them, so admission fails the catalog when
+ * it leaves one out.
+ */
+export const RAILWAY_MCP_CODE_CALLED_TOOLS = [
+  "list-projects",
+  "list-services",
+  "list-deployments",
+] as const;
+
+/** The GitHub MCP tool that the merged-pull read calls by name (`verified-pull/github.ts`). */
+export const GITHUB_MCP_CODE_CALLED_TOOLS = ["search_pull_requests"] as const;
+
+/**
  * `auth_server_identity` before the first authorize. Non-null, because
  * `resolveMcpClientAuth` reads non-null as "this connection uses OAuth".
  */

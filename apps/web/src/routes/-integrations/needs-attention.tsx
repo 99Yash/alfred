@@ -5,8 +5,9 @@ import { useConnectionAttention } from "~/lib/integrations/connection-attention"
 import { repairUrl } from "~/lib/integrations/repair-route";
 
 /**
- * The connections the user must repair, first on the page (ADR-0100 amendment 2026-11-01). The
- * sidebar count leads here. A healthy page shows nothing.
+ * The broken connections, first on the page (ADR-0100 amendment 2026-11-01). The sidebar count
+ * leads here. An item with a repair shows its button; an item with none shows its facts only. A
+ * healthy page shows nothing.
  */
 export function NeedsAttention() {
   const items = useConnectionAttention();
@@ -19,32 +20,34 @@ export function NeedsAttention() {
         Needs attention
       </h2>
       <ul className="space-y-2">
-        {items.map((item) => (
-          <li key={item.key}>
+        {items.map(({ key, name, detail, action }) => (
+          <li key={key}>
             <AppCard className="flex items-center gap-3" padded={false}>
               <div className="flex min-w-0 flex-1 items-start gap-3 px-3.5 py-3">
                 <TriangleAlert size={16} aria-hidden className="mt-0.5 shrink-0 text-app-amber-4" />
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-app-fg-4">{item.name}</p>
-                  {item.detail ? (
+                  <p className="text-sm font-medium text-app-fg-4">{name}</p>
+                  {detail ? (
                     <p className="mt-0.5 text-[12.5px] leading-5 text-pretty text-app-fg-3">
-                      {item.detail}
+                      {detail}
                     </p>
                   ) : null}
                 </div>
               </div>
-              <AppButton
-                size="sm"
-                variant="white"
-                className="mr-3.5 shrink-0"
-                aria-label={`${item.actionLabel} ${item.name}`}
-                onClick={() => {
-                  // New tab; the status read refetches on focus, so the item clears on return.
-                  openAuthorizationTab(repairUrl(item.repair));
-                }}
-              >
-                {item.actionLabel}
-              </AppButton>
+              {action ? (
+                <AppButton
+                  size="sm"
+                  variant="white"
+                  className="mr-3.5 shrink-0"
+                  aria-label={`${action.label} ${name}`}
+                  onClick={() => {
+                    // New tab; the status read refetches on focus, so the item clears on return.
+                    openAuthorizationTab(repairUrl(action.repair));
+                  }}
+                >
+                  {action.label}
+                </AppButton>
+              ) : null}
             </AppCard>
           </li>
         ))}

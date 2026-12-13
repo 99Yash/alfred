@@ -12,7 +12,6 @@ import {
   factEditArgsSchema,
   factRejectArgsSchema,
   type mutatorArgsSchemas,
-  noteCreateArgsSchema,
   policySetDefaultModeArgsSchema,
   policySetIntegrationModeArgsSchema,
   policySetServerToolModeArgsSchema,
@@ -43,7 +42,6 @@ import {
 } from "./chat";
 import { factConfirm, factCreate, factEdit, factReject } from "./facts";
 import type { RegisteredServerMutator } from "./mutator";
-import { noteCreate } from "./notes";
 import {
   policySetDefaultMode,
   policySetIntegrationMode,
@@ -76,7 +74,6 @@ export type ServerMutatorsRegistry = {
 };
 
 export const serverMutators: ServerMutatorsRegistry = {
-  noteCreate: { args: noteCreateArgsSchema, run: noteCreate },
   factConfirm: { args: factConfirmArgsSchema, run: factConfirm },
   factCreate: { args: factCreateArgsSchema, run: factCreate },
   factReject: { args: factRejectArgsSchema, run: factReject },

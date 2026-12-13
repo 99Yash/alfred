@@ -499,7 +499,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 
 | Part | Theory | Code | The gap today |
 | --- | --- | --- | --- |
-| Notes: subjects, header, cited statements with stable ids, versions | Settled | Not built | `user_facts` holds claim rows with `author`, `evidence`, and `producer` (migration 0184). No Note store exists. A demo `notes` table exists and holds nothing. |
+| Notes: subjects, header, cited statements with stable ids, versions | Settled | Not built | `user_facts` holds claim rows with `author`, `evidence`, and `producer` (migration 0184). No Note store exists. The demo `notes` table holds nothing, and no code reads it since 2026-12-11. The next migration drops it. |
 | Instructions in their own table | Settled | Built (2026-12-05) | Migration 0190 copied the rows with their ids. Migration 0191 deleted the `user_facts` copies, and a CHECK keeps the key out of `user_facts`. Every reader goes through `knowledge/standing-instructions.ts` and `knowledge/instructions-in-words.ts`. The memory page shows one entry for each Instruction, in the user's words and with its mailbox. Its forget retires every row of that Instruction. Edit stays in chat. |
 | The evidence rule for a chat thread | Settled | Not built | The ADR-0130 amendment check finds an Instruction's words in a user turn. No check reads a thread for a statement. |
 | The thread worker | Settled | Not built | The old chat extractor runs when its flag is on, and it discards its output (`chat/chat-memory-capture.ts`). The flag is off in prod. |

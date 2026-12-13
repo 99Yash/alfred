@@ -13,14 +13,15 @@ const UNUSED_TX = asTestDouble<DbTransaction>({});
 
 describe("syncEntity", () => {
   test("serializes Dates, strips server fields, and derives CVR fields", async () => {
-    const fetchNotes = syncEntity(SYNC_MODEL.note, {
-      versionQuery: async () => [{ id: "note_1", rowVersion: 4 }],
+    const fetchInstructions = syncEntity(SYNC_MODEL.instruction, {
+      versionQuery: async () => [{ id: "instr_1", rowVersion: 4 }],
       loadQuery: async () => [
         {
-          id: "note_1",
+          id: "instr_1",
           userId: "user_1",
-          text: "Remember this",
-          createdAt: new Date("2026-08-29T00:00:00.000Z"),
+          words: "Remember this",
+          since: new Date("2026-08-29T00:00:00.000Z"),
+          mailbox: null,
           rowVersion: 4,
           serverOnly: "not synced",
         },
@@ -28,18 +29,19 @@ describe("syncEntity", () => {
       map: (row) => row,
     });
 
-    const { rows } = await fetchNotes(UNUSED_TX, "user_1", {});
+    const { rows } = await fetchInstructions(UNUSED_TX, "user_1", {});
 
     assert.deepEqual(rows, [
       {
-        id: "note_1",
-        storageKey: "note/note_1",
+        id: "instr_1",
+        storageKey: "instruction/instr_1",
         rowVersion: 4,
         serialized: {
-          id: "note_1",
+          id: "instr_1",
           userId: "user_1",
-          text: "Remember this",
-          createdAt: "2026-08-29T00:00:00.000Z",
+          words: "Remember this",
+          since: "2026-08-29T00:00:00.000Z",
+          mailbox: null,
           rowVersion: 4,
         },
       },
@@ -53,25 +55,29 @@ describe("syncEntity", () => {
     });
 
     const mapped = {
-      id: "note_1",
+      id: "instr_1",
       userId: "user_1",
-      text: 42,
-      createdAt: new Date("2026-08-29T00:00:00.000Z"),
+      words: 42,
+      since: new Date("2026-08-29T00:00:00.000Z"),
+      mailbox: null,
       rowVersion: 4,
       diagnosticPadding: `included-before-the-boundary-${"x".repeat(220)}excluded-after-boundary`,
     };
 
-    const fetchNotes = syncEntity(SYNC_MODEL.note, {
-      versionQuery: async () => [{ id: "note_1", rowVersion: 4 }],
+    const fetchInstructions = syncEntity(SYNC_MODEL.instruction, {
+      versionQuery: async () => [{ id: "instr_1", rowVersion: 4 }],
       loadQuery: async () => [mapped],
       map: (row) => row,
     });
 
-    const { rows } = await fetchNotes(UNUSED_TX, "user_1", {});
+    const { rows } = await fetchInstructions(UNUSED_TX, "user_1", {});
 
     assert.deepEqual(rows, []);
     const preview = JSON.stringify(mapped).slice(0, 200);
-    assert.equal(warnings[0], `[replicache] invalid note row at text; mapped value: ${preview}`);
+    assert.equal(
+      warnings[0],
+      `[replicache] invalid instruction row at words; mapped value: ${preview}`,
+    );
     assert.equal(preview.length, 200);
     assert.ok(!warnings[0].includes("excluded-after-boundary"));
   });
@@ -82,14 +88,15 @@ describe("syncEntity", () => {
       warnings.push(String(message));
     });
 
-    const fetchNotes = syncEntity(SYNC_MODEL.note, {
-      versionQuery: async () => [{ id: "note_1", rowVersion: 4 }],
+    const fetchInstructions = syncEntity(SYNC_MODEL.instruction, {
+      versionQuery: async () => [{ id: "instr_1", rowVersion: 4 }],
       loadQuery: async () => [
         {
-          id: "note_1",
+          id: "instr_1",
           userId: "user_1",
-          text: 42,
-          createdAt: new Date("2026-08-29T00:00:00.000Z"),
+          words: 42,
+          since: new Date("2026-08-29T00:00:00.000Z"),
+          mailbox: null,
           rowVersion: 4,
           diagnosticOnly: 1n,
         },
@@ -97,12 +104,12 @@ describe("syncEntity", () => {
       map: (row) => row,
     });
 
-    const { rows } = await fetchNotes(UNUSED_TX, "user_1", {});
+    const { rows } = await fetchInstructions(UNUSED_TX, "user_1", {});
 
     assert.deepEqual(rows, []);
     assert.equal(
       warnings[0],
-      "[replicache] invalid note row at text; mapped value: <unserializable mapped value>",
+      "[replicache] invalid instruction row at words; mapped value: <unserializable mapped value>",
     );
   });
 });

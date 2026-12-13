@@ -12,9 +12,9 @@ import { closeConnections, db } from "@alfred/db";
 import { closeRedis } from "@alfred/db/redis";
 import {
   chatThreads,
-  notes,
   replicacheClient,
   replicacheClientGroup,
+  todos,
   user,
 } from "@alfred/db/schemas";
 import { and, eq, inArray } from "drizzle-orm";
@@ -71,7 +71,7 @@ async function lastMutationId(clientID: string): Promise<number> {
 describe("handlePush LMID, replay and ownership (DB-backed)", { skip: SKIP }, () => {
   after(async () => {
     if (createdUserIds.length) {
-      // Notes, chat threads, and Replicache client rows cascade from user.
+      // Todos, chat threads, and Replicache client rows cascade from user.
       await db().delete(user).where(inArray(user.id, createdUserIds));
     }
 
@@ -86,9 +86,9 @@ describe("handlePush LMID, replay and ownership (DB-backed)", { skip: SKIP }, ()
     const appliedClient = `${ID_PREFIX}c-applied-${randomUUID()}`;
     const unknownClient = `${ID_PREFIX}c-unknown-${randomUUID()}`;
     const invalidClient = `${ID_PREFIX}c-invalid-${randomUUID()}`;
-    const firstNoteId = `${ID_PREFIX}n1-${randomUUID()}`;
-    const lastNoteId = `${ID_PREFIX}n2-${randomUUID()}`;
-    const droppedNoteId = `${ID_PREFIX}n3-${randomUUID()}`;
+    const firstTodoId = `${ID_PREFIX}t1-${randomUUID()}`;
+    const lastTodoId = `${ID_PREFIX}t2-${randomUUID()}`;
+    const droppedTodoId = `${ID_PREFIX}t3-${randomUUID()}`;
 
     // Applied, unknown name, invalid args, applied. Drops advance the LMID so the client stops retrying.
     const result = await handlePush(userId, {
@@ -98,11 +98,11 @@ describe("handlePush LMID, replay and ownership (DB-backed)", { skip: SKIP }, ()
         mutation({
           id: 1,
           clientID: appliedClient,
-          name: "noteCreate",
+          name: "todoCreate",
           args: {
-            id: firstNoteId,
+            id: firstTodoId,
             userId,
-            text: "first",
+            name: "first",
             createdAt: new Date().toISOString(),
           },
         }),
@@ -110,18 +110,18 @@ describe("handlePush LMID, replay and ownership (DB-backed)", { skip: SKIP }, ()
         mutation({
           id: 1,
           clientID: invalidClient,
-          name: "noteCreate",
-          // No `text`, so `noteCreateArgsSchema` rejects it.
-          args: { id: droppedNoteId, userId, createdAt: new Date().toISOString() },
+          name: "todoCreate",
+          // No `name`, so `todoCreateArgsSchema` rejects it.
+          args: { id: droppedTodoId, userId, createdAt: new Date().toISOString() },
         }),
         mutation({
           id: 2,
           clientID: appliedClient,
-          name: "noteCreate",
+          name: "todoCreate",
           args: {
-            id: lastNoteId,
+            id: lastTodoId,
             userId,
-            text: "last",
+            name: "last",
             createdAt: new Date().toISOString(),
           },
         }),
@@ -137,10 +137,10 @@ describe("handlePush LMID, replay and ownership (DB-backed)", { skip: SKIP }, ()
     );
     assert.equal(await lastMutationId(invalidClient), 1, "invalid args advance the LMID");
 
-    const rows = await db().select({ id: notes.id }).from(notes).where(eq(notes.userId, userId));
+    const rows = await db().select({ id: todos.id }).from(todos).where(eq(todos.userId, userId));
     assert.deepEqual(
       rows.map((r) => r.id).toSorted(),
-      [firstNoteId, lastNoteId].toSorted(),
+      [firstTodoId, lastTodoId].toSorted(),
       "only the two valid mutations wrote a row",
     );
   });
@@ -200,7 +200,7 @@ describe("handlePush LMID, replay and ownership (DB-backed)", { skip: SKIP }, ()
     const intruderId = await seedUser();
     const clientGroupID = `${ID_PREFIX}g-${randomUUID()}`;
     const clientID = `${ID_PREFIX}c-${randomUUID()}`;
-    const noteId = `${ID_PREFIX}n-${randomUUID()}`;
+    const todoId = `${ID_PREFIX}t-${randomUUID()}`;
 
     await db()
       .insert(replicacheClientGroup)
@@ -213,11 +213,11 @@ describe("handlePush LMID, replay and ownership (DB-backed)", { skip: SKIP }, ()
         mutation({
           id: 1,
           clientID,
-          name: "noteCreate",
+          name: "todoCreate",
           args: {
-            id: noteId,
+            id: todoId,
             userId: intruderId,
-            text: "stolen",
+            name: "stolen",
             createdAt: new Date().toISOString(),
           },
         }),
@@ -228,9 +228,9 @@ describe("handlePush LMID, replay and ownership (DB-backed)", { skip: SKIP }, ()
     assert.equal(await lastMutationId(clientID), 0, "a refused push advances no LMID");
 
     const rows = await db()
-      .select({ id: notes.id })
-      .from(notes)
-      .where(eq(notes.userId, intruderId));
+      .select({ id: todos.id })
+      .from(todos)
+      .where(eq(todos.userId, intruderId));
 
     assert.deepEqual(rows, [], "a refused push writes no row");
   });

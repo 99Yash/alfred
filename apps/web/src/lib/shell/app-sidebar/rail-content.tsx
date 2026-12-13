@@ -3,7 +3,6 @@ import {
   Brain,
   Library,
   Newspaper,
-  NotebookPen,
   PanelLeftOpen,
   Plug,
   Search,
@@ -113,7 +112,6 @@ export function RailContent({
         />
         <div className="my-1 h-px w-6 bg-app-bg-3/60" />
         <RailLink icon={Brain} label="Memory" to="/memory" active={path.startsWith("/memory")} />
-        <RailLink icon={NotebookPen} label="Notes" to="/notes" active={path.startsWith("/notes")} />
       </div>
 
       <div className="flex flex-col items-center gap-1 border-t border-app-bg-3/60 p-2">

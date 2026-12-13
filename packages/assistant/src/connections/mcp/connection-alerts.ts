@@ -23,6 +23,7 @@ import { mcpConnections, mcpOauthCredentials, mcpServers } from "@alfred/db/sche
 import { and, asc, eq, ne } from "drizzle-orm";
 import { builtInBorrowsGoogleCredential } from "./built-ins";
 import { mcpConsentAsk } from "./consent";
+import { mcpConnectionRepair } from "./errors";
 
 /**
  * One alert per connection the user must repair, oldest first. Alertable: `auth_required`,
@@ -59,6 +60,7 @@ export async function readMcpConnectionAlertFacts(
       grantedScopes: mcpConnections.grantedScopes,
       requiredScopes: mcpConnections.requiredScopes,
       lastError: mcpConnections.lastError,
+      lastErrorCode: mcpConnections.lastErrorCode,
       lastConnectedAt: mcpConnections.lastConnectedAt,
       endpointUrl: mcpServers.endpointUrl,
       credentialId: mcpOauthCredentials.id,
@@ -118,6 +120,7 @@ export async function readMcpConnectionAlertFacts(
               ? null
               : sanitizeErrorMessage(row.lastError, MCP_ALERT_ERROR_MAX),
           lastConnectedAt: row.lastConnectedAt?.toISOString() ?? null,
+          repair: mcpConnectionRepair({ ...row, credentialUnopenable }),
         },
         borrowsGoogleCredential: builtInBorrowsGoogleCredential(row.endpointUrl),
       },

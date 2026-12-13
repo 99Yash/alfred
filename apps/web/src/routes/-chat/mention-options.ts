@@ -1,5 +1,5 @@
 import { INTEGRATION_DISPLAY_NAMES as NAMES } from "@alfred/contracts";
-import { Brain, NotebookPen, type LucideIcon } from "lucide-react";
+import { Brain, type LucideIcon } from "lucide-react";
 import type { IntegrationBrand } from "~/lib/integrations/integration-icons";
 
 export interface MentionOption {
@@ -24,7 +24,6 @@ export const MENTION_OPTIONS: ReadonlyArray<MentionOption> = [
   { value: "linear", label: NAMES.linear, brand: "linear", subtitle: "Issues" },
   { value: "web", label: "Web", brand: "web", subtitle: "Search the web" },
   { value: "memory", label: "Memory", icon: Brain, subtitle: "What Alfred remembers" },
-  { value: "notes", label: "Notes", icon: NotebookPen, subtitle: "Your private notes" },
 ];
 
 const BY_VALUE = new Map(MENTION_OPTIONS.map((o) => [o.value, o]));

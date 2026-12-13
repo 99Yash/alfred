@@ -14,12 +14,14 @@ import {
   mcpConnectionAuthorizePath,
   type DeliveryAlert,
   type McpConnectionAlert,
+  type McpConnectionRepair,
 } from "@alfred/contracts";
 import type { BriefingBrokenConnections } from "./availability";
 
 /**
- * One connection the user must repair: a delivery alert, an MCP alert, or a briefing input that
- * Alfred could not read and the user can reconnect (ADR-0117 decision 2). A delivery alert carries
+ * One broken connection: a delivery alert, an MCP alert, or a briefing input that Alfred could not
+ * read and the user can reconnect (ADR-0117 decision 2). Most have a repair route; an MCP fault
+ * that a reconnect cannot fix has none ({@link brokenConnectionRepairPath}). A delivery alert carries
  * `input` when a briefing input of the same integration is also a block row, so the one row states
  * both facts.
  */
@@ -52,7 +54,7 @@ export function mcpConnectionKey(alert: McpConnectionAlert): string {
 }
 
 /**
- * Every connection to repair, one per key. An input row shares its key with a delivery alert for
+ * Every broken connection, one per key. An input row shares its key with a delivery alert for
  * the same integration, so one integration is one row. The delivery alert takes the row, because
  * the repair link is the same, and it carries the input entry, so the row does not lose the fact
  * that the read failed. When two inputs share an integration, the first one counts. `blockingInputs`
@@ -108,18 +110,44 @@ export function listBrokenConnections(
   return listed;
 }
 
-/** The repair route, relative to the API origin. The banner uses the same routes. */
-export function brokenConnectionRepairPath(connection: BrokenConnection): string {
+/**
+ * Whether a reconnect can repair an MCP connection, for each repair (ADR-0100 amendment
+ * 2026-12-12). A record, so a new repair value fails to compile until it decides.
+ */
+const MCP_REPAIR_RECONNECTS = {
+  reconnect: true,
+  none_by_user: false,
+} as const satisfies Record<McpConnectionRepair, boolean>;
+
+/** The repair fact for the model, by repair. True for every cause behind each value. */
+const MCP_REPAIR_FACT = {
+  reconnect: "reconnect (a new sign-in or a reopen can fix it)",
+  none_by_user: "none by user (a reconnect cannot fix it)",
+} as const satisfies Record<McpConnectionRepair, string>;
+
+/**
+ * The repair route, relative to the API origin. The banner uses the same routes. Null when no
+ * route can repair it: an MCP fault that a reconnect cannot fix (ADR-0100 amendment 2026-12-12),
+ * so no surface offers a reconnect that fails again.
+ */
+export function brokenConnectionRepairPath(connection: BrokenConnection): string | null {
   switch (connection.kind) {
     case "delivery":
       return integrationConnectPath(connection.alert.integration);
     case "input":
       return integrationConnectPath(connection.entry.recovery.integration);
     case "mcp":
-      return mcpConnectionAuthorizePath(connection.alert.connectionId);
+      return MCP_REPAIR_RECONNECTS[connection.alert.repair]
+        ? mcpConnectionAuthorizePath(connection.alert.connectionId)
+        : null;
     default:
       return assertNever(connection, "broken connection kind");
   }
+}
+
+/** Whether any route can repair it. Every surface asks this, so they cannot disagree. */
+export function brokenConnectionHasRepair(connection: BrokenConnection): boolean {
+  return brokenConnectionRepairPath(connection) !== null;
 }
 
 /**
@@ -135,8 +163,9 @@ export const BROKEN_CONNECTION_GUIDANCE = [
   "- `input` means you could not read that source for this briefing. The reason says why.",
   "- Missing scopes mean that the grant is narrower than the tools need. Say what the missing access covers in plain words; name a scope only when it helps the user choose the right box on the consent screen.",
   "- A saved sign-in that does not open means you lost the key on your side. The user's account is fine, and one new sign-in fixes it.",
-  "- A last error is the client's own record. Use what it tells you; do not paste it raw.",
-  "Do not write a URL, a button, or a sign-off, and do not mention the link or the email. The repair link appears after your words.",
+  "- A last error is the connection's own record. Explain in plain words what it tells you; do not quote it.",
+  "- `repair: none by user` means a reconnect cannot fix it: the server gives the same answer each time, and that answer fails a check on your side. The cause can be on your side or on the server's side; the last error tells which, when it can. You retry on your own, so a fix on the server's side heals without the user. Do not ask the user to reconnect or sign in.",
+  "Do not write a URL, a button, or a sign-off, and do not mention the link or the email. When a repair link exists, it appears after your words.",
 ].join("\n");
 
 /**
@@ -184,6 +213,7 @@ export function describeBrokenConnection(connection: BrokenConnection): string {
     `  missing scopes: ${alert.missingScopes.length > 0 ? untrustedText({ source: "mcp", field: "missing_scopes" }, alert.missingScopes.join(", ")) : "none"}`,
     `  last error: ${alert.lastError === null ? "none recorded" : untrustedText({ source: "mcp", field: "last_error" }, alert.lastError)}`,
     `  last connected: ${alert.lastConnectedAt ?? "never"}`,
+    `  repair: ${MCP_REPAIR_FACT[alert.repair]}`,
   );
 
   return lines.join("\n");

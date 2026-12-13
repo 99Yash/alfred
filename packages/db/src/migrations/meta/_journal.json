@@ -1387,6 +1387,27 @@
       "when": 1796965173801,
       "tag": "0197_merged_tool_names_contract",
       "breakpoints": true
+    },
+    {
+      "idx": 198,
+      "version": "7",
+      "when": 1797044769689,
+      "tag": "0198_integration_objects_source",
+      "breakpoints": true
+    },
+    {
+      "idx": 199,
+      "version": "7",
+      "when": 1797046536699,
+      "tag": "0199_mcp_refused_tools_and_error_code",
+      "breakpoints": true
+    },
+    {
+      "idx": 200,
+      "version": "7",
+      "when": 1797059559460,
+      "tag": "0200_integration_objects_account",
+      "breakpoints": true
     }
   ]
 }

@@ -299,7 +299,12 @@ async function readAndCommit(args: {
     await objectStateStore.applyEvents({
       userId: args.userId,
       // Each fact has the instant of its own read, not of the commit (decision 7).
-      facts: [...facts].map((read) => ({ event: read.fact, deliveredAt: read.readAt })),
+      facts: [...facts].map((read) => ({
+        event: read.fact,
+        source: read.source,
+        account: read.account,
+        deliveredAt: read.readAt,
+      })),
       inTransaction: async (tx) => {
         await tx.insert(loopVerificationRuns).values({
           userId: args.userId,

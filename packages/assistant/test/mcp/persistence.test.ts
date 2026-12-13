@@ -158,7 +158,12 @@ describe("mcp persistence (DB-backed)", { skip: SKIP }, () => {
     assert.equal(read?.status, "disconnected");
     assert.deepEqual(read.grantedScopes, []);
 
-    const updated = await updateConnection(connId, { status: "ready", lastError: null });
+    const updated = await updateConnection(connId, {
+      status: "ready",
+      lastError: null,
+      lastErrorCode: null,
+    });
+
     assert.equal(updated?.status, "ready");
   });
 
@@ -166,7 +171,7 @@ describe("mcp persistence (DB-backed)", { skip: SKIP }, () => {
     const ownerId = await seedUser();
     const otherUserId = await seedUser();
     const connId = await seedConnection(ownerId);
-    await updateConnection(connId, { status: "ready", lastError: "kept" });
+    await updateConnection(connId, { status: "ready", lastError: "kept", lastErrorCode: null });
 
     assert.equal(
       await renameOwnedConnection({ connectionId: connId, userId: otherUserId, label: "Hijacked" }),
@@ -426,6 +431,7 @@ describe("mcp persistence (DB-backed)", { skip: SKIP }, () => {
     await updateConnection(first.id, {
       status: "ready",
       lastError: "preserved",
+      lastErrorCode: null,
       grantedScopes: ["repo"],
     });
 
@@ -555,7 +561,11 @@ describe("mcp persistence (DB-backed)", { skip: SKIP }, () => {
       endpoint,
     });
 
-    await updateConnection(first.id, { status: "ready", lastError: "preserved" });
+    await updateConnection(first.id, {
+      status: "ready",
+      lastError: "preserved",
+      lastErrorCode: null,
+    });
 
     const replay = await ensureConnection({
       userId,

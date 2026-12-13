@@ -17,6 +17,7 @@ export type { GithubAppConfig, InstallationToken, ExchangeUserCodeResult } from 
 export {
   upsertGithubCredential,
   listGithubCredentials,
+  selectActiveGithubCredential,
   getInstallationTokenForUser,
   githubInstallationId,
 } from "./credentials";

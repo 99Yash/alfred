@@ -10,7 +10,6 @@ import {
   syncedChatMessageSchema,
   syncedChatThreadSchema,
   syncedFactSchema,
-  syncedNoteSchema,
   syncedPreferenceSchema,
   syncedSkillRevisionSchema,
   syncedSkillRunSchema,
@@ -39,8 +38,10 @@ import {
  * paths, so it must reload.
  * 6 (2026-12-11, owner decision): a chat tool call can carry `cardLine`, the model line of an
  * `alfred.record.find` card. An older tab drops the field and shows the code line.
+ * 7 (2026-12-11, ADR-0137 decision 8): the demo `note` entity and its `noteCreate` mutator go.
+ * A client abandons its cached `note/` rows, and an old tab reloads.
  */
-export const REPLICACHE_SCHEMA_VERSION = "6";
+export const REPLICACHE_SCHEMA_VERSION = "7";
 
 /**
  * One synced entity: its key prefix, its schema, and its key builders.
@@ -215,7 +216,6 @@ function model<
  * patch dispatcher keep it. Do not reorder existing entries.
  */
 const syncModels = {
-  note: model("note", syncedNoteSchema, { key: ["id"] }),
   fact: model("fact", syncedFactSchema, { key: ["id"] }),
   briefing: model("briefing", syncedBriefingSchema, { key: ["briefingDate", "slot"] }),
   pref: model("pref", syncedPreferenceSchema, { key: ["key"] }),

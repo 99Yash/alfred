@@ -799,7 +799,8 @@ export async function runDailyBriefingSend<State extends DailyBriefingOperationS
 /**
  * One row per broken connection, below the prose (ADR-0100 amendment 2026-10-28, revised). The
  * composer wrote the words; the code owns the name and the link, so a key with no notice still
- * gets a bare row and cannot be dropped. The link is the banner's repair route on the API origin.
+ * gets a bare row and cannot be dropped. The link is the banner's repair route on the API origin,
+ * and a row with no repair route has no link.
  */
 function toBlockRows(
   connections: readonly BrokenConnection[],
@@ -808,21 +809,30 @@ function toBlockRows(
 ): BriefingBlockRow[] {
   const textByKey = new Map(notices.map((notice) => [notice.key, notice.text]));
 
-  return connections.map((connection) => ({
-    name: connection.name,
-    text: textByKey.get(connection.key) ?? null,
-    actionLabel: `Reconnect ${connection.name}`,
-    actionUrl: `${apiOrigin}${brokenConnectionRepairPath(connection)}`,
-  }));
+  return connections.map((connection) => {
+    const repairPath = brokenConnectionRepairPath(connection);
+
+    return {
+      key: connection.key,
+      name: connection.name,
+      text: textByKey.get(connection.key) ?? null,
+      action:
+        repairPath === null
+          ? null
+          : { label: `Reconnect ${connection.name}`, url: `${apiOrigin}${repairPath}` },
+    };
+  });
 }
 
 /** The same rows, for the plain-text part. */
 function appendBlockText(bodyText: string, rows: readonly BriefingBlockRow[]): string {
   if (rows.length === 0) return bodyText;
 
-  const lines = rows.map(
-    (row) => `${row.text ?? `${row.name}.`} ${row.actionLabel}: ${row.actionUrl}`,
-  );
+  const lines = rows.map((row) => {
+    const text = row.text ?? `${row.name}.`;
+
+    return row.action === null ? text : `${text} ${row.action.label}: ${row.action.url}`;
+  });
 
   return [bodyText, "", ...lines].join("\n");
 }

@@ -3,7 +3,6 @@ import {
   Brain,
   Library,
   Newspaper,
-  NotebookPen,
   PanelLeft,
   Plug,
   Search,
@@ -130,12 +129,6 @@ export function FullContent({
         <SidebarHeading>Personal</SidebarHeading>
         <div className="space-y-0.5 px-2 pb-2">
           <NavLink icon={Brain} label="Memory" to="/memory" active={path.startsWith("/memory")} />
-          <NavLink
-            icon={NotebookPen}
-            label="Notes"
-            to="/notes"
-            active={path.startsWith("/notes")}
-          />
         </div>
       </div>
 

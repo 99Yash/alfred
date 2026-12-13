@@ -1,7 +1,19 @@
+import { STORED_SOURCES, type McpServerId, type StoredSource } from "@alfred/contracts";
 import { sql } from "drizzle-orm";
-import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
-import { createId, lifecycle_dates } from "../helpers";
+import {
+  check,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+import { createId, inList, lifecycle_dates } from "../helpers";
 import { user } from "./auth";
+import { mcpServers } from "./mcp";
 
 /**
  * State of external work objects, such as GitHub PRs and deploys (ADR-0062).
@@ -26,6 +38,42 @@ export const integrationObjects = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     provider: text("provider").notNull(),
+    /**
+     * The source of the last fact that won the recency guard (ADR-0118 decision 2, ADR-0141
+     * decision 2). The store writes it with `state_delivered_at`, also when the state does not
+     * change. A known MCP server is its registry slug. Write it with `sourceIdentityColumns`.
+     *
+     * Only an `mcp` row that no fold has touched since #1996 has `NULL` (ADR-0141 decision 11). The
+     * CHECK `integration_objects_source_present` holds this.
+     */
+    source: text("source").$type<StoredSource>(),
+    /**
+     * The `mcp_servers.id` of a `custom_mcp` source. A CHECK forbids it for any other source. The
+     * FK has no delete rule, so a server delete never deletes these rows: the stored facts stay
+     * (ADR-0141 decision 9). Thus the delete of a server that has rows fails. A user delete
+     * cascades to the server and to the rows in one statement, so it does not fail.
+     */
+    mcpServerId: text("mcp_server_id").$type<McpServerId>(),
+    /**
+     * The account that gave the receipt of the last fact that won the recency guard (ADR-0118
+     * decision 2, ADR-0141 decision 1): `integration_credentials.account_id` for a credential.
+     * Write it and `mcp_connection_id` with `sourceAccountColumns`. A CHECK allows at most one.
+     *
+     * A webhook fact takes this value from the document of its receipt (`documents.account_id`).
+     * Thus a Disconnect that deletes the credential does not change it.
+     *
+     * Both stay `NULL` on a row that no fold has touched since this column came. Folds by the old
+     * server during the predeploy also leave both `NULL`. No stored column tells which account
+     * wrote an older row. A row from the GitHub webhook and a row from the GitHub MCP read both
+     * have the source `github`.
+     */
+    accountId: text("account_id"),
+    /**
+     * The `mcp_connections.id` that read the fact. This is a row id, not a provider account. A
+     * remove deletes it, and a reconnect makes a new id. Thus one MCP account can show as two
+     * values over time. No FK: the stored facts stay after a remove (ADR-0141 decision 9).
+     */
+    mcpConnectionId: text("mcp_connection_id"),
     /** Scoped by provider, so Railway and Vercel share the deployment kind names. */
     kind: text("kind").notNull(),
     externalId: text("external_id").notNull(),
@@ -53,6 +101,36 @@ export const integrationObjects = pgTable(
   (t) => [
     uniqueIndex("integration_objects_identity_idx").on(t.userId, t.provider, t.kind, t.externalId),
     index("integration_objects_state_idx").on(t.userId, t.stateCategory),
+    // The FK check on a server delete reads this index, not the whole table.
+    index("integration_objects_mcp_server_idx")
+      .on(t.mcpServerId, t.userId)
+      .where(sql`${t.mcpServerId} IS NOT NULL`),
+    // The server has the same owner as the row.
+    foreignKey({
+      columns: [t.mcpServerId, t.userId],
+      foreignColumns: [mcpServers.id, mcpServers.userId],
+      name: "integration_objects_mcp_server_owner_fk",
+    }),
+    check("integration_objects_source_valid", sql`${t.source} IN (${inList(STORED_SOURCES)})`),
+    check(
+      "integration_objects_source_server",
+      sql`(${t.source} IS NOT DISTINCT FROM 'custom_mcp') = (${t.mcpServerId} IS NOT NULL)`,
+    ),
+    // Each fold writes a source. Only an `mcp` row from before #1996 has none (ADR-0141 decision 11).
+    check(
+      "integration_objects_source_present",
+      sql`${t.provider} = 'mcp' OR ${t.source} IS NOT NULL`,
+    ),
+    // One account per fact: a credential account or an MCP connection, not both. Both can be NULL.
+    check(
+      "integration_objects_account_one",
+      sql`num_nonnulls(${t.accountId}, ${t.mcpConnectionId}) <= 1`,
+    ),
+    // A custom server has no credential, so a `custom_mcp` row has no `account_id`.
+    check(
+      "integration_objects_account_custom_mcp",
+      sql`${t.source} IS DISTINCT FROM 'custom_mcp' OR ${t.accountId} IS NULL`,
+    ),
   ],
 );
 

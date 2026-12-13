@@ -12,7 +12,7 @@ import {
   LIVE_PROVIDER_SLUGS,
   type GoogleSlug,
 } from "./integrations";
-import { mcpConnectionStatusSchema } from "./mcp";
+import { mcpConnectionRepairValues, mcpConnectionStatusSchema } from "./mcp";
 
 /** One credential row that proves its integration connected: the disconnect target. */
 export const connectedAccountSchema = z.object({
@@ -128,6 +128,13 @@ export const mcpConnectionAlertSchema = z.object({
   /** `mcp_connections.last_error`, sanitized and bounded. A diagnostic fact, not copy. */
   lastError: z.string().max(MCP_ALERT_ERROR_MAX).nullable(),
   lastConnectedAt: z.iso.datetime().nullable(),
+  /**
+   * What repairs it (ADR-0100 amendment 2026-12-12). `none_by_user`: a reconnect cannot, so no
+   * surface offers one. A missing or unknown value reads as `reconnect`, so a new reader parses an
+   * older payload and an older reader still parses the whole status when a newer server adds a
+   * value. `.default` stays before `.catch` so the key stays optional on input (zod 4).
+   */
+  repair: z.enum(mcpConnectionRepairValues).default("reconnect").catch("reconnect"),
 });
 
 export type McpConnectionAlert = z.infer<typeof mcpConnectionAlertSchema>;

@@ -3,7 +3,7 @@
  * The invocation ledger lives in `tool-runtime/mcp`; never import it here.
  */
 
-import { BUILT_IN_MCP_CATALOG, summarizeBody } from "@alfred/contracts";
+import { BUILT_IN_MCP_CATALOG, summarizeBody, type McpRefusedTool } from "@alfred/contracts";
 import { db, rowsFromExecute, type DbTransaction } from "@alfred/db";
 import { requireRow, runAtomic, type DbRunner } from "@alfred/db/helpers";
 import {
@@ -39,13 +39,22 @@ import { MCP_DISCOVERY_SCAN_BUDGET } from "./discovery-policy";
 import { compareMcpToolNames, projectCatalogRevision } from "./hash";
 
 import { BUILT_IN_REGISTRY, type BuiltInProvider } from "./built-ins";
+import type { McpClientErrorCode } from "./errors";
 
 // ===========================================================================
 // Connections
 // ===========================================================================
 
-/** Columns a caller may mutate on a connection after creation. */
-export type McpConnectionUpdate = Partial<
+/**
+ * The error of a connection: both columns or neither. A patch that writes `lastError` also writes
+ * its code, so a new error never keeps the code of an older one.
+ */
+type McpConnectionErrorUpdate =
+  | { lastError?: never; lastErrorCode?: never }
+  | { lastError: string | null; lastErrorCode: McpClientErrorCode | null };
+
+/** The columns other than the error that a caller may mutate after creation. */
+type McpConnectionFieldUpdate = Partial<
   Pick<
     NewMcpConnection,
     | "label"
@@ -54,12 +63,14 @@ export type McpConnectionUpdate = Partial<
     | "serverIdentity"
     | "currentCatalogRevisionId"
     | "lastConnectedAt"
-    | "lastError"
     | "authServerIdentity"
     | "grantedScopes"
     | "requiredScopes"
   >
 >;
+
+/** Columns a caller may mutate on a connection after creation. */
+export type McpConnectionUpdate = McpConnectionFieldUpdate & McpConnectionErrorUpdate;
 
 type McpServerDefinition = Pick<McpServer, "canonicalResource" | "endpointUrl" | "endpointOrigin">;
 
@@ -67,9 +78,13 @@ export type McpConnectionWithServer = McpConnection & {
   readonly server: McpServerDefinition;
 };
 
-/** A connection plus its current tool count, `null` before the first revision. */
+/**
+ * A connection plus its current tool count, `null` before the first revision, and the tools that
+ * revision left out (empty before the first revision).
+ */
 export type McpConnectionSummary = McpConnectionWithServer & {
   readonly toolCount: McpCatalogRevision["toolCount"] | null;
+  readonly refusedTools: McpCatalogRevision["refusedTools"];
 };
 
 /** `instanceKey` is the idempotency key: same key, same row; new key, a second instance. */
@@ -287,7 +302,8 @@ export async function markConnectionGrantEnded(
 
   const rows = await runner
     .update(mcpConnections)
-    .set({ status: "auth_required", lastError: input.lastError })
+    // The verdict is not a client error, so it has no code.
+    .set({ status: "auth_required", lastError: input.lastError, lastErrorCode: null })
     .where(
       and(
         eq(mcpConnections.id, input.connectionId),
@@ -476,6 +492,7 @@ export async function listOwnedConnections(
     .select({
       ...connectionWithServerSelection,
       toolCount: mcpCatalogRevisions.toolCount,
+      refusedTools: mcpCatalogRevisions.refusedTools,
     })
     .from(mcpConnections)
     .innerJoin(mcpServers, eq(mcpConnections.serverId, mcpServers.id))
@@ -488,7 +505,11 @@ export async function listOwnedConnections(
     .orderBy(desc(mcpConnections.updatedAt))
     .limit(100);
 
-  return rows.map(({ toolCount, ...row }) => ({ ...joinConnection(row), toolCount }));
+  return rows.map(({ toolCount, refusedTools, ...row }) => ({
+    ...joinConnection(row),
+    toolCount,
+    refusedTools: refusedTools ?? [],
+  }));
 }
 
 /** One owned connection and its current catalog revision. */
@@ -908,7 +929,8 @@ export async function deleteOwnedConnection(
 export type CompareAndSetCatalogRevisionInput = {
   connectionId: string;
   expectedCurrentRevisionId: string | null;
-  patch: Omit<McpConnectionUpdate, "currentCatalogRevisionId">;
+  // Not `Omit<McpConnectionUpdate, ...>`: `Omit` merges the union, so it loses the error pair.
+  patch: Omit<McpConnectionFieldUpdate, "currentCatalogRevisionId"> & McpConnectionErrorUpdate;
 } & (
   | { nextRevisionId: string; readEndpointFault: McpConnection["readEndpointFault"] }
   | { nextRevisionId: null; readEndpointFault?: never }
@@ -997,6 +1019,8 @@ export interface PublishCatalogRevisionInput {
    * (`McpCatalogSnapshot.readEndpointTools`). Absent for a connection with no read endpoint.
    */
   readEndpointTools?: readonly string[] | undefined;
+  /** The tools that admission left out (`McpCatalogSnapshot.refusedTools`). Absent means none. */
+  refusedTools?: readonly McpRefusedTool[] | undefined;
 }
 
 /** Require strict `compareMcpToolNames` order, which also proves names are unique. */
@@ -1063,6 +1087,7 @@ async function insertCatalogRevisionInTx(
       descriptorHashes: projection.descriptorHashes,
       readOnlyHints: projection.readOnlyHints,
       readEndpointTools: projection.readEndpointTools,
+      refusedTools: [...(input.refusedTools ?? [])],
       toolCount: input.descriptors.length,
     })
     .onConflictDoNothing({

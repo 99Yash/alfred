@@ -1,6 +1,10 @@
 import { keyGuard } from "@alfred/contracts";
 import type { StatusDotTone } from "~/components/ui/status-dot";
-import type { McpConnection } from "~/lib/integrations/mcp-connections";
+import {
+  MCP_NO_RECONNECT_TEXT,
+  MCP_RECONNECT_REPAIRS,
+  type McpConnection,
+} from "~/lib/integrations/mcp-connections";
 
 /**
  * The alert of a ready connection whose current catalog dropped its read endpoint
@@ -9,9 +13,44 @@ import type { McpConnection } from "~/lib/integrations/mcp-connections";
 const READ_ENDPOINT_FAULT_ALERT_TEXT = "Reads ask for approval";
 
 /** The fields that decide what a connection shows. */
-type McpConnectionStatusFields = Pick<McpConnection, "status" | "lastError" | "readEndpointFault">;
+type McpConnectionStatusFields = Pick<
+  McpConnection,
+  "status" | "lastError" | "readEndpointFault" | "repair" | "refusedTools"
+>;
 
-/** The one-line amber alert. Present for `failed`, `connecting` after an error, and `ready` with a dropped read endpoint. */
+/** The alert text of a failed connection, by what repairs it (ADR-0100 amendment 2026-12-12). */
+const FAILED_ALERT_TEXT = {
+  reconnect: "Connection failed",
+  none_by_user: MCP_NO_RECONNECT_TEXT,
+} as const satisfies Record<McpConnection["repair"], string>;
+
+/**
+ * The alert of a ready connection. Only the catalog activation writes these facts, so no other
+ * error shows here. A dropped read endpoint (ADR-0130 decision 9) and refused tools (ADR-0095
+ * amendment 2026-12-12) can hold at once, so one alert names both. The other tools work; the
+ * diagnostic gives the fault and why each tool was left out.
+ */
+function readyAlert(connection: McpConnectionStatusFields): McpConnectionAlert | null {
+  const { readEndpointFault, refusedTools } = connection;
+  const texts: string[] = [];
+  const diagnostics: string[] = [];
+
+  if (readEndpointFault !== null) {
+    texts.push(READ_ENDPOINT_FAULT_ALERT_TEXT);
+    diagnostics.push(readEndpointFault);
+  }
+
+  if (refusedTools.length > 0) {
+    texts.push(`${refusedTools.length} ${refusedTools.length === 1 ? "tool" : "tools"} left out`);
+    diagnostics.push(...refusedTools.map((tool) => tool.reason));
+  }
+
+  if (texts.length === 0) return null;
+
+  return { text: texts.join(" · "), diagnostic: diagnostics.join("; ") };
+}
+
+/** The one-line amber alert. Present for `failed`, `connecting` after an error, and `ready` with a dropped read endpoint or refused tools. */
 export interface McpConnectionAlert {
   readonly text: string;
   /** The stored diagnostic, shown on hover and to screen readers. */
@@ -33,17 +72,11 @@ export interface McpConnectionPresentation {
 export function mcpConnectionPresentation(
   connection: McpConnectionStatusFields,
 ): McpConnectionPresentation {
-  const { lastError, readEndpointFault } = connection;
+  const { lastError } = connection;
 
   switch (connection.status) {
     case "ready":
-      // Only the catalog activation writes `readEndpointFault`, so no other error shows here.
-      return readEndpointFault === null
-        ? { statusText: "Connected", alert: null }
-        : {
-            statusText: "Connected",
-            alert: { text: READ_ENDPOINT_FAULT_ALERT_TEXT, diagnostic: readEndpointFault },
-          };
+      return { statusText: "Connected", alert: readyAlert(connection) };
     case "auth_required":
       return {
         statusText: lastError ?? "Additional permissions require your consent.",
@@ -63,7 +96,7 @@ export function mcpConnectionPresentation(
     case "failed":
       return {
         statusText: lastError ?? "Connection failed",
-        alert: { text: "Connection failed", diagnostic: lastError },
+        alert: { text: FAILED_ALERT_TEXT[connection.repair], diagnostic: lastError },
       };
     default:
       // The connection list arrives as an unparsed HTTP response, so a newer server value can reach this clause.
@@ -102,10 +135,16 @@ export function mcpConnectionStatusDot(
 
 /**
  * Whether the tile's main button asks for a repair. Every other status needs nothing
- * from the user, so its reconnect stays in the "..." menu.
+ * from the user, so its reconnect stays in the "..." menu. A failure that a reconnect cannot
+ * repair has no main button either (ADR-0100 amendment 2026-12-12).
  */
-export function mcpConnectionNeedsRepair(connection: Pick<McpConnection, "status">): boolean {
-  return connection.status === "failed" || connection.status === "disconnected";
+export function mcpConnectionNeedsRepair(
+  connection: Pick<McpConnection, "status" | "repair">,
+): boolean {
+  return (
+    connection.status === "disconnected" ||
+    (connection.status === "failed" && MCP_RECONNECT_REPAIRS[connection.repair])
+  );
 }
 
 /** Status text plus the published tool count once a revision exists. */

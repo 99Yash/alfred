@@ -3,6 +3,7 @@ import {
   type InboundEventSource,
   isEventTypeForSource,
   isRawEventType,
+  sourceIdentitySchema,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
 import { documents, typedEventReceipts } from "@alfred/db/schemas";
@@ -26,6 +27,10 @@ export function objectStateFoldConsumers(): TriggerConsumer[] {
 }
 
 function objectStateFoldConsumer<S extends InboundEventSource>(source: S): TriggerConsumer {
+  // The verified inbound source is the connection that wrote each fact of this consumer, also for a
+  // relayed event: a Vercel `repository_dispatch` arrives through GitHub, so it names `github`.
+  const factSource = sourceIdentitySchema.safeParse({ kind: "integration", slug: source });
+
   return {
     // Docs cite `github-activity-fold`, so the name pattern stays.
     name: `${source}-activity-fold`,
@@ -49,6 +54,9 @@ function objectStateFoldConsumer<S extends InboundEventSource>(source: S): Trigg
           body: documents.raw,
           // Not the raw column: a JS `Date` drops the microseconds the store orders on (#1200).
           deliveredAt: receiptDeliveryInstant(),
+          // The account that received the delivery. The receive path writes it on the document, and
+          // it survives a Disconnect, so a replay from stored receipts still names it.
+          accountId: documents.accountId,
         })
         .from(typedEventReceipts)
         .leftJoin(documents, receiptDocumentJoin(typedEventReceipts))
@@ -70,9 +78,26 @@ function objectStateFoldConsumer<S extends InboundEventSource>(source: S): Trigg
 
       if (!parsed) return;
 
+      // Throw, so the receipt reads `failed`: a fact with no source must not set a state.
+      if (!factSource.success) {
+        throw new Error(
+          `inbound source ${source} is not a registry slug, so its fact has no source`,
+        );
+      }
+
+      // Throw, so the receipt reads `failed`: each fact names its account (ADR-0141 decision 1).
+      // The receive path always writes it, so a document with no account is broken.
+      if (receipt.accountId === null) {
+        throw new Error(
+          `receipt ${receiptId} has a document with no account, so its fact has none`,
+        );
+      }
+
       await objectStateStore.applyEvent({
         userId: event.userId,
         event: parsed,
+        source: factSource.data,
+        account: { kind: "credential", accountId: receipt.accountId },
         deliveredAt: receipt.deliveredAt,
       });
     },

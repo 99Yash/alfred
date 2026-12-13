@@ -47,11 +47,14 @@ import {
   isAddUserMcpServerRefusal,
   isMcpAuthorizationChallenge,
   isMcpTransportFailure,
+  mcpErrorCode,
+  mcpConnectionRepair,
   McpOAuthAuthorizationRequiredError,
   mcpConnectionUsesOAuth,
   mcpConsentAsk,
   mcpOAuthClientConfiguration,
   mcpOAuthProviderForConnection,
+  readMcpConnectionAlerts,
   readOwnedConnection,
   searchMcpToolsLocal,
   updateConnection,
@@ -155,7 +158,11 @@ export async function completeMcpOAuthCallback(input: {
             throw new McpPostConsentHandshakeError(error);
           }
 
-          await updateConnection(connection.id, { status: "connecting", lastError: null });
+          await updateConnection(connection.id, {
+            status: "connecting",
+            lastError: null,
+            lastErrorCode: null,
+          });
           await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
         }
       }
@@ -163,7 +170,11 @@ export async function completeMcpOAuthCallback(input: {
   );
 }
 
-function connectionResult(connection: McpConnectionSummary) {
+/**
+ * One tile. `credentialUnopenable` is the alert's vault test for this row, so the tile and the
+ * alert read one repair.
+ */
+function connectionResult(connection: McpConnectionSummary, credentialUnopenable: boolean) {
   return {
     id: connection.id,
     label: connection.label,
@@ -175,8 +186,12 @@ function connectionResult(connection: McpConnectionSummary) {
     grantedScopes: connection.grantedScopes,
     requiredScopes: connection.requiredScopes,
     lastError: connection.lastError,
+    // Whether a reconnect can repair a failed row (ADR-0100 amendment 2026-12-12).
+    repair: mcpConnectionRepair({ ...connection, credentialUnopenable }),
     // Why the current catalog has no read side; the reads ask (ADR-0130 decision 9).
     readEndpointFault: connection.readEndpointFault,
+    // The listed tools that the current catalog left out (ADR-0095 amendment 2026-12-12).
+    refusedTools: connection.refusedTools,
     lastConnectedAt: connection.lastConnectedAt,
     updatedAt: connection.updatedAt,
     // Null until the first catalog revision exists.
@@ -311,7 +326,9 @@ async function beginAuthorization(input: ConsentInput): Promise<URL | null> {
     if (error instanceof McpOAuthAuthorizationRequiredError) {
       await updateConnection(connection.id, {
         status: "auth_required",
+        // A consent ask, not a fault, so it has no code.
         lastError: consent.pendingMessage,
+        lastErrorCode: null,
       });
 
       return error.authorizationUrl;
@@ -321,6 +338,7 @@ async function beginAuthorization(input: ConsentInput): Promise<URL | null> {
     await updateConnection(connection.id, {
       status: "failed",
       lastError: boundedMcpErrorText(error),
+      lastErrorCode: mcpErrorCode(error),
     });
     throw error;
   }
@@ -430,9 +448,22 @@ export const mcpIntegrationRoutes = new Elysia({
   .guard({ auth: true, requireOnboarded: true }, (app) =>
     app
       .get("/connections", async ({ user }) => {
-        const connections = await listOwnedConnections(user.id);
+        const [connections, alerts] = await Promise.all([
+          listOwnedConnections(user.id),
+          readMcpConnectionAlerts(user.id),
+        ]);
 
-        return { connections: connections.map((connection) => connectionResult(connection)) };
+        // The alert read runs the vault test. A `disconnected` row has no alert, but only a
+        // `failed` row can read as other than `reconnect`, so the gap changes no repair.
+        const unopenable = new Set(
+          alerts.filter((alert) => alert.credentialUnopenable).map((alert) => alert.connectionId),
+        );
+
+        return {
+          connections: connections.map((connection) =>
+            connectionResult(connection, unopenable.has(connection.id)),
+          ),
+        };
       })
       // Add a server by URL. `auth_required` returns the id to send to `/connections/:id/authorize`.
       .post(
@@ -868,6 +899,7 @@ export const mcpIntegrationRoutes = new Elysia({
               ? "connecting"
               : "failed",
           lastError: boundedMcpErrorText(error),
+          lastErrorCode: mcpErrorCode(error),
         });
       }
 

@@ -11,7 +11,6 @@ export {
 export {
   modelFactValueSchema,
   type PreferenceValue,
-  syncedNoteSchema,
   type SyncedPreference,
   type SyncedSkill,
   type SyncedSkillRevision,
@@ -37,8 +36,6 @@ export {
   type ClientMutators,
   type MutatorName,
   mutatorArgsSchemas,
-  noteCreateArgsSchema,
-  type NoteCreateArgs,
   factConfirmArgsSchema,
   type FactConfirmArgs,
   factRejectArgsSchema,

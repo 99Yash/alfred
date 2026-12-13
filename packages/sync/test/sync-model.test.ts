@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { ReadTransaction, ReadonlyJSONValue, WriteTransaction } from "replicache";
 
-import { IDB_KEY_NAMES, SYNC_MODEL } from "../src/index";
+import { IDB_KEY_NAMES, SYNC_MODEL, type SyncedInstruction } from "../src/index";
 import type { SyncStringKey } from "../src/sync-model";
 
-const note = {
-  id: "note_1",
+const instruction: SyncedInstruction = {
+  id: "instr_1",
   userId: "user_1",
-  text: "Remember this",
-  createdAt: "2026-08-29T00:00:00.000Z",
+  words: "Remember this",
+  since: "2026-08-29T00:00:00.000Z",
+  mailbox: null,
   rowVersion: 2,
 };
 
@@ -36,10 +37,13 @@ function assertModelOperationTypes(
   readTx: Pick<ReadTransaction, "get">,
   writeTx: Pick<WriteTransaction, "set">,
 ): void {
-  const result: Promise<typeof note | null> = SYNC_MODEL.note.get(readTx, { id: "note_1" });
+  const result: Promise<typeof instruction | null> = SYNC_MODEL.instruction.get(readTx, {
+    id: "instr_1",
+  });
+
   void result;
   // @ts-expect-error the model owns its schema; callers cannot provide another one
-  void SYNC_MODEL.note.get(readTx, { id: "note_1" }, SYNC_MODEL.fact.schema);
+  void SYNC_MODEL.instruction.get(readTx, { id: "instr_1" }, SYNC_MODEL.fact.schema);
 
   const wrongModelValue = {
     id: "todo_1",
@@ -54,8 +58,8 @@ function assertModelOperationTypes(
     updatedAt: "2026-08-29T00:00:00.000Z",
   };
 
-  // @ts-expect-error a note model cannot write a todo
-  void SYNC_MODEL.note.put(writeTx, wrongModelValue);
+  // @ts-expect-error an instruction model cannot write a todo
+  void SYNC_MODEL.instruction.put(writeTx, wrongModelValue);
   // @ts-expect-error workflow identity is its slug, not an arbitrary entity id
   void SYNC_MODEL.workflow.storageKeyForId({ id: "todo_1" });
   // @ts-expect-error a full briefing identity includes both ordered fields
@@ -63,17 +67,17 @@ function assertModelOperationTypes(
   // @ts-expect-error a briefing scan prefix must start with briefingDate
   void SYNC_MODEL.briefing.scanPrefix(scanTransaction([], []), { slot: "morning" });
   // @ts-expect-error scan prefixes are private implementation details
-  void SYNC_MODEL.note.prefix;
+  void SYNC_MODEL.instruction.prefix;
 
   // @ts-expect-error rowVersion is not a string-valued identity field
-  const nonStringKey: SyncStringKey<typeof SYNC_MODEL.note.schema> = "rowVersion";
+  const nonStringKey: SyncStringKey<typeof SYNC_MODEL.instruction.schema> = "rowVersion";
   // @ts-expect-error missing is not a schema field
-  const missingKey: SyncStringKey<typeof SYNC_MODEL.note.schema> = "missing";
+  const missingKey: SyncStringKey<typeof SYNC_MODEL.instruction.schema> = "missing";
   void nonStringKey;
   void missingKey;
 
   const mismatchedRegistry = {
-    note: SYNC_MODEL.fact,
+    instruction: SYNC_MODEL.fact,
   };
 
   // @ts-expect-error an entry's slug must match its registry key
@@ -86,11 +90,13 @@ void assertModelOperationTypes;
 
 describe("SYNC_MODEL storage keys", () => {
   test("every public key operation returns the entity prefix", () => {
-    const storageKey: `note/${string}` = SYNC_MODEL.note.storageKeyForId({ id: note.id });
+    const storageKey: `instruction/${string}` = SYNC_MODEL.instruction.storageKeyForId({
+      id: instruction.id,
+    });
 
-    assert.equal(storageKey, "note/note_1");
-    assert.equal(SYNC_MODEL.note.storageKeyForCVRId(note.id), "note/note_1");
-    assert.equal(SYNC_MODEL.note.storageKeyFor(note), "note/note_1");
+    assert.equal(storageKey, "instruction/instr_1");
+    assert.equal(SYNC_MODEL.instruction.storageKeyForCVRId(instruction.id), "instruction/instr_1");
+    assert.equal(SYNC_MODEL.instruction.storageKeyFor(instruction), "instruction/instr_1");
   });
 
   test("keeps non-id identity rules inside the model", () => {
@@ -122,7 +128,6 @@ describe("SYNC_MODEL storage keys", () => {
   test("keeps every persisted model key byte-compatible", () => {
     // ADR-0061: these key bytes are the existing Replicache store and CVR protocol contract.
     assert.deepEqual(IDB_KEY_NAMES, [
-      "note",
       "fact",
       "briefing",
       "pref",
@@ -140,7 +145,6 @@ describe("SYNC_MODEL storage keys", () => {
       "triagetag",
       "instruction",
     ]);
-    assert.equal(SYNC_MODEL.note.storageKeyForId({ id: "n1" }), "note/n1");
     assert.equal(SYNC_MODEL.fact.storageKeyForId({ id: "f1" }), "fact/f1");
     assert.equal(
       SYNC_MODEL.briefing.storageKeyForId({
@@ -175,10 +179,17 @@ describe("SYNC_MODEL storage keys", () => {
 describe("SYNC_MODEL client operations", () => {
   test("scans the bound prefix and drops malformed rows", async () => {
     const prefixes: string[] = [];
-    const tx = scanTransaction([note, { ...note, id: 42 }, { ...note, id: "note_2" }], prefixes);
 
-    assert.deepEqual(await SYNC_MODEL.note.scan(tx), [note, { ...note, id: "note_2" }]);
-    assert.deepEqual(prefixes, ["note/"]);
+    const tx = scanTransaction(
+      [instruction, { ...instruction, id: 42 }, { ...instruction, id: "instr_2" }],
+      prefixes,
+    );
+
+    assert.deepEqual(await SYNC_MODEL.instruction.scan(tx), [
+      instruction,
+      { ...instruction, id: "instr_2" },
+    ]);
+    assert.deepEqual(prefixes, ["instruction/"]);
   });
 
   test("forms a bounded scan prefix from the model identity", async () => {
@@ -192,7 +203,12 @@ describe("SYNC_MODEL client operations", () => {
 
   test("gets valid rows and maps absent or malformed rows to null", async () => {
     const keys: string[] = [];
-    const values: Array<ReadonlyJSONValue | undefined> = [note, undefined, { ...note, id: 42 }];
+
+    const values: Array<ReadonlyJSONValue | undefined> = [
+      instruction,
+      undefined,
+      { ...instruction, id: 42 },
+    ];
 
     const tx: Pick<ReadTransaction, "get"> = {
       get: async (key: string) => {
@@ -202,10 +218,10 @@ describe("SYNC_MODEL client operations", () => {
       },
     };
 
-    assert.deepEqual(await SYNC_MODEL.note.get(tx, { id: "note_1" }), note);
-    assert.equal(await SYNC_MODEL.note.get(tx, { id: "missing" }), null);
-    assert.equal(await SYNC_MODEL.note.get(tx, { id: "malformed" }), null);
-    assert.deepEqual(keys, ["note/note_1", "note/missing", "note/malformed"]);
+    assert.deepEqual(await SYNC_MODEL.instruction.get(tx, { id: "instr_1" }), instruction);
+    assert.equal(await SYNC_MODEL.instruction.get(tx, { id: "missing" }), null);
+    assert.equal(await SYNC_MODEL.instruction.get(tx, { id: "malformed" }), null);
+    assert.deepEqual(keys, ["instruction/instr_1", "instruction/missing", "instruction/malformed"]);
   });
 
   test("parses and normalizes before deriving the write key", async () => {
@@ -217,11 +233,11 @@ describe("SYNC_MODEL client operations", () => {
       },
     };
 
-    const input = { ...note, ignored: "schema strips this" };
+    const input = { ...instruction, ignored: "schema strips this" };
 
-    await SYNC_MODEL.note.put(tx, input);
+    await SYNC_MODEL.instruction.put(tx, input);
 
-    assert.deepEqual(writes, [["note/note_1", note]]);
+    assert.deepEqual(writes, [["instruction/instr_1", instruction]]);
   });
 
   test("refuses an invalid write before set", async () => {
@@ -235,7 +251,7 @@ describe("SYNC_MODEL client operations", () => {
 
     await assert.rejects(
       // @ts-expect-error exercise the runtime guard for an external invalid value
-      SYNC_MODEL.note.put(tx, { ...note, rowVersion: "invalid" }),
+      SYNC_MODEL.instruction.put(tx, { ...instruction, rowVersion: "invalid" }),
     );
     assert.equal(setCalls, 0);
   });
@@ -251,33 +267,35 @@ describe("SYNC_MODEL client operations", () => {
       },
     };
 
-    assert.equal(await SYNC_MODEL.note.del(tx, { id: "note_1" }), undefined);
-    assert.deepEqual(keys, ["note/note_1"]);
+    assert.equal(await SYNC_MODEL.instruction.del(tx, { id: "instr_1" }), undefined);
+    assert.deepEqual(keys, ["instruction/instr_1"]);
   });
 });
 
 describe("SYNC_MODEL pull parsing", () => {
   test("derives CVR identity and version from the parsed value", () => {
-    const parsed = SYNC_MODEL.note.parsePullValue({
-      id: "note_1",
+    const parsed = SYNC_MODEL.instruction.parsePullValue({
+      id: "instr_1",
       userId: "user_1",
-      text: "Remember this",
-      createdAt: "2026-08-29T00:00:00.000Z",
+      words: "Remember this",
+      since: "2026-08-29T00:00:00.000Z",
+      mailbox: null,
       rowVersion: 7,
     });
 
-    assert.equal(parsed.id, "note_1");
-    assert.equal(parsed.storageKey, "note/note_1");
+    assert.equal(parsed.id, "instr_1");
+    assert.equal(parsed.storageKey, "instruction/instr_1");
     assert.equal(parsed.rowVersion, 7);
   });
 
   test("keeps the persisted wire schema strict", () => {
     assert.throws(() =>
-      SYNC_MODEL.note.parsePullValue({
-        id: "note_1",
+      SYNC_MODEL.instruction.parsePullValue({
+        id: "instr_1",
         userId: "user_1",
-        text: "Remember this",
-        createdAt: new Date("2026-08-29T00:00:00.000Z"),
+        words: "Remember this",
+        since: new Date("2026-08-29T00:00:00.000Z"),
+        mailbox: null,
         rowVersion: 7,
       }),
     );

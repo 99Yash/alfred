@@ -218,6 +218,8 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
     await objectStateStore.applyEvent({
       userId,
       event,
+      source: { kind: "integration", slug: "github" },
+      account: { kind: "credential", accountId: "gh-test-account" },
       deliveredAt: deliveryInstantFromDate(deliveredAt),
     });
   }

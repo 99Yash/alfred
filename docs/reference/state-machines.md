@@ -326,7 +326,7 @@ The state set is `ArtifactStatus`. There is no DB CHECK.
 
 Invariants: finalize moves the status for the creating run only. A full replacement by a later run moves error to complete (SM-07). A rename, an exact-match edit, or an append never changes the status. Assumed only: every artifact leaves generating. No reaper exists, and the run FK is set null on delete, so a row whose run is gone before finalize stays generating. A complete artifact that a later failing turn appends to stays complete.
 
-Notes have no state machine. The only writer is the `noteCreate` insert.
+The demo `notes` table has no state machine and no writer. It stays in the schema for one release, then a migration drops it.
 
 ## Briefings and delivery
 

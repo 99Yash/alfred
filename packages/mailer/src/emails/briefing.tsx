@@ -11,12 +11,14 @@ import { bodyStyles, EmailShell } from "./_shell";
  * name and the link, so a row with no text still renders.
  */
 export interface BriefingBlockRow {
+  /** Unique per connection. Two MCP connections can share a label. */
+  key: string;
   /** Integration display name, or an MCP connection's label. */
   name: string;
   /** The composer's notice. `null` renders the name alone. */
   text: string | null;
-  actionLabel: string;
-  actionUrl: string;
+  /** The repair link. `null` when no repair route exists, so the row offers none. */
+  action: { label: string; url: string } | null;
 }
 
 export interface BriefingEmailProps {
@@ -103,14 +105,18 @@ const BrokenConnectionBlock = ({
     >
       {rows.map((row) => (
         <p
-          // Two MCP connections can share a label; the link names one connection.
-          key={row.actionUrl}
+          key={row.key}
           style={{ color: "#374151", fontSize: "14px", lineHeight: "1.6", margin: "0 0 4px 0" }}
         >
-          {row.text ?? <strong style={bodyStyles.strong}>{row.name}</strong>}{" "}
-          <a href={row.actionUrl} style={bodyStyles.link}>
-            {row.actionLabel}
-          </a>
+          {row.text ?? <strong style={bodyStyles.strong}>{row.name}</strong>}
+          {row.action ? (
+            <>
+              {" "}
+              <a href={row.action.url} style={bodyStyles.link}>
+                {row.action.label}
+              </a>
+            </>
+          ) : null}
         </p>
       ))}
     </div>

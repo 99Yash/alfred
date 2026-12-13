@@ -20,6 +20,8 @@ const connection: McpConnection = {
   requiredScopes: [],
   lastError: null,
   readEndpointFault: null,
+  repair: "reconnect",
+  refusedTools: [],
   lastConnectedAt: new Date("2026-09-01T10:00:00.000Z"),
   updatedAt: new Date("2026-09-01T10:00:00.000Z"),
   toolCount: 3,

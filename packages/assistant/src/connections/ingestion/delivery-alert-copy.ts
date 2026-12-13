@@ -1,7 +1,7 @@
 /**
  * The words of one alert email (ADR-0100 amendment 2026-10-28, revised). The code supplies the
  * connection's facts; a low-cost model writes the headline and the body, as the user's assistant
- * would. The template adds the button and the link.
+ * would. The template adds the last error, and the button and the link when a repair exists.
  */
 
 import { UNTRUSTED_TEXT_RULE, meteredGenerateObject, route } from "@alfred/ai";
@@ -10,6 +10,7 @@ import { logger } from "@alfred/logging";
 import { z } from "zod";
 import {
   BROKEN_CONNECTION_GUIDANCE,
+  brokenConnectionHasRepair,
   describeBrokenConnection,
   type BrokenConnection,
 } from "../broken-connection-facts";
@@ -27,13 +28,15 @@ const ALERT_COPY_INSTRUCTIONS = [
   BROKEN_CONNECTION_GUIDANCE,
   // The facts carry MCP text in untrusted elements (`describeBrokenConnection`).
   UNTRUSTED_TEXT_RULE,
+  "When the facts list a last error, the email shows it as it is, after your words. Explain it; do not repeat it.",
   "Write one short email. Return `headline` (it is also the subject; under 80 characters; state the cost, not `connection broken`) and `body` (one or two short paragraphs, separated by a blank line).",
   DEFAULT_VOICE_PROMPT,
 ].join("\n\n");
 
 /**
- * The model's words for one alert. On a model failure, a bare headline and no body: the email
- * still goes out with its button, because a silent alert is the failure this surface exists for.
+ * The model's words for one alert. On a model failure, a bare headline, and a body only when no
+ * repair exists: the email still goes out, because a silent alert is the failure this surface
+ * exists for.
  */
 export async function composeDeliveryAlertCopy(
   userId: string,
@@ -64,6 +67,8 @@ export async function composeDeliveryAlertCopy(
       `[delivery-alert] copy failed for user=${userId} key=${connection.key}; sending a bare alert`,
     );
 
-    return { headline: `Reconnect ${connection.name}`, body: "" };
+    return brokenConnectionHasRepair(connection)
+      ? { headline: `Reconnect ${connection.name}`, body: "" }
+      : { headline: `I can't use ${connection.name}`, body: "A reconnect can't fix this." };
   }
 }
