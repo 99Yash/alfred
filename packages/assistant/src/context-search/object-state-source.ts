@@ -3,7 +3,7 @@ import {
   EVIDENCE_NOTE_MAX_CHARS,
   EVIDENCE_SNIPPET_MAX_CHARS,
   integrationDisplayName,
-  isObjectStateProvider,
+  isObjectVocabulary,
   sourceAuthorityFromManifest,
   sourceRefFromManifest,
   type BuiltInExpansionKind,
@@ -85,7 +85,7 @@ async function resolveObjectRef(
   userId: string,
   ref: ContextObjectRef,
 ): Promise<EvidenceCard> {
-  if (!isObjectStateProvider(ref.provider)) {
+  if (!isObjectVocabulary(ref.provider)) {
     return missingRefCard(
       ref,
       `No object-state provider "${integrationDisplayName(ref.provider)}" is known to this build.`,
@@ -145,7 +145,7 @@ function objectStateCard(state: ObjectState): EvidenceCard {
   const citation: EvidenceCitation = {
     label:
       boundCardText(title, EVIDENCE_CITATION_LABEL_MAX_CHARS) ??
-      `${integrationDisplayName(state.provider)} ${kind}`,
+      `${integrationDisplayName(state.vocabulary)} ${kind}`,
     ...(url ? { url } : {}),
     locator: boundCardText(repo ?? `${kind} ${externalId}`, 500) ?? state.objectId,
   };

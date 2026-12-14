@@ -349,7 +349,7 @@ export function splitVerifiedPullActivity(
 
   for (const outcome of outcomes) {
     if (outcome.status === "failed") {
-      failed.push(INTEGRATIONS[outcome.provider].displayName);
+      failed.push(INTEGRATIONS[outcome.vocabulary].displayName);
       continue;
     }
 

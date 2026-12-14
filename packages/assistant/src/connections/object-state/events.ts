@@ -84,6 +84,15 @@ export interface VerifiedPullReading {
   url: string | null;
 }
 
+/**
+ * A Vercel read names the project that holds the deployment. The project is the scope of the
+ * target key (ADR-0122 decision 3c, amendment 2026-12-11), as `client_payload.project.id` is for
+ * the dispatch.
+ */
+export interface VercelPullReading extends VerifiedPullReading {
+  projectId: string;
+}
+
 export type ObjectStateEvent =
   | { provider: "github"; eventType: "pull_request"; payload: GithubPayload<"pull_request"> }
   | { provider: "github"; eventType: "check_suite"; payload: GithubPayload<"check_suite"> }
@@ -127,7 +136,7 @@ export type ObjectStateEvent =
       eventType: typeof VERIFIED_PULL_EVENT_TYPE;
       payload: {
         target: { repoFullName: string; branch: string; environment: string };
-        reading: VerifiedPullReading;
+        reading: VercelPullReading;
       };
     }
   | {

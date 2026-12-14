@@ -76,6 +76,8 @@ export interface PlannedIntegrationEntry extends SourceEntryBase {
   /** Web asset key for the icon and accent. */
   readonly brand: string;
   readonly tools: readonly [];
+  /** The domain of a key with no URL, when a source of this entry writes one (ADR-0122 3c). */
+  readonly domain?: string;
 }
 
 /**
@@ -377,8 +379,10 @@ export const INTEGRATIONS = {
     status: "planned",
     displayName: "Railway",
     brand: "railway",
-    sourceRoutes: ["tools_only"],
+    // Deployments arrive as a pull through the Railway MCP server (#1094).
+    sourceRoutes: ["ingest"],
     tools: [],
+    domain: "railway.com",
   },
   polylane: {
     kind: "provider",

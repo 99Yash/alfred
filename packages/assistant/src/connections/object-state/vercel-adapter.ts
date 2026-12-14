@@ -7,7 +7,7 @@ import type { ExtractedKey, KeyProposal, ObjectStateAdapter, ReconcileSubject } 
  * `deployment_target` closure declaration, once a real notification exists.
  */
 export const vercelObjectStateAdapter: ObjectStateAdapter = {
-  provider: "vercel",
+  vocabulary: "vercel",
   proposeKeys(_subject: ReconcileSubject, _proposal: KeyProposal): ExtractedKey[] {
     return [];
   },

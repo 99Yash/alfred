@@ -12,7 +12,8 @@ import { sourceIdentitySchema } from "./source-identity";
 import { classifyConnectedAccount, domainClassSchema } from "./identity-affiliation";
 import { pluckField, typedKeys } from "./records";
 import { assertNever } from "./errors";
-import { OBJECT_KEY_MATCHES, OBJECT_STATE_PROVIDERS } from "./object-state-vocabulary";
+import type { SourceObjectVocabulary } from "./integration-objects";
+import { OBJECT_KEY_MATCHES } from "./object-state-vocabulary";
 import { triageCategorySchema } from "./triage";
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -442,12 +443,24 @@ export const gmailEmailMessagePayloadSchema = z
 
 export type GmailEmailMessagePayload = z.infer<typeof gmailEmailMessagePayloadSchema>;
 
-const objectStateProviderSchema = z.enum(OBJECT_STATE_PROVIDERS);
+/**
+ * The vocabularies that a stored mail key or link can name: those of a source (ADR-0062). No mail
+ * names an MCP health thing, so `mcp` is not one. `integration-objects.ts` imports this module, so
+ * this module imports the type only, and `satisfies` keeps the keys equal to the union.
+ */
+const MAIL_KEY_VOCABULARIES = {
+  github: true,
+  railway: true,
+  vercel: true,
+} as const satisfies Record<SourceObjectVocabulary, true>;
+
+/** The stored field keeps the name `provider`. A reader renames it to `vocabulary`. */
+const mailKeyVocabularySchema = z.enum(typedKeys(MAIL_KEY_VOCABULARIES));
 
 /** A key that an adapter read from the mail text (ADR-0062). */
 const mailObjectKeySchema = z
   .object({
-    provider: objectStateProviderSchema,
+    provider: mailKeyVocabularySchema,
     keyKind: z.string().min(1),
     keyValue: z.string().min(1),
     match: z.enum(OBJECT_KEY_MATCHES),
@@ -474,7 +487,7 @@ export const MAX_MAIL_PROVIDER_LINK_VALUE_LENGTH = 256;
  */
 const mailProviderLinkSchema = z
   .object({
-    provider: objectStateProviderSchema,
+    provider: mailKeyVocabularySchema,
     values: z
       .array(
         z

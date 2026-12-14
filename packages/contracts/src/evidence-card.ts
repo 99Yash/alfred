@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   closesOpenAsk,
-  isObjectStateProvider,
+  isObjectVocabulary,
   OBJECT_STATE_CATEGORIES,
   type LoopClosingStateCategory,
 } from "./integration-objects";
@@ -90,7 +90,7 @@ export type EvidenceObjectRef = z.infer<typeof evidenceObjectRefSchema>;
 
 /**
  * The category in which this object closes an open ask, or `null`. Uses the per-kind registry policy.
- * Unknown provider, kind, or category returns `null`: absence never closes (ADR-0048-D).
+ * Unknown vocabulary, kind, or category returns `null`: absence never closes (ADR-0048-D).
  * `failed` returns `null` because a CI failure opens a loop.
  * Cards hold stored state only, so a `live_confirmation` kind returns `null` (ADR-0103).
  */
@@ -99,7 +99,7 @@ export function evidenceObjectClosesAsk(
 ): LoopClosingStateCategory | null {
   if (object.stateCategory === undefined) return null;
 
-  if (!isObjectStateProvider(object.provider)) return null;
+  if (!isObjectVocabulary(object.provider)) return null;
 
   return closesOpenAsk(object.provider, object.kind, object.stateCategory, "stored_projection");
 }

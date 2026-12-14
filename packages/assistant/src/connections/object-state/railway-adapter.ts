@@ -7,7 +7,7 @@ import type { ExtractedKey, KeyProposal, ObjectStateAdapter, ReconcileSubject } 
  * complete.
  */
 export const railwayObjectStateAdapter: ObjectStateAdapter = {
-  provider: "railway",
+  vocabulary: "railway",
   proposeKeys(_subject: ReconcileSubject, _proposal: KeyProposal): ExtractedKey[] {
     return [];
   },

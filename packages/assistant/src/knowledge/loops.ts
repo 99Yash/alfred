@@ -227,7 +227,7 @@ async function readAndCommit(args: {
     }
 
     const verifier = thing.state
-      ? loopVerifierFor(thing.state.provider, thing.state.kind)
+      ? loopVerifierFor(thing.state.vocabulary, thing.state.kind)
       : (thing.keyRead?.verifier ?? null);
 
     if (!verifier) {

@@ -1408,6 +1408,20 @@
       "when": 1797059559460,
       "tag": "0200_integration_objects_account",
       "breakpoints": true
+    },
+    {
+      "idx": 201,
+      "version": "7",
+      "when": 1797068588137,
+      "tag": "0201_integration_objects_thing_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 202,
+      "version": "7",
+      "when": 1797071845761,
+      "tag": "0202_integration_objects_kind_external_idx",
+      "breakpoints": true
     }
   ]
 }

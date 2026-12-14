@@ -72,7 +72,7 @@ function objectRef(
       : undefined;
 
   return {
-    provider: state.provider,
+    provider: state.vocabulary,
     kind,
     externalId,
     relation,

@@ -395,13 +395,16 @@ The structured, exact-keyed, reducer-computed sibling of _semantic user-memory_.
 ## Sources, facts, pointers, and loops (ADR-0122, proposed)
 
 **Source.** One place that Alfred hears from, named by a `SourceIdentity`: a built-in integration or a custom MCP server. A webhook route and an MCP route of one vendor are one source. A custom MCP server gets its first domain from its endpoint, and reads correct and extend it (ADR-0141 decision 3). A source declares no kinds and no states (ADR-0122 decision 3c).
-_Avoid_: provider (as a key), `ObjectStateProvider`
+_Avoid_: provider (as a key), object-state provider
 
 **Source class (designed, not built).** The class of the source that wrote a fact: a built-in connection, a relay, a mail, the user, or a custom source. It decides what the fact can do. A built-in connection sets the state of the key in an identifier field of its own receipt. A relay gives a pointer. A custom source gives evidence only (ADR-0141 decision 9).
 _Avoid_: domain owner, declared scope
 
-**Thing key.** The key of a thing: its domain and its canonical URL, or its domain, its scope, and its id exactly as the receipt writes it. The domain is part of the key only, not a proof of authority. One function builds it, and no writer spells it by hand (not built).
+**Thing key.** The key of a thing: its domain and its canonical URL, or its domain, its scope, and its id exactly as the receipt writes it. The domain is part of the key only, not a proof of authority. One function builds it (`thingKey`), and no writer spells it by hand. Each `integration_objects` row that a reducer writes is keyed by its thing (ADR-0141). An `mcp` row has no key. A row that the old server wrote in the predeploy gets its key at the contract step. The links between keys are not built.
 _Avoid_: identity schema, spelling, kind
+
+**Object vocabulary.** The kinds, the key kinds, and the states that one reducer writes, keyed by a registry slug (`github`, `railway`, `vercel`, `mcp`). It is not a source: a Vercel row that a GitHub dispatch relayed has the source `github` and the vocabulary `vercel`. A reader finds the vocabulary of a row from the domain of its thing key. The kinds go away when the model judges each verdict (ADR-0122 decision 3c), and the vocabularies go with them.
+_Avoid_: provider (for the vocabulary)
 
 **Fact.** One statement from the source that owns a thing: this thing was in this state at this time, in the source's own words. Only a fact sets the state of a thing.
 _Avoid_: event (alone), delivery

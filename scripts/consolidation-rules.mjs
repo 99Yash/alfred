@@ -955,7 +955,7 @@ export const RULES = [
     re: /\.for\(\s*["'](?!no key update)/,
     paths: /(^|\/)packages\/assistant\/src\/connections\/object-state\//,
     severity: "gate",
-    fix: 'Lock an `integration_objects` row with `.for("no key update")`, through lockIdentityRow in ./store.ts. A key upsert takes `FOR KEY SHARE` on its parent object row, which waits behind `FOR UPDATE` and re-opens the cross-table deadlock the two-phase lock order closes. If this lock is over another table, append `// drift-ok: <table, and why its mode is free>`.',
+    fix: 'Lock an `integration_objects` row with `.for("no key update")`, through lockRowWhere in ./store.ts. A key upsert takes `FOR KEY SHARE` on its parent object row, which waits behind `FOR UPDATE` and re-opens the cross-table deadlock the two-phase lock order closes. If this lock is over another table, append `// drift-ok: <table, and why its mode is free>`.',
   },
   {
     id: "hand-rolled-whitespace-collapse",

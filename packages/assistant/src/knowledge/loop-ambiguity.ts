@@ -1,4 +1,4 @@
-import { isAbsorbingState, type ObjectStateProvider } from "@alfred/contracts";
+import { isAbsorbingState, type ObjectVocabulary } from "@alfred/contracts";
 import { logger } from "@alfred/logging";
 import {
   readActivityCoverage,
@@ -51,7 +51,7 @@ export async function findAmbiguous(args: {
       continue;
     }
 
-    if (isAbsorbingState(state.provider, state.kind, state.stateCategory)) continue;
+    if (isAbsorbingState(state.vocabulary, state.kind, state.stateCategory)) continue;
 
     const at = factTime(state);
 
@@ -71,7 +71,7 @@ export async function findAmbiguous(args: {
   const coverage = await readCoverage(args.userId, { start: oldest, end: args.clock }, args.clock);
 
   for (const { thing, state, at } of blindCheck) {
-    if (isBlindAfter(coverage, state.provider, at)) ambiguous.add(thing);
+    if (isBlindAfter(coverage, state.vocabulary, at)) ambiguous.add(thing);
   }
 
   return { ambiguous, readThisRun };
@@ -102,16 +102,17 @@ async function readCoverage(
 /**
  * Case 2: the coverage of the source is not `live` between the fact and now. A silent gap that
  * ended before the fact does not matter. Every other failure makes the whole window blind. A
- * provider with no activity source (Railway, Vercel, MCP) has no entry or a `no_record` entry, so
- * it is always blind.
+ * vocabulary with no activity source (Railway, Vercel, MCP) has no entry or a `no_record` entry, so
+ * it is always blind. The coverage is read for the slug of the vocabulary, not for the row's
+ * `source`: a Vercel row that GitHub relayed is not covered by the GitHub activity record.
  */
 function isBlindAfter(
   coverage: readonly ActivityCoverage[] | null,
-  provider: ObjectStateProvider,
+  vocabulary: ObjectVocabulary,
   at: Date,
 ): boolean {
   const entry = coverage?.find(
-    (candidate) => candidate.source.kind === "integration" && candidate.source.slug === provider,
+    (candidate) => candidate.source.kind === "integration" && candidate.source.slug === vocabulary,
   );
 
   if (!entry) return true;
