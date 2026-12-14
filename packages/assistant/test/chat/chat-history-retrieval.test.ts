@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
-import type { RecordGetInput } from "@alfred/contracts";
+import type { ChatRecordGetInput } from "@alfred/contracts";
 import { closeConnections, db } from "@alfred/db";
 import { chatAttachments, chatMessages, chatThreads, user } from "@alfred/db/schemas";
 import { like } from "drizzle-orm";
@@ -229,7 +229,7 @@ async function seedUserThread(deletedAt: Date | null): Promise<SeededThread> {
 }
 
 /** Each `alfred.record.get` input for the items of one thread. */
-function itemInputs(thread: SeededThread): RecordGetInput[] {
+function itemInputs(thread: SeededThread): ChatRecordGetInput[] {
   return [
     { kind: "message", id: thread.messageId },
     { kind: "tool_call", id: thread.toolCallId },

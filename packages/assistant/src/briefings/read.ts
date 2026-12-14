@@ -35,8 +35,6 @@ const PRIOR_BRIEFINGS_DEFAULT_LIMIT = 5;
 
 const EMAIL_LIST_DEFAULT_LIMIT = 60;
 
-const READ_EMAIL_BODY_CHAR_CAP = 8_000;
-
 /** 16h covers both morning to evening (~10h) and last night to morning (~12h). */
 const SURFACED_LOOKBACK_MS = 16 * 60 * 60 * 1000;
 
@@ -79,7 +77,7 @@ export interface EmailListItem {
   attentionBand: AttentionBand;
   /** The sender's mail history line (ADR-0127). Null on a read failure. */
   correspondentHistory: string | null;
-  /** Lets the agent decide if a `read_email` call is worth it. */
+  /** Lets the agent decide if opening the stored document is worth it. */
   contentLength: number;
   /**
    * Where the mail sits when triage does not label it (`triageOutOfScope`), or `sent_by_you` for
@@ -92,15 +90,6 @@ export interface EmailListItem {
    * field, which keeps today's weight.
    */
   footprint?: BriefingFootprintVerdict | undefined;
-}
-
-export interface EmailReadResult {
-  documentId: string;
-  subject: string | null;
-  from: string | null;
-  authoredAt: Date | null;
-  body: string;
-  truncated: boolean;
 }
 
 export interface PriorBriefingSummary {
@@ -620,46 +609,6 @@ export function collectSurfacedKeys(rows: ReadonlyArray<SurfacedBriefingPayload>
   }
 
   return { threadIds, loopKeys };
-}
-
-export async function readEmailDocument(args: {
-  userId: string;
-  documentId: string;
-}): Promise<EmailReadResult | null> {
-  const rows = await db()
-    .select({
-      documentId: documents.id,
-      subject: documents.title,
-      authoredAt: documents.authoredAt,
-      content: documents.content,
-      metadata: documents.metadata,
-    })
-    .from(documents)
-    .where(
-      and(
-        eq(documents.id, args.documentId),
-        eq(documents.userId, args.userId),
-        eq(documents.source, "gmail"),
-      ),
-    )
-    .limit(1);
-
-  const row = rows[0];
-
-  if (!row) return null;
-  const meta = parseGmailDocumentMetadata(row.metadata);
-
-  const full = row.content;
-  const truncated = full.length > READ_EMAIL_BODY_CHAR_CAP;
-
-  return {
-    documentId: row.documentId,
-    subject: row.subject,
-    from: meta.from ?? null,
-    authoredAt: row.authoredAt,
-    body: truncated ? full.slice(0, READ_EMAIL_BODY_CHAR_CAP) : full,
-    truncated,
-  };
 }
 
 interface ListPriorBriefingsArgs {

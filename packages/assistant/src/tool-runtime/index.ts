@@ -13,7 +13,7 @@ import type {
   IanaTimezone,
   IntegrationAvailabilitySnapshot,
   PersistedWorkflowReadinessProblem,
-  RecordGetInput,
+  ChatRecordGetInput,
   ScratchEntry,
   SpawnSubAgentInput,
   StandingInstructionDroppedInput,
@@ -461,7 +461,7 @@ export type ChatHistoryFetchResult =
       readonly ok: true;
       readonly mode: "fetch";
       readonly found: false;
-      readonly kind: RecordGetInput["kind"];
+      readonly kind: ChatRecordGetInput["kind"];
       readonly id: string;
     }
   | {
@@ -489,7 +489,7 @@ export interface SystemToolChatHistoryAdapter {
   }): Promise<ChatHistorySearchResult>;
   fetchChatHistory(args: {
     userId: string;
-    input: RecordGetInput;
+    input: ChatRecordGetInput;
   }): Promise<ChatHistoryFetchResult>;
 }
 
@@ -1032,7 +1032,7 @@ export function searchChatHistory(args: {
 
 export function fetchChatHistory(args: {
   userId: string;
-  input: RecordGetInput;
+  input: ChatRecordGetInput;
 }): Promise<ChatHistoryFetchResult> {
   return requireSystemToolChatHistoryAdapter().fetchChatHistory(args);
 }

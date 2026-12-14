@@ -51,8 +51,16 @@ interface SearchHit {
 /** A hit as the model sees it: `SearchHit` without `record`. */
 export type ModelFacingHit = Omit<SearchHit, "record">;
 
-/** One user's corpus. Every read is scoped to that user and returns {@link ModelFacingHit}s. */
+const DOCUMENT_BODY_MAX_CHARS = 8_000;
+
+export type StoredDocument = Pick<Document, "id" | "source" | "title" | "url" | "authoredAt"> & {
+  body: string;
+  truncated: boolean;
+};
+
+/** One user's corpus. Each read stays scoped to that user and omits provider routing fields. */
 export interface Corpus {
+  get(documentId: string): Promise<StoredDocument | null>;
   search(args: Omit<SearchArgs, "userId">): Promise<ModelFacingHit[]>;
 }
 
@@ -63,6 +71,23 @@ export interface Corpus {
  */
 export function corpus({ userId }: { userId: string }): Corpus {
   return {
+    async get(documentId) {
+      const [document] = await db()
+        .select({
+          id: documents.id,
+          source: documents.source,
+          title: documents.title,
+          url: documents.url,
+          authoredAt: documents.authoredAt,
+          body: sql<string>`left(${documents.content}, ${DOCUMENT_BODY_MAX_CHARS})`,
+          truncated: sql<boolean>`char_length(${documents.content}) > ${DOCUMENT_BODY_MAX_CHARS}`,
+        })
+        .from(documents)
+        .where(and(eq(documents.id, documentId), eq(documents.userId, userId)))
+        .limit(1);
+
+      return document ?? null;
+    },
     async search(args) {
       const hits = await search({ ...args, userId });
 

@@ -1,4 +1,11 @@
-import { recordFindInput, recordGetInput, type RecordSource } from "@alfred/contracts";
+import { untrustedText } from "@alfred/ai";
+import {
+  recordFindInput,
+  recordGetInput,
+  truncatedCoverage,
+  type RecordSource,
+} from "@alfred/contracts";
+import type { StoredDocument } from "@alfred/corpus";
 import type {
   ChatHistoryFetchResult,
   ChatHistorySearchResult,
@@ -8,6 +15,7 @@ import type {
 } from "@alfred/assistant/tool-runtime";
 import {
   fetchChatHistory,
+  itemEvidence,
   liveTool,
   readResult,
   runContextSearch,
@@ -20,6 +28,51 @@ import { chatFetchEvidence, chatSearchEvidence } from "./system-read-evidence";
  * `mode` tells them apart: only the thread search has it.
  */
 export type RecordFindResult = ContextSearchToolResult | ChatHistorySearchResult;
+
+type RecordDocumentResult =
+  | { ok: true; mode: "document"; found: false; kind: "document"; id: string }
+  | {
+      ok: true;
+      mode: "document";
+      found: true;
+      result: Omit<StoredDocument, "authoredAt"> & {
+        kind: "document";
+        happenedAt: string | null;
+      };
+    };
+
+function documentResult(
+  id: string,
+  document: StoredDocument | null,
+): ReadResult<RecordDocumentResult> {
+  if (document === null) {
+    return readResult(
+      { ok: true, mode: "document", found: false, kind: "document", id },
+      itemEvidence([]),
+    );
+  }
+
+  const { authoredAt, body, title, ...fields } = document;
+
+  const result = {
+    ...fields,
+    kind: "document" as const,
+    title:
+      title === null
+        ? null
+        : untrustedText({ source: "integration", field: "document_title" }, title),
+    body: untrustedText({ source: "integration", field: "document_body" }, body),
+    happenedAt: authoredAt?.toISOString() ?? null,
+  };
+
+  return readResult(
+    { ok: true, mode: "document", found: true, result },
+    itemEvidence(
+      [{ ref: { kind: "record", store: "documents", id, depth: "body" }, item: result }],
+      truncatedCoverage(document.truncated),
+    ),
+  );
+}
 
 /**
  * Whether a source returns text from outside Alfred and the model (ADR-0130 decision 3): mail,
@@ -108,13 +161,22 @@ export const recordTools: readonly RegisteredTool[] = [
     replay: "safe",
     lifetime: "thread",
     codeModeRead: "ordinary",
+    outsideText: (input) => input.kind === "document",
     description:
-      "Read one item in full by its stable ID: a message, a tool call, or an attachment from any of the user's threads (for example a message id from a <recalled_chats> block or a past-chat citation). Use it when an excerpt or the conversation summary is not enough.",
+      "Open one stored document (including mail or a provider event), chat message, tool call, or chat attachment by stable ID. For a stored document, use kind=document with a document id from a list or an Expand: document ref from alfred.record.find. Use it when a snippet cannot establish what happened or who must act. A long document can be truncated. A missing result means this read found no such item.",
     // Kernel: the chat prompt names it, so a lazy load would cost a cache bust.
     availability: { surface: "kernel" },
     inputSchema: recordGetInput,
-    execute: async (input, ctx): Promise<ChatHistoryFetchResult> =>
-      fetchChatHistory({ userId: ctx.userId, input }),
-    readEvidence: chatFetchEvidence,
+    execute: async (
+      { kind, id },
+      ctx,
+    ): Promise<ReadResult<ChatHistoryFetchResult | RecordDocumentResult>> => {
+      if (kind === "document") return documentResult(id, await ctx.corpus.get(id));
+
+      const output = await fetchChatHistory({ userId: ctx.userId, input: { kind, id } });
+
+      return readResult(output, chatFetchEvidence(output));
+    },
+    readEvidence: "returned_by_execute",
   }),
 ];

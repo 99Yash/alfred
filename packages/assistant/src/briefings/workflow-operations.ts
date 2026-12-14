@@ -465,6 +465,8 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
         timezone,
         runId: ctx.runId,
         stepId: "compose",
+        attempt: ctx.attempt,
+        fence: ctx.fence,
         loops,
         footprintVerdicts,
         dayShape: ctx.state.dayShape,
