@@ -880,20 +880,26 @@ export const recordFindInput = coerceJsonArrayFields(
 export const recordGetInput = z
   .object({
     kind: z
-      .enum(["message", "tool_call", "attachment"])
+      .enum(["message", "tool_call", "attachment", "document"])
       .describe(
-        "Which kind of item `id` refers to: a message, a tool call, or an attachment, from any of the user's threads.",
+        "A stored document (including mail and provider records), or a message, tool call, or attachment from the user's chats.",
       ),
     id: z
       .string()
       .trim()
       .min(1)
       .max(240)
-      .describe("The id of the message, tool call, or attachment."),
+      .describe(
+        "The stable item id. For a document, use a document id or an Expand: document ref.",
+      ),
   })
   .strict();
 
-export type RecordGetInput = z.infer<typeof recordGetInput>;
+type RecordGetInput = z.infer<typeof recordGetInput>;
+
+export type ChatRecordGetInput = Omit<RecordGetInput, "kind"> & {
+  kind: Exclude<RecordGetInput["kind"], "document">;
+};
 
 export const suggestTodoInput = coerceJsonArrayFields(
   ["sources"],

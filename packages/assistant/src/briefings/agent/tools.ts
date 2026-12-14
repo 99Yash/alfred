@@ -3,9 +3,7 @@ import {
   listEmailsSinceWatermark,
   listPriorBriefings,
   OUTSIDE_TRIAGE_VALUES,
-  readEmailDocument,
   type EmailListPage,
-  type EmailReadResult,
   type PriorBriefingSummary,
 } from "../read";
 import { sanitizeVoice } from "@alfred/ai/voice";
@@ -18,10 +16,17 @@ import {
   type BriefingConnectionNotice,
   type BriefingFootprintVerdict,
   type BriefingLoop,
+  DAILY_BRIEFING_WORKFLOW_SLUG,
   type IanaTimezone,
+  type ToolName,
 } from "@alfred/contracts";
 import { ACTIVITY_SOURCE_SLUGS, type ActivityWindow } from "@alfred/assistant/connections";
 import { inZone } from "@alfred/assistant/time";
+import {
+  executeToolCallRound,
+  resolveToolSurface,
+  type ToolCallRun,
+} from "@alfred/assistant/tool-runtime";
 import { z } from "zod";
 import {
   activityCursorExists,
@@ -43,6 +48,8 @@ export interface BriefingToolBag {
   tools: ToolSet;
   /** Null until the agent calls `dump_briefing`. */
   getDumped(): DumpedBriefing | null;
+  /** A document id that the composer actually received from a source. */
+  noteDocumentRead(documentId: string): void;
 }
 
 export interface DumpedBriefing {
@@ -323,20 +330,90 @@ const dumpInputSchema = z
   });
 
 /**
- * The name of each tool in the bag. The bag `satisfies` a record over this union, so a tool that
+ * The name of each briefing-local tool. The local set `satisfies` a record over this union, so a tool that
  * the union does not name, or a name with no tool, fails `check-types`. A table that names a tool
  * types its keys with this union, so a renamed tool fails there too.
  */
 export type BriefingToolName =
   | "list_emails_since"
-  | "read_email"
   | "list_prior_briefings"
   | "list_activity"
   | "list_loops"
   | "dump_briefing";
 
-export function buildBriefingTools(args: BuildArgs): BriefingToolBag {
+const RECORD_READS = [
+  "alfred.record.find",
+  "alfred.record.get",
+] as const satisfies readonly ToolName[];
+
+const RECORD_CAPABILITIES = RECORD_READS.map((name) => ({ tool: name }));
+
+type BriefingDispatchStep = Pick<ToolCallRun, "runId" | "stepId" | "attempt" | "fence">;
+
+function buildBriefingRecordTools(
+  args: BuildArgs,
+  step: BriefingDispatchStep,
+  noteDocumentRead: BriefingToolBag["noteDocumentRead"],
+): ToolSet {
+  const run: ToolCallRun = {
+    ...step,
+    workflow: DAILY_BRIEFING_WORKFLOW_SLUG,
+    userId: args.userId,
+    timezone: args.timezone,
+    caller: "boss",
+    runContext: { caller: "boss", interaction: "background" },
+    allowedTools: RECORD_READS,
+    requiredCapabilities: RECORD_CAPABILITIES,
+  };
+
+  const surface = resolveToolSurface({ activeNames: RECORD_READS, context: run.runContext });
+  const tools: ToolSet = {};
+
+  for (const toolName of RECORD_READS) {
+    const definition = surface.tools[toolName];
+
+    if (definition === undefined) throw new Error(`[briefing] Missing shared read: ${toolName}`);
+
+    const executable = { ...definition };
+
+    executable.execute = async (input: unknown, { toolCallId }: { toolCallId: string }) => {
+      const round = await executeToolCallRound({
+        run,
+        transcript: [],
+        activeNames: RECORD_READS,
+        calls: [{ toolName, toolCallId, input }],
+      });
+
+      if (round.kind === "waiting") {
+        throw new Error(`[briefing] Shared record read unexpectedly waited: ${toolName}`);
+      }
+
+      for (const ref of round.calls[0]?.effects.evidence?.refs ?? []) {
+        if (ref.kind === "record" && ref.store === "documents") noteDocumentRead(ref.id);
+      }
+
+      const message = round.transcript[0];
+      const part = message?.role === "tool" ? message.content[0] : undefined;
+      const output = part?.type === "tool-result" ? part.output : undefined;
+
+      if (output?.type === "json" || output?.type === "error-json") return output.value;
+
+      throw new Error(`[briefing] Shared record read has no result: ${toolName}`);
+    };
+
+    tools[toolName] = executable;
+  }
+
+  return tools;
+}
+
+export function buildBriefingTools(args: BuildArgs, step?: BriefingDispatchStep): BriefingToolBag {
   let dumped: DumpedBriefing | null = null;
+  const readDocumentIds = new Set<string>();
+
+  function noteDocumentRead(id: string): void {
+    readDocumentIds.add(id);
+  }
 
   const tools = {
     list_emails_since: tool({
@@ -344,7 +421,7 @@ export function buildBriefingTools(args: BuildArgs): BriefingToolBag {
         "List Gmail emails ingested since the last successful briefing of this slot, up to the frozen 'until' instant. Returns subjects, senders, snippets, triage labels, a previouslySurfaced flag (true = this item's loop — the thread OR the underlying task/PR it re-notifies about — already went out in a recent briefing; treat it as a continuation, not a fresh item), and an attentionBand (demanding | normal | muted) — never full bodies. Each item also carries receivedAtLocal (the receipt time as wall-clock in the user's timezone, e.g. 'Fri, Jun 26, 3:10 AM' — phrase overnight items by this, not as if they just arrived; null = no timestamp, don't assert a time) and unread (true = still unread, false = the user already opened it, null = unknown — never assume unseen; soften an already-read item away from a fresh 'you need to do X'). attentionBand adjusts the triage priority for repeat notifications. correspondentHistory gives the sender's prior mail counts and the stored window when available. " +
         `Each item also carries outsideTriage: null for inbox mail in the Primary and Updates tabs, which triage labels; else where a mail that triage did not judge sits: ${OUTSIDE_TRIAGE_VALUES}. ` +
         "A provider's own broadcast may also carry footprint, the verdict of the check against the user's world (connections, owned things, the user's own mail to it, months of stored mail): 'not-in-footprint' = likely does not apply, never lead and collapse to one trailing hedged sentence; 'unknown' = the check could not look, keep weight but soften; 'in-footprint' = the provider is in the user's world, keep today's weight. An item without the field was not weighed, which proves neither that it is not a broadcast nor that it touches the user's world. " +
-        "Call read_email if you need the body for a specific message. " +
+        "Open a document with alfred.record.get when the snippet does not establish what happened or who must act. " +
         "Returns { status: 'listed', items, before }, or { status: 'unknown_cursor', message } when before names no mail of this window: then fix before, because Alfred read no page. items holds one page, the newest mail first. " +
         "When before is not null, the window holds older mail that this page does not show, and a mail that asks something of the user can be among it: call again with that before value until before is null, or until you know that the older mail cannot change the briefing. Never say that you saw all the mail while before is not null.",
       inputSchema: z.object({
@@ -363,21 +440,14 @@ export function buildBriefingTools(args: BuildArgs): BriefingToolBag {
             "The before value of the previous result. Send it to get the next older mail. Omit it to get the newest mail.",
           ),
       }),
-      execute: async (page): Promise<EmailList> => listEmails(args, page),
-    }),
+      execute: async (page): Promise<EmailList> => {
+        const result = await listEmails(args, page);
 
-    read_email: tool({
-      description:
-        "Read the body of one email by its document_id (from list_emails_since). Bodies over 8000 chars are truncated; the response flags this. Don't call this for every email — only when the snippet isn't enough to write the briefing.",
-      inputSchema: z.object({
-        documentId: z.string().describe("Document id from list_emails_since."),
-      }),
-      execute: async ({ documentId }): Promise<EmailReadResult | { error: string }> => {
-        const row = await readEmailDocument({ userId: args.userId, documentId });
+        if (result.status === "listed") {
+          for (const item of result.items) noteDocumentRead(item.documentId);
+        }
 
-        if (!row) return { error: `document not found: ${documentId}` };
-
-        return row;
+        return result;
       },
     }),
 
@@ -435,7 +505,17 @@ export function buildBriefingTools(args: BuildArgs): BriefingToolBag {
   } as const satisfies Record<BriefingToolName, ToolSet[string]>;
 
   return {
-    tools,
-    getDumped: () => dumped,
+    tools:
+      step === undefined
+        ? tools
+        : { ...tools, ...buildBriefingRecordTools(args, step, noteDocumentRead) },
+    getDumped: () =>
+      dumped === null
+        ? null
+        : {
+            ...dumped,
+            citedDocumentIds: dumped.citedDocumentIds.filter((id) => readDocumentIds.has(id)),
+          },
+    noteDocumentRead,
   };
 }

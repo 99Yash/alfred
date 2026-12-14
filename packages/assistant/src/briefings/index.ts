@@ -46,13 +46,11 @@ export type { DailyBriefingWorkflowInput } from "./workflow-input";
 
 export {
   listEmailsSinceWatermark,
-  readEmailDocument,
   listPriorBriefings,
   fetchLatestWatermark,
   scorePriorityEmailDemand,
   isQuietMorning,
   type EmailListItem,
-  type EmailReadResult,
   type PriorBriefingSummary,
   type PriorityEmailDemand,
   type PriorityEmailDemandItem,

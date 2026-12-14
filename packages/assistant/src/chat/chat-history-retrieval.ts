@@ -5,7 +5,7 @@ import type {
   ChatHistorySearchRequest,
   ChatHistorySearchResult,
 } from "@alfred/assistant/tool-runtime";
-import type { RecordGetInput } from "@alfred/contracts";
+import type { ChatRecordGetInput } from "@alfred/contracts";
 import type { ChatMessageToolCall, ChatThread } from "@alfred/db/schemas";
 import { db } from "@alfred/db";
 import { escapeLike } from "@alfred/db/helpers";
@@ -102,7 +102,7 @@ export async function searchChatHistory(
  * reads it (journal.md section 3).
  */
 export async function fetchChatHistory(
-  args: { userId: string; input: RecordGetInput },
+  args: { userId: string; input: ChatRecordGetInput },
   dependencies: ChatHistoryRetrievalDependencies = {},
 ): Promise<ChatHistoryFetchResult> {
   const { kind, id } = args.input;

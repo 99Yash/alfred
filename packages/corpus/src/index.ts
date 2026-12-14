@@ -21,4 +21,4 @@ export type { RetryPendingArgs, RetryPendingResult } from "./retry-pending";
 
 export { corpus } from "./search";
 
-export type { Corpus, ModelFacingHit } from "./search";
+export type { Corpus, ModelFacingHit, StoredDocument } from "./search";

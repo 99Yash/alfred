@@ -12,6 +12,7 @@ import {
   isJsonObject,
   toJsonValue,
   type BoundedResult,
+  type CancellationFence,
   type JsonValue,
   type BriefingFootprintVerdict,
   type BriefingGather,
@@ -43,7 +44,7 @@ import {
   type ZoneClock,
 } from "@alfred/assistant/time";
 import { selfIdentityGrounding } from "@alfred/assistant/settings";
-import { buildSystemPrompt } from "./prompt";
+import { BRIEFING_EVIDENCE_TASK, buildSystemPrompt } from "./prompt";
 import { buildBriefingTools, type BriefingToolName, type DumpedBriefing } from "./tools";
 import { gatherCalendarContribution, gatherDayShape } from "../gather";
 import { provenanceAudience, officialWarningsFallback } from "../provenance";
@@ -69,6 +70,8 @@ export interface RunBriefingAgentArgs {
   /** For metering attribution. */
   runId: string;
   stepId: string;
+  attempt: number;
+  fence: CancellationFence;
   /** The verdict of each loop, from this run's gather (`verifyLoops`). */
   loops: BriefingLoop[];
   /**
@@ -645,7 +648,8 @@ export function buildBriefingSeed(args: BriefingSeedArgs): BriefingSeed {
         content:
           `Compose the ${args.slot} briefing for ${args.recipientFirstName ?? "the user"}. ` +
           `Start by reading list_prior_briefings, then list_emails_since and list_loops. ` +
-          `Apply the three honest loop-state tiers, then end with dump_briefing.` +
+          BRIEFING_EVIDENCE_TASK +
+          ` Apply the three honest loop-state tiers, then end with dump_briefing.` +
           currentTimeFact({
             at: args.untilIngestedAt,
             timezone: args.timezone,
@@ -712,15 +716,18 @@ export async function runBriefingAgent(
     selfIdentity: selfIdentityGrounding(),
   });
 
-  const bag = buildBriefingTools({
-    userId: args.userId,
-    sinceIngestedAt: args.sinceIngestedAt,
-    untilIngestedAt: args.untilIngestedAt,
-    activityWindow: args.activityWindow,
-    timezone: args.timezone,
-    loops: args.loops,
-    footprintVerdicts: args.footprintVerdicts,
-  });
+  const bag = buildBriefingTools(
+    {
+      userId: args.userId,
+      sinceIngestedAt: args.sinceIngestedAt,
+      untilIngestedAt: args.untilIngestedAt,
+      activityWindow: args.activityWindow,
+      timezone: args.timezone,
+      loops: args.loops,
+      footprintVerdicts: args.footprintVerdicts,
+    },
+    { runId: args.runId, stepId: args.stepId, attempt: args.attempt, fence: args.fence },
+  );
 
   const { seed, standingInstructions } = buildBriefingSeed(args);
 

@@ -86,10 +86,13 @@ function cardItem(card: EvidenceCard, block: string): DeliveredItem {
   const object =
     card.object?.relation === "is" ? objectIdentitySchema.safeParse(card.object).data : undefined;
 
+  const expansion = card.expansion;
+  const id = expansion?.kind === "document" ? expansion.ref : card.id;
+
   return {
     ref: object
       ? { kind: "object", object, depth: "hit" }
-      : { kind: "record", store: card.source.id, id: card.id, depth: "hit" },
+      : { kind: "record", store: card.source.id, id, depth: "hit" },
     item: block,
   };
 }
