@@ -36,7 +36,7 @@ function seedText(entry: GatherProvenance): string {
 }
 
 function factLine(text: string): string {
-  const line = text.split("\n").find((l) => l.startsWith("- list_official_warnings:"));
+  const line = text.split("\n").find((l) => l.startsWith("- the official warnings:"));
 
   assert.ok(line !== undefined, "the seed has no official-warnings fact");
 
@@ -78,7 +78,7 @@ describe("buildBriefingSeed: geocoder label of a no_place entry", () => {
     const line = factLine(text);
 
     assert.ok(
-      line.startsWith(`- list_official_warnings: ${REASON} So this briefing may be missing`),
+      line.startsWith(`- the official warnings: ${REASON} So this briefing may be missing`),
     );
     assert.ok(!line.includes("geocoder"));
     assert.ok(!text.includes("<untrusted"));

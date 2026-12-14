@@ -16,10 +16,13 @@ import {
   type BriefingFootprintVerdict,
   type BriefingGather,
   type BriefingLoop,
+  type CalendarContribution,
   type DayShape,
   type GatherInput,
   type GatherProvenance,
   type IanaTimezone,
+  type OfficialWarning,
+  type WeatherContribution,
 } from "@alfred/contracts";
 import {
   BROKEN_CONNECTION_GUIDANCE,
@@ -31,15 +34,18 @@ import {
   renderInstructionsInWords,
   type InstructionsInWordsRead,
 } from "@alfred/assistant/knowledge";
-import { inZone, type LocalDateKey } from "@alfred/assistant/time";
+import {
+  addDays,
+  formatDay,
+  inZone,
+  isLocalDateKey,
+  type LocalDateKey,
+  type ZoneClock,
+} from "@alfred/assistant/time";
 import { selfIdentityGrounding } from "@alfred/assistant/settings";
 import { buildSystemPrompt } from "./prompt";
-import {
-  buildBriefingTools,
-  officialWarningsRead,
-  type BriefingToolName,
-  type DumpedBriefing,
-} from "./tools";
+import { buildBriefingTools, type BriefingToolName, type DumpedBriefing } from "./tools";
+import { gatherCalendarContribution, gatherDayShape } from "../gather";
 import { provenanceAudience, officialWarningsFallback } from "../provenance";
 import { describeWarning } from "../official-warnings";
 import type { OpenAskViolation } from "../open-ask-guard";
@@ -54,11 +60,11 @@ export interface RunBriefingAgentArgs {
   sinceIngestedAt: Date | null;
   /** Frozen at run start. */
   untilIngestedAt: Date;
-  /** The gather's activity window. `list_activity` and `get_day_shape` read it. */
+  /** The gather's activity window. `list_activity` reads it. */
   activityWindow: ActivityWindow;
-  /** Anchors the calendar tool's window. */
+  /** The day that the briefing is for. */
   briefingDate: LocalDateKey;
-  /** Local day boundaries for the calendar tool. */
+  /** The user's zone, for every local time of the request and the tools. */
   timezone: IanaTimezone;
   /** For metering attribution. */
   runId: string;
@@ -71,22 +77,26 @@ export interface RunBriefingAgentArgs {
    * verdicts the morning gate saw. Absent on a run from before this field.
    */
   footprintVerdicts?: Readonly<Record<string, BriefingFootprintVerdict>> | undefined;
-  /** The gather's day shape, so `get_day_shape` does not repeat the live GitHub read. */
+  /**
+   * The gather's day shape. The briefing request states it (`dayShapeFacts`). Absent on a run from
+   * before this field: compose computes it again (`withEarlierGatherReads`).
+   */
   dayShape?: DayShape | undefined;
   /**
-   * The gather's calendar read, so `list_calendar_events` and the calendar statement come from one
-   * read. `null`: the gather could not read it. Absent on a run from before this field.
+   * The gather's calendar read. The briefing request states it (`calendarFacts`), so the events and
+   * the calendar statement come from one read. `null`: the gather could not read it. Absent on a
+   * run from before this field: compose reads the calendar again (`withEarlierGatherReads`).
    */
   calendar?: BriefingGather["calendar"] | undefined;
   /**
-   * The gather's official warnings. Each warning is a seed fact (`officialWarningFacts`), and
-   * `list_official_warnings` gives the full details. `null`: the gather read no feed. Absent on a
-   * run from before this field.
+   * The gather's official warnings. Each warning is a seed fact (`officialWarningFacts`). `null`:
+   * the gather read no feed. Absent on a run from before this field.
    */
   officialWarnings?: BriefingGather["official_warnings"];
   /**
-   * The gather's weather read. `null`: the gather could not read it, and its statement says why.
-   * Absent on a run that gathered before this field; `list_weather` then returns `not_recorded`.
+   * The gather's weather read. The briefing request states it (`weatherFacts`). `null`: the gather
+   * could not read it, and its statement says why. Absent on a run that gathered before this
+   * field: the request states nothing about the weather.
    */
   weather?: BriefingGather["weather"] | undefined;
   /**
@@ -212,45 +222,56 @@ function brokenConnectionFacts(connections: readonly BrokenConnection[]): string
   );
 }
 
+/**
+ * A part of the briefing request that states a gather read (run-surface.md decision 19). Each fact
+ * function below starts its part with this name, so a composer fact can point at it.
+ */
+type BriefingRequestPart =
+  | "the calendar"
+  | "the weather"
+  | "the official warnings"
+  | "the day shape";
+
 /** One input that the composer reads, and what the user cannot see when Alfred could not read it. */
 interface ComposerRead {
-  /** The tool that returns the input. Typed against the bag, so a renamed tool fails `check-types`. */
-  readonly tool: BriefingToolName;
+  /**
+   * Where the composer reads the input: a tool of the bag, or a part of the briefing request.
+   * Typed against both, so a renamed tool or part fails `check-types`.
+   */
+  readonly read: BriefingToolName | BriefingRequestPart;
   /** What a blind read hides from this briefing, as a noun phrase. */
   readonly hides: string;
 }
 
 /**
- * The inputs that the composer reads through its tools, and so the inputs that get a composer
- * fact. Warnings reach it as seed facts (`officialWarningFacts`) and through
- * `list_official_warnings`, so a warnings `fallback` (the default city) is a fact, and the same
- * weather `fallback` is a fact too, because the gather's weather read reaches the composer
- * through `list_weather`. The activity record
- * reaches it through `list_activity` (ADR-0118 slice 3), so a gap in the record is a fact. The
- * verified pull is a separate input, `deploy_status`: `list_activity` never returns its items, and
- * `get_day_shape` counts them in `activityVolume`. So a failed pull names `get_day_shape`, whose
- * volume can then be too low. A stale item left the list in the gather, and no tool returns it,
- * so a `stale` entry stays a log line (`provenanceAudience`).
+ * The inputs that the composer reads, through its tools or in the briefing request, and so the
+ * inputs that get a composer fact. Warnings and weather are parts of the request, so a warnings
+ * `fallback` (the default city) is a fact, and the same weather `fallback` is a fact too. The
+ * activity record reaches the composer through `list_activity` (ADR-0118 slice 3), so a gap in
+ * the record is a fact. The verified pull is a separate input, `deploy_status`: `list_activity`
+ * never returns its items, and the day shape counts them in `activityVolume`. So a failed pull
+ * names the day shape, whose volume can then be too low. A stale item left the list in the gather,
+ * and no read returns it, so a `stale` entry stays a log line (`provenanceAudience`).
  */
 const COMPOSER_READS = {
-  email: { tool: "list_emails_since", hides: "your new email" },
-  calendar: { tool: "list_calendar_events", hides: "your meetings" },
-  weather: { tool: "list_weather", hides: "the weather for your day" },
-  github_merged: { tool: "get_day_shape", hides: "the work that merged on GitHub" },
+  email: { read: "list_emails_since", hides: "your new email" },
+  calendar: { read: "the calendar", hides: "your meetings" },
+  weather: { read: "the weather", hides: "the weather for your day" },
+  github_merged: { read: "the day shape", hides: "the work that merged on GitHub" },
   loops: {
-    tool: "list_loops",
+    read: "list_loops",
     hides: "whether your open threads still need you",
   },
   official_warnings: {
-    tool: "list_official_warnings",
+    read: "the official warnings",
     hides: "official hazard warnings for your area",
   },
   integration_activity: {
-    tool: "list_activity",
+    read: "list_activity",
     hides: "what happened in your connected tools",
   },
   deploy_status: {
-    tool: "get_day_shape",
+    read: "the day shape",
     hides: "the status of your deploys, and how active the day was",
   },
 } as const satisfies Record<GatherInput, ComposerRead>;
@@ -290,7 +311,8 @@ function geocodedPlaceFact(entry: GatherProvenance): string {
 }
 
 /**
- * One composer fact: the tool, what Alfred knows about the read, and what it costs. Of the inputs
+ * One composer fact: the tool or the request part, what Alfred knows about the read, and what it
+ * costs. Of the inputs
  * in `COMPOSER_READS`, warnings and weather state `fallback`.
  */
 function composerFact(entry: GatherProvenance, read: ComposerRead): string | null {
@@ -299,7 +321,7 @@ function composerFact(entry: GatherProvenance, read: ComposerRead): string | nul
     case "live":
       return null;
     case "fallback":
-      return `- ${read.tool}: ${entry.reason} Alfred used a default: ${entry.used}. So this briefing may be missing ${read.hides}.`;
+      return `- ${read.read}: ${entry.reason} Alfred used a default: ${entry.used}. So this briefing may be missing ${read.hides}.`;
     // `provenanceAudience` keeps a stale entry out: the tool never returns the old item.
     case "stale":
       return null;
@@ -308,7 +330,7 @@ function composerFact(entry: GatherProvenance, read: ComposerRead): string | nul
       // `list_activity` description states, not a failure of this read.
       if (entry.cause === "no_record") return null;
 
-      return `- ${read.tool}: ${entry.reason}${geocodedPlaceFact(entry)} ${BLIND_COST[entry.cause]} ${read.hides}.`;
+      return `- ${read.read}: ${entry.reason}${geocodedPlaceFact(entry)} ${BLIND_COST[entry.cause]} ${read.hides}.`;
     default:
       return assertNever(entry, "provenance state");
   }
@@ -334,8 +356,8 @@ function inputProvenanceFacts(provenance: readonly GatherProvenance[]): string {
 
   return (
     `\n\nAlfred did not get a full, current read of these inputs for this briefing. ` +
-    `Each line names the tool, what Alfred knows, and what this briefing cannot see as a result. ` +
-    `What those tools return is incomplete. ` +
+    `Each line names the tool or the part of this request, what Alfred knows, and what this briefing cannot see as a result. ` +
+    `What those tools and parts give is incomplete. ` +
     `Acknowledge each one in the body in one short clause: name the source, say what you could not read or which default you used, and say what the user cannot rely on as a result. ` +
     `Put the clause where it matters, for example where you talk about the day ahead for the calendar. ` +
     `For example: Calendar isn't connected, so I can't see your meetings. ` +
@@ -346,12 +368,22 @@ function inputProvenanceFacts(provenance: readonly GatherProvenance[]): string {
   );
 }
 
+/** One warning of a feed: the details of `describeWarning`, then its headline and its link. */
+function warningLine(warning: OfficialWarning, zone: ZoneClock): string {
+  const feedText = (field: string, text: string) =>
+    untrustedText({ source: "web", field: `warning_${field}` }, text);
+
+  const link = warning.url === undefined ? "" : ` Link: ${feedText("url", warning.url)}.`;
+
+  return `- ${describeWarning(warning, zone)}, in the user's time zone. Headline: ${feedText("headline", warning.headline)}.${link}`;
+}
+
 /**
- * Each selected official warning as a seed fact, so a warning leads the briefing whether or not
- * the composer calls `list_official_warnings` (ADR-0117 decision 4: a selected warning ranks
- * first). The tool gives the headline and the link. A run with no warning, or with no read, gets no
- * line here: its provenance fact says what Alfred could not read, and a missing read is not a
- * clear one.
+ * Each selected official warning as a seed fact, with its headline and its link (ADR-0117 decision
+ * 4: a selected warning ranks first; run-surface.md decision 19: the request states what the
+ * gather read). A run with no warning, or with no read, gets no line here: its provenance fact
+ * says what Alfred could not read, and a missing read is not a clear one. A read that found no
+ * warning is not news, so it gets no line either.
  *
  * The place is the user's place, or the default city of the zone when the warnings `fallback`
  * names it. The feed text is clipped and parsed at the gather (`buildWarning`).
@@ -361,9 +393,9 @@ function officialWarningFacts(args: {
   provenance: readonly GatherProvenance[];
   timezone: IanaTimezone;
 }): string {
-  const read = officialWarningsRead(args.officialWarnings);
+  const items = args.officialWarnings?.items ?? [];
 
-  if (read.status !== "read" || read.items.length === 0) return "";
+  if (items.length === 0) return "";
 
   const fallback = officialWarningsFallback(args.provenance);
 
@@ -375,15 +407,137 @@ function officialWarningFacts(args: {
   const zone = inZone(args.timezone);
 
   return (
-    `\n\nThese official hazard warnings cover ${place}. ` +
+    `\n\nThe official warnings: these official hazard warnings cover ${place}. ` +
     `A geometry or district match selected each one, not a model. ` +
     `They are something wrong or at risk, and they rank first: lead the body with them, most severe first, in this order. ` +
     `For each one, name the issuer and what it warns of, and keep its severity word. ` +
-    `Do not add advice that the warning does not give, and do not soften or inflate its severity. ` +
-    `Call list_official_warnings only if you need a headline or a link.\n\n` +
-    read.items
-      .map((warning) => `- ${describeWarning(warning, zone)}, in the user's time zone.`)
-      .join("\n")
+    `Do not add advice that the warning does not give, and do not soften or inflate its severity.\n\n` +
+    items.map((warning) => warningLine(warning, zone)).join("\n")
+  );
+}
+
+/**
+ * The gather's weather read as a seed fact (run-surface.md decision 19). The numbers come from
+ * Open-Meteo, and code wrote each description from its weather code. A failed read (`null`) gets
+ * its provenance fact instead, and a run from before the field (absent) states nothing.
+ */
+function weatherFacts(weather: WeatherContribution | null | undefined): string {
+  if (weather === null || weather === undefined) return "";
+
+  const { current, forecast } = weather;
+
+  return (
+    `\n\nThe weather: the forecast that this briefing's gather read for the briefing day, for the place that this request names ` +
+    `(the user's place, or the default city for the user's time zone when a line below says so). ` +
+    `Now: ${current.temperatureC}°C, feels like ${current.apparentTemperatureC}°C, ${current.description}. ` +
+    `The day: high ${forecast.highC}°C, low ${forecast.lowC}°C, ${forecast.precipitationMm} mm of rain, ${forecast.description}. ` +
+    `Use it only where it touches something real in the briefing, as one clause in the sentence about that thing. ` +
+    `Say nothing about the weather when nothing in the day's story needs it. ` +
+    `Never change these numbers, and never take the weather from a prior briefing.`
+  );
+}
+
+/**
+ * When one calendar event happens, in the user's zone. Google gives an all-day event as dates, and
+ * its end date is the day after its last day. Any other value is a time with an offset.
+ */
+function eventWhen(event: CalendarContribution["events"][number], zone: ZoneClock): string {
+  if (isLocalDateKey(event.start)) {
+    const last = isLocalDateKey(event.end) ? addDays(event.end, -1) : event.start;
+
+    return last <= event.start
+      ? `all day on ${formatDay(event.start, "long")}`
+      : `all day from ${formatDay(event.start, "long")} to ${formatDay(last, "long")}`;
+  }
+
+  return `from ${eventTime(event.start, zone)} to ${eventTime(event.end, zone)}`;
+}
+
+/** A time of an event in the user's zone. A value that is not a time stays Google text. */
+function eventTime(value: string, zone: ZoneClock): string {
+  const at = new Date(value);
+
+  return Number.isNaN(at.getTime())
+    ? untrustedText({ source: "integration", field: "calendar_time" }, value)
+    : zone.format(at);
+}
+
+/**
+ * The gather's calendar read as a seed fact (run-surface.md decision 19), so the events and the
+ * calendar statement of the provenance come from one read. A failed read (`null`) gets its
+ * provenance fact instead, and a run from before the field (absent) states nothing. The title,
+ * the attendees, and the location are calendar text, so each one is in its untrusted element.
+ */
+function calendarFacts(
+  calendar: BriefingGather["calendar"] | undefined,
+  timezone: IanaTimezone,
+): string {
+  if (calendar === null || calendar === undefined) return "";
+
+  if (calendar.events.length === 0) {
+    return (
+      `\n\nThe calendar: this briefing's gather read the user's calendar for the briefing window and found no events. ` +
+      `That is not proof of a clear day, and it is not news: say nothing about the calendar.`
+    );
+  }
+
+  const zone = inZone(timezone);
+
+  const calendarText = (field: string, text: string) =>
+    untrustedText({ source: "integration", field: `calendar_${field}` }, text);
+
+  const lines = calendar.events.map((event) => {
+    const attendees =
+      event.attendees.length === 0
+        ? ""
+        : ` Attendees: ${event.attendees.map((attendee) => calendarText("attendee", attendee)).join(", ")}.`;
+
+    const location =
+      event.location === undefined ? "" : ` Location: ${calendarText("location", event.location)}.`;
+
+    return `- ${calendarText("title", event.title)}, ${eventWhen(event, zone)}.${attendees}${location}`;
+  });
+
+  return (
+    `\n\nThe calendar: the user's calendar events in the briefing window, from this briefing's gather, in the user's time zone. ` +
+    `The morning window is today and tomorrow. The evening window is the rest of today and tomorrow. ` +
+    `Anchor the day on what is scheduled. This list is not proof that the day has no other plans.\n\n` +
+    lines.join("\n")
+  );
+}
+
+/**
+ * How active the briefing window was, and what shipped, as a seed fact (run-surface.md §3: the day
+ * shape is a fact of the request, not a tool). The gather computed it from the activity of the
+ * connected tools. A shipped title and its link are GitHub text, so each one is in its untrusted
+ * element. The email-demand fields steer the morning gate, not the prose, so they stay out.
+ */
+function dayShapeFacts(dayShape: DayShape | undefined): string {
+  if (dayShape === undefined) return "";
+
+  const shippedText = (field: string, text: string) =>
+    untrustedText({ source: "integration", field: `shipped_${field}` }, text);
+
+  const shipped = dayShape.shipped.map(
+    (item) =>
+      `- ${shippedText("title", item.title)}${item.url === undefined ? "" : ` ${shippedText("url", item.url)}`}`,
+  );
+
+  const total =
+    dayShape.shippedTotal !== undefined && dayShape.shippedTotal > dayShape.shipped.length
+      ? ` The window holds ${dayShape.shippedTotal} merges in all, and this list holds only the newest.`
+      : "";
+
+  const shippedPart =
+    shipped.length === 0
+      ? `The list of shipped work is empty.`
+      : `The list below is the work that shipped in the window, and it is the source of what merged. It carries no time, so it never tells you when work shipped.${total}\n\n${shipped.join("\n")}`;
+
+  return (
+    `\n\nThe day shape: how active this briefing's window was, from the activity of the connected tools. ` +
+    `The activity volume is ${dayShape.activityVolume}. ` +
+    `Never call the day quiet or slow unless the volume is quiet. ` +
+    shippedPart
   );
 }
 
@@ -461,6 +615,8 @@ export type BriefingSeedArgs = Pick<
   | "briefingDate"
   | "timezone"
   | "dayShape"
+  | "calendar"
+  | "weather"
   | "officialWarnings"
   | "brokenConnections"
   | "provenance"
@@ -495,12 +651,15 @@ export function buildBriefingSeed(args: BriefingSeedArgs): BriefingSeed {
             timezone: args.timezone,
             briefingDate: args.briefingDate,
           }) +
+          dayShapeFacts(args.dayShape) +
           ciTargetFacts(args.dayShape, args.timezone) +
           officialWarningFacts({
             officialWarnings: args.officialWarnings,
             provenance: args.provenance ?? [],
             timezone: args.timezone,
           }) +
+          calendarFacts(args.calendar, args.timezone) +
+          weatherFacts(args.weather) +
           brokenConnectionFacts(args.brokenConnections) +
           instructionFacts.text +
           // No list is a gather from before this build. It states nothing, so it adds no fact.
@@ -513,9 +672,40 @@ export function buildBriefingSeed(args: BriefingSeedArgs): BriefingSeed {
   };
 }
 
+/**
+ * The day shape and the calendar of a run that gathered before those fields existed. The tools
+ * that the request facts replaced read the source again in that case, so the request does too.
+ * Weather and warnings had no such read: their absence states nothing.
+ */
+async function withEarlierGatherReads(args: RunBriefingAgentArgs): Promise<RunBriefingAgentArgs> {
+  const dayShape =
+    args.dayShape ??
+    (await gatherDayShape({
+      userId: args.userId,
+      windowStart: args.activityWindow.start,
+      windowEnd: args.activityWindow.end,
+    }));
+
+  const calendar =
+    args.calendar !== undefined
+      ? args.calendar
+      : (
+          await gatherCalendarContribution({
+            userId: args.userId,
+            briefingDate: args.briefingDate,
+            timezone: args.timezone,
+            slot: args.slot,
+          })
+        ).value;
+
+  return { ...args, dayShape, calendar };
+}
+
 export async function runBriefingAgent(
-  args: RunBriefingAgentArgs,
+  gathered: RunBriefingAgentArgs,
 ): Promise<RunBriefingAgentResult> {
+  const args = await withEarlierGatherReads(gathered);
+
   const system = buildSystemPrompt({
     slot: args.slot,
     recipientFirstName: args.recipientFirstName,
@@ -524,18 +714,12 @@ export async function runBriefingAgent(
 
   const bag = buildBriefingTools({
     userId: args.userId,
-    slot: args.slot,
     sinceIngestedAt: args.sinceIngestedAt,
     untilIngestedAt: args.untilIngestedAt,
     activityWindow: args.activityWindow,
-    briefingDate: args.briefingDate,
     timezone: args.timezone,
     loops: args.loops,
     footprintVerdicts: args.footprintVerdicts,
-    dayShape: args.dayShape,
-    calendar: args.calendar,
-    officialWarnings: args.officialWarnings,
-    weather: args.weather,
   });
 
   const { seed, standingInstructions } = buildBriefingSeed(args);
