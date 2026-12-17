@@ -156,6 +156,16 @@ Triggers: `cron`, `manual`, `event` (Gmail `message_received`, and `{type:"raw",
 
 Workflows (section 2), browser workflows (section 8), and code mode (section 3) share one shape: the agent finds the path one time, code keeps the path, and the agent repairs the path only when a step fails. This is ADR-0050 D4 ("the machine that builds machines"). One compiled-step format can serve all three, with step kinds for a tool call, a browser action, and a code block.
 
+### When a feature cannot do the whole job
+
+**Owner direction, 17 December 2026.** Alfred should look for another way to do the job across all features and sources. It can combine available operations or suggest a user-authored workflow that it can draft for the owner. The owner should know what the alternative changes, what stays active and what they would have to do themselves. An example in chat cannot stand in for future work.
+
+This follows [principles 4, 6 and 8](./README.md#2-the-principles). The model finds a useful method. Code enforces the limits of each operation. If the method changes the result, Alfred explains the difference before the owner chooses. Creating a workflow, activating it and pausing existing work have different effects. [The design study](../research/2026-12-17-personalization.md#when-alfred-can-improvise) covers the available operations and the open question of when Alfred may switch from one workflow to another on the owner's behalf.
+
+**Prepare that knowledge before the owner asks.** Following [the evidence map](./evidence-map.md#2-the-parts) and principle 7, Alfred should already know the deployed features, their limits and useful ways to combine them. A chat turn selects what fits the request and checks current access. The [capability study](../research/2026-12-17-capability-awareness.md) compares generated documentation, updates when connections change and a background job.
+
+**Answer for the current login.** The owner can connect a service that also hosts Alfred. Other users of the same deployment may have no access to that service. They should still be able to ask what Alfred supports, what it did for them and why their own work stopped. Show the relevant account, the evidence Alfred has and the next available action. The [evidence map](./evidence-map.md#5-alfred-on-the-map) separates those reads from the builder's access.
+
 ## 10. Why Dimension's observation is more coherent
 
 **Owner's model (2026-10-21).** Dimension observes what the user does much better than Alfred. The cause is probably its agent memory with a graph database and its collection of nodes. Dimension also had a meeting bot that listened to meetings.
