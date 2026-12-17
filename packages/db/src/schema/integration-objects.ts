@@ -38,12 +38,8 @@ export const integrationObjects = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     /**
-     * The vocabulary of the kind (ADR-0062). Kept for the old server, which keys rows by
-     * `(user_id, provider, kind, external_id)` during the predeploy. The new server writes it. Three
-     * things read it: the unique index `integration_objects_identity_idx`, the CHECK
-     * `integration_objects_source_present`, and the old-key fallback of the store's row lock. A
-     * read of state does not read it: the store finds the vocabulary from the domain of the key. The
-     * contract step drops it (#1996).
+     * The vocabulary of the kind (ADR-0062). Keep it while stored references name a provider.
+     * The source and thing key constraints use it to identify MCP health rows.
      */
     provider: text("provider").notNull(),
     /**
@@ -51,9 +47,7 @@ export const integrationObjects = pgTable(
      * `@alfred/contracts/thing-key` builds. Write both with `thingKeyColumns`, and read both with
      * `parseStoredThingKey`. A row is keyed by `(user_id, domain, key)`.
      *
-     * Both stay `NULL` on an `mcp` row (ADR-0141 decision 11) and on a row with no clean key: a row
-     * that the old server inserts during the predeploy, until its next fold or the contract step
-     * fills it.
+     * Only an MCP health row has no key (ADR-0141 decision 11).
      */
     domain: text("domain"),
     key: text("key"),
@@ -118,11 +112,12 @@ export const integrationObjects = pgTable(
     ...lifecycle_dates,
   },
   (t) => [
-    uniqueIndex("integration_objects_identity_idx").on(t.userId, t.provider, t.kind, t.externalId),
-    // A read by a stored reference filters on the domain of the key, not on `provider`, so it
-    // cannot use the full identity index.
+    // A stored reference can match several things, for example two projects of one repository.
     index("integration_objects_kind_external_idx").on(t.userId, t.kind, t.externalId),
-    // One row for each thing. `NULL` keys are distinct, so the rows with no key do not conflict.
+    // NULL keys are distinct. Keep one row per MCP health reference until ADR-0122 slice 4.
+    uniqueIndex("integration_objects_health_idx")
+      .on(t.userId, t.kind, t.externalId)
+      .where(sql`${t.key} IS NULL`),
     uniqueIndex("integration_objects_thing_idx").on(t.userId, t.domain, t.key),
     index("integration_objects_state_idx").on(t.userId, t.stateCategory),
     // The FK check on a server delete reads this index, not the whole table.
@@ -147,6 +142,10 @@ export const integrationObjects = pgTable(
     ),
     // A thing key has both parts, or neither.
     check("integration_objects_thing_key_pair", sql`(${t.domain} IS NULL) = (${t.key} IS NULL)`),
+    check(
+      "integration_objects_thing_key_required",
+      sql`(${t.provider} = 'mcp' AND ${t.kind} = 'connection_health' AND ${t.key} IS NULL) OR (${t.provider} <> 'mcp' AND ${t.key} IS NOT NULL)`,
+    ),
     // One account per fact: a credential account or an MCP connection, not both. Both can be NULL.
     check(
       "integration_objects_account_one",

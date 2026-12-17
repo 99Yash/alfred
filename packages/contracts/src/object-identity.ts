@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * The `(provider, kind, externalId)` key of `integration_objects` (ADR-0062).
+ * A stored reference to an object (ADR-0062). It resolves only when it names one thing.
  * The adapter boundary checks `provider` against the registry, not this schema.
  */
 

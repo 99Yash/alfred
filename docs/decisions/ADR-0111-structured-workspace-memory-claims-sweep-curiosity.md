@@ -36,7 +36,7 @@ A claim has two ends: the subject and the optional object. ADR-0092 A1 gives eac
 | Form     | What the end stores                  | How a reader finds the thing                                                                  |
 | -------- | ------------------------------------ | --------------------------------------------------------------------------------------------- |
 | `node`   | the stable `ent_*` id                | the `entity_nodes` row with that id                                                           |
-| `object` | `provider`, `kind`, and `externalId` | the `integration_objects` row for the user and the three values (`integration_objects_identity_idx`) |
+| `object` | `provider`, `kind`, and `externalId` | the one `integration_objects` row for the user and the three values, if unique (ADR-0141 slice 1) |
 
 - **No foreign key.** Both forms are values. This is the ADR-0092 A1a form. The claims table is a projection, and a replay must not fail because a row is missing.
 - **The object form stores the tuple, not the row id.** `computeStableEntityId` makes a node id from the user and one identity (`packages/db/src/helpers.ts:95`), so a node id is stable. An `integration_objects` id comes from `createId("iobj")` (`packages/db/src/schema/integration-objects.ts:24`), so it is random. It names one row, not the thing. The tuple is the identity of the thing.

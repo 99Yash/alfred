@@ -576,8 +576,8 @@ export function getObjectDef(vocabulary: ObjectVocabulary): IntegrationObjectDef
 
 /**
  * The vocabulary of a row, from the domain of its thing key. A row with no key has the vocabulary
- * whose entry has no thing domains and declares its kind. `null`: no vocabulary names it, for
- * example a row that the old server wrote with no key during a predeploy.
+ * whose entry has no thing domains and declares its kind. Returns `null` for an unknown domain
+ * or an unrecognized kind on a row with no key.
  */
 export function objectVocabularyOf(row: {
   domain: string | null;

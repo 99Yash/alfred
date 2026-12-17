@@ -237,12 +237,12 @@ export interface ObjectStateStore {
   /**
    * Current state by a stored reference `(provider, kind, externalId)`, or `null`. The reference
    * names a vocabulary, and the row matches it through the domain of its key. A todo source and a
-   * context reference store this form.
+   * context reference store this form. A reference that matches several things resolves to none.
    */
   getByIdentity(userId: string, identity: ObjectIdentity): Promise<ObjectState | null>;
   /**
    * Batched `getByIdentity` in one query, keyed by the identity objects that the caller passed. An
-   * identity with no row has no entry. Empty input skips the database.
+   * identity with no unique match has no entry. Empty input skips the database.
    */
   getByIdentities(
     userId: string,
@@ -320,13 +320,8 @@ function clampListLimit(limit: number): number {
 const isStateCategory = enumGuard(OBJECT_STATE_CATEGORIES);
 
 /**
- * A row that a by-id or by-reference read found, with the vocabulary from the domain of its thing
- * key. `null` when no vocabulary holds the row, and the reader skips it. Two cases give `null`:
- * - A row with no thing key that the old server inserted during the predeploy of #1996. Its next
- *   fold fills its key.
- * - A row with a thing key on a domain outside the `thingDomains` of each vocabulary. Before #2026
- *   such a row threw here.
- * Each skip writes a warning log.
+ * A by-id read can encounter a domain outside the current registry. Keep reporting that
+ * case. The database permits a missing key only for MCP health.
  */
 function rowToObjectStateOfDomain(row: IntegrationObject): ObjectState | null {
   const vocabulary = objectVocabularyOf(row);
@@ -389,14 +384,27 @@ function vocabularyWhere(vocabulary: ObjectVocabulary): SQL {
 }
 
 /**
- * The row of a stored reference `(provider, kind, externalId)`. The reference names the vocabulary
- * of the row, and the row matches it through the domain of its key, not through `provider`. A
- * reference that names no vocabulary matches nothing.
+ * A stored reference names a vocabulary, a kind and an external id. Two projects of one
+ * repository can have that same reference. Count matches inside one vocabulary, across all
+ * its domains. Only a single match can supply state or receive a pull count.
  */
-function objectIdentityWhere(userId: string, identity: ObjectIdentity) {
+function uniqueReferenceIds(userId: string, provider: string, matches: SQL | undefined) {
+  return db()
+    .select({ id: sql<string>`min(${integrationObjects.id})` })
+    .from(integrationObjects)
+    .where(
+      and(
+        eq(integrationObjects.userId, userId),
+        isObjectVocabulary(provider) ? vocabularyWhere(provider) : sql`false`,
+        matches ?? sql`false`,
+      ),
+    )
+    .groupBy(integrationObjects.kind, integrationObjects.externalId)
+    .having(sql`count(*) = 1`);
+}
+
+function matchesReference(identity: ObjectIdentity) {
   return and(
-    eq(integrationObjects.userId, userId),
-    isObjectVocabulary(identity.provider) ? vocabularyWhere(identity.provider) : sql`false`,
     eq(integrationObjects.kind, identity.kind),
     eq(integrationObjects.externalId, identity.externalId),
   );
@@ -415,63 +423,33 @@ function identityLookupKey(identity: ObjectIdentity): string {
  * policy, not SQL. The mode matters for {@link inLockOrder}; the `object-state-row-lock-mode` rule
  * gates it.
  *
- * The row is the row of the thing key. With no such row, the lock falls back to the old key
- * `(provider, kind, external_id)`: a row that the old server inserted during the predeploy of #1996
- * has no thing key, and the old unique index still holds it. The contract step removes the
- * fallback. An MCP health delta has no thing key, so it locks by the old key only.
- *
- * A row of the thing key with another kind throws {@link ThingKeyKindConflictError}: the keys of two
- * kinds of one domain can be equal. A row of the old key with another thing key writes a warning
- * log and the fold uses it. That log is the proof that the contract step can remove the fallback.
+ * Each lock matches the unique index that arbitrates a concurrent insert. Only MCP health
+ * has no thing key. Two kinds on the same domain can give the same key, so check the kind
+ * before applying the delta.
  */
 async function lockDeltaRow(
   tx: DbTransaction,
   userId: string,
-  pending: PendingDelta,
+  { delta }: PendingDelta,
 ): Promise<LockedIdentityRow | undefined> {
-  const { thing, kind, externalId } = pending.delta;
+  const { thing, kind, externalId } = delta;
 
-  if (thing) {
-    const byThing = await lockRowWhere(
-      tx,
-      sql`${eq(integrationObjects.userId, userId)} and ${eq(integrationObjects.domain, thing.domain)} and ${eq(integrationObjects.key, thing.key)}`,
-    );
+  const identity = thing
+    ? sql`${eq(integrationObjects.domain, thing.domain)} and ${eq(integrationObjects.key, thing.key)}`
+    : sql`${isNull(integrationObjects.key)} and ${eq(integrationObjects.kind, kind)} and ${eq(integrationObjects.externalId, externalId)}`;
 
-    if (byThing) {
-      if (byThing.kind !== kind) {
-        throw new ThingKeyKindConflictError({
-          objectId: byThing.id,
-          domain: thing.domain,
-          storedKind: byThing.kind,
-          deltaKind: kind,
-        });
-      }
+  const row = await lockRowWhere(tx, sql`${eq(integrationObjects.userId, userId)} and ${identity}`);
 
-      return byThing;
-    }
+  if (thing && row && row.kind !== kind) {
+    throw new ThingKeyKindConflictError({
+      objectId: row.id,
+      domain: thing.domain,
+      storedKind: row.kind,
+      deltaKind: kind,
+    });
   }
 
-  const byOldKey = await lockRowWhere(
-    tx,
-    sql`${eq(integrationObjects.userId, userId)} and ${eq(integrationObjects.provider, pending.vocabulary)} and ${eq(integrationObjects.kind, kind)} and ${eq(integrationObjects.externalId, externalId)}`,
-  );
-
-  if (thing && byOldKey && byOldKey.key !== null && byOldKey.key !== thing.key) {
-    logger.warn(
-      {
-        userId,
-        objectId: byOldKey.id,
-        kind,
-        storedDomain: byOldKey.domain,
-        storedKey: byOldKey.key,
-        domain: thing.domain,
-        key: thing.key,
-      },
-      "[object-state] the old key found a row with another thing key",
-    );
-  }
-
-  return byOldKey;
+  return row;
 }
 
 /** A delta's thing key names a row of another kind, so the fold would write into the wrong row. */
@@ -506,20 +484,20 @@ type LockedIdentityRow = IntegrationObject & {
 
 /**
  * Code-unit order, not `localeCompare`: collation can rank distinct strings equal and break the
- * lock order. A delta with a thing key orders by its key, and an MCP health delta after them by its
- * old key, so one row always takes one place.
+ * lock order. A delta with a thing key orders by its key, and an MCP health delta after them by kind
+ * and external id, so one row always takes one place.
  */
 function compareIdentity(a: PendingDelta, b: PendingDelta): number {
   return compareTuples(lockOrderTuple(a), lockOrderTuple(b));
 }
 
 /** The first part of a lock order tuple. The values sort the thing keys first. */
-const LOCK_ORDER_GROUP = { thingKey: "0", oldKey: "1" } as const;
+const LOCK_ORDER_GROUP = { thingKey: "0", health: "1" } as const;
 
-function lockOrderTuple({ vocabulary, delta }: PendingDelta): readonly string[] {
+function lockOrderTuple({ delta }: PendingDelta): readonly string[] {
   return delta.thing
     ? [LOCK_ORDER_GROUP.thingKey, delta.thing.domain, delta.thing.key]
-    : [LOCK_ORDER_GROUP.oldKey, vocabulary, delta.kind, delta.externalId];
+    : [LOCK_ORDER_GROUP.health, delta.kind, delta.externalId];
 }
 
 function compareTuples(a: readonly string[], b: readonly string[]): number {
@@ -650,9 +628,6 @@ export const objectStateStore: ObjectStateStore = {
             .insert(integrationObjects)
             .values({
               userId: args.userId,
-              // The old server keys rows by it during the predeploy (#1996). In the new server, only
-              // the old-key fallback of `lockDeltaRow`, the old unique index, and the CHECK
-              // `integration_objects_source_present` read it. No read method of the store reads it.
               provider: vocabulary,
               ...thingKeyColumns(delta.thing),
               ...sourceIdentityColumns(source),
@@ -668,9 +643,24 @@ export const objectStateStore: ObjectStateStore = {
               stateDeliveredAt: deliveryInstantValue(deliveredAt),
               providerEventAt: eventTime,
             })
-            // No target: the row can conflict on its thing key or on the old key that the old
-            // server still writes (#1996).
-            .onConflictDoNothing()
+            .onConflictDoNothing(
+              delta.thing
+                ? {
+                    target: [
+                      integrationObjects.userId,
+                      integrationObjects.domain,
+                      integrationObjects.key,
+                    ],
+                  }
+                : {
+                    target: [
+                      integrationObjects.userId,
+                      integrationObjects.kind,
+                      integrationObjects.externalId,
+                    ],
+                    where: isNull(integrationObjects.key),
+                  },
+            )
             .returning({ id: integrationObjects.id });
 
           if (row) {
@@ -714,12 +704,6 @@ export const objectStateStore: ObjectStateStore = {
             stateCategory !== existing.stateCategory &&
             isAbsorbingState(vocabulary, delta.kind, existing.stateCategory);
 
-          // A row with no thing key gets the key of this delta, also when the guard refuses the
-          // state: the old server inserted it during the predeploy of #1996. A row keeps its first
-          // key, so a later fact does not build it again (ADR-0122 decision 3c).
-          const fillThing =
-            existing.key === null && delta.thing ? thingKeyColumns(delta.thing) : null;
-
           if (isNewer && !wouldLeaveAbsorbingState) {
             // `providerEventAt` stays with the native state that it timed. A fact with no provider
             // time that sets a new native state clears it, and one that keeps the state keeps it.
@@ -730,7 +714,6 @@ export const objectStateStore: ObjectStateStore = {
             await tx
               .update(integrationObjects)
               .set({
-                ...fillThing,
                 // The row names the source and the account of the last fact that won the guard, as
                 // `stateDeliveredAt` does, also when that fact did not change the state.
                 ...sourceIdentityColumns(source),
@@ -744,11 +727,6 @@ export const objectStateStore: ObjectStateStore = {
                 stateDeliveredAt: deliveryInstantValue(deliveredAt),
                 providerEventAt,
               })
-              .where(eq(integrationObjects.id, objectId));
-          } else if (fillThing) {
-            await tx
-              .update(integrationObjects)
-              .set(fillThing)
               .where(eq(integrationObjects.id, objectId));
           }
         }
@@ -787,31 +765,26 @@ export const objectStateStore: ObjectStateStore = {
   },
 
   async resolveByKey(userId, vocabulary, keyKind, keyValue) {
-    const [row] = await db()
-      .select({
-        objectId: integrationObjectKeys.objectId,
-        kind: integrationObjects.kind,
-        externalId: integrationObjects.externalId,
-      })
-      .from(integrationObjectKeys)
-      .innerJoin(integrationObjects, eq(integrationObjectKeys.objectId, integrationObjects.id))
-      .where(
-        and(
-          eq(integrationObjectKeys.userId, userId),
-          eq(integrationObjectKeys.provider, vocabulary),
-          eq(integrationObjectKeys.keyKind, keyKind),
-          eq(integrationObjectKeys.keyValue, keyValue),
-        ),
-      )
-      .limit(1);
+    const refs = await objectStateStore.resolveByKeys(userId, vocabulary, keyKind, [keyValue]);
 
-    if (!row) return null;
-
-    return { objectId: row.objectId, vocabulary, kind: row.kind, externalId: row.externalId };
+    return refs.get(keyValue) ?? null;
   },
 
   async resolveByKeys(userId, vocabulary, keyKind, keyValues) {
     if (keyValues.length === 0) return new Map();
+
+    // A self-key repeats the kind and external id. The alias table keeps only the last
+    // writer, so its uniqueness alone cannot resolve a shared reference.
+    const selfKeyIds = getObjectKindDef(vocabulary, keyKind)
+      ? uniqueReferenceIds(
+          userId,
+          vocabulary,
+          and(
+            eq(integrationObjects.kind, keyKind),
+            inArray(integrationObjects.externalId, [...keyValues]),
+          ),
+        )
+      : null;
 
     const rows = await db()
       .select({
@@ -828,6 +801,7 @@ export const objectStateStore: ObjectStateStore = {
           eq(integrationObjectKeys.provider, vocabulary),
           eq(integrationObjectKeys.keyKind, keyKind),
           inArray(integrationObjectKeys.keyValue, [...keyValues]),
+          selfKeyIds ? inArray(integrationObjects.id, selfKeyIds) : undefined,
         ),
       );
 
@@ -950,22 +924,29 @@ export const objectStateStore: ObjectStateStore = {
   },
 
   async getByIdentity(userId, identity) {
-    const [row] = await db()
-      .select()
-      .from(integrationObjects)
-      .where(objectIdentityWhere(userId, identity))
-      .limit(1);
+    const states = await objectStateStore.getByIdentities(userId, [identity]);
 
-    return row ? rowToObjectStateOfDomain(row) : null;
+    return states.get(identity) ?? null;
   },
 
   async getByIdentities(userId, identities) {
     if (identities.length === 0) return new Map();
 
+    const groups = Map.groupBy(identities, (identity) => identity.provider);
+
     const rows = await db()
       .select()
       .from(integrationObjects)
-      .where(or(...identities.map((identity) => objectIdentityWhere(userId, identity))));
+      .where(
+        or(
+          ...Array.from(groups, ([provider, refs]) =>
+            inArray(
+              integrationObjects.id,
+              uniqueReferenceIds(userId, provider, or(...refs.map(matchesReference))),
+            ),
+          ),
+        ),
+      );
 
     const byLookupKey = new Map(
       rowsToObjectStatesOfDomain(rows).map((state) => [
@@ -1087,10 +1068,7 @@ export const objectStateStore: ObjectStateStore = {
   },
 
   async recordPullRead(userId, identity, read) {
-    const object = db()
-      .select({ id: integrationObjects.id })
-      .from(integrationObjects)
-      .where(objectIdentityWhere(userId, identity));
+    const object = uniqueReferenceIds(userId, identity.provider, matchesReference(identity));
 
     await db()
       .update(integrationObjectPulls)
