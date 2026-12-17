@@ -74,6 +74,8 @@ export interface ObjectKindDef {
    * `false`. No default, on purpose.
    */
   readonly todoIdentity: boolean;
+  /** A verified fact with this external id still names the same row when its URL or scope changes. */
+  readonly stableExternalId: boolean;
   /** Links evidence to a row of this kind with no grammar (ADR-0109 rule 2). Absent: it cannot. */
   readonly identity?: ObjectIdentityDecl;
 }
@@ -392,6 +394,7 @@ export const INTEGRATION_OBJECT_DEFS = {
         closesAskFrom: "stored_projection",
         absorbing: ["resolved"],
         todoIdentity: true,
+        stableExternalId: true,
       },
       // An attempt never closes an ask. Only its target does.
       ci_attempt: {
@@ -399,6 +402,7 @@ export const INTEGRATION_OBJECT_DEFS = {
         closesAskFrom: "stored_projection",
         absorbing: [],
         todoIdentity: true,
+        stableExternalId: true,
       },
       // State is the latest attempt's outcome. A later failure reopens.
       ci_target: {
@@ -407,6 +411,7 @@ export const INTEGRATION_OBJECT_DEFS = {
         closesAskFrom: "stored_projection",
         absorbing: [],
         todoIdentity: false,
+        stableExternalId: false,
       },
     },
     prefixableKeys: { head_sha: 7 },
@@ -453,6 +458,7 @@ export const INTEGRATION_OBJECT_DEFS = {
         closesAskFrom: "stored_projection",
         absorbing: [],
         todoIdentity: true,
+        stableExternalId: false,
       },
       // The build-failure mail names this target (ADR-0062 amendment 2026-10-20).
       deployment_target: {
@@ -462,6 +468,7 @@ export const INTEGRATION_OBJECT_DEFS = {
         closesAskFrom: "live_confirmation",
         absorbing: [],
         todoIdentity: false,
+        stableExternalId: false,
         // One project has many services in one environment, so only all three are unique. The
         // build-log link is `/project/<p>/service/<s>?id=<d>&environmentId=<e>`.
         identity: {
@@ -492,6 +499,7 @@ export const INTEGRATION_OBJECT_DEFS = {
         closesAskFrom: "stored_projection",
         absorbing: [],
         todoIdentity: true,
+        stableExternalId: true,
         // The failure mail links `vercel.com/<team>/<project>/<id>` with the `dpl_` removed. No
         // segment labels the id, so the link only nominates. An attempt never closes anyway.
         identity: { uniqueKey: { attribute: "deployment_id", droppedPrefix: "dpl_" } },
@@ -505,6 +513,7 @@ export const INTEGRATION_OBJECT_DEFS = {
         closesAskFrom: "stored_projection",
         absorbing: [],
         todoIdentity: false,
+        stableExternalId: false,
       },
     },
     prefixableKeys: {},
@@ -527,6 +536,7 @@ export const INTEGRATION_OBJECT_DEFS = {
         closesAskFrom: "stored_projection",
         absorbing: [],
         todoIdentity: false,
+        stableExternalId: true,
       },
     },
     prefixableKeys: {},

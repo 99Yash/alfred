@@ -39,13 +39,13 @@ function objectState(overrides: Partial<ObjectState> = {}): ObjectState {
 
 function reader(overrides: Partial<ObjectStateReader> = {}): ObjectStateReader {
   return {
-    async resolveByKey() {
+    async lookupByKey() {
       return null;
     },
     async getState() {
       return null;
     },
-    async getByIdentity() {
+    async lookupByIdentity() {
       return null;
     },
     ...overrides,
@@ -68,7 +68,7 @@ async function withObjectStateSource<T>(
 describe("object-state adapter — exact references", () => {
   test("resolves a key reference to a terminal card with object metadata", async () => {
     const store = reader({
-      async resolveByKey() {
+      async lookupByKey() {
         return {
           objectId: "iobj_101",
           vocabulary: "github",
@@ -107,7 +107,7 @@ describe("object-state adapter — exact references", () => {
 
   test("resolves an identity reference to an active card", async () => {
     const store = reader({
-      async getByIdentity() {
+      async lookupByIdentity() {
         return objectState();
       },
     });
@@ -129,7 +129,7 @@ describe("object-state adapter — exact references", () => {
 
   test("a key that resolves to a dropped row degrades without inventing state", async () => {
     const store = reader({
-      async resolveByKey() {
+      async lookupByKey() {
         return {
           objectId: "iobj_gone",
           vocabulary: "github",
@@ -179,7 +179,7 @@ describe("object-state adapter — exact references", () => {
     let resolved = false;
 
     const store = reader({
-      async resolveByKey() {
+      async lookupByKey() {
         resolved = true;
 
         return null;

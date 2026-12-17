@@ -1,5 +1,5 @@
--- #1996, ADR-0141 slice 1. Contract of 0201. The server from #2026 already writes both
--- columns and uses untargeted ON CONFLICT DO NOTHING, so it can run through this migration.
+-- #1996, ADR-0141 slice 1. Keep the old unique index during the compatibility release.
+-- Pause object reads and writes on the previous build before rollout. See ADR-0141.
 -- On 2026-12-17 all 2,373 production rows had keys. Repeat the 0201 rules only for rows
 -- inserted by an older server during that rollout. Never recompute an existing key.
 -- An unresolved row or a key collision must stop the migration. Keep the evidence intact.
@@ -53,7 +53,5 @@ WITH "attempt_project" AS (
 UPDATE "integration_objects" SET "domain" = 'railway.com', "key" = "attempt_project"."project_id" || '#' || btrim("integration_objects"."attributes"->>'deployment_id')
 FROM "attempt_project"
 WHERE "integration_objects"."id" = "attempt_project"."id" AND "attempt_project"."project_id" <> '';--> statement-breakpoint
--- Only MCP health rows have no key. Give them a unique index before dropping the old one.
-ALTER TABLE "integration_objects" ADD CONSTRAINT "integration_objects_thing_key_required" CHECK (("integration_objects"."provider" = 'mcp' AND "integration_objects"."kind" = 'connection_health' AND "integration_objects"."key" IS NULL) OR ("integration_objects"."provider" <> 'mcp' AND "integration_objects"."key" IS NOT NULL));--> statement-breakpoint
-CREATE UNIQUE INDEX "integration_objects_health_idx" ON "integration_objects" USING btree ("user_id","kind","external_id") WHERE "integration_objects"."key" IS NULL;--> statement-breakpoint
-DROP INDEX "integration_objects_identity_idx";
+CREATE UNIQUE INDEX "integration_objects_stable_id_idx" ON "integration_objects" USING btree ("user_id","provider","kind","external_id") WHERE ("provider" in ('github') and "kind" in ('ci_attempt', 'pull_request')) or ("provider" in ('vercel') and "kind" in ('deployment_attempt')) or ("provider" in ('mcp') and "kind" in ('connection_health'));--> statement-breakpoint
+ALTER TABLE "integration_objects" ADD CONSTRAINT "integration_objects_thing_key_required" CHECK (("integration_objects"."provider" = 'mcp' AND "integration_objects"."kind" = 'connection_health' AND "integration_objects"."key" IS NULL) OR ("integration_objects"."provider" <> 'mcp' AND "integration_objects"."key" IS NOT NULL));

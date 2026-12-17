@@ -366,7 +366,7 @@ The structured, exact-keyed, reducer-computed sibling of _semantic user-memory_.
 
 **Object-state memory.** A deterministic projection of the _lifecycle state_ of external work objects — GitHub PRs, ClickUp tasks, Claude Code runs. Informally the **awareness layer**: the maintained, durable view of "what's happening across my integrations" that the prod recon proved a gather-time recompute cannot provide.
 
-**Integration object.** One external work object tracked in object-state memory, identified by `(user_id, provider, kind, external_id)`.
+**Integration object.** One external work object in object-state memory. Its row has a thing key for the user. Only MCP health has no thing key. The stored reference `(provider, kind, external_id)` can name several things for one user.
 
 **Work-object evidence (designed, not built).** A document or durable referent identity that proposes which integration object an ask concerns. It can identify an object but cannot assert its state.
 

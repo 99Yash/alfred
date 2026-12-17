@@ -25,7 +25,7 @@ export const objectIdentitySchema = z.object({
     .string()
     .min(1)
     .max(512)
-    .describe("Provider-native stable id of the object, as a string."),
+    .describe("External ID in the stored reference. Several projects can share it."),
 });
 
 export type ObjectIdentity = z.infer<typeof objectIdentitySchema>;

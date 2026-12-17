@@ -4,6 +4,7 @@ import {
   enumGuard,
   getObjectDef,
   getObjectKindDef,
+  getStringPath,
   isAbsorbingState,
   isObjectVocabulary,
   OBJECT_STATE_CATEGORIES,
@@ -29,6 +30,7 @@ import {
   integrationObjectKeys,
   integrationObjectPulls,
   integrationObjects,
+  stableObjectIdPredicate,
 } from "@alfred/db/schemas";
 import { escapeLike } from "@alfred/db/helpers";
 import { logger } from "@alfred/logging";
@@ -115,6 +117,8 @@ export interface ObjectState {
   externalId: string;
   stateCategory: StateCategory;
   nativeState: string | null;
+  /** Deployment that set a target's state. An older attempt can have the same status. */
+  deploymentId?: string | undefined;
   title: string | null;
   url: string | null;
   repo: string | null;
@@ -176,6 +180,11 @@ interface ObjectListFilter {
   deliveredWithin?: { start: Date; end: Date };
 }
 
+/** A live read can name its exact thing even when a stored reference is ambiguous. */
+type RowReference = ObjectIdentity | ThingKey;
+
+type Lookup<T> = T | "ambiguous" | null;
+
 export interface ObjectStateStore {
   applyEvent(args: ApplyEventArgs): Promise<void>;
   /**
@@ -187,6 +196,13 @@ export interface ObjectStateStore {
    * cannot deadlock.
    */
   applyEvents(args: ApplyEventsArgs): Promise<void>;
+  /** Keep ambiguity visible to a caller that can ask for a narrower reference. */
+  lookupByKey(
+    userId: string,
+    vocabulary: ObjectVocabulary,
+    keyKind: string,
+    keyValue: string,
+  ): Promise<Lookup<ObjectStateRef>>;
   resolveByKey(
     userId: string,
     vocabulary: ObjectVocabulary,
@@ -195,7 +211,7 @@ export interface ObjectStateStore {
   ): Promise<ObjectStateRef | null>;
   /**
    * Batched `resolveByKey`: one query per `(provider, keyKind)`, keyed by `keyValue` (#1087). Empty
-   * input skips the database. The keys table is unique per value, so each value maps to one object.
+   * input skips the database. Only unambiguous values have an entry.
    */
   resolveByKeys(
     userId: string,
@@ -235,19 +251,19 @@ export interface ObjectStateStore {
     refs: readonly ObjectStateRef[],
   ): Promise<ReadonlyMap<string, ObjectState>>;
   /**
-   * Current state by a stored reference `(provider, kind, externalId)`, or `null`. The reference
-   * names a vocabulary, and the row matches it through the domain of its key. A todo source and a
-   * context reference store this form. A reference that matches several things resolves to none.
+   * A stored reference names a vocabulary, kind and external id. Context search distinguishes
+   * multiple matches from a missing row. Callers that need state accept only a unique match.
    */
-  getByIdentity(userId: string, identity: ObjectIdentity): Promise<ObjectState | null>;
+  lookupByIdentity(userId: string, identity: ObjectIdentity): Promise<Lookup<ObjectState>>;
+  getByIdentity(userId: string, identity: RowReference): Promise<ObjectState | null>;
   /**
    * Batched `getByIdentity` in one query, keyed by the identity objects that the caller passed. An
    * identity with no unique match has no entry. Empty input skips the database.
    */
-  getByIdentities(
+  getByIdentities<T extends RowReference>(
     userId: string,
-    identities: readonly ObjectIdentity[],
-  ): Promise<ReadonlyMap<ObjectIdentity, ObjectState>>;
+    identities: readonly T[],
+  ): Promise<ReadonlyMap<T, ObjectState>>;
   list(
     userId: string,
     vocabulary: ObjectVocabulary,
@@ -277,11 +293,7 @@ export interface ObjectStateStore {
    * Count an absent read on the object's pull stamp, or clear the count after a read that proved a
    * state. A fault records nothing. An object with no pull stamp is left alone.
    */
-  recordPullRead(
-    userId: string,
-    identity: ObjectIdentity,
-    read: "absent" | "proved",
-  ): Promise<void>;
+  recordPullRead(userId: string, identity: RowReference, read: "absent" | "proved"): Promise<void>;
 }
 
 /** `attributes` is the raw jsonb column, so it stays `unknown` until a guard reads it. */
@@ -358,6 +370,7 @@ function rowToObjectState(row: IntegrationObject, vocabulary: ObjectVocabulary):
     externalId: row.externalId,
     stateCategory,
     nativeState: row.nativeState,
+    deploymentId: getStringPath(row.attributes, "deployment_id"),
     title: row.title,
     url: row.url,
     repo: row.repo,
@@ -383,36 +396,138 @@ function vocabularyWhere(vocabulary: ObjectVocabulary): SQL {
     : sql`(${isNull(integrationObjects.domain)} and ${inArray(integrationObjects.kind, [...rows.kinds])})`;
 }
 
-/**
- * A stored reference names a vocabulary, a kind and an external id. Two projects of one
- * repository can have that same reference. Count matches inside one vocabulary, across all
- * its domains. Only a single match can supply state or receive a pull count.
- */
-function uniqueReferenceIds(userId: string, provider: string, matches: SQL | undefined) {
-  return db()
-    .select({ id: sql<string>`min(${integrationObjects.id})` })
-    .from(integrationObjects)
-    .where(
-      and(
-        eq(integrationObjects.userId, userId),
-        isObjectVocabulary(provider) ? vocabularyWhere(provider) : sql`false`,
-        matches ?? sql`false`,
-      ),
-    )
-    .groupBy(integrationObjects.kind, integrationObjects.externalId)
-    .having(sql`count(*) = 1`);
-}
+function matchesReference(ref: RowReference) {
+  if ("domain" in ref) {
+    return and(eq(integrationObjects.domain, ref.domain), eq(integrationObjects.key, ref.key));
+  }
 
-function matchesReference(identity: ObjectIdentity) {
   return and(
-    eq(integrationObjects.kind, identity.kind),
-    eq(integrationObjects.externalId, identity.externalId),
+    isObjectVocabulary(ref.provider) ? vocabularyWhere(ref.provider) : sql`false`,
+    eq(integrationObjects.kind, ref.kind),
+    eq(integrationObjects.externalId, ref.externalId),
   );
 }
 
-/** One string for a stored reference, so a batched read can match its rows to the references. */
-function identityLookupKey(identity: ObjectIdentity): string {
-  return JSON.stringify([identity.provider, identity.kind, identity.externalId]);
+function referenceKey(ref: RowReference): string {
+  return JSON.stringify(
+    "domain" in ref ? [ref.domain, ref.key] : [ref.provider, ref.kind, ref.externalId],
+  );
+}
+
+/** Each row has one exact key and one potentially shared stored reference. */
+async function lookupReferences(userId: string, refs: readonly RowReference[]) {
+  const matches = new Map<string, ObjectState | "ambiguous">();
+
+  if (refs.length === 0) return matches;
+
+  const rows = await db()
+    .select()
+    .from(integrationObjects)
+    .where(and(eq(integrationObjects.userId, userId), or(...refs.map(matchesReference))));
+
+  for (const state of rowsToObjectStatesOfDomain(rows)) {
+    if (state.thing) matches.set(referenceKey(state.thing), state);
+
+    const key = referenceKey({
+      provider: state.vocabulary,
+      kind: state.kind,
+      externalId: state.externalId,
+    });
+
+    matches.set(key, matches.has(key) ? "ambiguous" : state);
+  }
+
+  return matches;
+}
+
+/**
+ * A self-key is a stored reference. Join on the requested value, then check that its only
+ * matching row owns the alias. An alias can outlive a repository change. A match on a
+ * different value in the same batch cannot make that alias valid.
+ */
+async function lookupKeys(
+  userId: string,
+  vocabulary: ObjectVocabulary,
+  keyKind: string,
+  keyValues: readonly string[],
+) {
+  const matches = new Map<string, ObjectStateRef | "ambiguous">();
+
+  if (!keyValues.length) return matches;
+
+  const self = getObjectKindDef(vocabulary, keyKind);
+
+  const rows = await db()
+    .select({
+      keyValue: integrationObjectKeys.keyValue,
+      owner: integrationObjectKeys.objectId,
+      objectId: integrationObjects.id,
+      kind: integrationObjects.kind,
+      externalId: integrationObjects.externalId,
+    })
+    .from(integrationObjectKeys)
+    .innerJoin(
+      integrationObjects,
+      and(
+        eq(integrationObjects.userId, userId),
+        vocabularyWhere(vocabulary),
+        self
+          ? and(
+              eq(integrationObjects.kind, keyKind),
+              eq(integrationObjects.externalId, integrationObjectKeys.keyValue),
+            )
+          : eq(integrationObjects.id, integrationObjectKeys.objectId),
+      ),
+    )
+    .where(
+      and(
+        eq(integrationObjectKeys.userId, userId),
+        eq(integrationObjectKeys.provider, vocabulary),
+        eq(integrationObjectKeys.keyKind, keyKind),
+        inArray(integrationObjectKeys.keyValue, [...keyValues]),
+      ),
+    );
+
+  for (const { keyValue, owner, objectId, kind, externalId } of rows) {
+    matches.set(
+      keyValue,
+      matches.has(keyValue) || owner !== objectId
+        ? "ambiguous"
+        : { objectId, vocabulary, kind, externalId },
+    );
+  }
+
+  return matches;
+}
+
+/** Derive the lock, its order and the conflict target from the same ordered columns. */
+function rowIdentity(userId: string, vocabulary: ObjectVocabulary, delta: ObjectStateDelta) {
+  const { thing, kind, externalId } = delta;
+  const t = integrationObjects;
+  const stable = getObjectKindDef(vocabulary, kind)?.stableExternalId;
+
+  if (!thing && !stable) throw new Error("[object-state] missing row identity");
+
+  const parts =
+    thing && !stable
+      ? ([
+          [t.domain, thing.domain],
+          [t.key, thing.key],
+        ] as const)
+      : ([
+          [t.provider, vocabulary],
+          [t.kind, kind],
+          [t.externalId, externalId],
+        ] as const);
+
+  return {
+    order: parts.flatMap(([column, value]) => [column.name, value]),
+    predicate: sql`${eq(t.userId, userId)} and ${and(...parts.map(([column, value]) => eq(column, value)))}`,
+    conflict: {
+      target: [t.userId, ...parts.map(([column]) => column)],
+      ...(stable ? { where: stableObjectIdPredicate } : {}),
+    },
+  };
 }
 
 /**
@@ -429,16 +544,10 @@ function identityLookupKey(identity: ObjectIdentity): string {
  */
 async function lockDeltaRow(
   tx: DbTransaction,
-  userId: string,
-  { delta }: PendingDelta,
+  { delta, identity }: PendingDelta,
 ): Promise<LockedIdentityRow | undefined> {
-  const { thing, kind, externalId } = delta;
-
-  const identity = thing
-    ? sql`${eq(integrationObjects.domain, thing.domain)} and ${eq(integrationObjects.key, thing.key)}`
-    : sql`${isNull(integrationObjects.key)} and ${eq(integrationObjects.kind, kind)} and ${eq(integrationObjects.externalId, externalId)}`;
-
-  const row = await lockRowWhere(tx, sql`${eq(integrationObjects.userId, userId)} and ${identity}`);
+  const { thing, kind } = delta;
+  const row = await lockRowWhere(tx, identity.predicate);
 
   if (thing && row && row.kind !== kind) {
     throw new ThingKeyKindConflictError({
@@ -482,22 +591,9 @@ type LockedIdentityRow = IntegrationObject & {
   stateDeliveredAtExact: DeliveryInstant | null;
 };
 
-/**
- * Code-unit order, not `localeCompare`: collation can rank distinct strings equal and break the
- * lock order. A delta with a thing key orders by its key, and an MCP health delta after them by kind
- * and external id, so one row always takes one place.
- */
+/** Code-unit order: a locale can rank distinct keys equal and break lock order. */
 function compareIdentity(a: PendingDelta, b: PendingDelta): number {
-  return compareTuples(lockOrderTuple(a), lockOrderTuple(b));
-}
-
-/** The first part of a lock order tuple. The values sort the thing keys first. */
-const LOCK_ORDER_GROUP = { thingKey: "0", health: "1" } as const;
-
-function lockOrderTuple({ delta }: PendingDelta): readonly string[] {
-  return delta.thing
-    ? [LOCK_ORDER_GROUP.thingKey, delta.thing.domain, delta.thing.key]
-    : [LOCK_ORDER_GROUP.health, delta.kind, delta.externalId];
+  return compareTuples(a.identity.order, b.identity.order);
 }
 
 function compareTuples(a: readonly string[], b: readonly string[]): number {
@@ -516,6 +612,7 @@ function compareTuples(a: readonly string[], b: readonly string[]): number {
  * fact.
  */
 interface PendingDelta {
+  identity: ReturnType<typeof rowIdentity>;
   vocabulary: ObjectVocabulary;
   source: SourceIdentity;
   account: SourceAccount;
@@ -580,6 +677,7 @@ export const objectStateStore: ObjectStateStore = {
       const deliveredAt = deliveryInstantSchema.parse(fact.deliveredAt);
 
       return reduce(fact.event).map((delta) => ({
+        identity: rowIdentity(args.userId, fact.event.provider, delta),
         vocabulary: fact.event.provider,
         source: fact.source,
         account: fact.account,
@@ -618,7 +716,7 @@ export const objectStateStore: ObjectStateStore = {
             : null;
 
         // Null means this transaction creates the row.
-        let existing = await lockDeltaRow(tx, args.userId, pending);
+        let existing = await lockDeltaRow(tx, pending);
         let objectId: string;
 
         if (!existing) {
@@ -643,31 +741,14 @@ export const objectStateStore: ObjectStateStore = {
               stateDeliveredAt: deliveryInstantValue(deliveredAt),
               providerEventAt: eventTime,
             })
-            .onConflictDoNothing(
-              delta.thing
-                ? {
-                    target: [
-                      integrationObjects.userId,
-                      integrationObjects.domain,
-                      integrationObjects.key,
-                    ],
-                  }
-                : {
-                    target: [
-                      integrationObjects.userId,
-                      integrationObjects.kind,
-                      integrationObjects.externalId,
-                    ],
-                    where: isNull(integrationObjects.key),
-                  },
-            )
+            .onConflictDoNothing(pending.identity.conflict)
             .returning({ id: integrationObjects.id });
 
           if (row) {
             objectId = row.id;
           } else {
             // Another transaction committed this thing first. Lock it and go through the guard.
-            existing = await lockDeltaRow(tx, args.userId, pending);
+            existing = await lockDeltaRow(tx, pending);
 
             if (!existing) {
               throw new Error("[object-state] applyEvents conflicted with a row it cannot read");
@@ -764,59 +845,25 @@ export const objectStateStore: ObjectStateStore = {
     });
   },
 
-  async resolveByKey(userId, vocabulary, keyKind, keyValue) {
-    const refs = await objectStateStore.resolveByKeys(userId, vocabulary, keyKind, [keyValue]);
+  async lookupByKey(userId, vocabulary, keyKind, keyValue) {
+    return (await lookupKeys(userId, vocabulary, keyKind, [keyValue])).get(keyValue) ?? null;
+  },
 
-    return refs.get(keyValue) ?? null;
+  async resolveByKey(userId, vocabulary, keyKind, keyValue) {
+    const ref = await objectStateStore.lookupByKey(userId, vocabulary, keyKind, keyValue);
+
+    return ref === "ambiguous" ? null : ref;
   },
 
   async resolveByKeys(userId, vocabulary, keyKind, keyValues) {
-    if (keyValues.length === 0) return new Map();
+    const refs = await lookupKeys(userId, vocabulary, keyKind, keyValues);
+    const unique = new Map<string, ObjectStateRef>();
 
-    // A self-key repeats the kind and external id. The alias table keeps only the last
-    // writer, so its uniqueness alone cannot resolve a shared reference.
-    const selfKeyIds = getObjectKindDef(vocabulary, keyKind)
-      ? uniqueReferenceIds(
-          userId,
-          vocabulary,
-          and(
-            eq(integrationObjects.kind, keyKind),
-            inArray(integrationObjects.externalId, [...keyValues]),
-          ),
-        )
-      : null;
-
-    const rows = await db()
-      .select({
-        keyValue: integrationObjectKeys.keyValue,
-        objectId: integrationObjectKeys.objectId,
-        kind: integrationObjects.kind,
-        externalId: integrationObjects.externalId,
-      })
-      .from(integrationObjectKeys)
-      .innerJoin(integrationObjects, eq(integrationObjectKeys.objectId, integrationObjects.id))
-      .where(
-        and(
-          eq(integrationObjectKeys.userId, userId),
-          eq(integrationObjectKeys.provider, vocabulary),
-          eq(integrationObjectKeys.keyKind, keyKind),
-          inArray(integrationObjectKeys.keyValue, [...keyValues]),
-          selfKeyIds ? inArray(integrationObjects.id, selfKeyIds) : undefined,
-        ),
-      );
-
-    const byKeyValue = new Map<string, ObjectStateRef>();
-
-    for (const row of rows) {
-      byKeyValue.set(row.keyValue, {
-        objectId: row.objectId,
-        vocabulary,
-        kind: row.kind,
-        externalId: row.externalId,
-      });
+    for (const [key, ref] of refs) {
+      if (ref !== "ambiguous") unique.set(key, ref);
     }
 
-    return byKeyValue;
+    return unique;
   },
 
   async listByIdentityValue(userId, vocabulary, kind, attribute, values, abortSignal) {
@@ -923,48 +970,24 @@ export const objectStateStore: ObjectStateStore = {
     return byObjectId;
   },
 
+  async lookupByIdentity(userId, identity) {
+    return (await lookupReferences(userId, [identity])).get(referenceKey(identity)) ?? null;
+  },
+
   async getByIdentity(userId, identity) {
     const states = await objectStateStore.getByIdentities(userId, [identity]);
 
     return states.get(identity) ?? null;
   },
 
-  async getByIdentities(userId, identities) {
-    if (identities.length === 0) return new Map();
-
-    const groups = Map.groupBy(identities, (identity) => identity.provider);
-
-    const rows = await db()
-      .select()
-      .from(integrationObjects)
-      .where(
-        or(
-          ...Array.from(groups, ([provider, refs]) =>
-            inArray(
-              integrationObjects.id,
-              uniqueReferenceIds(userId, provider, or(...refs.map(matchesReference))),
-            ),
-          ),
-        ),
-      );
-
-    const byLookupKey = new Map(
-      rowsToObjectStatesOfDomain(rows).map((state) => [
-        identityLookupKey({
-          provider: state.vocabulary,
-          kind: state.kind,
-          externalId: state.externalId,
-        }),
-        state,
-      ]),
-    );
-
-    const byIdentity = new Map<ObjectIdentity, ObjectState>();
+  async getByIdentities<T extends RowReference>(userId: string, identities: readonly T[]) {
+    const states = await lookupReferences(userId, identities);
+    const byIdentity = new Map<T, ObjectState>();
 
     for (const identity of identities) {
-      const state = byLookupKey.get(identityLookupKey(identity));
+      const state = states.get(referenceKey(identity));
 
-      if (state) byIdentity.set(identity, state);
+      if (state && state !== "ambiguous") byIdentity.set(identity, state);
     }
 
     return byIdentity;
@@ -1068,7 +1091,11 @@ export const objectStateStore: ObjectStateStore = {
   },
 
   async recordPullRead(userId, identity, read) {
-    const object = uniqueReferenceIds(userId, identity.provider, matchesReference(identity));
+    const object = db()
+      .select({ id: sql<string>`min(${integrationObjects.id})` })
+      .from(integrationObjects)
+      .where(and(eq(integrationObjects.userId, userId), matchesReference(identity)))
+      .having(sql`count(*) = 1`);
 
     await db()
       .update(integrationObjectPulls)

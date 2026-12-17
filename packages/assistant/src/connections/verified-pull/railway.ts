@@ -12,7 +12,11 @@ import {
   RAILWAY_MCP_STORED_ISSUER,
   type McpPreparedToolCall,
 } from "../mcp";
-import { VERIFIED_PULL_EVENT_TYPE, type RailwayPullEvent } from "../object-state";
+import {
+  railwayTargetThing,
+  VERIFIED_PULL_EVENT_TYPE,
+  type RailwayPullEvent,
+} from "../object-state";
 import { z } from "zod";
 import {
   MAX_VERIFIED_PULL_TARGETS,
@@ -388,6 +392,7 @@ export const railwayVerifiedPullProvider: VerifiedPullProvider<
   targetFromRow: (row) => railwayTargetFromId(row.externalId),
 
   canonicalTargetId: canonicalizeRailwayTargetId,
+  targetThing: railwayTargetThing,
   discoverTargets: discoverRailwayTargets,
   openSession: prepareRailwayRead,
   // The read goes through the Railway MCP connection.

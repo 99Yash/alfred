@@ -1,6 +1,6 @@
 import { canonicalizeRailwayTargetId, integrationEntry } from "@alfred/contracts";
 import { declaredRegistrableDomain, thingKey } from "@alfred/contracts/thing-key";
-import type { ObjectStateEvent } from "./events";
+import type { ObjectStateEvent, RailwayPullEvent } from "./events";
 import type { ObjectStateDelta } from "./store";
 
 /**
@@ -8,6 +8,18 @@ import type { ObjectStateDelta } from "./store";
  * amendment 2026-12-11).
  */
 const RAILWAY_DOMAIN = declaredRegistrableDomain(integrationEntry("railway").domain);
+
+export function railwayTargetThing({
+  projectId,
+  serviceId,
+  environmentId,
+}: RailwayPullEvent["payload"]["target"]) {
+  return thingKey({
+    domain: RAILWAY_DOMAIN,
+    scope: { project: projectId },
+    id: [serviceId, environmentId],
+  });
+}
 
 /**
  * Railway reducer (#1094). Pure. Folds a verified pull into an attempt delta plus a target delta
@@ -31,7 +43,7 @@ export function reduceRailwayEvent({
   // decision 3c). No key drops that delta only, because each delta has its own key.
   const scope = { project: projectId };
   const attemptThing = thingKey({ domain: RAILWAY_DOMAIN, scope, id: [deploymentId] });
-  const targetThing = thingKey({ domain: RAILWAY_DOMAIN, scope, id: [serviceId, environmentId] });
+  const targetThing = railwayTargetThing(target);
   const deltas: ObjectStateDelta[] = [];
 
   if (attemptThing) {

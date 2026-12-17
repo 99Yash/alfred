@@ -54,13 +54,17 @@ function deploymentAttemptThing(
  * that a pull read the deployment from. Thus two projects of one repo are two targets. With no
  * project, the target has no key.
  */
-function deploymentTargetThing(
-  projectId: string | undefined,
+export function vercelTargetThing(
+  projectId: string | null | undefined,
   branch: string,
   environment: string,
 ): ThingKey | null {
   return projectId
-    ? thingKey({ domain: VERCEL_DOMAIN, scope: { project: projectId }, id: [branch, environment] })
+    ? thingKey({
+        domain: VERCEL_DOMAIN,
+        scope: { project: projectId },
+        id: [parseGitBranchRef(branch) ?? branch, environment],
+      })
     : null;
 }
 
@@ -132,7 +136,7 @@ function reduceVercelDispatch(payload: DispatchPayload): ObjectStateDelta[] {
   if (!repoFullName || !branch || !environment) return deltas;
 
   const targetId = canonicalizeVercelTargetId({ repoFullName, branch, environment });
-  const targetThing = deploymentTargetThing(projectId, branch, environment);
+  const targetThing = vercelTargetThing(projectId, branch, environment);
 
   if (!targetId || !targetThing) return deltas;
 
@@ -185,6 +189,7 @@ function reduceVercelPull({ target, reading }: PullPayload): ObjectStateDelta[] 
       externalId: `deployment:${deploymentId}`,
       nativeState: token,
       closureSource: "verified_pull",
+      ...(providerEventTime ? { providerEventTime } : {}),
       ...(url ? { url } : {}),
       ...(repoFullName ? { repo: repoFullName } : {}),
       attributes: {
@@ -199,8 +204,7 @@ function reduceVercelPull({ target, reading }: PullPayload): ObjectStateDelta[] 
   if (!repoFullName || !branch || !environment) return deltas;
 
   const targetId = canonicalizeVercelTargetId({ repoFullName, branch, environment });
-  const targetBranch = parseGitBranchRef(branch) ?? branch;
-  const targetThing = deploymentTargetThing(projectId, targetBranch, environment);
+  const targetThing = vercelTargetThing(projectId, branch, environment);
 
   if (!targetId || !targetThing) return deltas;
 

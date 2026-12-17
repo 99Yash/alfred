@@ -1,4 +1,10 @@
-import { STORED_SOURCES, type McpServerId, type StoredSource } from "@alfred/contracts";
+import {
+  getObjectDef,
+  OBJECT_VOCABULARIES,
+  STORED_SOURCES,
+  type McpServerId,
+  type StoredSource,
+} from "@alfred/contracts";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -26,6 +32,23 @@ import { mcpServers } from "./mcp";
 // ---------------------------------------------------------------------------
 // integration_objects
 // ---------------------------------------------------------------------------
+
+/**
+ * The registry declares which verified ids survive a change of URL or scope. The partial
+ * index and the insert must use the same predicate. Only registry constants enter this SQL.
+ */
+export const stableObjectIdPredicate = sql.join(
+  OBJECT_VOCABULARIES.flatMap((vocabulary) => {
+    const kinds = Object.entries(getObjectDef(vocabulary).kinds)
+      .filter(([, def]) => def.stableExternalId)
+      .map(([kind]) => kind);
+
+    return kinds.length
+      ? [sql`("provider" in (${inList([vocabulary])}) and "kind" in (${inList(kinds)}))`]
+      : [];
+  }),
+  sql` or `,
+);
 
 /** One row per external object. Bitemporal like `user_facts`, but not written by `proposeFact`. */
 export const integrationObjects = pgTable(
@@ -114,10 +137,12 @@ export const integrationObjects = pgTable(
   (t) => [
     // A stored reference can match several things, for example two projects of one repository.
     index("integration_objects_kind_external_idx").on(t.userId, t.kind, t.externalId),
-    // NULL keys are distinct. Keep one row per MCP health reference until ADR-0122 slice 4.
-    uniqueIndex("integration_objects_health_idx")
-      .on(t.userId, t.kind, t.externalId)
-      .where(sql`${t.key} IS NULL`),
+    // Retain the old constraint until every process uses the new lookup.
+    uniqueIndex("integration_objects_identity_idx").on(t.userId, t.provider, t.kind, t.externalId),
+    // Includes MCP health, which has no thing key. A target reference is never a stable id.
+    uniqueIndex("integration_objects_stable_id_idx")
+      .on(t.userId, t.provider, t.kind, t.externalId)
+      .where(stableObjectIdPredicate),
     uniqueIndex("integration_objects_thing_idx").on(t.userId, t.domain, t.key),
     index("integration_objects_state_idx").on(t.userId, t.stateCategory),
     // The FK check on a server delete reads this index, not the whole table.

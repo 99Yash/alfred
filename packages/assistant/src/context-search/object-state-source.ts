@@ -52,7 +52,7 @@ function objectStateManifest(): SourceManifest {
 /** Read-only slice of the store, so the adapter cannot write and a test fakes less. */
 export type ObjectStateReader = Pick<
   ObjectStateStore,
-  "resolveByKey" | "getState" | "getByIdentity"
+  "lookupByKey" | "getState" | "lookupByIdentity"
 >;
 
 export function createObjectStateContextSource(
@@ -93,7 +93,9 @@ async function resolveObjectRef(
   }
 
   if (ref.by === "key") {
-    const resolved = await store.resolveByKey(userId, ref.provider, ref.keyKind, ref.keyValue);
+    const resolved = await store.lookupByKey(userId, ref.provider, ref.keyKind, ref.keyValue);
+
+    if (resolved === "ambiguous") return ambiguousRefCard(ref);
 
     if (!resolved) {
       return missingRefCard(
@@ -114,7 +116,9 @@ async function resolveObjectRef(
     return objectStateCard(state);
   }
 
-  const state = await store.getByIdentity(userId, ref);
+  const state = await store.lookupByIdentity(userId, ref);
+
+  if (state === "ambiguous") return ambiguousRefCard(ref);
 
   if (!state) {
     return missingRefCard(
@@ -124,6 +128,13 @@ async function resolveObjectRef(
   }
 
   return objectStateCard(state);
+}
+
+function ambiguousRefCard(ref: ContextObjectRef): EvidenceCard {
+  return missingRefCard(
+    ref,
+    `Several ${integrationDisplayName(ref.provider)} objects match this reference. Ask which project the user means and request its project ID.`,
+  );
 }
 
 /** A resolved object. `score: 1` is exact-match confidence, not similarity. */

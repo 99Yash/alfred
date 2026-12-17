@@ -6,6 +6,7 @@ import {
   type SourceAccount,
   type SourceIdentity,
 } from "@alfred/contracts";
+import type { ThingKey } from "@alfred/contracts/thing-key";
 import { logger } from "@alfred/logging";
 import {
   deliveryInstantNow,
@@ -105,7 +106,10 @@ export interface VerifiedPullProvider<E extends VerifiedPullEvent, Target, Sessi
   digestSignalsFailure: ((items: readonly VerifiedPullTriggerItem[]) => boolean) | null;
   /** `null` for a row this build did not write. */
   targetFromRow(row: ObjectState): Target | null;
+  /** Display and name lookup only. A repository can serve more than one project. */
   canonicalTargetId(target: Target): string | null;
+  /** Same project-scoped key the reducer writes, including on bootstrap. */
+  targetThing(target: Target): ThingKey | null;
   /** Bootstrap targets before any row exists. */
   discoverTargets(userId: string, limit: number): Promise<Target[]>;
   /** The session keeps `signal` for each of its calls. */
@@ -264,14 +268,14 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
   for (const target of capped) {
     const targetId = source.canonicalTargetId(target);
 
-    if (!targetId) {
+    const identity = source.targetThing(target);
+
+    if (!targetId || !identity) {
       results.push(unverifiedResult<Target, Names>(target, "", null));
       continue;
     }
 
-    const { reading } = await opened.read(target, targetId);
-
-    const identity = { provider: source.vocabulary, kind: source.targetKind, externalId: targetId };
+    const { reading, readAt } = await opened.read(target, targetId);
 
     if (reading !== null) {
       // A lost count only delays demotion, so it must not drop the gather's lines.
@@ -311,7 +315,14 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
       reading.attemptId,
     );
 
-    if (folded && (await readTargetRow(source, userId, targetId)).status === reading.status) {
+    const current = folded ? await objectStateStore.getByIdentity(userId, identity) : null;
+
+    if (
+      current &&
+      current.kind === source.targetKind &&
+      current.deploymentId === reading.attemptId &&
+      current.nativeState === reading.status
+    ) {
       result.outcome = "duplicate";
       results.push(result);
       continue;
@@ -322,27 +333,31 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
       event: source.mintReceipt(target, reading),
       source: source.source,
       account: opened.account,
-      // No receipt row, so a JS clock instant (zero microseconds).
-      deliveredAt: deliveryInstantNow(),
+      deliveredAt: readAt,
     });
 
     // The recency guard may refuse a stale read, so trust the row, not the read.
-    const { row: stored, status: storedStatus } = await readTargetRow(source, userId, targetId);
+    const stored = await objectStateStore.getByIdentity(userId, identity);
 
-    if (!stored || storedStatus === reading.status) {
+    if (!stored || stored.kind !== source.targetKind || !isDeploymentStatus(stored.nativeState)) {
+      results.push(unverifiedResult(target, targetId, result.names));
+      continue;
+    }
+
+    if (stored.nativeState === reading.status && stored.deploymentId === reading.attemptId) {
       results.push(result);
       continue;
     }
 
     results.push({
       ...result,
-      status: storedStatus,
+      status: stored.nativeState,
       outcome: "stale",
-      attemptId: null,
+      attemptId: stored.deploymentId ?? null,
       url: stored.url,
       occurredAt: stored.stateDeliveredAt
         ? { at: stored.stateDeliveredAt.toISOString(), clock: "delivered" }
-        : result.occurredAt,
+        : null,
     });
   }
 
@@ -413,24 +428,6 @@ async function gatherVerifiedPull<E extends VerifiedPullEvent, Target, Session, 
   }
 }
 
-/** The target row and its status in the pull's vocabulary; `null` status for any other state. */
-async function readTargetRow<E extends VerifiedPullEvent, Target, Session, Names>(
-  source: VerifiedPullProvider<E, Target, Session, Names>,
-  userId: string,
-  targetId: string,
-): Promise<{ row: ObjectState | null; status: DeploymentStatus | null }> {
-  const row = await objectStateStore.getByIdentity(userId, {
-    provider: source.vocabulary,
-    kind: source.targetKind,
-    externalId: targetId,
-  });
-
-  const nativeState = row?.nativeState;
-  const status = isDeploymentStatus(nativeState) ? nativeState : null;
-
-  return { row, status };
-}
-
 function rowsToTargets<E extends VerifiedPullEvent, Target, Session, Names>(
   source: VerifiedPullProvider<E, Target, Session, Names>,
   rows: readonly ObjectState[],
@@ -440,7 +437,11 @@ function rowsToTargets<E extends VerifiedPullEvent, Target, Session, Names>(
   for (const row of rows) {
     const target = source.targetFromRow(row);
 
-    if (target) targets.push(target);
+    if (!target || !row.thing) continue;
+
+    const thing = source.targetThing(target);
+
+    if (thing?.domain === row.thing.domain && thing.key === row.thing.key) targets.push(target);
   }
 
   return targets;
