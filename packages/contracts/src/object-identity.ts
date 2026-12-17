@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * The `(provider, kind, externalId)` key of `integration_objects` (ADR-0062).
+ * A stored reference to an object (ADR-0062). It resolves only when it names one thing.
  * The adapter boundary checks `provider` against the registry, not this schema.
  */
 
@@ -25,7 +25,7 @@ export const objectIdentitySchema = z.object({
     .string()
     .min(1)
     .max(512)
-    .describe("Provider-native stable id of the object, as a string."),
+    .describe("External ID in the stored reference. Several projects can share it."),
 });
 
 export type ObjectIdentity = z.infer<typeof objectIdentitySchema>;

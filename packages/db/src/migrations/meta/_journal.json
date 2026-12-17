@@ -1422,6 +1422,20 @@
       "when": 1797071845761,
       "tag": "0202_integration_objects_kind_external_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1797512036396,
+      "tag": "0203_integration_objects_thing_contract",
+      "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1797512234539,
+      "tag": "0204_integration_objects_drop_shared_reference",
+      "breakpoints": true
     }
   ]
 }

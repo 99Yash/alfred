@@ -14,6 +14,7 @@ import {
 import { logger } from "@alfred/logging";
 import { z } from "zod";
 import {
+  vercelTargetThing,
   VERIFIED_PULL_EVENT_TYPE,
   type VercelPullEvent,
   type VercelPullReading,
@@ -468,17 +469,24 @@ export const vercelVerifiedPullProvider: VerifiedPullProvider<
 
     if (!repoFullName || !branch || !environment || rest.length > 0) return null;
 
-    const repo = row.repo?.toLowerCase() === repoFullName ? row.repo : repoFullName;
+    const projectId = projectOfTargetKey(row.thing, branch, environment);
+
+    if (!projectId) return null;
+
+    // The project can move repositories while the stored reference keeps its first spelling.
+    const repo = row.repo ?? repoFullName;
 
     return {
       repoFullName: repo,
       branch,
       environment,
-      projectId: projectOfTargetKey(row.thing, branch, environment),
+      projectId,
     };
   },
 
   canonicalTargetId: canonicalizeVercelTargetId,
+  targetThing: ({ projectId, branch, environment }) =>
+    vercelTargetThing(projectId, branch, environment),
   discoverTargets: discoverVercelTargets,
   openSession: openVercelRead,
   accountOf: (session) => ({ kind: "credential", accountId: session.accountId }),
@@ -488,12 +496,13 @@ export const vercelVerifiedPullProvider: VerifiedPullProvider<
   mintReceipt: mintVercelPullReceipt,
 
   toActivityItem(result) {
-    const where = `${result.target.repoFullName} ${result.target.branch} (${result.target.environment})`;
+    const project = result.target.projectId ?? "unknown project";
+    const where = `${project} · ${result.target.repoFullName} ${result.target.branch} (${result.target.environment})`;
 
     const { word, ...verdict } = verifiedPullVerdict(result);
 
     return {
-      id: `vercel-pull:${result.targetId || "unknown"}:${result.attemptId ?? "unverified"}`,
+      id: `vercel-pull:${project}:${result.targetId || "unknown"}:${result.attemptId ?? "unverified"}`,
       provider: "vercel",
       source: "direct_api",
       activityCategory: "deploy",

@@ -366,7 +366,7 @@ The structured, exact-keyed, reducer-computed sibling of _semantic user-memory_.
 
 **Object-state memory.** A deterministic projection of the _lifecycle state_ of external work objects — GitHub PRs, ClickUp tasks, Claude Code runs. Informally the **awareness layer**: the maintained, durable view of "what's happening across my integrations" that the prod recon proved a gather-time recompute cannot provide.
 
-**Integration object.** One external work object tracked in object-state memory, identified by `(user_id, provider, kind, external_id)`.
+**Integration object.** One external work object in object-state memory. Its row has a thing key for the user. Only MCP health has no thing key. The stored reference `(provider, kind, external_id)` can name several things for one user.
 
 **Work-object evidence (designed, not built).** A document or durable referent identity that proposes which integration object an ask concerns. It can identify an object but cannot assert its state.
 
@@ -400,7 +400,7 @@ _Avoid_: provider (as a key), object-state provider
 **Source class (designed, not built).** The class of the source that wrote a fact: a built-in connection, a relay, a mail, the user, or a custom source. It decides what the fact can do. A built-in connection sets the state of the key in an identifier field of its own receipt. A relay gives a pointer. A custom source gives evidence only (ADR-0141 decision 9).
 _Avoid_: domain owner, declared scope
 
-**Thing key.** The key of a thing: its domain and its canonical URL, or its domain, its scope, and its id exactly as the receipt writes it. The domain is part of the key only, not a proof of authority. One function builds it (`thingKey`), and no writer spells it by hand. Each `integration_objects` row that a reducer writes is keyed by its thing (ADR-0141). An `mcp` row has no key. A row that the old server wrote in the predeploy gets its key at the contract step. The links between keys are not built.
+**Thing key.** The key of a thing: its domain and its canonical URL, or its domain, its scope, and its id exactly as the receipt writes it. The domain is part of the key only, not a proof of authority. One function builds it (`thingKey`), and no writer spells it by hand. Each `integration_objects` row that a reducer writes is keyed by its thing (ADR-0141). Only an MCP health row has no thing key. A stored reference by provider, kind and external id resolves only when it names one row. The links between keys are not built.
 _Avoid_: identity schema, spelling, kind
 
 **Object vocabulary.** The kinds, the key kinds, and the states that one reducer writes, keyed by a registry slug (`github`, `railway`, `vercel`, `mcp`). It is not a source: a Vercel row that a GitHub dispatch relayed has the source `github` and the vocabulary `vercel`. A reader finds the vocabulary of a row from the domain of its thing key. The kinds go away when the model judges each verdict (ADR-0122 decision 3c), and the vocabularies go with them.

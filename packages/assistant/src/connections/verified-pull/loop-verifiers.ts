@@ -8,6 +8,7 @@ import {
   type SourceAccount,
   type SourceIdentity,
 } from "@alfred/contracts";
+import type { ThingKey } from "@alfred/contracts/thing-key";
 import type { IntegrationObjectKey } from "@alfred/db/schemas";
 import { githubClientForUser, selectActiveGithubCredential } from "@alfred/integrations/github";
 import { logger } from "@alfred/logging";
@@ -37,7 +38,7 @@ export interface LoopVerifierRead {
   readonly source: SourceIdentity;
   /** The account that read the fact (ADR-0141 decision 1). */
   readonly account: SourceAccount;
-  readonly identity: ObjectIdentity;
+  readonly identity: ObjectIdentity | ThingKey;
   /**
    * The native token that the read saw. When the row after the fold holds another token, the
    * store refused the fact, and the read does not give the verdict.
@@ -268,7 +269,7 @@ function deploymentTargetVerifier<E extends VerifiedPullEvent, Target, Session, 
     keyKinds: [],
     targetFromState: (state) => provider.targetFromRow(state),
     targetFromKey: () => null,
-    targetId: (target) => provider.canonicalTargetId(target),
+    targetId: (target) => provider.targetThing(target)?.key ?? null,
     async readTargets(userId, targets, signal) {
       const reads = new Map<string, LoopVerifierRead>();
       const opened = await openVerifiedPullSession(provider, userId, signal);
@@ -276,6 +277,10 @@ function deploymentTargetVerifier<E extends VerifiedPullEvent, Target, Session, 
       if (opened === null) return reads;
 
       for (const [id, target] of targets) {
+        const identity = provider.targetThing(target);
+
+        if (!identity) continue;
+
         const { reading, readAt } = await opened.read(target, id);
 
         // `absent` and a fault prove nothing, so the thing stays unverified.
@@ -285,7 +290,7 @@ function deploymentTargetVerifier<E extends VerifiedPullEvent, Target, Session, 
           fact: provider.mintReceipt(target, reading),
           source: provider.source,
           account: opened.account,
-          identity: { provider: provider.vocabulary, kind: provider.targetKind, externalId: id },
+          identity,
           // The reducer gives the target the read status as its token.
           nativeState: reading.status,
           readAt,

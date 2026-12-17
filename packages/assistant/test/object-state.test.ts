@@ -7,7 +7,14 @@ import { closeConnections, db } from "@alfred/db";
 import { user } from "@alfred/db/schemas";
 import { eq } from "drizzle-orm";
 
-import { objectStateStore, parseReceiptEvent } from "../src/connections/object-state";
+import {
+  approvedMcpHealthExternalId,
+  MCP_APPROVED_HEALTH_EVENT_TYPE,
+  MCP_APPROVED_HEALTH_KIND,
+  objectStateStore,
+  parseReceiptEvent,
+  VERIFIED_PULL_EVENT_TYPE,
+} from "../src/connections/object-state";
 import { deliveryInstantFromDate } from "../src/connections/object-state/test-support";
 import { githubObjectStateAdapter } from "../src/connections/object-state/github-adapter";
 import { reduceGithubEvent } from "../src/connections/object-state/github-reducer";
@@ -258,5 +265,110 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
 
     const objects = await objectStateStore.list(userId, "github", { kind: "pull_request" });
     assert.equal(objects.length, 1);
+  });
+
+  test("two Vercel projects keep separate states when a stored reference names both", async () => {
+    const target = { repoFullName: "o/r", branch: "main", environment: "production" };
+    const kind = "deployment_target";
+
+    function fold(projectId: string, status: "success" | "failure", at: Date) {
+      return objectStateStore.applyEvent({
+        userId,
+        source: { kind: "integration", slug: "vercel" },
+        account: { kind: "credential", accountId: "vercel-test-account" },
+        deliveredAt: deliveryInstantFromDate(at),
+        event: {
+          provider: "vercel",
+          eventType: VERIFIED_PULL_EVENT_TYPE,
+          payload: {
+            target,
+            reading: {
+              projectId,
+              status,
+              attemptId: `deploy-${projectId}`,
+              url: null,
+              providerEventTime: at,
+            },
+          },
+        },
+      });
+    }
+
+    await fold("project-a", "failure", T1);
+    const [first] = await objectStateStore.list(userId, "vercel", { kind });
+    assert.ok(first?.thing);
+    const identity = { provider: "vercel", kind, externalId: first.externalId };
+    assert.equal(
+      (await objectStateStore.getByIdentity(userId, identity))?.objectId,
+      first.objectId,
+    );
+
+    const resolveTarget = () =>
+      objectStateStore.resolveByKey(userId, "vercel", kind, first.externalId);
+
+    assert.equal((await resolveTarget())?.objectId, first.objectId);
+
+    await fold("project-b", "success", T2);
+    await fold("project-a", "failure", T3);
+    const rows = await objectStateStore.list(userId, "vercel", { kind });
+    assert.equal(rows.length, 2);
+    assert.equal(rows.find((row) => row.objectId === first.objectId)?.nativeState, "failure");
+    const second = rows.find((row) => row.objectId !== first.objectId);
+    assert.ok(second?.thing);
+    assert.equal(second.nativeState, "success");
+    assert.notDeepEqual(second.thing, first.thing);
+    assert.equal(second.externalId, first.externalId);
+    assert.equal(await resolveTarget(), null);
+    assert.equal(await objectStateStore.getByIdentity(userId, identity), null);
+    assert.equal((await objectStateStore.getByIdentities(userId, [identity])).size, 0);
+
+    await objectStateStore.markPulled(
+      userId,
+      [first.objectId, second.objectId],
+      new Date(Date.now() + 1000),
+    );
+    await objectStateStore.recordPullRead(userId, identity, "absent");
+
+    const candidates = await objectStateStore.listPullCandidates(userId, "vercel", {
+      kind,
+      stateCategories: ["failed", "resolved"],
+      limit: 2,
+      demoteAfterAbsentReads: 1,
+    });
+
+    assert.equal(candidates.length, 2);
+  });
+
+  test("concurrent health reads keep one MCP row and the latest state", async () => {
+    const connectionId = "health-connection";
+    const externalId = approvedMcpHealthExternalId({ connectionId, loopKey: "ENG-123" });
+    assert.ok(externalId);
+
+    await Promise.all(
+      [T1, T2, T3].map((at) =>
+        objectStateStore.applyEvent({
+          userId,
+          source: { kind: "integration", slug: "github" },
+          account: { kind: "mcp_connection", connectionId },
+          deliveredAt: deliveryInstantFromDate(at),
+          event: {
+            provider: "mcp",
+            eventType: MCP_APPROVED_HEALTH_EVENT_TYPE,
+            payload: {
+              externalId,
+              state: at === T3 ? "resolved" : "active",
+              title: null,
+              url: null,
+            },
+          },
+        }),
+      ),
+    );
+
+    const rows = await objectStateStore.list(userId, "mcp", { kind: MCP_APPROVED_HEALTH_KIND });
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]?.externalId, externalId);
+    assert.equal(rows[0].thing, null);
+    assert.equal(rows[0].stateCategory, "resolved");
   });
 });
