@@ -32,6 +32,8 @@ Rules:
 
 ## 3. The three provenances
 
+Under [personalization §3](./personalization.md#3-what-an-instruction-can-change), all three kinds accept Instructions within their purpose. An implicit workflow can give a subject more attention while its activation, schedule and checks remain under system control.
+
 | Kind | Born | Activation | Settings |
 | --- | --- | --- | --- |
 | `builtin` (default) | authored in code, registered at boot, seeded per user at deploy | active at seed; the user may pause | shown, toggleable |

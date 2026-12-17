@@ -10,6 +10,7 @@ Read this page before you design a change, add a prompt rule, a floor, a table, 
 | [triage.md](./triage.md)                     | The settled target for email triage (ADR-0121).                               |
 | [context-graph.md](./context-graph.md)       | The settled model of things, links, and state.                               |
 | [memory.md](./memory.md)                     | The settled theory of memory (ADR-0137, 2026-12-03): Notes with checked citations, Instructions, the two writers, the default context, the name lookup, and remarks. |
+| [personalization.md](./personalization.md)   | Personalization and autonomy. The user directs each workflow, Alfred advises and the builder changes the implementation. |
 | [resolution.md](./resolution.md)             | Closed on 2026-12-03; superseded by memory.md §6.2. History only. |
 | [consolidation.md](./consolidation.md)       | Closed on 2026-12-03; superseded by memory.md. History only. |
 | [journal.md](./journal.md)                   | Closed on 2026-12-03; a journal entry is now a matter Note (memory.md). History only. |

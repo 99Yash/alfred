@@ -1,6 +1,6 @@
 # What can the owner change in Alfred through chat?
 
-Research, 2026-12-17. The owner set the [product direction](../theory/product-direction.md#when-a-feature-cannot-do-the-whole-job). The design below remains a proposal.
+Research, 2026-12-17. [Personalization and autonomy](../theory/personalization.md) records the settled product decisions. This note keeps the alternatives, implementation proposals and open questions.
 
 ## Across sources
 
@@ -134,7 +134,7 @@ Use the existing `alfred.instructions.save` operation for wording. The following
 }
 ```
 
-Only `appliesTo` and `window` are new in this sketch. The feature owns the allowed target and the decision to support dates. It declares the default, the parts open to judgment, the guarantees, and where the choice applies. Derive discovery from those same declarations. Do not give the model a general setter for configuration keys, prompts or code. Do not add a second store for personalization.
+Only `appliesTo` and `window` are new in this sketch. Here the user explicitly named briefing prose. Preserve [recall by meaning](../theory/harness.md#41-recall-for-instructions) for general Instructions. Do not require the model to assign each Instruction to a workflow. The feature owns the allowed target and the decision to support dates. It declares the default, the parts open to judgment, the guarantees, and where the choice applies. Derive discovery from those same declarations. Do not give the model a general setter for configuration keys, prompts or code. Do not add a second store for personalization.
 
 **Keep the request date separate from the dates of use.** The [Instruction schema](../../packages/db/src/schema/memory.ts) and [`instructionSaidAt`](../../packages/assistant/src/knowledge/sender-suppression.ts) use `validFrom` for when the owner spoke. The [list, edit and retire operations](../../packages/assistant/src/knowledge/standing-instructions.ts) read active rows. If Alfred used 18 December as `validFrom`, the owner could not find and cancel this request on 17 December through those operations. A P.S. about a coverage change would also give the wrong request date.
 

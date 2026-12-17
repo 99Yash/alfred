@@ -268,6 +268,7 @@ A statement that the user said is the authority for its own time, not forever. "
   - It matches new items against the open lookouts, and searches the Notes for links that no lookout foresaw (the fashion college).
   - It marks the statements that it concluded, checks the citations in the Notes that it changed, adds corroboration, and retires idle statements.
   - It writes remark records and the candidates for the P.S. (section 7).
+  - It [checks for conflicts](./personalization.md#6-revisit-decisions-when-circumstances-change) between active Instructions, workflows and changed circumstances. It can propose a follow-up. It leaves the user's decisions in force.
 - **How.** A Code Mode program (ADR-0124) with read host functions. Its writes go through one path that code checks (section 4).
 - **The model.** GPT-6.2 Sol (`gpt-6.2-sol`) at `high` (owner choice, 2026-12-03). It is also the escalation target of the harness ([harness.md §3.7](./harness.md#37-escalation)). The research compared it with GLM 5.4 and Claude Opus 5.5 ([the model note](../research/2026-12-03-nightly-pass-model.md)). The owner chose not to pay for a three-model eval. Sol omits key facts more often than other models, so code boundaries hold that risk ([the boundaries note](../research/2026-12-03-nightly-pass-sol-boundaries.md)). The first boundaries, in build order:
   1. **Closed-set citations.** Each call gets local ids for its input items, and a strict schema accepts only those ids. Code maps each id to a row. A Note and an Alfred output have no id, so they cannot be cited.
@@ -285,6 +286,7 @@ A statement that the user said is the authority for its own time, not forever. "
 An **Instruction** is a rule from the user to Alfred, about what to do or not do.
 
 - The user is the authority. Alfred never infers an Instruction, never rewrites it, and never asks for a confirmation of it.
+- [Personalization §§4–5](./personalization.md#4-apply-first-then-advise) distinguishes clarification before a write from optional advice after it. A clear, specific request can authorize a narrow exception. Alfred acknowledges it in chat and keeps the general Instruction intact.
 - **Two texts** (owner, 2026-12-07; [harness.md](./harness.md) decision 26). The user's words stay as the user wrote them, with a link to the source message. **Alfred's reading** is one sentence that the model writes at save, from the full thread, in the shape "what it is; when it applies". It resolves words such as "that" or "him", which need the thread. It is a separate field (`directive`), marked as Alfred's, so it is not a rewrite.
   - The chat reply at save states the reading, so the user can correct it in the same turn. A correction makes a new revision. The user's words never change.
   - The index searches both texts, and a run sees both (harness.md §4.1).

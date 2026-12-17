@@ -158,6 +158,8 @@ Workflows (section 2), browser workflows (section 8), and code mode (section 3) 
 
 ### When a feature cannot do the whole job
 
+[Personalization and autonomy](./personalization.md) sets the order of choices. Use an existing capability, then consider customization within a workflow's purpose. Suggest a separate workflow when the job calls for one. Only the builder can change Alfred's implementation.
+
 **Owner direction, 17 December 2026.** Alfred should look for another way to do the job across all features and sources. It can combine available operations or suggest a user-authored workflow that it can draft for the owner. The owner should know what the alternative changes, what stays active and what they would have to do themselves. An example in chat cannot stand in for future work.
 
 This follows [principles 4, 6 and 8](./README.md#2-the-principles). The model finds a useful method. Code enforces the limits of each operation. If the method changes the result, Alfred explains the difference before the owner chooses. Creating a workflow, activating it and pausing existing work have different effects. [The design study](../research/2026-12-17-personalization.md#when-alfred-can-improvise) covers the available operations and the open question of when Alfred may switch from one workflow to another on the owner's behalf.

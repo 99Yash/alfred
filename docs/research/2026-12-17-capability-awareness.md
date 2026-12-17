@@ -1,6 +1,6 @@
 # How can Alfred know what it can do before the owner asks?
 
-Research, 17 December 2026. The owner wants Alfred to know its features and useful alternatives before a request arrives. The design is open.
+Research, 17 December 2026. [Personalization and autonomy](../theory/personalization.md#2-find-a-way-to-do-the-job) sets the product direction. How to prepare and update this knowledge remains open.
 
 ## Across sources
 
