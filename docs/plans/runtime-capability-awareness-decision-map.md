@@ -1,11 +1,13 @@
 ---
 status: in-progress
-evidence: "Only the prompt preamble shipped (selfIdentityGrounding, #999). No system.describe_capabilities tool."
+evidence: "Deployment identity, tool discovery, stored MCP catalogs and workflow readiness exist. Prepared descriptions of outcomes and alternatives remain open."
 ---
 
 # Runtime capability awareness decision map
 
 Working name: "sentient" / "self-aware" AI. Product name still open.
+
+**17 December 2026.** The [owner's direction](../theory/product-direction.md#when-a-feature-cannot-do-the-whole-job) extends questions 2, 5, 6 and 8 below. Prepare useful alternatives before chat. The [capability study](../research/2026-12-17-capability-awareness.md) checks the current code and compares when to update those descriptions. The examples from July below describe the system at that time.
 
 Goal: Alfred should answer questions about what it can do, what is connected, what is missing, and what the current surface/device can support without sounding helpless or overclaiming. It should do this at runtime from trusted capability facts and live user/session state, not from vague prompt memory.
 
