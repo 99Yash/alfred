@@ -137,8 +137,6 @@ export const integrationObjects = pgTable(
   (t) => [
     // A stored reference can match several things, for example two projects of one repository.
     index("integration_objects_kind_external_idx").on(t.userId, t.kind, t.externalId),
-    // Retain the old constraint until every process uses the new lookup.
-    uniqueIndex("integration_objects_identity_idx").on(t.userId, t.provider, t.kind, t.externalId),
     // Includes MCP health, which has no thing key. A target reference is never a stable id.
     uniqueIndex("integration_objects_stable_id_idx")
       .on(t.userId, t.provider, t.kind, t.externalId)
