@@ -9,7 +9,10 @@ import {
   assertNever,
   INTEGRATIONS,
   integrationConnectPath,
+  isLiveProviderSlug,
   type BlockingGatherProvenance,
+  type ChatConnectNudge,
+  type IntegrationSlug,
   type LiveProviderSlug,
   mcpConnectionAuthorizePath,
   type DeliveryAlert,
@@ -41,7 +44,15 @@ type ConnectionFact =
       input?: BlockingGatherProvenance | undefined;
     }
   | { kind: "mcp"; key: string; name: string; alert: McpConnectionAlert }
-  | { kind: "input"; key: string; name: string; entry: BlockingGatherProvenance };
+  | { kind: "input"; key: string; name: string; entry: BlockingGatherProvenance }
+  | {
+      /** A read of this composition failed and dispatch reported a repair (ADR-0138). */
+      kind: "composed";
+      key: string;
+      name: string;
+      integration: IntegrationSlug;
+      reason: string;
+    };
 
 /** One button for a credential, with all affected inputs and all their needs. */
 interface CredentialRow {
@@ -75,6 +86,7 @@ export function mcpConnectionKey(alert: McpConnectionAlert): string {
 export function listBrokenConnections(
   broken: BriefingBrokenConnections,
   blockingInputs: readonly BlockingGatherProvenance[],
+  foundRepairs: readonly ChatConnectNudge[] = [],
 ): BrokenConnection[] {
   const rows = new Map<string, BrokenConnection>();
 
@@ -141,6 +153,43 @@ export function listBrokenConnections(
     );
   }
 
+  // A repair that a read of this composition reported (harness.md decision 30: the repair stays
+  // on the briefing's row). A reconnect joins the row of its credential; a connect joins the
+  // row of its integration when one is already there.
+  for (const nudge of foundRepairs) {
+    const repair = nudge.action === "reconnect" ? nudge.repair : undefined;
+    const integration = nudge.integration;
+
+    // A reconnect joins the row of its credential, whatever kind of integration the failure
+    // named: the target carries the account or the MCP connection.
+    if (repair) {
+      add(
+        {
+          kind: "composed",
+          key: `repair:${sha256Canonical(repairTargetKey(repair.target))}`,
+          name: INTEGRATIONS[integration].displayName,
+          integration,
+          reason: "A read during this composition could not run for this connection.",
+        },
+        repair,
+      );
+
+      continue;
+    }
+
+    // A connect names no credential. Its row is the integration's row, so a delivery or input
+    // row for the same integration keeps its one place.
+    if (!isLiveProviderSlug(integration)) continue;
+
+    add({
+      kind: "composed",
+      key: integrationConnectionKey(integration),
+      name: INTEGRATIONS[integration].displayName,
+      integration,
+      reason: "A read during this composition could not run for this connection.",
+    });
+  }
+
   return [...rows.values()];
 }
 
@@ -180,6 +229,12 @@ export function brokenConnectionRepairPath(connection: BrokenConnection): string
       return integrationConnectPath(connection.alert.integration);
     case "input":
       return integrationConnectPath(connection.entry.recovery.integration);
+    // A connect names no credential. Its row is the integration's row, so a delivery or input
+    // row for the same integration keeps its one place. A slug with no connect flow has no route.
+    case "composed":
+      return isLiveProviderSlug(connection.integration)
+        ? integrationConnectPath(connection.integration)
+        : null;
     case "mcp":
       return MCP_REPAIR_RECONNECTS[connection.alert.repair]
         ? mcpConnectionAuthorizePath(connection.alert.connectionId)
@@ -228,10 +283,12 @@ export function describeBrokenConnection(connection: BrokenConnection): string {
     const need =
       repair.need.kind === "reauth"
         ? "new sign-in"
-        : untrustedText(
-            { source: "integration", field: "scope_rules" },
-            JSON.stringify(repair.need.rules),
-          );
+        : repair.need.kind === "delivery"
+          ? "a working delivery of its events"
+          : untrustedText(
+              { source: "integration", field: "scope_rules" },
+              JSON.stringify(repair.need.rules),
+            );
 
     return `${describeFact(fact)}\n  needs: ${need}`;
   });
@@ -248,6 +305,15 @@ export function describeBrokenConnection(connection: BrokenConnection): string {
 
 function describeFact(connection: ConnectionFact): string {
   const lines = [`  name: ${connection.name}`];
+
+  if (connection.kind === "composed") {
+    lines.push(
+      `  kind: composed (a read during this composition failed)`,
+      `  reason: ${connection.reason}`,
+    );
+
+    return lines.join("\n");
+  }
 
   if (connection.kind === "delivery") {
     lines.push(

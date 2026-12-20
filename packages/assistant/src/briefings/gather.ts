@@ -917,9 +917,15 @@ export async function gatherCalendarContribution(
 ): Promise<Sourced<CalendarContribution | null>> {
   const calendar = integrations({ userId: args.userId, retry: "none" }).google.calendar;
   let calendarCreds: GoogleCredential[];
+  // One statement per failed account, in row order (ADR-0138: a healthy account hides no offer).
+  let selectionFailures: GatherProvenance[];
 
   try {
-    calendarCreds = await calendar.readCredentials();
+    const selection = await calendar.readCredentialSelection();
+    calendarCreds = selection.credentials;
+    selectionFailures = selection.failures.map((err) =>
+      googleSelectionProvenance("calendar", "calendar", err),
+    );
   } catch (err) {
     if (err instanceof GoogleCredentialSelectionError) {
       return {
@@ -934,7 +940,7 @@ export async function gatherCalendarContribution(
   const { timeMin, timeMax } = calendarWindow(args.briefingDate, args.timezone, args.slot);
   const events: CalendarContribution["events"] = [];
   let successfulReads = 0;
-  const failures: GatherProvenance[] = [];
+  const readFailures: GatherProvenance[] = [];
 
   for (const cred of calendarCreds) {
     try {
@@ -954,7 +960,7 @@ export async function gatherCalendarContribution(
       }
     } catch (err) {
       logger.warn({ err }, `[briefing.gather] calendar unavailable credential=${cred.id}`);
-      failures.push(
+      readFailures.push(
         err instanceof GoogleCredentialSelectionError
           ? googleSelectionProvenance("calendar", "calendar", err)
           : readFailed("calendar", "Alfred could not read one calendar account."),
@@ -967,7 +973,7 @@ export async function gatherCalendarContribution(
   // Keep a failed account beside the events of the accounts that did answer.
   return {
     value: successfulReads === 0 ? null : { events: events.slice(0, MAX_CALENDAR_EVENTS) },
-    provenance: mergeInputProvenance("calendar", failures),
+    provenance: mergeInputProvenance("calendar", [...selectionFailures, ...readFailures]),
   };
 }
 

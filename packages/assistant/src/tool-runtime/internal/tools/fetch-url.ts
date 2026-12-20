@@ -96,7 +96,10 @@ export interface FetchUrlError {
     | "http_error"
     | "fetch_failed"
     // A 200 with markup but no text: a client-rendered app (#509).
-    | "empty_content";
+    | "empty_content"
+    // The run's own budget (harness.md decision 28): a cap reached, or a page this run already read.
+    | "run_fetch_cap"
+    | "repeat_fetch";
   /** Plain language the boss can relay to the user. */
   message: string;
   redirects?: string[] | undefined;

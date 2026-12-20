@@ -46,6 +46,7 @@ export const dailyBriefingWorkflow: Workflow<
       briefingDate: parsed.briefingDate,
       closedLoops: [],
       loops: [],
+      composeRepairs: [],
     };
   },
   steps: {

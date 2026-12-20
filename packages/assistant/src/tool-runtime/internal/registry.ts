@@ -200,7 +200,12 @@ export interface ToolExecuteContext {
   hostRead?: HostReadDispatcher | undefined;
   /** Set only by dispatch, beside `hostRead`: the record of this call's host reads. */
   hostCalls?: HostCallLedger | undefined;
-  // TODO(#286): no abort signal yet, so a network tool outlives a stopped turn until its own timeout.
+  /**
+   * The caller's abort signal (#286). Set from the run's `signal`. A tool passes it to its
+   * external calls, so a stopped caller cancels them. `undefined`: the caller gave no signal, and
+   * the tool's own deadline applies.
+   */
+  abortSignal?: AbortSignal | undefined;
 }
 
 /** One read that a `system.code_run` script asks for (ADR-0124). */
@@ -800,7 +805,7 @@ export function evaluateToolRunContext(
  * live approval (`refuseMisroutedRead` in the pipeline).
  */
 function evaluateReadPath(tool: RegisteredTool, context: ToolRunContext): ToolAvailabilityResult {
-  const route = staticReadRoute(tool);
+  const route = staticReadRoute(tool, context);
 
   if (route?.route === "script" && context.readPath === "code_run") {
     return {
@@ -826,10 +831,10 @@ function evaluateReadPath(tool: RegisteredTool, context: ToolRunContext): ToolAv
  * The route of every call of `tool`, when no input and no live policy can change it: a declared
  * read that never meets a card. `null` when dispatch must decide each call.
  */
-function staticReadRoute(tool: RegisteredTool): ReadRoute | null {
+function staticReadRoute(tool: RegisteredTool, context: ToolRunContext): ReadRoute | null {
   if (tool.readClass === undefined || toolCanWaitForApproval(tool)) return null;
 
-  return decideReadRoute(declaredStructuredRead(tool.readClass), false);
+  return decideReadRoute(declaredStructuredRead(tool.readClass), false, context.interaction);
 }
 
 /**

@@ -76,9 +76,14 @@ export async function readBrokenConnections(
             source,
             integration,
             reason: verdict.reason,
+            // The need is the delivery failure itself, not a sign-in: `eventDeliveryRows` passes
+            // only rows that pass the connected rule, so this credential is healthy. A `reauth`
+            // here would read as a false diagnosis, and the repair check would call the repair
+            // usable while delivery stays broken. The check reads delivery health instead
+            // (ADR-0138 amendment: the need names what the repair must satisfy).
             credentialRepair: accountRepair(
               { provider: entry.accounts.provider, ...row },
-              { kind: "reauth" },
+              { kind: "delivery", source },
             ),
           },
         ];
@@ -95,7 +100,8 @@ export async function readBrokenConnections(
 /**
  * The live integration that a person reconnects to repair `failure` on this instance, or `null`
  * when no reconnect here repairs it. This is the one rule for a reconnect row: the delivery alert
- * and each briefing `not_delivered` row use it, so the two rows always merge.
+ * and each briefing `not_delivered` row use it, so a shared target groups their rows into one
+ * credential row, and a failure with no credential keeps its own source-wide row.
  *
  * A `silent` failure is a delivery gap in the activity record (`readActivityCoverage`). Only a gap
  * to now has a `connect` recovery: it is a break that the delivery health did not see.

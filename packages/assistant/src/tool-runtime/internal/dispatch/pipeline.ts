@@ -787,6 +787,7 @@ function dispatchContext(resolved: ResolvedDispatch): ToolExecuteContext {
     accountRef: workflowCapabilities[0]?.accountRef,
     hostRead: hostReadDispatcher(args),
     hostCalls: newHostCallLedger(),
+    abortSignal: args.signal,
   });
 }
 
@@ -1358,7 +1359,7 @@ async function refuseMisroutedRead(
   // A call that waits for a card is direct whatever its facts say.
   if (readPath !== "code_run" || requiresApproval) return null;
 
-  const route = decideReadRoute(await readFacts(), requiresApproval);
+  const route = decideReadRoute(await readFacts(), requiresApproval, args.runContext.interaction);
 
   if (route.route !== "script") return null;
 

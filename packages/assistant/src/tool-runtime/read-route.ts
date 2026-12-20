@@ -52,11 +52,15 @@ export type ReadRoute = { route: "script" } | { route: "direct"; reason: DirectR
  * The route table. `requiresApproval` is the live approval of the call: its staging arm, its
  * policy and tier, and the thread's Full Autonomy. A read with no card goes to the script, so a
  * `fast_path` catalog read is a script read.
+ *
+ * `interaction` is required: in a background run a `secret` or unclassified read can never meet
+ * a card, so the interaction changes the answer. A caller that omits it would decide one route
+ * for both run kinds, and a quote could disagree with dispatch.
  */
 export function decideReadRoute(
   facts: ReadFacts,
   requiresApproval: boolean,
-  interaction?: ToolRunContext["interaction"],
+  interaction: ToolRunContext["interaction"],
 ): ReadRoute {
   if (!facts.read) return { route: "direct", reason: "not_a_confirmed_read" };
 

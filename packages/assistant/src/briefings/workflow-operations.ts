@@ -38,14 +38,17 @@ import {
   briefingConnectionNoticeSchema,
   briefingGatherSchema,
   briefingLoopSchema,
+  chatConnectNudgesSchema,
   dayShapeSchema,
   deliveryAlertSchema,
   ianaTimezoneSchema,
+  mergeConnectNudges,
   mcpConnectionAlertSchema,
   type BriefingClosedLoop,
   type BriefingConnectionNotice,
   type BriefingGather,
   type BriefingLoop,
+  type ChatConnectNudge,
   sanitizeToolResult,
   toMessage,
 } from "@alfred/contracts";
@@ -156,6 +159,13 @@ export const dailyBriefingStateSchema = z.object({
    * run resumes and states nothing.
    */
   provenance: briefingGatherSchema.shape.provenance.catch(undefined),
+  /**
+   * The repairs that this compose's own reads reported (ADR-0138), one per target and need.
+   * Send builds the account's row from it, so a repair found during composition gets its button
+   * in the email (harness.md decision 30: the repair stays on the briefing's input row). Absent
+   * on an older run, which reads as none.
+   */
+  composeRepairs: chatConnectNudgesSchema.default([]),
   composed: z
     .object({
       subject: z.string(),
@@ -381,32 +391,45 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
   // Persisted state stores the day key as a plain string; parse it here.
   const briefingDate = parseLocalDateKey(ctx.state.briefingDate);
 
-  // A quiet cron morning suppresses before the agent runs, so it costs no LLM call.
+  // A quiet cron morning suppresses before the agent runs, so it costs no LLM call. A failed
+  // official warnings read is not a quiet signal (harness.md decision 29): its count of zero
+  // says nothing, and the composer checks the issuing agency of a web result. So the warning
+  // recovery runs first, and the gate suppresses only when the read answered.
+  const officialWarningsBlind = (ctx.state.provenance ?? []).some(
+    (entry) => entry.input === "official_warnings" && entry.state === "unavailable",
+  );
+
   if (ctx.state.slot === "morning" && ctx.state.reason === "cron" && ctx.state.quietDay) {
-    const gateReason =
-      "quiet morning: no demanding email, integration activity, or calendar events";
+    if (officialWarningsBlind) {
+      await ctx.log(
+        "compose: quiet gate held — the official warnings read failed; the composer checks the issuing agency",
+      );
+    } else {
+      const gateReason =
+        "quiet morning: no demanding email, integration activity, or calendar events";
 
-    if (!ctx.state.dryRun) {
-      await markBriefingSuppressed({
-        briefingId,
-        watermarkAt: new Date(untilIngestedAt),
-        gateReason,
-      });
+      if (!ctx.state.dryRun) {
+        await markBriefingSuppressed({
+          briefingId,
+          watermarkAt: new Date(untilIngestedAt),
+          gateReason,
+        });
+      }
+
+      await ctx.log(`compose: suppressed (${gateReason})${ctx.state.dryRun ? " [dryRun]" : ""}`);
+
+      return {
+        kind: "done",
+        state: ctx.state,
+        output: {
+          briefingId,
+          status: ctx.state.dryRun ? "dry_run" : "suppressed",
+          briefingDate,
+          slot: ctx.state.slot,
+          emailSendId: null,
+        },
+      };
     }
-
-    await ctx.log(`compose: suppressed (${gateReason})${ctx.state.dryRun ? " [dryRun]" : ""}`);
-
-    return {
-      kind: "done",
-      state: ctx.state,
-      output: {
-        briefingId,
-        status: ctx.state.dryRun ? "dry_run" : "suppressed",
-        briefingDate,
-        slot: ctx.state.slot,
-        emailSendId: null,
-      },
-    };
   }
 
   const since = ctx.state.sinceIngestedAt ? new Date(ctx.state.sinceIngestedAt) : null;
@@ -427,6 +450,10 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
 
   // One notice per connection, written by the composer; send adds the name and the link.
   const brokenConnections = listStateBrokenConnections(ctx.state);
+
+  // The repairs that the composer's own reads report (ADR-0138). Send builds the account's row
+  // from them, so a repair found during composition gets its button in the email.
+  const composeRepairs = new Map<string, ChatConnectNudge>();
 
   // A step does not parse its stored state at load. Parse it here, so a run persisted before
   // ADR-0120 slice 2 gives the composer no loops and no provenance, not an undefined list.
@@ -454,7 +481,7 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
       openAskViolations: readonly OpenAskViolation[],
       missingConnectionNotices: readonly string[],
     ) => {
-      return runBriefingAgent({
+      const pass = await runBriefingAgent({
         userId: ctx.userId,
         slot: ctx.state.slot,
         recipientFirstName: ctx.state.recipientName ?? null,
@@ -479,6 +506,10 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
         openAskViolations,
         missingConnectionNotices,
       });
+
+      mergeConnectNudges(composeRepairs, pass.repairs);
+
+      return pass;
     };
 
     const audit = async (draft: ComposedBriefingBody) => {
@@ -569,6 +600,8 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
     kind: "next",
     state: {
       ...ctx.state,
+      // The repairs that the composer's own reads reported, so send renders their rows.
+      composeRepairs: [...composeRepairs.values()],
       composed: {
         subject: body.subject,
         bodyText: body.bodyText,
@@ -717,7 +750,9 @@ export async function runDailyBriefingSend<State extends DailyBriefingOperationS
   const apiOrigin = serverEnv().BETTER_AUTH_URL.replace(/\/$/, "");
 
   const blockRows = toBlockRows(
-    listStateBrokenConnections(state),
+    // The rows of the gathered facts, plus the repairs that this composition's own reads
+    // reported (ADR-0138): the email shows the account's button for each one.
+    listStateBrokenConnections(state, state.composeRepairs),
     composed.connectionNotices,
     apiOrigin,
   );
@@ -840,10 +875,14 @@ function appendBlockText(bodyText: string, rows: readonly BriefingBlockRow[]): s
 }
 
 /** Every row the state carries: the alerts, then each input the user can reconnect. */
-function listStateBrokenConnections(state: DailyBriefingOperationState): BrokenConnection[] {
+function listStateBrokenConnections(
+  state: DailyBriefingOperationState,
+  foundRepairs: readonly ChatConnectNudge[] = [],
+): BrokenConnection[] {
   return listBrokenConnections(
     stateBrokenConnections(state),
     blockingProvenance(state.provenance ?? []),
+    foundRepairs,
   );
 }
 

@@ -134,7 +134,97 @@ async function credentialsForAuthority(
   authority: GoogleAuthority,
   accountRef?: string,
 ): Promise<GoogleCredential[]> {
-  return credentialsHoldingAll(userId, [authority], accountRef);
+  const selection = await selectCredentialsForAuthority(userId, [authority], accountRef);
+
+  if (selection.credentials.length === 0) {
+    const [failure] = selection.failures;
+
+    if (failure !== undefined) throw failure;
+
+    throw new Error("[google.credentials] no active row");
+  }
+
+  return selection.credentials;
+}
+
+/** The accounts that can read an authority, and one failure for each account that cannot (ADR-0138). */
+export interface GoogleCredentialSelection {
+  /** The active rows that hold every authority and pass its scope rules. */
+  credentials: GoogleCredential[];
+  /**
+   * One failure for each candidate account that cannot read, in row order. A healthy account
+   * never hides another account's offer (ADR-0138 amendment, consequence).
+   */
+  failures: GoogleCredentialSelectionError[];
+}
+
+/**
+ * Selection without the first-failure throw. A pinned account keeps its own throw: its failure
+ * has no other account beside it, so {@link credentialsHoldingAll} still decides it.
+ */
+async function selectCredentialsForAuthority(
+  userId: string,
+  authorities: readonly [GoogleAuthority, ...GoogleAuthority[]],
+  accountRef?: string,
+): Promise<GoogleCredentialSelection> {
+  if (accountRef !== undefined) {
+    return {
+      credentials: await credentialsHoldingAll(userId, authorities, accountRef),
+      failures: [],
+    };
+  }
+
+  const candidates = await listCredentials(userId, "google");
+  const credentials: GoogleCredential[] = [];
+  const failures: GoogleCredentialSelectionError[] = [];
+
+  for (const candidate of candidates) {
+    // A row that needs re-consent is a reconnect of that row, not a connect.
+    if (candidate.status !== "active") {
+      failures.push(
+        new GoogleCredentialSelectionError(authorities[0], {
+          reason: "reauth_required",
+          account: repairAccountOf(candidate),
+        }),
+      );
+
+      continue;
+    }
+
+    const unmet = authorities.flatMap((authority) => {
+      const rules = unmetScopeRule(candidate.scopes, googleAuthorityRule(authority));
+
+      return rules === null ? [] : [{ authority, unmet: rules }];
+    });
+
+    if (unmet.length > 0) {
+      // Name this account and what it lacks, so the repair grants exactly that.
+      failures.push(
+        new GoogleCredentialSelectionError(unmet[0]?.authority ?? authorities[0], {
+          reason: "scope_required",
+          account: repairAccountOf(candidate),
+          unmet: unmet.map((each) => each.unmet),
+        }),
+      );
+
+      continue;
+    }
+
+    credentials.push({
+      id: candidate.id,
+      accountId: candidate.accountId,
+      accountLabel: candidate.accountLabel,
+    });
+  }
+
+  // No row at all is not a fact of one account: it is a connect of the provider.
+  if (credentials.length === 0 && candidates.length === 0) {
+    failures.push(
+      new GoogleCredentialSelectionError(authorities[0], { reason: "connection_required" }),
+    );
+  }
+
+  return { credentials, failures };
 }
 
 /** The active rows that hold every authority. One row must hold them all, not the set of rows. */
@@ -405,6 +495,12 @@ export function googleClientForUser(options: ProviderBindOptions) {
       ...client.calendar,
       readCredentials: () =>
         credentialsForAuthority(options.userId, "calendar", options.accountRef),
+      /**
+       * Every selectable account, with one failure per account that cannot read (ADR-0138).
+       * A gather states each failure, so a healthy account hides no offer.
+       */
+      readCredentialSelection: () =>
+        selectCredentialsForAuthority(options.userId, ["calendar"], options.accountRef),
       writeCredential: () => first("calendar_write"),
       /** Every account that can write events. An event reference picks one by `accountId`. */
       writeCredentials: () =>

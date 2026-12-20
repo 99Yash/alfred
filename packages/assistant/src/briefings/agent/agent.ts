@@ -24,6 +24,8 @@ import {
   type IanaTimezone,
   type OfficialWarning,
   type WeatherContribution,
+  mergeConnectNudges,
+  type ChatConnectNudge,
 } from "@alfred/contracts";
 import {
   BROKEN_CONNECTION_GUIDANCE,
@@ -141,6 +143,12 @@ export interface RunBriefingAgentResult {
    * tool result. The compose step stores it in `agent_runs.transcript`, for an audit only.
    */
   transcript: TranscriptMessage[];
+  /**
+   * The repairs that this compose's own reads reported (ADR-0138): one typed repair per target
+   * and need. The briefing keeps the repair on its input row (harness.md decision 30), so the
+   * send step builds the account's row from it and the email shows the button.
+   */
+  repairs: ChatConnectNudge[];
 }
 
 /** The instructions that the seed carried, or the failed read that it stated. */
@@ -727,7 +735,12 @@ export async function runBriefingAgent(
   });
 
   const { briefingReadTools } = await import("@alfred/assistant/execution");
-  const reads = await briefingReadTools(args, bag.noteDocumentRead);
+  // One fact per target and need (ADR-0138), across every pass of this compose.
+  const repairs = new Map<string, ChatConnectNudge>();
+
+  const reads = await briefingReadTools(args, bag.noteDocumentRead, (repair) => {
+    mergeConnectNudges(repairs, [repair]);
+  });
 
   const { seed, standingInstructions } = buildBriefingSeed(args);
 
@@ -777,6 +790,8 @@ export async function runBriefingAgent(
     standingInstructions,
     // The messages of every step, not only of the final step.
     transcript: composerRecord(seed, result.responseMessages),
+    // The repairs that this compose's own reads reported (ADR-0138, decision 2).
+    repairs: [...repairs.values()],
   };
 }
 

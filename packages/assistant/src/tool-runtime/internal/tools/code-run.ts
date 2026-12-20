@@ -141,6 +141,9 @@ export function codeRunTool(readTools: readonly RegisteredTool[]): RegisteredToo
         ],
         ledger: hostCalls,
         runId: ctx.runId,
+        // The caller's signal closes the read queue, so no queued read starts after the run that
+        // asked for it is cancelled (#286). A read in flight keeps its own deadline.
+        ...(ctx.abortSignal ? { signal: ctx.abortSignal } : {}),
       });
 
       // Only the host can establish which documents a script read. Keep those references

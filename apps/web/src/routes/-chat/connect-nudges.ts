@@ -275,6 +275,8 @@ function needLine(subject: string, count: number, need: RepairNeed["kind"]): str
       return `${subject} ${verb} to be reconnected.`;
     case "scopes":
       return `${subject} ${verb} permission.`;
+    case "delivery":
+      return `${subject} ${verb} its events to reach Alfred again. Reconnecting may not be enough; Alfred checks the delivery.`;
     default:
       return assertNever(need, "repair need");
   }

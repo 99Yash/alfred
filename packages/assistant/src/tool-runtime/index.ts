@@ -1,5 +1,10 @@
-import type { ApprovalCause } from "./approval-rule";
 import type { ToolSet, TranscriptMessage } from "@alfred/ai";
+import type { ApprovalCause } from "./approval-rule";
+import { GUEST_OUTPUT_TYPES } from "./code-mode/guest-index.generated";
+
+/** The declared output of each Code Mode read, for a reader of the guest index. */
+export { GUEST_OUTPUT_TYPES };
+
 import type {
   UNCONFIRMED_CLAIM_LABEL,
   IntegrationSlug,
@@ -168,6 +173,12 @@ interface ToolCallRunBase {
   allowedIntegrations?: readonly IntegrationSlug[] | undefined;
   allowedTools?: readonly ToolName[] | undefined;
   requiredCapabilities?: readonly WorkflowRequiredCapability[] | undefined;
+  /**
+   * The caller's abort signal (#286). Dispatch passes it into each tool's execute context, so a
+   * read of this run cancels with its caller instead of running to its own deadline alone. A
+   * caller with no signal keeps the tool's own timeout.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 /** Who proposes the calls: the boss, or one sub-agent with its matching run context. */

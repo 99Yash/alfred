@@ -429,7 +429,7 @@ export const mcpTools: readonly RegisteredTool[] = [
     lifetime: "thread",
     codeModeRead: "ordinary",
     description:
-      'Search the tools in all connected MCP catalogs. Returns compact hits with an exact `ref`, namespace, and connection identity. `query` matches tool names, titles, and descriptions: every word must match, and a word that names the connection ("railway" for Railway) is skipped. Scope with `namespace` or `connectionId`; continue with `cursor`. Use mcp.inspect_tool to inspect a full descriptor. Each hit gives `route`: `script` runs in a script as mcp.read(ref, args), and `direct` runs only as a direct mcp.call, with `directReason`. `approval: "card"` means the call shows the user an approval card. This is a local read.',
+      'Search the tools in all connected MCP catalogs. Returns compact hits with an exact `ref`, namespace, and connection identity. `query` matches tool names, titles, and descriptions: every word must match, and a word that names the connection ("railway" for Railway) is skipped. Scope with `namespace` or `connectionId`; continue with `cursor`. Use mcp.inspect_tool to inspect a full descriptor. Each hit gives `route`: `script` runs in a script as mcp.read(ref, args), `direct` runs only as a direct mcp.call, with `directReason`, and `unavailable` says that this run cannot call the tool. `approval: "card"` means the call shows the user an approval card. This is a local read.',
     discovery: {
       aliases: ["list mcp tools", "mcp catalog", "what mcp tools", "connected tools"],
       tags: ["mcp", "integration", "discovery"],
