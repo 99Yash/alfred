@@ -43,13 +43,13 @@ export type CodeRunResult = (
   omittedSources?: number;
   /**
    * The reads that wait for the user's approval: the reason and the settings that remove each card
-   * (ADR-0130 amendment (c)). From the host ledger, so a script that catches `needs_approval` does
+   * (ADR-0130 amendment (c)). From the host ledger, so a script that omits `needs_approval` does
    * not lose them. One entry per tool, at most `MAX_APPROVAL_FACTS`.
    */
   approvals?: ApprovalCauseFact[];
   /**
    * The repairs of the reads that failed for a connection: the credential and what it needs
-   * (ADR-0138 amendment 2026-12-07, decision 2). From the host ledger, so a script that catches
+   * (ADR-0138 amendment 2026-12-07, decision 2). From the host ledger, so a script that omits
    * the failure does not lose them. One entry per credential. The chat offers each one.
    */
   repairs?: ChatConnectNudge[];

@@ -4,7 +4,6 @@
  * `fast_path` tools execute inline with no row (ADR-0034, ADR-0069).
  */
 
-import type { ApprovalCause } from "../../approval-rule";
 import type {
   ApprovalReason,
   AskUserUnansweredReason,
@@ -107,9 +106,8 @@ import {
   passthroughTruncationTelemetry,
 } from "../tools/passthrough";
 import { toolExecuteContext } from "../../context";
-import { connectNudgesFromDispatch, executedResultOutcome } from "../result-routing";
+import { executedResultOutcome, floorFailure } from "../result-routing";
 import {
-  approvalCauseFact,
   approvalCauseNow,
   approvalReasonOf,
   callRequiresApproval,
@@ -902,25 +900,6 @@ function hostReadActor(parent: ToolCallActor): ToolCallActor {
     : { caller: parent.caller, runContext: { ...parent.runContext, readPath: "code_run_host" } };
 }
 
-/** The catalog code of a floor refusal for a connection. Other refusals keep their own kind. */
-function catalogCodeOfUnavailability(code: ToolUnavailabilityCode): AppErrorCode | undefined {
-  switch (code) {
-    case "not_connected":
-      return "connection_required";
-    case "needs_reauth":
-      return "reauth_required";
-    case "missing_scope":
-      return "scope_required";
-    case "feature_disabled":
-    case "not_allowed":
-    case "requires_thread":
-    case "wrong_caller":
-      return undefined;
-    default:
-      return assertNever(code, "tool unavailability code");
-  }
-}
-
 function hostReadOutcome(
   result: DispatchResult | DeferredDispatch | DirectRouteHostRead,
   request: HostReadRequest,
@@ -957,6 +936,7 @@ function hostReadOutcome(
       return {
         kind: "refused",
         refusal: hostRefusalOf(result.route.reason),
+        direct: true,
         message: `${request.toolName} runs as a direct call now, not in a script. ${readRouteReasonText(result.route)} ${directCallHint(request.toolName)}`,
         call,
       };
@@ -964,24 +944,29 @@ function hostReadOutcome(
       return {
         kind: "refused",
         refusal: "needs_approval",
+        direct: true,
         message:
           "This read waits for the user's approval, and a script cannot show the approval card. " +
           `Call ${request.toolName} as a direct tool call with the same input: the user sees ` +
-          `the card there.${approvalCauseSuffix(result.approvalCause)}`,
+          "the card there.",
         call,
         ...(result.approvalCause === null ? {} : { approvalCause: result.approvalCause }),
       };
-    // The catalog code and the repairs go to the guest and the ledger, so a script that catches
-    // the failure does not hide the offer (ADR-0138 amendment 2026-12-07, decision 2). The offers
-    // come from the one rule that a direct call uses (`connectNudgesFromDispatch`).
     case "failed":
       return {
         kind: "refused",
         refusal: failedHostRefusalOf(result.error.code),
         message: result.error.message,
         call,
-        code: result.error.code,
-        connectNudges: connectNudgesFromDispatch(result),
+        error: result.error,
+      };
+    case "not_allowed":
+      return {
+        kind: "refused",
+        refusal: result.kind,
+        message: result.result.message,
+        call,
+        error: floorFailure(result),
       };
     // A replayed rejection keeps the reason of its card, so the `code_run` result names it.
     case "rejected":
@@ -992,42 +977,18 @@ function hostReadOutcome(
         call,
         ...(result.approvalCause ? { approvalCause: result.approvalCause } : {}),
       };
-    // A floor refusal for a connection gives the script the code that a direct failure gives.
-    case "not_allowed": {
-      // The floor reads a Google row that lacks a scope as `needs_reauth`; its repair says scopes.
-      const code =
-        result.unavailability === undefined
-          ? undefined
-          : result.repair?.need.kind === "scopes"
-            ? "scope_required"
-            : catalogCodeOfUnavailability(result.unavailability);
-
-      return {
-        kind: "refused",
-        refusal: result.kind,
-        message: result.result.message,
-        call,
-        ...(code ? { code } : {}),
-        connectNudges: connectNudgesFromDispatch(result),
-      };
-    }
-
-    // One rule for each kind (`connectNudgesFromDispatch`), for a direct call and a script read.
     case "blocked":
     case "fenced":
     case "invalid_input":
     case "unknown_tool":
     case "feature_disabled":
+    case "inactive_tool":
       return {
         kind: "refused",
-        refusal: result.kind,
+        refusal: result.kind === "inactive_tool" ? "not_allowed" : result.kind,
         message: result.result.message,
         call,
-        connectNudges: connectNudgesFromDispatch(result),
       };
-    // The read is in `activeTools`, so this is a dispatch fault, not a model fault.
-    case "inactive_tool":
-      return { kind: "refused", refusal: "not_allowed", message: result.result.message, call };
     // `deferIfGated` returns before a card, and no read asks.
     case "staged":
     case "unanswered":
@@ -1035,16 +996,6 @@ function hostReadOutcome(
     default:
       return assertNever(result, "host read dispatch result");
   }
-}
-
-/**
- * The guest gets only a message and a code from a refused read, so the cause goes in the message
- * as JSON facts, the same shape as a direct call's `approvalCause` (ADR-0130 decision 4).
- */
-function approvalCauseSuffix(cause: ApprovalCause | null): string {
-  if (cause === null) return "";
-
-  return ` approvalCause: ${JSON.stringify(approvalCauseFact(cause))}`;
 }
 
 /** The refusal code of a host read whose dispatch failed with a named failure. */

@@ -15,6 +15,7 @@ import {
   toJsonValue,
   type JsonValue,
 } from "@alfred/contracts";
+import type { Fix } from "@alfred/contracts/app-errors";
 import { sha256Canonical } from "@alfred/db/hash";
 import { logger } from "@alfred/logging";
 import {
@@ -23,6 +24,8 @@ import {
   SCRIPT_VALUE_MAX_BYTES,
   scriptReadTooLarge,
 } from "./result-budget";
+import { approvalCauseFact } from "../approval-rule";
+import { connectNudgesFromFix } from "../internal/result-routing";
 import type {
   HostCallEntry,
   HostCallLedger,
@@ -385,50 +388,40 @@ async function callHost(
     throw error;
   }
 
-  if (outcome.kind === "refused") {
-    const catalogCode = "code" in outcome ? outcome.code : undefined;
+  // Dispatch checks the cap before staging. Apply the same catalog failure to a fast-path
+  // response or a replay of an older row. Only a saved row counts towards storage.
+  let savedBytes = null;
 
-    settle({
-      kind: outcome.refusal,
+  if (outcome.kind === "executed" && outcome.bytes > HOST_READ_DELIVERY_MAX_BYTES) {
+    const error = scriptReadTooLarge(outcome.bytes);
+
+    savedBytes = outcome.call.stagingId === null ? null : outcome.bytes;
+    outcome = {
+      kind: "refused",
+      refusal: "output_too_large",
       call: outcome.call,
-      message: outcome.message,
-      ...(catalogCode ? { code: catalogCode } : {}),
-      evidence: undefined,
-      contentHash: null,
-      savedBytes: null,
-      ...((outcome.refusal === "needs_approval" || outcome.refusal === "rejected") &&
-      outcome.approvalCause
-        ? { approvalCause: outcome.approvalCause }
-        : {}),
-      ...("connectNudges" in outcome && outcome.connectNudges?.length
-        ? { connectNudges: outcome.connectNudges }
-        : {}),
-    });
-    // Only a `RunError` reaches the guest, and only its message, code, and name cross: `details`
-    // does not (`serializeBridgeErrorForGuest`, run@2.1.13 and 2.1.14). Any other throw arrives as
-    // "Host function failed." A read that failed carries its catalog code, so the script can act
-    // on `reauth_required`. The fix reaches the script as a value in step 3 (ADR-0138 amendment
-    // 2026-12-07, decision 2); until then the ledger carries the offer to the chat.
-    const code = catalogCode ?? outcome.refusal;
-
-    throw new RunError(`${binding.path}: ${outcome.message}`, code);
+      message: error.message,
+      error,
+    };
   }
 
-  // The record says `executed` only for a value that the bridge delivers. Dispatch refuses a
-  // staged read above the cap before it saves it, so this catches a `fast_path` read, which saves
-  // nothing, and a row saved before that check existed.
-  if (outcome.bytes > HOST_READ_DELIVERY_MAX_BYTES) {
-    const { message } = scriptReadTooLarge(outcome.bytes);
+  if (outcome.kind === "refused") {
+    const { refusal, call, message, error, approvalCause } = outcome;
+    const connectNudges = error ? connectNudgesFromFix(error.fix) : [];
 
     settle({
-      kind: "output_too_large",
-      call: outcome.call,
+      kind: refusal,
+      call,
       message,
+      ...(error ? { code: error.code } : {}),
       evidence: undefined,
       contentHash: null,
-      savedBytes: outcome.call.stagingId === null ? null : outcome.bytes,
+      savedBytes,
+      ...(approvalCause ? { approvalCause } : {}),
+      ...(connectNudges.length ? { connectNudges } : {}),
     });
-    throw new RunError(`${binding.path}: ${message}`, "output_too_large");
+
+    return guestRefusal(outcome);
   }
 
   settle({
@@ -445,23 +438,32 @@ async function callHost(
   return outcome.value;
 }
 
+/** A direct route is a fix specific to a script. All catalog fixes keep their own kind. */
+export const DIRECT_CALL_FIX = "call_directly";
+
+/** Only public facts cross the bridge. The ledger owns the offers even if the script drops them. */
+export function guestRefusal(outcome: Extract<HostReadOutcome, { kind: "refused" }>): JsonValue {
+  const { error, refusal, message, approvalCause } = outcome;
+
+  const { kind: fix, ...details }: Fix | { kind: typeof DIRECT_CALL_FIX } = error?.fix ?? {
+    kind: outcome.direct ? DIRECT_CALL_FIX : refusal === "invalid_input" ? "correct_input" : "none",
+  };
+
+  return toJsonValue({
+    refused: error?.code ?? refusal,
+    fix,
+    ...details,
+    message,
+    ...(approvalCause ? { approvalCause: approvalCauseFact(approvalCause) } : {}),
+  });
+}
+
 function failureFromRunError(
   error: RunError,
   limits: RunLimits,
   ledger: readonly HostCallEntry[],
   runId: string,
 ): ReadProgramOutcome {
-  // `run` mints only `RUN_*` codes. Any other code is a refused read that the script did not
-  // catch: `run` passes the host's `RunError` through unchanged (measured on run@2.1.13).
-  if (!error.code.startsWith("RUN_")) {
-    return failure(
-      "uncaught_read_failure",
-      `A read failed and the script did not catch it (${error.code}): ${error.message}. Wrap ` +
-        "each call in try/catch and return what succeeded.",
-      ledger,
-    );
-  }
-
   switch (error.code) {
     case "RUN_USER_SOURCE_ERROR":
       return failure(
@@ -473,7 +475,7 @@ function failureFromRunError(
     case "RUN_HOST_FUNCTION_ERROR":
       return failure(
         "uncaught_read_failure",
-        `A read failed and the script did not catch it${lastRefusal(ledger)}. Wrap each call in ` +
+        `A read failed and the script did not catch it${lastHostFault(ledger)}. Wrap each call in ` +
           "try/catch and return what succeeded.",
         ledger,
       );
@@ -548,14 +550,11 @@ function failure(
   };
 }
 
-/** The last refused read, so an uncaught failure names its cause. */
-function lastRefusal(ledger: readonly HostCallEntry[]): string {
-  const refused = ledger.findLast(
-    (entry) =>
-      entry.kind !== "executed" && entry.kind !== "tool_error" && entry.kind !== "unfinished",
-  );
+/** A refused read returned normally. Only a host fault can explain an uncaught host error. */
+function lastHostFault(ledger: readonly HostCallEntry[]): string {
+  const fault = ledger.findLast((entry) => entry.kind === "failed" && !entry.call);
 
-  return refused ? ` (${refused.path} #${refused.index}: ${refused.kind})` : "";
+  return fault ? ` (${fault.path} #${fault.index}: ${fault.kind})` : "";
 }
 
 const mib = (bytes: number | undefined) => `${Math.round((bytes ?? 0) / (1024 * 1024))} MiB`;

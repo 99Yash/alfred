@@ -5,13 +5,14 @@
  */
 
 import { collapseWhitespace, MODEL_RESULT_MAX_BYTES } from "@alfred/contracts";
+import { FIX_KINDS } from "@alfred/contracts/app-errors";
 import { z } from "zod";
 import type { RegisteredTool } from "../internal/registry";
 import { GUEST_OUTPUT_TYPES } from "./guest-index.generated";
 import { MCP_READ_PATH, RUN_NOW_PATH } from "./host-bindings";
 import { HOST_READ_DELIVERY_MAX_BYTES } from "./result-budget";
 import { RESULT_HANDLE_TTL_DAYS } from "../result-handle-store";
-import { HOST_READS_IN_FLIGHT, READ_PROGRAM_LIMITS } from "./run-read-program";
+import { DIRECT_CALL_FIX, HOST_READS_IN_FLIGHT, READ_PROGRAM_LIMITS } from "./run-read-program";
 
 type GuestPath = keyof typeof GUEST_OUTPUT_TYPES;
 
@@ -105,9 +106,9 @@ export function codeRunDescription(
       "is too old for the question.",
     "- Code can filter by known fields (state, labels, dates, authors). Code cannot judge prose, " +
       "so return the text that you must read to answer.",
-    "- Wrap each read in try/catch. A failed read throws an Error whose `code` says why: " +
-      "`needs_approval` (the read waits for the user's approval: call it directly instead), `not_a_read`, " +
-      "`invalid_input`, `not_allowed`, `failed`, and others. Return what succeeded, and the failures.",
+    '- Check `"refused" in result` before using a read. Return refusals with the successful results. ' +
+      `For \`fix: "${DIRECT_CALL_FIX}"\`, call the tool directly with the same input. ` +
+      "Use try/catch for unexpected host errors.",
     "- Use Promise.all for reads that do not depend on each other. The host runs at most " +
       `${HOST_READS_IN_FLIGHT} at once and queues the rest. Await every read.`,
     `- The script stops after ${READ_PROGRAM_LIMITS.timeoutMs / 1000} s and ` +
@@ -126,12 +127,17 @@ export function codeRunDescription(
     "",
     "type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };",
     "",
+    `type Refusal = { refused: string; fix: ${[...FIX_KINDS, DIRECT_CALL_FIX].map((kind) => JSON.stringify(kind)).join(" | ")}; ` +
+      'message: string; integration?: string; repair?: { target: { kind: "account"; address: string } | ' +
+      '{ kind: "mcp_connection"; connectionId: string }; need: { kind: "reauth" } | { kind: "scopes"; rules: JsonValue[] } }; ' +
+      "approvalCause?: JsonValue; afterSeconds?: number; settings?: JsonValue[] };",
+    "",
     ...lines,
   ].join("\n");
 }
 
 function indexLine(path: string, summary: string, params: string, output: string): string {
-  return `// ${summary}\n${path}(${params}): Promise<${output}>`;
+  return `// ${summary}\n${path}(${params}): Promise<${output} | Refusal>`;
 }
 
 function outputType(path: string): string {

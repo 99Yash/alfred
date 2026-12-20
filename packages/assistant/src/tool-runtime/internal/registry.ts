@@ -31,6 +31,7 @@ import {
   accountRepair,
   type AppErrorCode,
   type CredentialRepair,
+  type PublicAppError,
 } from "@alfred/contracts/app-errors";
 import {
   ASK_USER_TOOL,
@@ -237,20 +238,13 @@ export type HostReadOutcome =
     }
   | {
       kind: "refused";
-      refusal: Exclude<HostReadRefusal, "needs_approval" | "rejected">;
+      refusal: HostReadRefusal;
       message: string;
       call: HostReadCall | undefined;
-      /** The catalog code of a read that failed. The guest's error carries it. */
-      code?: AppErrorCode | undefined;
-      /** The repairs of a read that failed or was refused for a connection. */
-      connectNudges?: readonly ChatConnectNudge[] | undefined;
-    }
-  | {
-      kind: "refused";
-      /** A read that waits for a card, or a replay of a card that the user rejected. */
-      refusal: "needs_approval" | "rejected";
-      message: string;
-      call: HostReadCall | undefined;
+      /** A catalog failure carries its code and fix together. Other refusals use the host kind. */
+      error?: PublicAppError | undefined;
+      /** Dispatch requires the same input on a direct call. A script cannot show a card. */
+      direct?: true;
       /** The reason and the settings (ADR-0130 amendment (c)). Absent when dispatch has no reason. */
       approvalCause?: ApprovalCause | undefined;
     };
@@ -273,7 +267,7 @@ export interface HostCallEntry {
   message: string | undefined;
   /**
    * The catalog code of a read that failed, or that the floor refused for a connection. The guest's
-   * `RunError` carries the same code (ADR-0138 amendment 2026-12-07, decision 2).
+   * `refused` field carries the same code (ADR-0138 amendment 2026-12-07, decision 2).
    */
   code?: AppErrorCode | undefined;
   /** The reader's references and coverage. Absent when the read did not deliver a value. */
@@ -289,13 +283,13 @@ export interface HostCallEntry {
   /**
    * Set only on `needs_approval` and on a replayed `rejected`: why the read waited, and the
    * settings that remove the card. The `code_run` result carries it to the model, so a script that
-   * catches the refusal does not lose it (ADR-0130 amendment (c)). The saved record does not keep
+   * omits the refusal does not lose it (ADR-0130 amendment (c)). The saved record does not keep
    * it.
    */
   approvalCause?: ApprovalCause | undefined;
   /**
    * Set only on a read that failed for a connection: the repairs that the chat offers. The
-   * `code_run` result carries them, so a script that catches the failure does not hide the offer
+   * `code_run` result carries them, so a script that omits the failure does not hide the offer
    * (ADR-0138 amendment 2026-12-07, decision 2). The saved record does not keep them.
    */
   connectNudges?: readonly ChatConnectNudge[] | undefined;
@@ -372,7 +366,7 @@ export const toolEffectsSchema = z.object({
   scriptSources: scriptSourcesSchema.optional(),
   /**
    * The repairs of the reads of a `system.code_run` script that failed for a connection, from the
-   * host ledger, so a script that catches the failure does not hide the offer (ADR-0138 amendment
+   * host ledger, so a script that omits the failure does not hide the offer (ADR-0138 amendment
    * 2026-12-07, decision 2). An offer that no longer parses is dropped, not the effects.
    */
   connectNudges: chatConnectNudgesSchema.optional(),
