@@ -31,6 +31,7 @@ import {
   accountRepair,
   type AppErrorCode,
   type CredentialRepair,
+  type Fix,
   type PublicAppError,
 } from "@alfred/contracts/app-errors";
 import {
@@ -224,6 +225,28 @@ export interface HostReadCall {
 }
 
 /**
+ * Why a refused read can still recover, one representation for each state (review checklist: give
+ * each state its own return value). `catalog`: the failure has a catalog code, and its fix acts on
+ * the failure. `direct`: only the direct tool call can proceed, and a card can show there;
+ * `approvalCause` carries the card facts. `host`: the host refusal names the problem; the guest
+ * derives its fix from the refusal (`invalid_input` gets `correct_input`, the rest get `none`).
+ */
+export type HostReadRecovery =
+  | { recovery: "catalog"; error: PublicAppError }
+  | {
+      recovery: "direct";
+      refusal: HostReadRefusal;
+      /** The reason and the settings (ADR-0130 amendment (c)). Absent when dispatch has no reason. */
+      approvalCause?: ApprovalCause | undefined;
+    }
+  | {
+      recovery: "host";
+      refusal: HostReadRefusal;
+      /** Set on `needs_approval` and on a replayed `rejected` (ADR-0130 amendment (c)). */
+      approvalCause?: ApprovalCause | undefined;
+    };
+
+/**
  * `call` is absent only when the request did not reach dispatch (bad guest arguments).
  * `evidence` is the reader's own statement, live or replayed from its staging row.
  */
@@ -238,15 +261,11 @@ export type HostReadOutcome =
     }
   | {
       kind: "refused";
+      /** The host name of the refusal. The ledger and the record keep it; the guest gets the code. */
       refusal: HostReadRefusal;
+      recovery: HostReadRecovery;
       message: string;
       call: HostReadCall | undefined;
-      /** A catalog failure carries its code and fix together. Other refusals use the host kind. */
-      error?: PublicAppError | undefined;
-      /** Dispatch requires the same input on a direct call. A script cannot show a card. */
-      direct?: true;
-      /** The reason and the settings (ADR-0130 amendment (c)). Absent when dispatch has no reason. */
-      approvalCause?: ApprovalCause | undefined;
     };
 
 export type HostReadDispatcher = (request: HostReadRequest) => Promise<HostReadOutcome>;
@@ -270,6 +289,15 @@ export interface HostCallEntry {
    * `refused` field carries the same code (ADR-0138 amendment 2026-12-07, decision 2).
    */
   code?: AppErrorCode | undefined;
+  /**
+   * The fix the guest gets for the refusal: the catalog fix of a read that failed, `call_directly`
+   * for a read that waits for a card or runs direct now, and `correct_input` or `none` for the
+   * rest. The `code_run` result reads it, so a script that omits the refusal still names the
+   * recovery. In-memory only: the saved record keeps the code, not the fix.
+   */
+  fix?: Fix["kind"] | undefined;
+  /** The integration of a `connect` or `reconnect` fix. In-memory only, like `fix`. */
+  integration?: IntegrationSlug | undefined;
   /** The reader's references and coverage. Absent when the read did not deliver a value. */
   evidence: ReadEvidence | undefined;
   /** `sha256Canonical` of the value that the guest got. Null when the read did not deliver. */
@@ -487,11 +515,13 @@ export interface ToolArgsCommon<
   refuseInput?: (input: z.infer<S>, ctx: ToolExecuteContext) => string | null;
   /**
    * A refusal that depends on stored state, for a gated tool. Dispatch runs it only for a fresh
-   * proposal, before the call has a staging row, and returns a non-null text as `invalid_input`.
-   * A replay or a resume of the same call skips it: the state it read can change after the
-   * write, and the saved result must still replay. Must be side-effect free.
+   * proposal, before the call has a staging row. The rule returns its own text, or a catalog
+   * failure whose code and fix the model and a script read see, the same failure that delivery
+   * would give (run-surface.md §4 rule 4). A replay or a resume of the same call skips it: the
+   * state it read can change after the write, and the saved result must still replay. Must be
+   * side-effect free.
    */
-  refuseProposal?: (input: z.infer<S>, ctx: ToolExecuteContext) => Promise<string | null>;
+  refuseProposal?: (input: z.infer<S>, ctx: ToolExecuteContext) => Promise<ProposalRefusal | null>;
   /**
    * For a tool that reads or writes by its input (`mcp.call`): the read authority and the
    * declared output of this call, from durable state (ADR-0124 amendment 2026-11-18). The route
@@ -592,6 +622,13 @@ export interface PassthroughToolArgs<
   effects?: (output: PassthroughResult) => ToolEffects;
 }
 
+/** The refusal of a fresh proposal (`refuseProposal`), before the call has a staging row. */
+export type ProposalRefusal =
+  /** The rule's own text; dispatch returns it as `invalid_input`. */
+  | { kind: "text"; message: string }
+  /** A catalog failure; its code and fix ride the result and a script read. */
+  | { kind: "catalog"; error: PublicAppError };
+
 /**
  * One call of one tool, after its input parsed. It holds the typed input, so each hook runs on
  * the one parse that {@link RegisteredTool.bind} did. The registry is heterogeneous, so the
@@ -620,7 +657,7 @@ export interface BoundToolCall {
    */
   outsideText: boolean;
   /** See {@link LiveToolArgs.refuseProposal}. `null` when the tool declares none. */
-  proposalRefusal: ((ctx: ToolExecuteContext) => Promise<string | null>) | null;
+  proposalRefusal: ((ctx: ToolExecuteContext) => Promise<ProposalRefusal | null>) | null;
   /**
    * Resolves the tier for this call (ADR-0088). The static tier when the tool has no
    * `resolveRiskTier`. A resolver result that is not a tier fails closed to the static tier.

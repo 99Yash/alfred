@@ -59,9 +59,9 @@ describe("Code Mode guest paths", () => {
       read: async () => ({
         kind: "refused",
         refusal: "failed",
-        call: { callId: "call_2", toolName: "mcp.call", input: null, stagingId: null },
+        recovery: { recovery: "catalog", error },
         message: error.message,
-        error,
+        call: { callId: "call_2", toolName: "mcp.call", input: null, stagingId: null },
       }),
     };
 
@@ -84,6 +84,8 @@ describe("Code Mode guest paths", () => {
 
     assert.equal(failed?.kind, "failed");
     assert.equal(failed.code, "mcp_reauth_required");
+    assert.equal(failed.fix, "reconnect");
+    assert.equal(failed.integration, "mcp");
     assert.deepEqual(failed.connectNudges, [{ action: "reconnect", integration: "mcp", repair }]);
     assert.equal(succeeded?.kind, "executed");
   });

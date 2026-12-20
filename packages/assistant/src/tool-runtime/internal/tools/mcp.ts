@@ -288,19 +288,29 @@ export const mcpTools: readonly RegisteredTool[] = [
       const serverIds = await mcpServerIdsAdmittedBy(ctx.userId, ctx.allowedIntegrations);
 
       if (!mcpScopeAdmits(serverIds, connection.serverId)) {
-        return publicAppError("mcp_connection_outside_scope").message;
+        return {
+          kind: "text",
+          message: publicAppError("mcp_connection_outside_scope").message,
+        };
       }
 
       // A script read whose pass pin is no longer current: the catalog changed during the pass.
-      // Name it here, before the floor sends the read to a card (ADR-0116 amendment 2026-11-18).
+      // Name it here, before the floor sends the read to a card (ADR-0116 amendment 2026-11-18),
+      // so the script sees the same code and fix that delivery would give (run-surface.md rule 4).
       if (
         ctx.runContext.readPath === "code_run_host" &&
         (await proposalFacts(input, ctx.userId)).stale
       ) {
-        return publicAppError("mcp_catalog_changed").message;
+        return { kind: "catalog", error: publicAppError("mcp_catalog_changed") };
       }
 
-      return refuseGoogleWorkspaceWrite(input, ctx.userId, connection.server.endpointUrl);
+      const workspaceRefusal = await refuseGoogleWorkspaceWrite(
+        input,
+        ctx.userId,
+        connection.server.endpointUrl,
+      );
+
+      return workspaceRefusal === null ? null : { kind: "text", message: workspaceRefusal };
     },
     // ADR-0124 amendment 2026-11-18: the read authority and the declared output of the bound
     // descriptor. The route decision reads them, and the broker checks them again before delivery.

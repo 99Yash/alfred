@@ -168,7 +168,7 @@ One closed catalog of typed refusals. The model sees each one with its fix, and 
 | `not_declared` | The revision does not list this capability | edit the workflow |
 | `needs_approval` | The effect needs the owner | a proposal |
 
-A read inside `system.code_run` returns its refusal as a value ([run-surface.md §4](./run-surface.md#4-the-rules)). The script can inspect `refused`, `fix`, and `message` and continue with other sources. A connection failure has the same catalog code and fix as a direct call ([ADR-0138](../decisions/ADR-0138-the-tool-seam-maps-a-typed-integration-failure-to-a-catalog-code.md)). The ledger keeps the offer even if the script omits the refusal. A call that needs approval returns `needs_approval` with the fix `call_directly`. Only a direct call can show the approval card.
+A read inside `system.code_run` returns its refusal as a value ([run-surface.md §4](./run-surface.md#4-the-rules)). The script can inspect `refused`, `fix`, and `message` and continue with other sources. A connection failure has the same catalog code and fix as a direct call, before and during execution ([ADR-0138](../decisions/ADR-0138-the-tool-seam-maps-a-typed-integration-failure-to-a-catalog-code.md)): the floor refusal of a direct call carries the code and fix in its result. The ledger keeps the offer even if the script omits the refusal, and the `code_run` result names each read that did not run with its path and fix (decision 29). A call that needs approval returns `needs_approval` with the fix `call_directly`. Only a direct call can show the approval card.
 
 The floor still reports `needs_reauth` for a Google row that lacks a scope. When the repair names the missing scopes, Code Mode gives the script `scope_required` with the fix `reconnect`.
 

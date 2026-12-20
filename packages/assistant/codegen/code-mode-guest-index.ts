@@ -13,6 +13,7 @@
 
 import type { JsonValue, PassthroughResult } from "@alfred/contracts";
 import type { z } from "zod";
+import type { GuestRefusal } from "../src/tool-runtime/code-mode/run-read-program";
 import type {
   ChatHistoryFetchResult,
   ListInstructionsResult,
@@ -103,3 +104,10 @@ export const GUEST_OUTPUTS = {
   "mcp.read": guest<McpBrokerToolResult>(),
   "alfred.run.now": guest<ReturnType<typeof currentTimeSnapshot>>(),
 };
+
+/**
+ * The refusal that any read can return instead of its value (run-surface.md §4 rule 4). The
+ * generator prints it once, and `codeRunDescription` gives it to the guest as `type Refusal`, so
+ * the declaration is the compiler's print of the type that `guestRefusal` is annotated with.
+ */
+export const GUEST_REFUSAL = guest<GuestRefusal>();

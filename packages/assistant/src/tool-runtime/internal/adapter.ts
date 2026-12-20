@@ -111,6 +111,11 @@ export type ToolCallDispatchResult =
       kind: "invalid_input";
       result: InvalidInputToolResult;
       /**
+       * Set only when a tool's own pre-staging check refused with a catalog error
+       * (`refuseProposal`): the envelope and a script read carry its code and fix.
+       */
+      error?: PublicAppError;
+      /**
        * Set only when a `code_run` run refused a direct read (ADR-0124). The call only reads, from
        * durable state, so the finalize guard must not count it as a failed write.
        */

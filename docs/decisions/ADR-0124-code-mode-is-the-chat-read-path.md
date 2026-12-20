@@ -20,7 +20,7 @@
 4. **Binary results stay direct.** A script returns JSON only, so an image or a file comes back badly through it.
 5. **Writes stay direct calls for now.** ADR-0116 stays the write design. Writes in the background, such as an agent that closes its own loop, also need the loop theory first.
 6. **Discovery uses the lazy tool surface.** The `code.run` description holds the index of the loaded tools. `system.search_tools` stays for the tools that are not loaded.
-7. **The prompt asks for safe scripts.** A `try/catch` around each call, `Promise.all` for calls that do not depend on each other, and a part of the time budget for each kind of tool. A failed call then costs a catch block, not a model step.
+7. **The prompt asks for safe scripts.** A `try/catch` around each call, `Promise.all` for calls that do not depend on each other, and a part of the time budget for each kind of tool. A failed call then costs a catch block, not a model step. *(Superseded 2026-12-08: a refused read returns as a value with its fix, not a throw ([run-surface.md §4 rule 4](../theory/run-surface.md#4-the-rules)). `try/catch` is for unexpected host errors only.)*
 8. **Handles wait.** ADR-0087 point 1 is built only when a result still does not fit after a script trims it.
 
 ## Amendment 2026-11-18: the read route, read authority, and the evidence record

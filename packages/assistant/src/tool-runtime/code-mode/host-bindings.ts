@@ -14,6 +14,7 @@ import {
   type ToolName,
 } from "@alfred/contracts";
 import { z } from "zod";
+import type { HostReadRefusal } from "@alfred/contracts";
 import type { HostReadDispatcher, HostReadOutcome, RegisteredTool } from "../internal/registry";
 import { guestRefusal, type HostBinding } from "./run-read-program";
 
@@ -152,8 +153,14 @@ export function readHostBindings(args: {
 }
 
 function refused(
-  refusal: Extract<HostReadOutcome, { kind: "refused" }>["refusal"],
+  refusal: HostReadRefusal,
   message: string,
 ): Extract<HostReadOutcome, { kind: "refused" }> {
-  return { kind: "refused", refusal, message, call: undefined };
+  return {
+    kind: "refused",
+    refusal,
+    recovery: { recovery: "host", refusal },
+    message,
+    call: undefined,
+  };
 }

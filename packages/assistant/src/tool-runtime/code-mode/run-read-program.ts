@@ -13,9 +13,11 @@ import {
   isRecord,
   sanitizeErrorMessage,
   toJsonValue,
+  type ApprovalSetting,
+  type IntegrationSlug,
   type JsonValue,
 } from "@alfred/contracts";
-import type { Fix } from "@alfred/contracts/app-errors";
+import { CALL_DIRECTLY_FIX, type CredentialRepair, type Fix } from "@alfred/contracts/app-errors";
 import { sha256Canonical } from "@alfred/db/hash";
 import { logger } from "@alfred/logging";
 import {
@@ -24,7 +26,7 @@ import {
   SCRIPT_VALUE_MAX_BYTES,
   scriptReadTooLarge,
 } from "./result-budget";
-import { approvalCauseFact } from "../approval-rule";
+import { approvalCauseFact, type ApprovalCauseFact } from "../approval-rule";
 import { connectNudgesFromFix } from "../internal/result-routing";
 import type {
   HostCallEntry,
@@ -399,20 +401,25 @@ async function callHost(
     outcome = {
       kind: "refused",
       refusal: "output_too_large",
+      recovery: { recovery: "catalog", error },
       call: outcome.call,
       message: error.message,
-      error,
     };
   }
 
   if (outcome.kind === "refused") {
-    const { refusal, call, message, error, approvalCause } = outcome;
+    const { refusal, recovery, call, message } = outcome;
+    const error = recovery.recovery === "catalog" ? recovery.error : undefined;
+    const approvalCause = recovery.recovery === "catalog" ? undefined : recovery.approvalCause;
     const connectNudges = error ? connectNudgesFromFix(error.fix) : [];
+    const { fix, integration } = refusalFixOf(outcome);
 
     settle({
       kind: refusal,
       call,
       message,
+      fix,
+      ...(integration ? { integration } : {}),
       ...(error ? { code: error.code } : {}),
       evidence: undefined,
       contentHash: null,
@@ -438,24 +445,103 @@ async function callHost(
   return outcome.value;
 }
 
-/** A direct route is a fix specific to a script. All catalog fixes keep their own kind. */
-export const DIRECT_CALL_FIX = "call_directly";
+/** The type that the guest reads from a refused host read: the value `guestRefusal` returns. */
+type RefusedRead = Extract<HostReadOutcome, { kind: "refused" }>;
 
-/** Only public facts cross the bridge. The ledger owns the offers even if the script drops them. */
-export function guestRefusal(outcome: Extract<HostReadOutcome, { kind: "refused" }>): JsonValue {
-  const { error, refusal, message, approvalCause } = outcome;
+/**
+ * The JSON form of one JSON-safe value: each name widens to `string`, so the printed declaration
+ * stays small (`ToolName` alone is a union of every tool). The generator prints arrays as mutable,
+ * as the bridge delivers them; the type keeps `readonly`, so the real facts stay assignable.
+ */
+type GuestValue<T> = T extends readonly (infer U)[]
+  ? readonly GuestValue<U>[]
+  : T extends object
+    ? { -readonly [K in keyof T]: GuestValue<T[K]> }
+    : T extends string
+      ? string
+      : T;
 
-  const { kind: fix, ...details }: Fix | { kind: typeof DIRECT_CALL_FIX } = error?.fix ?? {
-    kind: outcome.direct ? DIRECT_CALL_FIX : refusal === "invalid_input" ? "correct_input" : "none",
+/** What `approvalCauseFact` puts on the wire, in the guest's forms. */
+type GuestApprovalCause = GuestValue<ApprovalCauseFact>;
+
+/**
+ * The refusal that a script gets from a read that did not execute (run-surface.md \u00a74 rule 4).
+ * `refused` is the catalog code of a read that failed, else the host refusal kind. `fix` is the
+ * recovery, and the fields beside it are the details of that one fix; the host route, not the
+ * failure, decides whether a card waits. The index prints this type
+ * (`codegen/code-mode-guest-index.ts`), so the declaration cannot drift from {@link guestRefusal}
+ * (ADR-0124 decision 3). The recovery states themselves each have one representation on
+ * `HostReadRecovery`, which builds this value.
+ */
+export type GuestRefusal = {
+  refused: string;
+  fix: Fix["kind"];
+  message: string;
+  /** The target of a `connect` or `reconnect` fix, in the guest's forms. */
+  integration?: GuestValue<IntegrationSlug>;
+  /** The credential that a `reconnect` fix repairs. */
+  repair?: GuestValue<CredentialRepair>;
+  /** The delay that a `retry` fix asks for. */
+  afterSeconds?: number;
+  /** The settings that a `change_setting` fix turns on. */
+  settings?: readonly GuestValue<ApprovalSetting>[];
+  /** The facts of a card, when only a direct call can proceed (ADR-0130 amendment (c)). */
+  approvalCause?: GuestApprovalCause;
+};
+
+/**
+ * Only public facts cross the bridge. The ledger owns the offers even if the script drops them.
+ * The index derives the guest's `Refusal` declaration from this return type.
+ */
+export function guestRefusal(outcome: RefusedRead): JsonValue {
+  const { refusal, recovery, message } = outcome;
+  const cause = recovery.recovery === "catalog" ? undefined : recovery.approvalCause;
+
+  const base = {
+    refused: recovery.recovery === "catalog" ? recovery.error.code : refusal,
+    message,
+    ...(cause ? { approvalCause: approvalCauseFact(cause) } : {}),
   };
 
-  return toJsonValue({
-    refused: error?.code ?? refusal,
-    fix,
-    ...details,
-    message,
-    ...(approvalCause ? { approvalCause: approvalCauseFact(approvalCause) } : {}),
-  });
+  if (recovery.recovery === "catalog") {
+    // Each fix keeps only its own details beside its kind: one recovery state, one representation.
+    const { kind: fix, ...details } = recovery.error.fix;
+    const value: GuestRefusal = { ...base, fix, ...details };
+
+    return toJsonValue(value);
+  }
+
+  const { fix, integration } = refusalFixOf(outcome);
+
+  const value: GuestRefusal = { ...base, fix, ...(integration ? { integration } : {}) };
+
+  return toJsonValue(value);
+}
+
+/** The fix of one refused read, and the integration of a `connect` or `reconnect` fix. */
+interface RefusalFix {
+  fix: Fix["kind"];
+  integration?: IntegrationSlug;
+}
+
+/**
+ * The fix kind of one refused read. The ledger settles it, so the `code_run` result can name the
+ * recovery of a refusal the script omits (harness.md decision 29). Keep in step with the catalog
+ * arms of {@link guestRefusal}, which build the same fix with its details.
+ */
+function refusalFixOf(outcome: RefusedRead): RefusalFix {
+  const { recovery, refusal } = outcome;
+
+  if (recovery.recovery === "catalog") {
+    const fix = recovery.error.fix;
+
+    return { fix: fix.kind, ...("integration" in fix ? { integration: fix.integration } : {}) };
+  }
+
+  if (recovery.recovery === "direct") return { fix: CALL_DIRECTLY_FIX };
+
+  // A host refusal: `invalid_input` can be corrected; the rest have no action.
+  return { fix: refusal === "invalid_input" ? "correct_input" : "none" };
 }
 
 function failureFromRunError(

@@ -583,7 +583,7 @@ export const systemTools: readonly RegisteredTool[] = [
         return null;
       });
 
-      return refusal === null ? null : JSON.stringify(refusal);
+      return refusal === null ? null : { kind: "text", message: JSON.stringify(refusal) };
     },
     execute: async (input, ctx) => {
       return await rememberStandingInstruction({
@@ -818,7 +818,7 @@ export const systemTools: readonly RegisteredTool[] = [
         input.url,
       ))
         ? null
-        : FETCH_URL_NOT_IN_PRIOR_CONTEXT,
+        : { kind: "text", message: FETCH_URL_NOT_IN_PRIOR_CONTEXT },
     execute: async (input): Promise<FetchUrlResult> => {
       return await runFetchUrl({ url: input.url });
     },

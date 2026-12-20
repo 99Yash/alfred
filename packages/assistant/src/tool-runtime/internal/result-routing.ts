@@ -85,18 +85,40 @@ async function dispatchResultToToolOutput(
         type: "json",
         value: boundedWithApprovalCause(result.result, result),
       };
+    case "not_allowed": {
+      // A connection refusal carries the same code and fix that execution would give
+      // (run-surface.md §4 rule 4). A policy refusal keeps the plain envelope.
+      return { type: "json", value: withCatalogFacts(result.result, floorFailure(result)) };
+    }
+
+    case "invalid_input":
+      // A tool's own pre-staging check can refuse with a catalog error (`refuseProposal`).
+      return { type: "json", value: withCatalogFacts(result.result, result.error) };
+
     case "unanswered":
     case "blocked":
     case "fenced":
-    case "invalid_input":
     case "unknown_tool":
     case "inactive_tool":
-    case "not_allowed":
     case "feature_disabled":
       return { type: "json", value: boundedEnvelope(result.result) };
     default:
       return assertNever(result, "tool call dispatch result");
   }
+}
+
+/**
+ * A refusal envelope with its catalog code and fix beside it, when the failure has one
+ * (run-surface.md §4 rule 4). The `status` stays, so every reader of the envelope keeps working.
+ */
+function withCatalogFacts(envelope: unknown, error: PublicAppError | undefined): JsonValue {
+  const bounded = boundedEnvelope(envelope);
+
+  if (!error || !isJsonObject(bounded)) return bounded;
+
+  const { kind: fix, ...details } = error.fix;
+
+  return toJsonValue({ ...bounded, refused: error.code, fix, ...details });
 }
 
 /** A card's cause and its settings, for the model to name (ADR-0130 decision 4). */
@@ -310,6 +332,7 @@ export function connectNudgesFromFix(fix: Fix): ChatConnectNudge[] {
         : [];
     case "retry":
     case "correct_input":
+    case "call_directly":
     case "start_new_thread":
     case "change_setting":
     case "none":

@@ -74,6 +74,17 @@ function entries(declarations) {
   return out.map(({ path, lines }) => ({ path, type: compact(path, lines.join("\n")) }));
 }
 
+/** The printed type of `GUEST_REFUSAL`, after its marker to the end of the declarations. */
+function refusalType(declarations) {
+  const marker = "export declare const GUEST_REFUSAL: ";
+
+  const start = declarations.indexOf(marker);
+
+  if (start < 0) throw new Error("GUEST_REFUSAL is missing from the emitted declarations");
+
+  return compact("GUEST_REFUSAL", declarations.slice(start + marker.length));
+}
+
 /** Remove the markers that `Guest<T>` adds, and print the type on one line. */
 function compact(path, printed) {
   const type = printed
@@ -98,7 +109,7 @@ function compact(path, printed) {
   return type;
 }
 
-function render(items) {
+function render(items, refusal) {
   const lines = items.map(
     ({ path, type }) => `  ${JSON.stringify(path)}: ${JSON.stringify(type)},`,
   );
@@ -114,6 +125,12 @@ function render(items) {
     "export const GUEST_OUTPUT_TYPES = {",
     ...lines,
     "} as const;",
+    "",
+    "/**",
+    " * The refusal that a read can return instead of its value (run-surface.md §4 rule 4), as the",
+    " * compiler prints `GuestRefusal` (`run-read-program.ts`). `codeRunDescription` declares it.",
+    " */",
+    `export const GUEST_REFUSAL_TYPE = ${JSON.stringify(refusal)};`,
     "",
   ].join("\n");
 }
@@ -132,26 +149,54 @@ function formatted(source) {
   }
 }
 
-const next = formatted(render(entries(emitDeclarations())));
-
-if (check) {
+/**
+ * `index-text.ts` imports `GUEST_REFUSAL_TYPE` from the generated file, so a fresh checkout cannot
+ * compile the codegen input until that export exists. Add it to a stale file before the compiler
+ * runs, and restore the original bytes afterwards (`--check` must not rewrite the file).
+ */
+function bootstrapOutput() {
   let current = "";
 
   try {
     current = readFileSync(OUTPUT, "utf8");
   } catch {
-    // A missing file is stale.
+    // A missing file is stale; the compiler run fails on its own error below.
+    return current;
   }
 
-  if (current !== next) {
-    console.error(
-      "[code-mode-index] guest-index.generated.ts is stale. Run: node scripts/generate-code-mode-index.mjs",
-    );
-    process.exit(1);
-  }
+  if (current.includes("GUEST_REFUSAL_TYPE")) return null;
 
-  console.log("[code-mode-index] up to date");
-} else {
-  writeFileSync(OUTPUT, next);
-  console.log(`[code-mode-index] wrote ${OUTPUT.slice(ROOT.length)}`);
+  writeFileSync(OUTPUT, `${current}\nexport const GUEST_REFUSAL_TYPE = "";\n`);
+
+  return current;
 }
+
+const original = bootstrapOutput();
+
+let stale = false;
+
+try {
+  const declarations = emitDeclarations();
+  const next = formatted(render(entries(declarations), refusalType(declarations)));
+
+  if (check) {
+    const current = original ?? readFileSync(OUTPUT, "utf8");
+
+    if (current !== next) {
+      console.error(
+        "[code-mode-index] guest-index.generated.ts is stale. Run: node scripts/generate-code-mode-index.mjs",
+      );
+      stale = true;
+    } else {
+      console.log("[code-mode-index] up to date");
+    }
+  } else {
+    writeFileSync(OUTPUT, next);
+    console.log(`[code-mode-index] wrote ${OUTPUT.slice(ROOT.length)}`);
+  }
+} finally {
+  // Only a stale file was patched; leave the original in place when the check fails.
+  if (check && original !== null) writeFileSync(OUTPUT, original);
+}
+
+if (stale) process.exit(1);
