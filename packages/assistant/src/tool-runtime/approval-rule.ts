@@ -35,9 +35,10 @@ import {
   type PolicyDecision,
   type PolicyTarget,
 } from "@alfred/assistant/action-policies";
+import type { GUEST_OUTPUT_TYPES } from "./code-mode/guest-index.generated";
 import type { ReadFacts } from "./read-route";
 import { STAGING_ARM } from "./internal/dispatch/staging-arm";
-import { getTool, type ToolStagingPolicy } from "./internal/registry";
+import { getTool, toolCanWaitForApproval, type ToolStagingPolicy } from "./internal/registry";
 
 /**
  * The approval rule (ADR-0130 decision 1). The `high` tier always asks: "Auto" must not authorize
@@ -321,6 +322,20 @@ function causeOfGatedCall(
  */
 export function isDeclaredScriptRead(toolName: ToolName): boolean {
   return getTool(toolName)?.codeModeRead === true;
+}
+
+/** A background run has no card and no chat thread for stored results. */
+export type BackgroundRead = Exclude<
+  Extract<keyof typeof GUEST_OUTPUT_TYPES, ToolName>,
+  "alfred.run.result" | "alfred.run.now"
+>;
+
+export function isBackgroundRead(name: ToolName): name is BackgroundRead {
+  const tool = getTool(name);
+
+  return (
+    name !== "alfred.run.result" && tool?.readClass === "ordinary" && !toolCanWaitForApproval(tool)
+  );
 }
 
 /**

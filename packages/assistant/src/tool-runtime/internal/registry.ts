@@ -189,6 +189,8 @@ export interface ToolExecuteContext {
    * thread of a sub-agent. Dispatch reads the flag from it, so a route quote reads the same one.
    */
   approvalThreadId?: string | undefined;
+  /** A workflow's exact tool cap. A script binds only these host functions. */
+  allowedTools?: readonly ToolName[] | undefined;
   /** Empty or undefined means unrestricted. */
   allowedIntegrations?: readonly IntegrationSlug[] | undefined;
   /**
@@ -804,7 +806,7 @@ function evaluateReadPath(tool: RegisteredTool, context: ToolRunContext): ToolAv
     return {
       available: false,
       code: "wrong_caller",
-      reason: `In this chat, ${tool.name} runs only inside system.code_run. ${readRouteReasonText(route)} Call it there as ${tool.name}(input).`,
+      reason: `In this run, ${tool.name} runs only inside system.code_run. ${readRouteReasonText(route)} Call it there as ${tool.name}(input).`,
     };
   }
 
@@ -813,7 +815,7 @@ function evaluateReadPath(tool: RegisteredTool, context: ToolRunContext): ToolAv
     return {
       available: false,
       code: "not_allowed",
-      reason: "Only a chat that reads through scripts can use this tool.",
+      reason: "Only a run that reads through scripts can use this tool.",
     };
   }
 

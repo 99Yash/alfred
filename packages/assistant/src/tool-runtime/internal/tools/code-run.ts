@@ -1,5 +1,5 @@
 /**
- * `system.code_run`: the chat read path (ADR-0124). One read-only script whose host functions are
+ * `system.code_run`: the script read path (ADR-0124). One read-only script whose host functions are
  * the `codeModeRead` tools, `mcp.read`, and the clock `alfred.run.now()`. Each read is a nested dispatch,
  * so it keeps its gate, its staging row, and its span. Available only when the user's flag is on.
  */
@@ -7,6 +7,7 @@
 import {
   codeRunInput,
   mergeConnectNudges,
+  toReadEvidence,
   type ChatConnectNudge,
   type IntegrationSlug,
   type JsonValue,
@@ -14,7 +15,12 @@ import {
   type ScriptSource,
 } from "@alfred/contracts";
 import type { Fix } from "@alfred/contracts/app-errors";
-import { liveTool, type RegisteredTool } from "@alfred/assistant/tool-runtime";
+import {
+  liveTool,
+  readResult,
+  type ReadResult,
+  type RegisteredTool,
+} from "@alfred/assistant/tool-runtime";
 import { readCurrentMcpCatalogRevision } from "@alfred/assistant/tool-runtime/mcp";
 import type { HostCallEntry } from "../registry";
 import { readHostBindings, runNowBinding } from "../../code-mode/host-bindings";
@@ -109,7 +115,7 @@ export function codeRunTool(readTools: readonly RegisteredTool[]): RegisteredToo
       verbs: ["read", "run", "fetch", "summarize"],
     },
     inputSchema: codeRunInput,
-    execute: async (input, ctx): Promise<CodeRunResult> => {
+    execute: async (input, ctx): Promise<ReadResult<CodeRunResult>> => {
       const { hostRead, hostCalls } = ctx;
 
       // Dispatch sets both on every call it runs. A direct `execute` has no gate to nest under,
@@ -125,6 +131,7 @@ export function codeRunTool(readTools: readonly RegisteredTool[]): RegisteredToo
         hosts: [
           ...readHostBindings({
             readTools,
+            allowedTools: ctx.allowedTools,
             hostRead,
             readCatalogRevision: (connectionId) =>
               readCurrentMcpCatalogRevision({ userId: ctx.userId, connectionId }),
@@ -136,9 +143,17 @@ export function codeRunTool(readTools: readonly RegisteredTool[]): RegisteredToo
         runId: ctx.runId,
       });
 
-      return codeRunResult(outcome);
+      // Only the host can establish which documents a script read. Keep those references
+      // beside the result, including on replay, even if the guest returned no ids.
+      const documents = outcome.ledger
+        .filter((entry) => entry.kind === "executed")
+        .flatMap((entry) => entry.evidence?.refs ?? [])
+        .filter((ref) => ref.kind === "record" && ref.store === "documents");
+
+      return readResult(codeRunResult(outcome), toReadEvidence(documents));
     },
-    effects: (output) => ({
+    readEvidence: "returned_by_execute",
+    effects: ({ output }) => ({
       ...(output.sources
         ? {
             scriptSources: {
@@ -150,7 +165,7 @@ export function codeRunTool(readTools: readonly RegisteredTool[]): RegisteredToo
       ...(output.repairs ? { connectNudges: output.repairs } : {}),
     }),
     // ADR-0124 instrumentation: script success, and failed reads in scripts that returned.
-    spanFacts: (output) => ({
+    spanFacts: ({ output }) => ({
       metadata: {
         codeRunOutcome: output.status,
         hostCalls: output.reads.total,

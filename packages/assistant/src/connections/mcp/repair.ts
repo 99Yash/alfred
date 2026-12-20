@@ -30,16 +30,26 @@ export async function mcpReauthRepair(
       ? (error.requiredScopes ?? [])
       : [];
 
+  const connection = await readOwnedConnection(connectionId, userId);
+
+  const borrowed =
+    connection && builtInBorrowsGoogleCredential(connection.server.endpointUrl)
+      ? await getGoogleMcpAccount(userId)
+      : null;
+
+  return mcpCredentialRepair(connectionId, scopes, borrowed);
+}
+
+/** A tool failure and a briefing alert use the same target and scope rules. */
+export function mcpCredentialRepair(
+  connectionId: string,
+  scopes: readonly string[],
+  borrowed: Awaited<ReturnType<typeof getGoogleMcpAccount>>,
+): CredentialRepair {
   const need: RepairNeed =
     scopes.length > 0 ? { kind: "scopes", rules: [{ allOf: [...scopes] }] } : { kind: "reauth" };
 
-  const connection = await readOwnedConnection(connectionId, userId);
-
-  if (connection && builtInBorrowsGoogleCredential(connection.server.endpointUrl)) {
-    const account = await getGoogleMcpAccount(userId);
-
-    if (account) return accountRepair({ provider: "google", ...account }, need);
-  }
-
-  return { target: { kind: "mcp_connection", connectionId }, need };
+  return borrowed
+    ? accountRepair({ provider: "google", ...borrowed }, need)
+    : { target: { kind: "mcp_connection", connectionId }, need };
 }

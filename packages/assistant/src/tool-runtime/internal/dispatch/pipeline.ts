@@ -783,6 +783,7 @@ function dispatchContext(resolved: ResolvedDispatch): ToolExecuteContext {
     approvalThreadId: args.approvalThreadId,
     modelId: args.modelId,
     allowedIntegrations: args.allowedIntegrations,
+    allowedTools: args.allowedTools,
     accountRef: workflowCapabilities[0]?.accountRef,
     hostRead: hostReadDispatcher(args),
     hostCalls: newHostCallLedger(),
@@ -1346,9 +1347,10 @@ async function refuseMisroutedRead(
   const { readPath } = args.runContext;
 
   if (readPath === "code_run_host") {
-    const route = decideReadRoute(await readFacts(), requiresApproval);
+    const route = decideReadRoute(await readFacts(), requiresApproval, args.runContext.interaction);
 
-    if (route.route === "script" || route.reason === "needs_approval") return null;
+    if (route.route === "script" || (route.reason === "needs_approval" && requiresApproval))
+      return null;
 
     return { kind: "direct_route", route };
   }

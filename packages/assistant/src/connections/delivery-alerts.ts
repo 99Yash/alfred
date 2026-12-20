@@ -10,6 +10,7 @@ import {
   type EventSource,
   type LiveProviderSlug,
 } from "@alfred/contracts";
+import { accountRepair, type CredentialRepair } from "@alfred/contracts/app-errors";
 import { gmailMailboxWritesEnabled } from "@alfred/env/server";
 import { eventDeliveryRows, readEventSourceHealth } from "./event-source-health";
 import type { EventDeliveryFailure, EventDeliveryRecovery } from "./ingress/descriptor";
@@ -24,6 +25,7 @@ import { logger } from "@alfred/logging";
  */ export interface DeliveryAlertVerdict {
   /** Server-side only: keys the email repeat window. */
   source: EventSource;
+  credentialRepair?: CredentialRepair;
   integration: LiveProviderSlug;
   reason: string;
 }
@@ -60,17 +62,33 @@ export async function readBrokenConnections(
   return EVENT_SOURCES.flatMap((source): DeliveryAlertVerdict[] => {
     const entry = health[source];
 
-    const verdicts =
-      entry.grain === "source"
-        ? [entry.health]
-        : eventDeliveryRows(rows, entry.accounts).map(entry.healthOf);
+    if (entry.grain === "account") {
+      return eventDeliveryRows(rows, entry.accounts).flatMap((row) => {
+        const verdict = entry.healthOf(row);
 
-    return verdicts.flatMap((verdict) => {
-      if (verdict.healthy) return [];
-      const integration = alertableIntegration(verdict, unrepairable);
+        if (verdict.healthy) return [];
+        const integration = alertableIntegration(verdict, unrepairable);
 
-      return integration ? [{ source, integration, reason: verdict.reason }] : [];
-    });
+        if (!integration) return [];
+
+        return [
+          {
+            source,
+            integration,
+            reason: verdict.reason,
+            credentialRepair: accountRepair(
+              { provider: entry.accounts.provider, ...row },
+              { kind: "reauth" },
+            ),
+          },
+        ];
+      });
+    }
+
+    if (entry.health.healthy) return [];
+    const integration = alertableIntegration(entry.health, unrepairable);
+
+    return integration ? [{ source, integration, reason: entry.health.reason }] : [];
   });
 }
 

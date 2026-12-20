@@ -8,8 +8,8 @@
     "contentHash": "sha256:1969d78674af94aa4129987cc3ed0a1262a7f9ae756dec53844b4fb12894293c"
   },
   "daily-briefing": {
-    "definitionVersion": 3,
-    "contentHash": "sha256:5e7639e30d05a23bacc2d6638e39b69874ca3dd1dd1c0b66f4c6586da8093af7"
+    "definitionVersion": 4,
+    "contentHash": "sha256:acad17e67ca904bebbb0aafdf844f701f36357feb4dd0be0551c88d82ae416df"
   },
   "email-triage": {
     "definitionVersion": 1,

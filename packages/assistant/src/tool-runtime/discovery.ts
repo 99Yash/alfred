@@ -209,7 +209,7 @@ export async function searchAvailableTools(args: {
   // read to the script.
   const run = routeQuoteRun({
     userId: args.userId,
-    readPath: args.context.readPath,
+    context: args.context,
     approvalThreadId: args.approvalThreadId,
   });
 

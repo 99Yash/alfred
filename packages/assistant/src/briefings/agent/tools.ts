@@ -16,17 +16,10 @@ import {
   type BriefingConnectionNotice,
   type BriefingFootprintVerdict,
   type BriefingLoop,
-  DAILY_BRIEFING_WORKFLOW_SLUG,
   type IanaTimezone,
-  type ToolName,
 } from "@alfred/contracts";
 import { ACTIVITY_SOURCE_SLUGS, type ActivityWindow } from "@alfred/assistant/connections";
 import { inZone } from "@alfred/assistant/time";
-import {
-  executeToolCallRound,
-  resolveToolSurface,
-  type ToolCallRun,
-} from "@alfred/assistant/tool-runtime";
 import { z } from "zod";
 import {
   activityCursorExists,
@@ -49,7 +42,7 @@ export interface BriefingToolBag {
   /** Null until the agent calls `dump_briefing`. */
   getDumped(): DumpedBriefing | null;
   /** A document id that the composer actually received from a source. */
-  noteDocumentRead(documentId: string): void;
+  noteDocumentRead: (documentId: string) => void;
 }
 
 export interface DumpedBriefing {
@@ -341,73 +334,7 @@ export type BriefingToolName =
   | "list_loops"
   | "dump_briefing";
 
-const RECORD_READS = [
-  "alfred.record.find",
-  "alfred.record.get",
-] as const satisfies readonly ToolName[];
-
-const RECORD_CAPABILITIES = RECORD_READS.map((name) => ({ tool: name }));
-
-type BriefingDispatchStep = Pick<ToolCallRun, "runId" | "stepId" | "attempt" | "fence">;
-
-function buildBriefingRecordTools(
-  args: BuildArgs,
-  step: BriefingDispatchStep,
-  noteDocumentRead: BriefingToolBag["noteDocumentRead"],
-): ToolSet {
-  const run: ToolCallRun = {
-    ...step,
-    workflow: DAILY_BRIEFING_WORKFLOW_SLUG,
-    userId: args.userId,
-    timezone: args.timezone,
-    caller: "boss",
-    runContext: { caller: "boss", interaction: "background" },
-    allowedTools: RECORD_READS,
-    requiredCapabilities: RECORD_CAPABILITIES,
-  };
-
-  const surface = resolveToolSurface({ activeNames: RECORD_READS, context: run.runContext });
-  const tools: ToolSet = {};
-
-  for (const toolName of RECORD_READS) {
-    const definition = surface.tools[toolName];
-
-    if (definition === undefined) throw new Error(`[briefing] Missing shared read: ${toolName}`);
-
-    const executable = { ...definition };
-
-    executable.execute = async (input: unknown, { toolCallId }: { toolCallId: string }) => {
-      const round = await executeToolCallRound({
-        run,
-        transcript: [],
-        activeNames: RECORD_READS,
-        calls: [{ toolName, toolCallId, input }],
-      });
-
-      if (round.kind === "waiting") {
-        throw new Error(`[briefing] Shared record read unexpectedly waited: ${toolName}`);
-      }
-
-      for (const ref of round.calls[0]?.effects.evidence?.refs ?? []) {
-        if (ref.kind === "record" && ref.store === "documents") noteDocumentRead(ref.id);
-      }
-
-      const message = round.transcript[0];
-      const part = message?.role === "tool" ? message.content[0] : undefined;
-      const output = part?.type === "tool-result" ? part.output : undefined;
-
-      if (output?.type === "json" || output?.type === "error-json") return output.value;
-
-      throw new Error(`[briefing] Shared record read has no result: ${toolName}`);
-    };
-
-    tools[toolName] = executable;
-  }
-
-  return tools;
-}
-
-export function buildBriefingTools(args: BuildArgs, step?: BriefingDispatchStep): BriefingToolBag {
+export function buildBriefingTools(args: BuildArgs): BriefingToolBag {
   let dumped: DumpedBriefing | null = null;
   const readDocumentIds = new Set<string>();
 
@@ -505,10 +432,7 @@ export function buildBriefingTools(args: BuildArgs, step?: BriefingDispatchStep)
   } as const satisfies Record<BriefingToolName, ToolSet[string]>;
 
   return {
-    tools:
-      step === undefined
-        ? tools
-        : { ...tools, ...buildBriefingRecordTools(args, step, noteDocumentRead) },
+    tools,
     getDumped: () =>
       dumped === null
         ? null

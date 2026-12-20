@@ -15,7 +15,6 @@ import type { JsonValue, PassthroughResult } from "@alfred/contracts";
 import type { z } from "zod";
 import type { GuestRefusal } from "../src/tool-runtime/code-mode/run-read-program";
 import type {
-  ChatHistoryFetchResult,
   ListInstructionsResult,
   ListTodosResult,
   ReadUserContextResult,
@@ -29,7 +28,7 @@ import type {
 import type { FetchUrlResult } from "../src/tool-runtime/internal/tools/fetch-url";
 import type { McpInspectToolResult, McpListToolsResult } from "../src/connections/mcp/list-tools";
 import type { LoadResultOutput } from "../src/tool-runtime/internal/tools/load-result";
-import type { RecordFindResult } from "../src/tool-runtime/internal/tools/record";
+import type { RecordFindResult, RecordGetResult } from "../src/tool-runtime/internal/tools/record";
 import type { McpBrokerToolResult } from "../src/tool-runtime/internal/tools/mcp";
 import type {
   currentTimeSnapshot,
@@ -93,7 +92,7 @@ export const GUEST_OUTPUTS = {
   "integrations.web.search": guest<WebSearchToolResult>(),
   "integrations.web.fetch": guest<FetchUrlResult>(),
   "alfred.record.find": guest<RecordFindResult>(),
-  "alfred.record.get": guest<ChatHistoryFetchResult>(),
+  "alfred.record.get": guest<RecordGetResult>(),
   "system.read_user_context": guest<ReadUserContextResult>(),
   "alfred.instructions.list": guest<ListInstructionsResult>(),
   "alfred.todos.list": guest<ListTodosResult>(),

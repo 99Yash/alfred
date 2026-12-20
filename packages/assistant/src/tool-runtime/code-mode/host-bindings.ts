@@ -73,12 +73,17 @@ export type CatalogRevisionReader = (connectionId: string) => Promise<string | n
 
 export function readHostBindings(args: {
   readTools: readonly RegisteredTool[];
+  allowedTools?: readonly ToolName[] | undefined;
   hostRead: HostReadDispatcher;
   readCatalogRevision: CatalogRevisionReader;
 }): HostBinding[] {
-  const { hostRead } = args;
+  const { hostRead, allowedTools: allowed } = args;
 
-  const toolBindings = args.readTools.map(
+  const tools = allowed
+    ? args.readTools.filter((tool) => allowed.includes(tool.name))
+    : args.readTools;
+
+  const toolBindings = tools.map(
     (tool): HostBinding => ({
       path: tool.name,
       legacyPaths: storedNamesOfTool(tool.name).filter((name) => name !== tool.name),
@@ -91,6 +96,8 @@ export function readHostBindings(args: {
       },
     }),
   );
+
+  if (allowed && !allowed.includes(MCP_CALL_TOOL)) return toolBindings;
 
   // One prepared catalog for each connection in this pass (ADR-0116 amendment 2026-11-18). The
   // first read on a connection pins its current revision, and each later read on that connection

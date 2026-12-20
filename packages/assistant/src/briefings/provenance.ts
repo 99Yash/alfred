@@ -10,16 +10,15 @@ import {
   type GatherProvenance,
   type IanaTimezone,
   type IntegrationActivityItem,
-  type IntegrationHealth,
   type LiveProviderSlug,
   type Place,
   type SourceIdentity,
 } from "@alfred/contracts";
 import { GoogleCredentialSelectionError, type GoogleCredential } from "@alfred/integrations/google";
+import { classifyToolFailure } from "@alfred/assistant/tool-runtime";
 import { logger } from "@alfred/logging";
 import {
   alertableIntegration,
-  readIntegrationAvailability,
   settleActivityCoverage,
   type ActivityCoverage,
   type SilenceEvidence,
@@ -199,78 +198,32 @@ export function activityGapCountWithoutRow(provenance: readonly GatherProvenance
     .length;
 }
 
-/**
- * A Google credential that does not select. `scope_required`: the account is connected without
- * this input's grant. `connection_required`: no active row. The availability read tells the two
- * cases apart: a row that is not active (`needs_reauth`) is a repair, and no row is the state
- * that a deliberate disconnect leaves (ADR-0100 amendment 2026-10-28, item 3).
- */
-export async function googleSelectionProvenance(
-  userId: string,
+/** Keep the credential that failed. Another account's health cannot answer for this one. */
+export function googleSelectionProvenance(
   input: GatherInput,
   integration: LiveProviderSlug,
   err: GoogleCredentialSelectionError,
-): Promise<GatherProvenance> {
+): GatherProvenance {
+  if (err.reason === "connection_required") return notConnected(input, integration);
+
+  const { fix } = classifyToolFailure(err, integration);
   const name = INTEGRATIONS[integration].displayName;
 
-  switch (err.reason) {
-    case "scope_required":
-      return {
-        input,
-        state: "unavailable",
-        cause: "scope_missing",
-        reason: `${name} is connected, but without the permission that Alfred needs to read it.`,
-        recovery: { kind: "connect", integration },
-      };
-    // The health read tells a disconnect from a sign-in that no longer works.
-    case "connection_required":
-    case "reauth_required":
-      return connectionRequiredProvenance(userId, input, integration);
-    default:
-      return assertNever(err.reason, "Google credential selection reason");
-  }
-}
-
-async function connectionRequiredProvenance(
-  userId: string,
-  input: GatherInput,
-  integration: LiveProviderSlug,
-): Promise<GatherProvenance> {
-  let health: IntegrationHealth | null;
-
-  try {
-    const snapshot = await readIntegrationAvailability(userId);
-
-    health = snapshot.integrations.get(integration)?.health ?? null;
-  } catch (err) {
-    logger.warn({ err, userId, integration }, "[briefing.gather] availability read failed");
-
-    return readFailed(
-      input,
-      `Alfred could not check the ${INTEGRATIONS[integration].displayName} connection.`,
-    );
+  if (fix.kind !== "reconnect" || !fix.repair) {
+    return readFailed(input, `Alfred could not check the ${name} connection.`);
   }
 
-  switch (health) {
-    case null:
-      return notConnected(input, integration);
-    case "needs_reauth":
-      return {
-        input,
-        state: "unavailable",
-        cause: "needs_reauth",
-        reason: `${INTEGRATIONS[integration].displayName} is connected, but its sign-in no longer works.`,
-        recovery: { kind: "connect", integration },
-      };
-    // A row became active between the two reads. The next run reads it.
-    case "active":
-      return readFailed(
-        input,
-        `The ${INTEGRATIONS[integration].displayName} connection changed during the read.`,
-      );
-    default:
-      return assertNever(health, "integration health");
-  }
+  const scope = err.reason === "scope_required";
+
+  return {
+    input,
+    state: "unavailable",
+    cause: scope ? "scope_missing" : "needs_reauth",
+    reason: scope
+      ? `A ${name} account lacks the permission that Alfred needs to read it.`
+      : `The sign-in for a ${name} account no longer works.`,
+    recovery: { kind: "reconnect", integration, repair: fix.repair },
+  };
 }
 
 /**
@@ -296,7 +249,7 @@ export async function emailProvenance(
     return live("email");
   } catch (err) {
     if (err instanceof GoogleCredentialSelectionError) {
-      return googleSelectionProvenance(userId, "email", "gmail", err);
+      return googleSelectionProvenance("email", "gmail", err);
     }
 
     logger.warn({ err, userId }, "[briefing.gather] Gmail credential read failed");
@@ -644,7 +597,17 @@ export function logProvenance(userId: string, provenance: readonly GatherProvena
 
   if (logged.length === 0) return;
 
-  logger.info({ userId, provenance: logged }, "[briefing.gather] inputs not live");
+  // Account addresses and scope rules belong to the stored repair and its notice.
+  const facts = logged.map((entry) =>
+    entry.state === "unavailable" && entry.recovery.kind === "reconnect"
+      ? {
+          ...entry,
+          recovery: { kind: entry.recovery.kind, integration: entry.recovery.integration },
+        }
+      : entry,
+  );
+
+  logger.info({ userId, provenance: facts }, "[briefing.gather] inputs not live");
 }
 
 /** A statement that Alfred used a default in place of a user fact. */

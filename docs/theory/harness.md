@@ -135,7 +135,7 @@ The table uses the tool names of today. [run-surface.md §3](./run-surface.md#3-
 
 Code Mode reads. A write is one typed call through dispatch, so each write has a tool-call row with its run and step.
 
-Gaps today: chat sees standing instructions only by chance; a workflow that the owner wrote gets only its `allowedTools`; the briefing has a fixed set of tools with no web search (`briefings/agent/tools.ts`); memory (today the claim rows of `user_facts`) can be read but not searched; only the briefing can read the activity record and past briefings.
+Gaps today: chat sees standing instructions only by chance; a workflow that the owner wrote gets only its `allowedTools`; the briefing still has five local tools beside its shared reads (`briefings/agent/tools.ts`); memory (today the claim rows of `user_facts`) can be read but not searched; only the briefing can read the activity record and past briefings.
 
 ### 3.2 Reach (integrations)
 
@@ -399,7 +399,7 @@ Each new primitive is checked against these workflows:
 | Triggers: schedule presets, typed conditions, state change, watch a read, the gate | Settled (owner review 2026-12-02) | Partly | Raw cron box; `filter` never checked; no transition event; no watch; no gate |
 | The eval gate | Settled (owner review 2026-12-02; decisions 19 to 21) | Partly: `packages/assistant/evals/harness-*.eval.ts` in the private clone (decision 21), and the judgments in `@alfred/assistant/harness` | Case 1 holds the owner's five distinct directives (all mail triage); the other cases are synthetic. The owner's production claims cite no Alfred output (0 of 208 on 2026-12-02), but briefings restate beyond the mail they cite, so cases for the cited write need a check against all sources of a briefing, not only its cited mail. The change gate waits for real poll results |
 | Effects in stop points | Settled (ADR-0132, ADR-0136) | Not built | #1853 |
-| Effect as the implementation | Owner decision 2026-12-02 (ADR-0129) | Not built | Effect only in the MCP manager and `infra/` |
+| Effect as the implementation | Owner decision 2026-12-02 (ADR-0129) | Partly | The briefing composes read layers in `execution/briefing-reads.ts`. The rest of the harness has no layers yet |
 
 ## 11. Order of work
 

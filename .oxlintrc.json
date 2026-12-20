@@ -443,7 +443,7 @@
           },
           {
             "group": ["effect", "effect/*"],
-            "message": "The effect library is fenced to packages/assistant/src/connections/mcp/manager.ts (ADR-0114) and infra/** (ADR-0128, the Alchemy program). Write async/await anywhere else. Effect in another module needs an ADR with its own evidence, and then a new allowlist override in this file."
+            "message": "Effect is allowed in the MCP manager, the briefing read layers and infra/**. Add each new module to the allowlist as it adopts Effect (ADR-0129)."
           }
         ]
       }
@@ -522,7 +522,7 @@
               },
               {
                 "group": ["effect", "effect/*"],
-                "message": "The effect library is fenced to packages/assistant/src/connections/mcp/manager.ts (ADR-0114) and infra/** (ADR-0128, the Alchemy program). Write async/await anywhere else. Effect in another module needs an ADR with its own evidence, and then a new allowlist override in this file."
+                "message": "Effect is allowed in the MCP manager, the briefing read layers and infra/**. Add each new module to the allowlist as it adopts Effect (ADR-0129)."
               }
             ]
           }
@@ -565,7 +565,7 @@
               },
               {
                 "group": ["effect", "effect/*"],
-                "message": "The effect library is fenced to packages/assistant/src/connections/mcp/manager.ts (ADR-0114) and infra/** (ADR-0128, the Alchemy program). Write async/await anywhere else. Effect in another module needs an ADR with its own evidence, and then a new allowlist override in this file."
+                "message": "Effect is allowed in the MCP manager, the briefing read layers and infra/**. Add each new module to the allowlist as it adopts Effect (ADR-0129)."
               }
             ]
           }
@@ -609,7 +609,7 @@
               },
               {
                 "group": ["effect", "effect/*"],
-                "message": "The effect library is fenced to packages/assistant/src/connections/mcp/manager.ts (ADR-0114) and infra/** (ADR-0128, the Alchemy program). Write async/await anywhere else. Effect in another module needs an ADR with its own evidence, and then a new allowlist override in this file."
+                "message": "Effect is allowed in the MCP manager, the briefing read layers and infra/**. Add each new module to the allowlist as it adopts Effect (ADR-0129)."
               }
             ]
           }
@@ -617,11 +617,14 @@
       }
     },
     {
-      // ADR-0114: this file is the one Effect module in Alfred, so it is the allowlist for the
+      // ADR-0114 and ADR-0129: the modules that use Effect are the allowlist for the
       // effect group. Every other root group is restated byte-identically below.
-      "files": ["packages/assistant/src/connections/mcp/manager.ts"],
+      "files": [
+        "packages/assistant/src/connections/mcp/manager.ts",
+        "packages/assistant/src/execution/briefing-reads.ts"
+      ],
       "rules": {
-        // oxlint-omission: effect — this file IS this door's allowlist (ADR-0114).
+        // oxlint-omission: effect — the MCP manager and the briefing read layers (ADR-0114, ADR-0129).
         "no-restricted-imports": [
           "error",
           {
@@ -724,7 +727,7 @@
               },
               {
                 "group": ["effect", "effect/*"],
-                "message": "The effect library is fenced to packages/assistant/src/connections/mcp/manager.ts (ADR-0114) and infra/** (ADR-0128, the Alchemy program). Write async/await anywhere else. Effect in another module needs an ADR with its own evidence, and then a new allowlist override in this file."
+                "message": "Effect is allowed in the MCP manager, the briefing read layers and infra/**. Add each new module to the allowlist as it adopts Effect (ADR-0129)."
               },
               {
                 "group": [
@@ -784,7 +787,7 @@
               },
               {
                 "group": ["effect", "effect/*"],
-                "message": "The effect library is fenced to packages/assistant/src/connections/mcp/manager.ts (ADR-0114) and infra/** (ADR-0128, the Alchemy program). Write async/await anywhere else. Effect in another module needs an ADR with its own evidence, and then a new allowlist override in this file."
+                "message": "Effect is allowed in the MCP manager, the briefing read layers and infra/**. Add each new module to the allowlist as it adopts Effect (ADR-0129)."
               },
               {
                 "group": [
@@ -853,7 +856,7 @@
               },
               {
                 "group": ["effect", "effect/*"],
-                "message": "The effect library is fenced to packages/assistant/src/connections/mcp/manager.ts (ADR-0114) and infra/** (ADR-0128, the Alchemy program). Write async/await anywhere else. Effect in another module needs an ADR with its own evidence, and then a new allowlist override in this file."
+                "message": "Effect is allowed in the MCP manager, the briefing read layers and infra/**. Add each new module to the allowlist as it adopts Effect (ADR-0129)."
               },
               {
                 "group": [

@@ -146,7 +146,7 @@ Each list_emails_since item carries \`receivedAtLocal\` — the receipt time as 
 
 The briefing request states what this briefing's gather read. Each part starts with its name:
 
-- The official warnings — the official hazard warnings (GDACS, or NDMA Sachet in India) for the place that the request names, with each headline and link. When the request has no such part, say nothing about warnings. A missing read never proves that no hazard exists, and the request says when Alfred could not read them.
+- The official warnings — the official hazard warnings (GDACS, or NDMA Sachet in India) for the place that the request names, with each headline and link. If the read failed, check the issuing agency for the same place and day when possible. Otherwise, when the request has no such part, say nothing about warnings. A missing read never proves that no hazard exists, and the request says when Alfred could not read them.
 - The calendar — the user's calendar events in the briefing window (title, time, attendees, location). When the calendar was read and is empty, it is not news: say nothing about the calendar. Tell the user about a missing input only when the briefing request names it as one you could not read, and then follow that fact.
 - The weather — the current conditions and the day's forecast for the place the request names. Use it only where it touches something real in the day — rain against an outdoor plan, heat against a walk — as one clause in the sentence about that thing, never as its own weather report. When the request has no weather part, say nothing about the weather, unless the request names it as an input you could not read. Never invent numbers, and never carry weather across briefings from memory.
 - The day shape — the activity volume and what shipped over the window. Use it to ground the day's tone (don't call a busy day quiet) and, in the evening, to recap shipped work in one clause.
@@ -165,7 +165,8 @@ You MUST end your turn by calling \`dump_briefing\` exactly once. The body shoul
 - Don't invent meetings, PRs, or people not in the tool results or the briefing request.
 - Don't surface marketing / newsletter / done items as priority. They're triaged out for a reason.
 - Don't draft replies. You can suggest the user respond, but you can't write the reply.
-- Don't web-search. You have no such tool.`;
+- When system.code_run is available, call the indexed reads inside it. Only direct tools listed outside the script are available separately. This run cannot ask for approval.
+- If a read fails or leaves a material gap, try another available source. Use integrations.web.search for public facts and integrations.web.fetch for a source URL. Send only the public subject of a search, never private context. Cite the source of a replacement fact and say what remains unverified. A warning must name the issuing agency. A news story alone is not an official warning.`;
 
 const MORNING_DELTA = `# This run is the MORNING briefing
 

@@ -38,6 +38,8 @@ import type { ToolCallRoundAdapter } from "./internal/adapter";
 import type { ChatTurnAddress, ReadResult, ToolEffects } from "./internal/registry";
 import { runToolCallRound } from "./internal/tool-call-round";
 
+export { classifyToolFailure } from "./internal/tool-failure";
+
 export { questionToolInput, QUESTION_TOOL_PROBE_INPUT } from "./question-contract";
 
 export {

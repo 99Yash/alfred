@@ -149,8 +149,8 @@ export const dailyBriefingStateSchema = z.object({
   /**
    * The gathered provenance of each input (ADR-0117 decision 1). Compose gives the composer a fact
    * for each entry that `provenanceAudience` gives to the composer, for an input that the composer
-   * reads (`COMPOSER_READS` in `agent/agent.ts`). Send renders one row per integration for the
-   * blocking entries; a delivery alert for the same integration takes that row. Absent on an older
+   * reads (`COMPOSER_READS` in `agent/agent.ts`). Send groups blocking entries and alerts by credential
+   * when known, and by integration for source-wide failures. Absent on an older
    * run, which states nothing. A run persisted before ADR-0120 slice 2 names the input
    * `loop_relevance`, which the enum no longer holds. An unreadable list reads as absent, so that
    * run resumes and states nothing.

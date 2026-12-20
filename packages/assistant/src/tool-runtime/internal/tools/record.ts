@@ -29,6 +29,8 @@ import { chatFetchEvidence, chatSearchEvidence } from "./system-read-evidence";
  */
 export type RecordFindResult = ContextSearchToolResult | ChatHistorySearchResult;
 
+export type RecordGetResult = ChatHistoryFetchResult | RecordDocumentResult;
+
 type RecordDocumentResult =
   | { ok: true; mode: "document"; found: false; kind: "document"; id: string }
   | {
@@ -167,10 +169,7 @@ export const recordTools: readonly RegisteredTool[] = [
     // Kernel: the chat prompt names it, so a lazy load would cost a cache bust.
     availability: { surface: "kernel" },
     inputSchema: recordGetInput,
-    execute: async (
-      { kind, id },
-      ctx,
-    ): Promise<ReadResult<ChatHistoryFetchResult | RecordDocumentResult>> => {
+    execute: async ({ kind, id }, ctx): Promise<ReadResult<RecordGetResult>> => {
       if (kind === "document") return documentResult(id, await ctx.corpus.get(id));
 
       const output = await fetchChatHistory({ userId: ctx.userId, input: { kind, id } });

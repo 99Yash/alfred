@@ -356,7 +356,7 @@ export const mcpTools: readonly RegisteredTool[] = [
           // `input` is the effective input (an approval edit included), on a resume and a replay too.
           serverScope: await mcpServerIdsAdmittedBy(ctx.userId, ctx.allowedIntegrations),
           // A script read: the broker checks the live descriptor and review again (ADR-0124).
-          ...(scriptRead ? { requireScriptRead: true } : {}),
+          ...(scriptRead ? { requireScriptRead: ctx.runContext.interaction } : {}),
           // The broker copies correlation ids from the staging row, so they cannot drift.
         });
       } catch (error) {
@@ -515,7 +515,7 @@ function routeQuoter(
 ): McpRouteQuoter {
   const run = routeQuoteRun({
     userId: ctx.userId,
-    readPath: ctx.runContext.readPath,
+    context: ctx.runContext,
     approvalThreadId: ctx.approvalThreadId,
   });
 

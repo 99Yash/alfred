@@ -12,7 +12,7 @@
 import type {
   PolicyMode,
   ToolName,
-  ToolReadPath,
+  ToolRunContext,
   ToolRiskTier,
   ToolRouteQuote,
 } from "@alfred/contracts";
@@ -38,6 +38,7 @@ export interface RouteQuoteRun {
    * read. In another run each call is direct.
    */
   scriptReads: boolean;
+  interaction: ToolRunContext["interaction"];
   /**
    * The thread's Full Autonomy, which waives a card. Read at most one time, and only when the
    * rule would stage a card, as dispatch reads it.
@@ -51,7 +52,7 @@ export interface RouteQuoteRun {
  */
 export function routeQuoteRun(args: {
   userId: string;
-  readPath: ToolReadPath | undefined;
+  context: ToolRunContext;
   approvalThreadId: string | undefined;
 }): RouteQuoteRun {
   const { userId, approvalThreadId } = args;
@@ -59,7 +60,8 @@ export function routeQuoteRun(args: {
 
   return {
     userId,
-    scriptReads: args.readPath !== undefined,
+    scriptReads: args.context.readPath !== undefined,
+    interaction: args.context.interaction,
     fullAutonomy: () => {
       read ??=
         approvalThreadId === undefined
@@ -102,7 +104,7 @@ function quote(run: RouteQuoteRun, facts: ReadFacts, requiresApproval: boolean):
 
   if (!run.scriptReads) return { route: "direct", approval, ...classField };
 
-  const route = decideReadRoute(facts, requiresApproval);
+  const route = decideReadRoute(facts, requiresApproval, run.interaction);
 
   return route.route === "script"
     ? { route: "script", approval: "none", ...classField }
