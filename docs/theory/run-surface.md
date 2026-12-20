@@ -162,7 +162,7 @@ export const morningBriefing = workflow({
 1. **A capability is a path in the tree.** When a run does not get a capability, its path does not exist in that run. Our code does not compile with it (Effect layers, harness.md §6). The model does not see it in the index, and dispatch refuses it.
 2. **Every call goes through dispatch.** A read or a write in Code Mode is one tool-call row, with the same approval rules and the same budget as a direct call.
 3. **A write returns its outcome as a value:** `executed`, `proposed`, or `refused`. A background run with no authority for a write gets `proposed`, and the proposal goes to the run's view (ADR-0132). The proposal carries the `reason` and `sources` of the call (decision 13). A run that wants the user's yes first calls `.propose` (decision 12).
-4. **A refusal is a value, not an exception.** It carries its catalog code and its fix (harness.md §3.4, ADR-0138), for example `{ refused: "needs_reauth", fix: "reconnect" }`. The program can act on it. The repair names the account by its address (section 5), not the integration (ADR-0138, amendment 2026-12-07).
+4. **A refusal is a value, not an exception.** It carries its catalog code and its fix (harness.md §3.4, ADR-0138), for example `{ refused: "reauth_required", fix: "reconnect" }`. The program can act on it. A direct call that the floor refuses carries the same code and fix in its result, so the two paths give one contract. If the script drops the refusal, the `code_run` result still names each read that did not run, with its path and fix (harness.md decision 29). The repair names the account by its address (section 5), not the integration (ADR-0138, amendment 2026-12-07).
 
 ## 5. Accounts
 
@@ -249,11 +249,12 @@ How a reply in chat uses a subtext item is a rule of the voice, not of retrieval
 | MCP tools as typed paths, with search | Settled (decisions 2 and 3) | Not built | One generic `mcp.read(ref, args)` after `mcp.list_tools` (`tool-runtime/code-mode/host-bindings.ts`) |
 | Writes in Code Mode | Settled (decision 4; ADR-0116) | Not built | Code Mode reads only. A write is a direct tool call |
 | Accounts by address | Settled (decision 5) | Partly | MCP accounts are `mcp_connections` rows, addressed by `connectionId` |
-| One surface for all run kinds | Settled (decision 1) | Not built | The briefing has its own tool set with no registry and no dispatch (`briefings/agent/tools.ts`). An authored workflow has no Code Mode |
+| Refusals in Code Mode | Settled (§4 rule 4) | Built | The script gets the catalog code or host refusal in `refused`, the fix, and a message. A reconnect carries the target and need in `repair` when known. The host ledger keeps the approval cause and repair offer independently of the script result |
+| One surface for all run kinds | Settled (decision 1) | Partly | The briefing dispatches `alfred.record.find` and `alfred.record.get` through the shared tools. Five briefing tools remain in `briefings/agent/tools.ts`. The briefing and authored workflows still lack Code Mode |
 | Things: `kind`, `owner`, and the four calls | Settled (decision 6) | Not built | `entity_nodes` has no kind column. Object state reads exact ids only |
 | Rerank, foreground, and subtext | Settled (decision 7) | Not built | ADR-0021 names the Voyage rerank, but no code calls it. `rankEvidenceCards` is built (ADR-0101) |
 | One `record` noun for what came in | Settled (decisions 9 and 22 to 24) | Partly | `record.find` and `record.get` replace the three tools (`tool-runtime/internal/tools/record.ts`). `source` takes a context source id, not a provider. A chat read is scoped to the user: `thread` takes `current` or a thread id, and `record.get` reads an item of any thread of the user, in any run (`chat/chat-history-retrieval.ts`). `record.list` and `record.since` are not built |
-| The `alfred` nouns and the shared verbs | Settled (decisions 10, 11, and 22 to 26) | Partly | The one-to-one renames of section 3 and the merges into `record.find`, `record.get`, and `artifacts.append` are built. `MERGED_TOOL_NAMES` maps the old names at a boundary. Not built: the 12 briefing tools (decision 20) |
+| The `alfred` nouns and the shared verbs | Settled (decisions 10, 11, and 22 to 26) | Partly | The one-to-one renames of section 3 and the merges into `record.find`, `record.get`, and `artifacts.append` are built. `MERGED_TOOL_NAMES` maps the old names at a boundary. Five briefing tools remain (decision 20) |
 | `.propose` on each write, and the reason on a background write | Settled (decisions 12 and 13) | Not built | ADR-0132 is not built. A write has no reason today |
 | Capability = path, through Effect layers | Settled (harness.md §6) | Not built | Effect is used only in the MCP manager and `infra/` |
 

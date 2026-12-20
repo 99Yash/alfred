@@ -50,10 +50,18 @@ export type Fix =
   | { kind: "reconnect"; integration: IntegrationSlug; repair?: CredentialRepair }
   | { kind: "retry"; afterSeconds?: number }
   | { kind: "correct_input" }
+  /**
+   * A script read cannot run, and only the direct tool call can. The script makes that call with
+   * the same input (run-surface.md §4 rule 4).
+   */
+  | { kind: "call_directly" }
   | { kind: "start_new_thread" }
   /** A setting blocks the call. Each listed setting removes the block (ADR-0130 decision 4). */
   | { kind: "change_setting"; settings: readonly ApprovalSetting[] }
   | { kind: "none" };
+
+/** The fix that names the direct tool call. One constant, so the catalog and Code Mode agree. */
+export const CALL_DIRECTLY_FIX = "call_directly" satisfies Fix["kind"];
 
 // A record, not an array, so a missing or an extra kind fails to compile.
 const FIX_KIND_SET = {
@@ -61,6 +69,7 @@ const FIX_KIND_SET = {
   reconnect: true,
   retry: true,
   correct_input: true,
+  call_directly: true,
   start_new_thread: true,
   change_setting: true,
   none: true,
@@ -225,7 +234,7 @@ export const APP_ERROR_REGISTRY = defineFailureCatalog({
       "This MCP call runs as a direct call now, not in a script. " +
       `${DIRECT_READ_ROUTE_REASON_TEXT[reason]} Call it through mcp.call with the same ref and arguments.`,
     why: "The broker's descriptor and read-authority check no longer permits a script read.",
-    fix: (): Fix => ({ kind: "correct_input" }),
+    fix: (): Fix => ({ kind: CALL_DIRECTLY_FIX }),
   }),
   script_read_output_too_large: withParams(
     z.object({ kib: z.number().int().nonnegative(), limitKib: z.number().int().positive() }),

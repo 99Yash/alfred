@@ -10,15 +10,18 @@ import {
   isUnknownEffectEnvelope,
   toJsonValue,
   type ChatConnectNudge,
-  type IntegrationSlug,
   type JsonValue,
   type ResultTruncation,
-  type ToolUnavailabilityCode,
   withHandle,
 } from "@alfred/contracts";
 
 import type { CompletedToolCall, ProposedToolCall, ToolCallRun } from "../index";
-import type { CredentialRepair, Fix, PublicAppError } from "@alfred/contracts/app-errors";
+import {
+  publicAppError,
+  withRepair,
+  type Fix,
+  type PublicAppError,
+} from "@alfred/contracts/app-errors";
 import type { CardOutcome, RejectedToolResult, ToolCallDispatchResult } from "./adapter";
 import { NO_TOOL_EFFECTS } from "./registry";
 import { parkResult } from "./result-handles";
@@ -82,18 +85,40 @@ async function dispatchResultToToolOutput(
         type: "json",
         value: boundedWithApprovalCause(result.result, result),
       };
+    case "not_allowed": {
+      // A connection refusal carries the same code and fix that execution would give
+      // (run-surface.md §4 rule 4). A policy refusal keeps the plain envelope.
+      return { type: "json", value: withCatalogFacts(result.result, floorFailure(result)) };
+    }
+
+    case "invalid_input":
+      // A tool's own pre-staging check can refuse with a catalog error (`refuseProposal`).
+      return { type: "json", value: withCatalogFacts(result.result, result.error) };
+
     case "unanswered":
     case "blocked":
     case "fenced":
-    case "invalid_input":
     case "unknown_tool":
     case "inactive_tool":
-    case "not_allowed":
     case "feature_disabled":
       return { type: "json", value: boundedEnvelope(result.result) };
     default:
       return assertNever(result, "tool call dispatch result");
   }
+}
+
+/**
+ * A refusal envelope with its catalog code and fix beside it, when the failure has one
+ * (run-surface.md §4 rule 4). The `status` stays, so every reader of the envelope keeps working.
+ */
+function withCatalogFacts(envelope: unknown, error: PublicAppError | undefined): JsonValue {
+  const bounded = boundedEnvelope(envelope);
+
+  if (!error || !isJsonObject(bounded)) return bounded;
+
+  const { kind: fix, ...details } = error.fix;
+
+  return toJsonValue({ ...bounded, refused: error.code, fix, ...details });
 }
 
 /** A card's cause and its settings, for the model to name (ADR-0130 decision 4). */
@@ -265,23 +290,17 @@ export function completedToolCall<Call extends ProposedToolCall>(
   };
 }
 
-/**
- * The one rule for the repairs that the chat offers for one call, for a direct call and a script
- * read (`hostReadOutcome`): a connection-health refusal, a failure whose
- * `fix` is a connect or a reconnect with its credential, or the failed reads of a script (from its
- * effects). Policy refusals get none. A reconnect that names no credential gets none: the offer
- * must repair the credential that failed (ADR-0138 amendment 2026-12-07, decision 1).
- */
-export function connectNudgesFromDispatch(
-  result: TerminalToolCallDispatchResult,
-): ChatConnectNudge[] {
+/** A direct call gets its offers from its own failure. A script keeps them in its effects. */
+function connectNudgesFromDispatch(result: TerminalToolCallDispatchResult): ChatConnectNudge[] {
   switch (result.kind) {
     case "failed":
       return connectNudgesFromFix(result.error.fix);
-    case "not_allowed":
-      return result.unavailability === undefined
-        ? []
-        : connectNudgesFromFloor(result.unavailability, result.result.integration, result.repair);
+    case "not_allowed": {
+      const error = floorFailure(result);
+
+      return error ? connectNudgesFromFix(error.fix) : [];
+    }
+
     case "executed":
       return [...(result.effects.connectNudges ?? [])];
     // A policy refusal, an input fault, or a card: none of these is repaired in Settings.
@@ -299,8 +318,11 @@ export function connectNudgesFromDispatch(
   }
 }
 
-/** A failure the user repairs in Settings gets the offer on the turn where it happened. */
-function connectNudgesFromFix(fix: Fix): ChatConnectNudge[] {
+/**
+ * One rule for direct calls and the host ledger. A reconnect needs the exact credential
+ * that failed (ADR-0138 amendment 2026-12-07, decision 1).
+ */
+export function connectNudgesFromFix(fix: Fix): ChatConnectNudge[] {
   switch (fix.kind) {
     case "connect":
       return [{ action: "connect", integration: fix.integration }];
@@ -310,6 +332,7 @@ function connectNudgesFromFix(fix: Fix): ChatConnectNudge[] {
         : [];
     case "retry":
     case "correct_input":
+    case "call_directly":
     case "start_new_thread":
     case "change_setting":
     case "none":
@@ -319,26 +342,39 @@ function connectNudgesFromFix(fix: Fix): ChatConnectNudge[] {
   }
 }
 
-/** The floor's refusal: a connect for no row, a reconnect of the row that fails the rule. */
-function connectNudgesFromFloor(
-  code: ToolUnavailabilityCode,
-  integration: IntegrationSlug,
-  repair: CredentialRepair | undefined,
-): ChatConnectNudge[] {
-  switch (code) {
+/** A connection refusal gets the same catalog code and fix before and during execution. */
+export function floorFailure(
+  result: Extract<TerminalToolCallDispatchResult, { kind: "not_allowed" }>,
+): PublicAppError | undefined {
+  const {
+    unavailability,
+    repair,
+    result: { integration },
+  } = result;
+
+  switch (unavailability) {
     case "not_connected":
-      return [{ action: "connect", integration }];
+      return publicAppError("connection_required", { integration });
     case "needs_reauth":
-    case "missing_scope":
-      // A credential exists but cannot act. Reconnecting that row repairs both.
-      return repair ? [{ action: "reconnect", integration, repair }] : [];
-    // Connecting does not repair these; the chat shows no offer.
+    case "missing_scope": {
+      // The floor can report needs_reauth for a credential that lacks a scope.
+      const code =
+        unavailability === "missing_scope" || repair?.need.kind === "scopes"
+          ? "scope_required"
+          : "reauth_required";
+
+      const error = publicAppError(code, { integration });
+
+      return repair ? withRepair(error, repair) : error;
+    }
+
+    case undefined:
     case "feature_disabled":
     case "not_allowed":
     case "requires_thread":
     case "wrong_caller":
-      return [];
+      return undefined;
     default:
-      return assertNever(code, "tool unavailability code");
+      return assertNever(unavailability, "tool unavailability code");
   }
 }

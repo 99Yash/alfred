@@ -35,7 +35,8 @@ export const STORED_RESULT_MAX_BYTES = HOST_READ_DELIVERY_MAX_BYTES - 8 * 1024;
 /** The named failure of a script read above {@link HOST_READ_DELIVERY_MAX_BYTES}. */
 export function scriptReadTooLarge(bytes: number): PublicAppError {
   return publicAppError("script_read_output_too_large", {
-    kib: Math.round(bytes / 1024),
+    // Even one byte above the cap must display a larger size than the limit.
+    kib: Math.ceil(bytes / 1024),
     limitKib: HOST_READ_DELIVERY_MAX_BYTES / 1024,
   });
 }

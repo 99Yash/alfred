@@ -13,8 +13,11 @@ import {
   isRecord,
   sanitizeErrorMessage,
   toJsonValue,
+  type ApprovalSetting,
+  type IntegrationSlug,
   type JsonValue,
 } from "@alfred/contracts";
+import { CALL_DIRECTLY_FIX, type CredentialRepair, type Fix } from "@alfred/contracts/app-errors";
 import { sha256Canonical } from "@alfred/db/hash";
 import { logger } from "@alfred/logging";
 import {
@@ -23,6 +26,8 @@ import {
   SCRIPT_VALUE_MAX_BYTES,
   scriptReadTooLarge,
 } from "./result-budget";
+import { approvalCauseFact, type ApprovalCauseFact } from "../approval-rule";
+import { connectNudgesFromFix } from "../internal/result-routing";
 import type {
   HostCallEntry,
   HostCallLedger,
@@ -385,50 +390,45 @@ async function callHost(
     throw error;
   }
 
-  if (outcome.kind === "refused") {
-    const catalogCode = "code" in outcome ? outcome.code : undefined;
+  // Dispatch checks the cap before staging. Apply the same catalog failure to a fast-path
+  // response or a replay of an older row. Only a saved row counts towards storage.
+  let savedBytes = null;
 
-    settle({
-      kind: outcome.refusal,
+  if (outcome.kind === "executed" && outcome.bytes > HOST_READ_DELIVERY_MAX_BYTES) {
+    const error = scriptReadTooLarge(outcome.bytes);
+
+    savedBytes = outcome.call.stagingId === null ? null : outcome.bytes;
+    outcome = {
+      kind: "refused",
+      refusal: "output_too_large",
+      recovery: { recovery: "catalog", error },
       call: outcome.call,
-      message: outcome.message,
-      ...(catalogCode ? { code: catalogCode } : {}),
-      evidence: undefined,
-      contentHash: null,
-      savedBytes: null,
-      ...((outcome.refusal === "needs_approval" || outcome.refusal === "rejected") &&
-      outcome.approvalCause
-        ? { approvalCause: outcome.approvalCause }
-        : {}),
-      ...("connectNudges" in outcome && outcome.connectNudges?.length
-        ? { connectNudges: outcome.connectNudges }
-        : {}),
-    });
-    // Only a `RunError` reaches the guest, and only its message, code, and name cross: `details`
-    // does not (`serializeBridgeErrorForGuest`, run@2.1.13 and 2.1.14). Any other throw arrives as
-    // "Host function failed." A read that failed carries its catalog code, so the script can act
-    // on `reauth_required`. The fix reaches the script as a value in step 3 (ADR-0138 amendment
-    // 2026-12-07, decision 2); until then the ledger carries the offer to the chat.
-    const code = catalogCode ?? outcome.refusal;
-
-    throw new RunError(`${binding.path}: ${outcome.message}`, code);
+      message: error.message,
+    };
   }
 
-  // The record says `executed` only for a value that the bridge delivers. Dispatch refuses a
-  // staged read above the cap before it saves it, so this catches a `fast_path` read, which saves
-  // nothing, and a row saved before that check existed.
-  if (outcome.bytes > HOST_READ_DELIVERY_MAX_BYTES) {
-    const { message } = scriptReadTooLarge(outcome.bytes);
+  if (outcome.kind === "refused") {
+    const { refusal, recovery, call, message } = outcome;
+    const error = recovery.recovery === "catalog" ? recovery.error : undefined;
+    const approvalCause = recovery.recovery === "catalog" ? undefined : recovery.approvalCause;
+    const connectNudges = error ? connectNudgesFromFix(error.fix) : [];
+    const { fix, integration } = refusalFixOf(outcome);
 
     settle({
-      kind: "output_too_large",
-      call: outcome.call,
+      kind: refusal,
+      call,
       message,
+      fix,
+      ...(integration ? { integration } : {}),
+      ...(error ? { code: error.code } : {}),
       evidence: undefined,
       contentHash: null,
-      savedBytes: outcome.call.stagingId === null ? null : outcome.bytes,
+      savedBytes,
+      ...(approvalCause ? { approvalCause } : {}),
+      ...(connectNudges.length ? { connectNudges } : {}),
     });
-    throw new RunError(`${binding.path}: ${message}`, "output_too_large");
+
+    return guestRefusal(outcome);
   }
 
   settle({
@@ -445,23 +445,111 @@ async function callHost(
   return outcome.value;
 }
 
+/** The type that the guest reads from a refused host read: the value `guestRefusal` returns. */
+type RefusedRead = Extract<HostReadOutcome, { kind: "refused" }>;
+
+/**
+ * The JSON form of one JSON-safe value: each name widens to `string`, so the printed declaration
+ * stays small (`ToolName` alone is a union of every tool). The generator prints arrays as mutable,
+ * as the bridge delivers them; the type keeps `readonly`, so the real facts stay assignable.
+ */
+type GuestValue<T> = T extends readonly (infer U)[]
+  ? readonly GuestValue<U>[]
+  : T extends object
+    ? { -readonly [K in keyof T]: GuestValue<T[K]> }
+    : T extends string
+      ? string
+      : T;
+
+/** What `approvalCauseFact` puts on the wire, in the guest's forms. */
+type GuestApprovalCause = GuestValue<ApprovalCauseFact>;
+
+/**
+ * The refusal that a script gets from a read that did not execute (run-surface.md \u00a74 rule 4).
+ * `refused` is the catalog code of a read that failed, else the host refusal kind. `fix` is the
+ * recovery, and the fields beside it are the details of that one fix; the host route, not the
+ * failure, decides whether a card waits. The index prints this type
+ * (`codegen/code-mode-guest-index.ts`), so the declaration cannot drift from {@link guestRefusal}
+ * (ADR-0124 decision 3). The recovery states themselves each have one representation on
+ * `HostReadRecovery`, which builds this value.
+ */
+export type GuestRefusal = {
+  refused: string;
+  fix: Fix["kind"];
+  message: string;
+  /** The target of a `connect` or `reconnect` fix, in the guest's forms. */
+  integration?: GuestValue<IntegrationSlug>;
+  /** The credential that a `reconnect` fix repairs. */
+  repair?: GuestValue<CredentialRepair>;
+  /** The delay that a `retry` fix asks for. */
+  afterSeconds?: number;
+  /** The settings that a `change_setting` fix turns on. */
+  settings?: readonly GuestValue<ApprovalSetting>[];
+  /** The facts of a card, when only a direct call can proceed (ADR-0130 amendment (c)). */
+  approvalCause?: GuestApprovalCause;
+};
+
+/**
+ * Only public facts cross the bridge. The ledger owns the offers even if the script drops them.
+ * The index derives the guest's `Refusal` declaration from this return type.
+ */
+export function guestRefusal(outcome: RefusedRead): JsonValue {
+  const { refusal, recovery, message } = outcome;
+  const cause = recovery.recovery === "catalog" ? undefined : recovery.approvalCause;
+
+  const base = {
+    refused: recovery.recovery === "catalog" ? recovery.error.code : refusal,
+    message,
+    ...(cause ? { approvalCause: approvalCauseFact(cause) } : {}),
+  };
+
+  if (recovery.recovery === "catalog") {
+    // Each fix keeps only its own details beside its kind: one recovery state, one representation.
+    const { kind: fix, ...details } = recovery.error.fix;
+    const value: GuestRefusal = { ...base, fix, ...details };
+
+    return toJsonValue(value);
+  }
+
+  const { fix, integration } = refusalFixOf(outcome);
+
+  const value: GuestRefusal = { ...base, fix, ...(integration ? { integration } : {}) };
+
+  return toJsonValue(value);
+}
+
+/** The fix of one refused read, and the integration of a `connect` or `reconnect` fix. */
+interface RefusalFix {
+  fix: Fix["kind"];
+  integration?: IntegrationSlug;
+}
+
+/**
+ * The fix kind of one refused read. The ledger settles it, so the `code_run` result can name the
+ * recovery of a refusal the script omits (harness.md decision 29). Keep in step with the catalog
+ * arms of {@link guestRefusal}, which build the same fix with its details.
+ */
+function refusalFixOf(outcome: RefusedRead): RefusalFix {
+  const { recovery, refusal } = outcome;
+
+  if (recovery.recovery === "catalog") {
+    const fix = recovery.error.fix;
+
+    return { fix: fix.kind, ...("integration" in fix ? { integration: fix.integration } : {}) };
+  }
+
+  if (recovery.recovery === "direct") return { fix: CALL_DIRECTLY_FIX };
+
+  // A host refusal: `invalid_input` can be corrected; the rest have no action.
+  return { fix: refusal === "invalid_input" ? "correct_input" : "none" };
+}
+
 function failureFromRunError(
   error: RunError,
   limits: RunLimits,
   ledger: readonly HostCallEntry[],
   runId: string,
 ): ReadProgramOutcome {
-  // `run` mints only `RUN_*` codes. Any other code is a refused read that the script did not
-  // catch: `run` passes the host's `RunError` through unchanged (measured on run@2.1.13).
-  if (!error.code.startsWith("RUN_")) {
-    return failure(
-      "uncaught_read_failure",
-      `A read failed and the script did not catch it (${error.code}): ${error.message}. Wrap ` +
-        "each call in try/catch and return what succeeded.",
-      ledger,
-    );
-  }
-
   switch (error.code) {
     case "RUN_USER_SOURCE_ERROR":
       return failure(
@@ -473,7 +561,7 @@ function failureFromRunError(
     case "RUN_HOST_FUNCTION_ERROR":
       return failure(
         "uncaught_read_failure",
-        `A read failed and the script did not catch it${lastRefusal(ledger)}. Wrap each call in ` +
+        `A read failed and the script did not catch it${lastHostFault(ledger)}. Wrap each call in ` +
           "try/catch and return what succeeded.",
         ledger,
       );
@@ -548,14 +636,11 @@ function failure(
   };
 }
 
-/** The last refused read, so an uncaught failure names its cause. */
-function lastRefusal(ledger: readonly HostCallEntry[]): string {
-  const refused = ledger.findLast(
-    (entry) =>
-      entry.kind !== "executed" && entry.kind !== "tool_error" && entry.kind !== "unfinished",
-  );
+/** A refused read returned normally. Only a host fault can explain an uncaught host error. */
+function lastHostFault(ledger: readonly HostCallEntry[]): string {
+  const fault = ledger.findLast((entry) => entry.kind === "failed" && !entry.call);
 
-  return refused ? ` (${refused.path} #${refused.index}: ${refused.kind})` : "";
+  return fault ? ` (${fault.path} #${fault.index}: ${fault.kind})` : "";
 }
 
 const mib = (bytes: number | undefined) => `${Math.round((bytes ?? 0) / (1024 * 1024))} MiB`;

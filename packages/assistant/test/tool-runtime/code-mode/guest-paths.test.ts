@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { accountRepair, publicAppError, withRepair } from "@alfred/contracts/app-errors";
 
 import {
   runReadProgram,
@@ -43,6 +44,50 @@ describe("Code Mode guest paths", () => {
       outcome.ledger.map((entry) => [entry.path, entry.kind]),
       [["integrations.contacts.search", "executed"]],
     );
+  });
+
+  test("a refused read preserves the parallel result and the ledger's repair offer", async () => {
+    const repair = accountRepair(
+      { provider: "google", accountId: "sub_1", accountLabel: "owner@example.com" },
+      { kind: "reauth" },
+    );
+
+    const error = withRepair(publicAppError("mcp_reauth_required"), repair);
+
+    const mcpRead: HostBinding = {
+      path: "mcp.read",
+      read: async () => ({
+        kind: "refused",
+        refusal: "failed",
+        recovery: { recovery: "catalog", error },
+        message: error.message,
+        call: { callId: "call_2", toolName: "mcp.call", input: null, stagingId: null },
+      }),
+    };
+
+    const outcome = await run(
+      `const ref = { kind: "mcp", connectionId: "mcpc_1", remoteName: "list_messages" };
+       const [mail, person] = await Promise.all([mcp.read(ref, {}), integrations.contacts.search("ada")]);
+       return [mail.refused, mail.fix, mail.repair.target.address, person];`,
+      [mcpRead, contactsSearch],
+    );
+
+    assert.equal(outcome.status, "completed");
+    assert.deepEqual(outcome.value, [
+      "mcp_reauth_required",
+      "reconnect",
+      "owner@example.com",
+      { query: "ada" },
+    ]);
+
+    const [failed, succeeded] = outcome.ledger;
+
+    assert.equal(failed?.kind, "failed");
+    assert.equal(failed.code, "mcp_reauth_required");
+    assert.equal(failed.fix, "reconnect");
+    assert.equal(failed.integration, "mcp");
+    assert.deepEqual(failed.connectNudges, [{ action: "reconnect", integration: "mcp", repair }]);
+    assert.equal(succeeded?.kind, "executed");
   });
 
   test("each node of a path is frozen, so a script cannot change a path", async () => {

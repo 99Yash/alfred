@@ -135,7 +135,7 @@ Also, `approvalCause` applies the approval rule a second time, apart from dispat
 - **Each setting states its scope.** The card, the saved reply, and the model fact say what each setting authorizes: this action, this integration, or this chat.
 - **Full Autonomy always opens the picker of ADR-0069.** No link or button turns it on at once. The picker says that the change applies to future calls that the mode can waive. A pending approval, a question, and a `confirm` card still wait.
 - **The reason in the card comes from the decision.** The card does not infer the reason from the tier.
-- **Code Mode.** A script refusal `needs_approval` gives typed reason facts to the host ledger. The `code_run` result carries them to the model, within its size bound. A script that catches the refusal does not lose them.
+- **Code Mode.** A script refusal `needs_approval` gives typed reason facts to the host ledger. The `code_run` result carries them to the model, within its size bound. A script that catches the refusal does not lose them. *(Superseded 2026-12-08: the refusal returns as a value with the fix `call_directly`, so the script does not catch it ([run-surface.md §4 rule 4](../theory/run-surface.md#4-the-rules)). A script that omits the refusal does not lose them.)*
 - **All approval surfaces.** The chat card, the saved reply, the `/approvals` queue, and the workflow approvals tab show the settings (ADR-0034).
 - **The acceptance case.** A confirmed secret read, for example `vercel.request` under `gated`, gives a reason that the model receives. The owner can reach each named control. The Linear example of #1800 changes with #1804, so it is not the acceptance case.
 

@@ -13,10 +13,10 @@ import {
   type JsonValue,
   type ToolName,
 } from "@alfred/contracts";
-import { RunError } from "run";
 import { z } from "zod";
+import type { HostReadRefusal } from "@alfred/contracts";
 import type { HostReadDispatcher, HostReadOutcome, RegisteredTool } from "../internal/registry";
-import type { HostBinding } from "./run-read-program";
+import { guestRefusal, type HostBinding } from "./run-read-program";
 
 /**
  * `mcp.read(ref, args)`: `ref` as `mcp.list_tools` returns it, then the tool's arguments. The ref
@@ -57,7 +57,7 @@ export function runNowBinding(snapshot: () => JsonValue): HostBinding {
     legacyPaths: [LEGACY_RUN_NOW_PATH],
     value: (guestArgs) => {
       if (guestArgs.length > 0) {
-        throw new RunError(`${RUN_NOW_PATH} takes no arguments`, "invalid_input");
+        return guestRefusal(refused("invalid_input", `${RUN_NOW_PATH} takes no arguments`));
       }
 
       return snapshot();
@@ -153,8 +153,14 @@ export function readHostBindings(args: {
 }
 
 function refused(
-  refusal: Extract<HostReadOutcome, { kind: "refused" }>["refusal"],
+  refusal: HostReadRefusal,
   message: string,
-): HostReadOutcome {
-  return { kind: "refused", refusal, message, call: undefined };
+): Extract<HostReadOutcome, { kind: "refused" }> {
+  return {
+    kind: "refused",
+    refusal,
+    recovery: { recovery: "host", refusal },
+    message,
+    call: undefined,
+  };
 }

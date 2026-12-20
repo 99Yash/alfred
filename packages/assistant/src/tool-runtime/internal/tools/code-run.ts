@@ -8,10 +8,12 @@ import {
   codeRunInput,
   mergeConnectNudges,
   type ChatConnectNudge,
+  type IntegrationSlug,
   type JsonValue,
   type ReadEvidenceRef,
   type ScriptSource,
 } from "@alfred/contracts";
+import type { Fix } from "@alfred/contracts/app-errors";
 import { liveTool, type RegisteredTool } from "@alfred/assistant/tool-runtime";
 import { readCurrentMcpCatalogRevision } from "@alfred/assistant/tool-runtime/mcp";
 import type { HostCallEntry } from "../registry";
@@ -43,16 +45,22 @@ export type CodeRunResult = (
   omittedSources?: number;
   /**
    * The reads that wait for the user's approval: the reason and the settings that remove each card
-   * (ADR-0130 amendment (c)). From the host ledger, so a script that catches `needs_approval` does
+   * (ADR-0130 amendment (c)). From the host ledger, so a script that omits `needs_approval` does
    * not lose them. One entry per tool, at most `MAX_APPROVAL_FACTS`.
    */
   approvals?: ApprovalCauseFact[];
   /**
    * The repairs of the reads that failed for a connection: the credential and what it needs
-   * (ADR-0138 amendment 2026-12-07, decision 2). From the host ledger, so a script that catches
+   * (ADR-0138 amendment 2026-12-07, decision 2). From the host ledger, so a script that omits
    * the failure does not lose them. One entry per credential. The chat offers each one.
    */
   repairs?: ChatConnectNudge[];
+  /**
+   * The reads that refused, one fact each, in request order and at most {@link MAX_REFUSAL_FACTS}
+   * (harness.md decision 29: a failed read is a fact that the run gets). From the host ledger, so
+   * a script that omits the refusals still names each failed source and its recovery.
+   */
+  refusals?: CodeRunRefusalFact[];
   /**
    * The oldest fetch time of the stored results that the script read with `alfred.run.result`,
    * from the host ledger. The park step gives the value this fetch time, so data from an earlier
@@ -63,6 +71,21 @@ export type CodeRunResult = (
 
 /** A bound on the approval facts of one script, so a loop over many gated reads stays small. */
 const MAX_APPROVAL_FACTS = 5;
+
+/** A bound on the refusal facts of one script, so a loop over many refused reads stays small. */
+const MAX_REFUSAL_FACTS = 10;
+
+/**
+ * One read that did not execute, named by its host path. `refused` is the catalog code of a read
+ * that failed, else the host refusal kind. `fix` is the recovery to act on, and `integration` the
+ * target of a `connect` or `reconnect` fix.
+ */
+export interface CodeRunRefusalFact {
+  path: string;
+  refused: string;
+  fix: Fix["kind"];
+  integration?: IntegrationSlug;
+}
 
 interface ReadCounts {
   total: number;
@@ -145,6 +168,7 @@ function codeRunResult(outcome: ReadProgramOutcome): CodeRunResult {
 
   const approvals = approvalFactsOf(outcome.ledger);
   const repairs = repairsOf(outcome.ledger);
+  const refusals = refusalFactsOf(outcome.ledger);
   const loadedFetchedAt = oldestLoadedFetchOf(outcome.ledger);
 
   const pages = {
@@ -152,6 +176,7 @@ function codeRunResult(outcome: ReadProgramOutcome): CodeRunResult {
     ...(omitted > 0 ? { omittedSources: omitted } : {}),
     ...(approvals.length > 0 ? { approvals } : {}),
     ...(repairs.length > 0 ? { repairs } : {}),
+    ...(refusals.length > 0 ? { refusals } : {}),
     ...(loadedFetchedAt ? { loadedFetchedAt } : {}),
   };
 
@@ -200,6 +225,37 @@ function repairsOf(ledger: readonly HostCallEntry[]): ChatConnectNudge[] {
   }
 
   return [...byTarget.values()];
+}
+
+/**
+ * The reads that did not execute, in request order (harness.md decision 29). A read that executed
+ * with `ok: false` is not here: its value crossed, so the script saw it. A read that did not
+ * settle, or that failed inside the host, has no fix to act on, so it is not here either.
+ */
+function refusalFactsOf(ledger: readonly HostCallEntry[]): CodeRunRefusalFact[] {
+  const facts: CodeRunRefusalFact[] = [];
+
+  for (const entry of ledger.toSorted((a, b) => a.index - b.index)) {
+    if (
+      entry.kind === "executed" ||
+      entry.kind === "tool_error" ||
+      entry.kind === "unfinished" ||
+      entry.fix === undefined
+    ) {
+      continue;
+    }
+
+    facts.push({
+      path: entry.path,
+      refused: entry.code ?? entry.kind,
+      fix: entry.fix,
+      ...(entry.integration ? { integration: entry.integration } : {}),
+    });
+
+    if (facts.length >= MAX_REFUSAL_FACTS) break;
+  }
+
+  return facts;
 }
 
 /** The oldest `version` of a stored result that a load delivered: its ISO fetch time. */
