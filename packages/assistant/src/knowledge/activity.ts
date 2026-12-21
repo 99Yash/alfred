@@ -22,6 +22,7 @@ import {
   ACTIVITY_SOURCE_SLUGS,
   arrivalWindowOf,
   readActivityCoverage,
+  settleActivityCoverage,
   type ActivityWindow,
   type UnsettledActivityCoverage,
 } from "@alfred/assistant/connections";
@@ -95,7 +96,7 @@ export async function listActivity(
     };
   }
 
-  const [counts, page] = await Promise.all([
+  const [counts, page, coverage] = await Promise.all([
     countActivityEvents({ userId: args.userId, window }),
     readActivityEvents({
       userId: args.userId,
@@ -106,6 +107,12 @@ export async function listActivity(
         before: filter.before,
         limit: filter.limit,
       },
+    }),
+    readActivityCoverage({
+      userId: args.userId,
+      window,
+      clock: new Date(),
+      readFamilyHeads: readObservationFamilyHeads,
     }),
   ]);
 
@@ -126,8 +133,29 @@ export async function listActivity(
     }),
   );
 
+  const arrivals = arrivalWindowOf(window);
+
+  const sources = settleActivityCoverage({
+    userId: args.userId,
+    coverage,
+    unreadable: Math.max(counts.unreadable, page.unreadable),
+    capped: false, // The cursor exposes the next page.
+    evidence: null,
+  });
+
   return {
     status: "listed",
+    deliveryWindow: { since: arrivals.start.toISOString(), until: arrivals.end.toISOString() },
+    coverage: sources.map((entry) =>
+      entry.state === "live"
+        ? entry
+        : {
+            source: entry.source,
+            state: entry.state,
+            cause: entry.failure.cause,
+            reason: entry.failure.reason,
+          },
+    ),
     counts,
     matched: matchedCount(counts, filter),
     items,

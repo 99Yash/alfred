@@ -1,5 +1,6 @@
 import type {
   IntegrationSlug,
+  ToolName,
   AgentRunTrigger,
   CancellationFence,
   RunDeferReason,
@@ -137,6 +138,8 @@ interface WorkflowDefinition<S, N extends string, M, I> {
    * A module that calls no model declares `[]`.
    */
   definitionPrompts?: readonly string[] | undefined;
+  /** Shared tools authorized by this built-in revision before dispatch checks live availability. */
+  definitionTools?: readonly ToolName[];
   /** Seeded into `workflows.trigger` for built-ins (ADR-0027). */
   trigger: WorkflowTrigger;
   /** An empty array means no limit beyond the user's connected integrations. */

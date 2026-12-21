@@ -1,4 +1,6 @@
 import {
+  PRIOR_BRIEFINGS_DEFAULT_LIMIT,
+  PRIOR_BRIEFINGS_MAX_LIMIT,
   deriveLoopKey,
   isSentGmailMetadata,
   isTriageCategory,
@@ -23,16 +25,20 @@ import { alias } from "drizzle-orm/pg-core";
 import { describeCorrespondentHistory, loadMailFacts, type MailFacts } from "../knowledge";
 import { TRIAGE_OUT_OF_SCOPE_MEANING, triageOutOfScope } from "@alfred/assistant/triage";
 import { inZone } from "@alfred/assistant/time";
-import type { ActivityWindow } from "@alfred/assistant/connections";
-import { officialWarningsFallback } from "./provenance";
+import {
+  listBrokenConnections,
+  describeBrokenConnection,
+  type BriefingBrokenConnections,
+  type BrokenConnection,
+  type ActivityWindow,
+} from "@alfred/assistant/connections";
+import { blockingProvenance, officialWarningsFallback } from "./provenance";
 
 /**
  * Read helpers for the daily briefing.
  * Each run for `(user_id, slot)` reads documents ingested after the last
  * sent or suppressed `watermark_at`. Composed and failed rows are reprocessed.
  */
-
-const PRIOR_BRIEFINGS_DEFAULT_LIMIT = 5;
 
 const EMAIL_LIST_DEFAULT_LIMIT = 60;
 
@@ -98,13 +104,22 @@ export interface PriorBriefingSummary extends Pick<
   "id" | "slot" | "briefingDate" | "status" | "subject" | "bodyText"
 > {
   runAt: Date;
+  connectionFactsAtRun?: string[];
 }
 
 /** The model sees the original author and time even when reading one of its own outputs. */
 export function briefingOutput(row: PriorBriefingSummary): BriefingOutput {
   const runAt = row.runAt.toISOString();
 
-  return { ...row, runAt, ref: row.id, source: "briefing", author: "alfred", happenedAt: runAt };
+  return {
+    ...row,
+    connectionFactsAtRun: row.connectionFactsAtRun ?? [],
+    runAt,
+    ref: row.id,
+    source: "briefing",
+    author: "alfred",
+    happenedAt: runAt,
+  };
 }
 
 interface ListEmailsSinceArgs {
@@ -316,11 +331,16 @@ export async function listEmailsSinceWatermark(args: ListEmailsSinceArgs): Promi
   // (stores.md § Time). A row with no sent time sorts by its received time. The cursor stays the
   // oldest row by arrival, so the next page starts where this one ended.
   return {
-    items: items.toSorted(
-      (a, b) => (b.authoredAt ?? b.ingestedAt).getTime() - (a.authoredAt ?? a.ingestedAt).getTime(),
-    ),
+    items: displayMailPage(items),
     before,
   };
+}
+
+/** Sort only the selected page. Its cursor still belongs to the arrival order. */
+export function displayMailPage(items: readonly EmailListItem[]): EmailListItem[] {
+  return items.toSorted(
+    (a, b) => (b.authoredAt ?? b.ingestedAt).getTime() - (a.authoredAt ?? a.ingestedAt).getTime(),
+  );
 }
 
 function outsideTriageOf(
@@ -617,6 +637,28 @@ export function collectSurfacedKeys(rows: ReadonlyArray<SurfacedBriefingPayload>
   return { threadIds, loopKeys };
 }
 
+/** The set a gather stored. A gather from before a field reads that field as none. */
+export function gatheredBrokenConnections(
+  gather: Pick<BriefingGather, "broken_connections" | "broken_mcp_connections"> | null | undefined,
+): BriefingBrokenConnections {
+  return {
+    integrations: gather?.broken_connections ?? [],
+    mcp: gather?.broken_mcp_connections ?? [],
+  };
+}
+
+/** Every row a stored gather implies. A gather from before provenance has no input rows. */
+export function listGatheredBrokenConnections(
+  gather: BriefingGather | null,
+  repairs: NonNullable<FullBriefing["composeRepairs"]> = [],
+): BrokenConnection[] {
+  return listBrokenConnections(
+    gatheredBrokenConnections(gather),
+    blockingProvenance(gather?.provenance ?? []),
+    repairs,
+  );
+}
+
 interface ListPriorBriefingsArgs {
   userId: string;
   limit?: number;
@@ -627,7 +669,7 @@ interface ListPriorBriefingsArgs {
 export async function listPriorBriefings(
   args: ListPriorBriefingsArgs,
 ): Promise<PriorBriefingSummary[]> {
-  const limit = args.limit ?? PRIOR_BRIEFINGS_DEFAULT_LIMIT;
+  const limit = Math.min(args.limit ?? PRIOR_BRIEFINGS_DEFAULT_LIMIT, PRIOR_BRIEFINGS_MAX_LIMIT);
 
   const conditions = [
     eq(briefings.userId, args.userId),
@@ -645,6 +687,7 @@ export async function listPriorBriefings(
       status: briefings.status,
       breakingSummary: briefings.breakingSummary,
       fullBriefing: briefings.fullBriefing,
+      gather: briefings.gather,
     })
     .from(briefings)
     .where(and(...conditions))
@@ -659,6 +702,10 @@ export async function listPriorBriefings(
     status: row.status === "sent" ? "sent" : "suppressed",
     subject: row.fullBriefing?.headline ?? row.breakingSummary,
     bodyText: priorBriefingBodyText(row.fullBriefing, row.breakingSummary),
+    connectionFactsAtRun: listGatheredBrokenConnections(
+      row.gather,
+      row.fullBriefing?.composeRepairs,
+    ).map(describeBrokenConnection),
   }));
 }
 

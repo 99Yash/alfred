@@ -2,7 +2,7 @@ import { bootPort } from "@alfred/assistant/boot-port";
 import type {
   BriefingSlot,
   CalendarContribution,
-  GatherProvenance,
+  Sourced,
   IanaTimezone,
   OfficialWarningsContribution,
   WeatherContribution,
@@ -17,15 +17,10 @@ export interface RefreshRequest {
   signal?: AbortSignal | undefined;
 }
 
-interface Contribution<T> {
-  value: T | null;
-  provenance: readonly GatherProvenance[];
-}
-
 interface BriefingReaders {
-  calendar(request: RefreshRequest): Promise<Contribution<CalendarContribution>>;
-  forecast(request: RefreshRequest): Promise<Contribution<WeatherContribution>>;
-  warnings(request: RefreshRequest): Promise<Contribution<OfficialWarningsContribution>>;
+  calendar(request: RefreshRequest): Promise<Sourced<CalendarContribution | null>>;
+  forecast(request: RefreshRequest): Promise<Sourced<WeatherContribution | null>>;
+  warnings(request: RefreshRequest): Promise<Sourced<OfficialWarningsContribution | null>>;
 }
 
 /**

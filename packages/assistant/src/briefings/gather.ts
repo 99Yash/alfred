@@ -9,6 +9,8 @@ import type {
   DayShapeCiTarget,
   IanaTimezone,
   GatherInput,
+  Sourced,
+  StatedProvenance,
   GatherProvenance,
   WeatherContribution,
 } from "@alfred/contracts";
@@ -82,8 +84,7 @@ import {
   readFailed,
   splitVerifiedPullActivity,
   placeProvenance,
-  type Sourced,
-  type StatedProvenance,
+  truncatedInput,
 } from "./provenance";
 import { gatherOfficialWarnings } from "./official-warnings";
 import {
@@ -240,6 +241,9 @@ const DEFAULT_WINDOW_HOURS = 24;
 const DEFAULT_MAX_PER_BUCKET = 8;
 
 const MAX_CALENDAR_EVENTS = 40;
+
+// Google can return empty pages with a cursor. Bound the work even when no event arrives.
+const MAX_CALENDAR_PAGES_PER_ACCOUNT = 10;
 
 /**
  * Bound on the whole weather input: the geocode of the user's place and the forecast read. The
@@ -914,29 +918,56 @@ export async function gatherCalendarContribution(
   const { timeMin, timeMax } = calendarWindow(args.briefingDate, args.timezone, args.slot);
   const events: CalendarContribution["events"] = [];
   let successfulReads = 0;
+  let morePages = false;
   const readFailures: GatherProvenance[] = [];
 
   for (const cred of calendarCreds) {
     args.signal?.throwIfAborted();
 
+    let pageToken: string | undefined;
+    const seen = new Set<string>();
+    const start = events.length;
+
     try {
-      const result = await calendar.listEvents({
-        credentialId: cred.id,
-        timeMin: timeMin.toISOString(),
-        timeMax: timeMax.toISOString(),
-        singleEvents: true,
-        orderBy: "startTime",
-        maxResults: MAX_CALENDAR_EVENTS,
-        signal: args.signal,
-      });
+      do {
+        args.signal?.throwIfAborted();
 
-      successfulReads++;
+        const result = await calendar.listEvents({
+          credentialId: cred.id,
+          timeMin: timeMin.toISOString(),
+          timeMax: timeMax.toISOString(),
+          singleEvents: true,
+          orderBy: "startTime",
+          maxResults: MAX_CALENDAR_EVENTS,
+          signal: args.signal,
+          pageToken,
+        });
 
-      for (const event of result.events) {
-        events.push(calendarEventToContributionEvent(cred.id, event));
-      }
+        successfulReads++;
+
+        for (const event of result.events) {
+          events.push(calendarEventToContributionEvent(cred.id, event));
+        }
+
+        pageToken = result.nextPageToken;
+
+        if (!pageToken) break;
+
+        if (
+          seen.has(pageToken) ||
+          seen.size + 1 >= MAX_CALENDAR_PAGES_PER_ACCOUNT ||
+          events.length - start >= MAX_CALENDAR_EVENTS
+        ) {
+          morePages = true;
+          break;
+        }
+
+        seen.add(pageToken);
+      } while (pageToken);
     } catch (err) {
       args.signal?.throwIfAborted();
+
+      if (pageToken) morePages = true;
       logger.warn({ err }, `[briefing.gather] calendar unavailable credential=${cred.id}`);
       readFailures.push(
         err instanceof GoogleCredentialSelectionError
@@ -947,6 +978,17 @@ export async function gatherCalendarContribution(
   }
 
   events.sort((a, b) => a.start.localeCompare(b.start));
+
+  if (morePages || events.length > MAX_CALENDAR_EVENTS) {
+    readFailures.push(
+      truncatedInput(
+        "calendar",
+        Math.min(events.length, MAX_CALENDAR_EVENTS),
+        events.length,
+        morePages,
+      ),
+    );
+  }
 
   // Keep a failed account beside the events of the accounts that did answer.
   return {
@@ -1027,7 +1069,7 @@ async function gatherWeatherContribution(args: {
 
   // A failed forecast keeps the fallback statement too, so the log still shows which city the
   // read was for.
-  const fallback: GatherProvenance[] = statement ? [statement] : [];
+  const statements: GatherProvenance[] = statement ? [statement] : [];
 
   try {
     const url = new URL("https://api.open-meteo.com/v1/forecast");
@@ -1057,9 +1099,14 @@ async function gatherWeatherContribution(args: {
     if (!current) {
       return {
         value: null,
-        provenance: [readFailed("weather", "The forecast had no current conditions."), ...fallback],
+        provenance: [
+          readFailed("weather", "The forecast had no current conditions."),
+          ...statements,
+        ],
       };
     }
+
+    const code = daily?.weather_code?.[0];
 
     const value: WeatherContribution = {
       current: {
@@ -1068,20 +1115,28 @@ async function gatherWeatherContribution(args: {
         description: describeWeatherCode(current.weather_code),
       },
       forecast: {
-        highC: daily?.temperature_2m_max[0] ?? current.temperature_2m,
-        lowC: daily?.temperature_2m_min[0] ?? current.temperature_2m,
-        precipitationMm: daily?.precipitation_sum[0] ?? 0,
-        description: describeWeatherCode(daily?.weather_code[0] ?? current.weather_code),
+        highC: daily?.temperature_2m_max?.[0] ?? null,
+        lowC: daily?.temperature_2m_min?.[0] ?? null,
+        precipitationMm: daily?.precipitation_sum?.[0] ?? null,
+        description: code == null ? null : describeWeatherCode(code),
       },
     };
 
-    return { value, provenance: [fallback[0] ?? live("weather"), ...fallback.slice(1)] };
+    const missing = Object.entries(value.forecast)
+      .filter(([, measurement]) => measurement === null)
+      .map(([field]) => field);
+
+    if (missing.length) {
+      statements.push(readFailed("weather", `The daily forecast lacks ${missing.join(", ")}.`));
+    }
+
+    return { value, provenance: mergeInputProvenance("weather", statements) };
   } catch (err) {
     logger.warn({ err }, `[briefing.gather] weather unavailable location=${location.label}`);
 
     return {
       value: null,
-      provenance: [readFailed("weather", "The forecast read failed."), ...fallback],
+      provenance: [readFailed("weather", "The forecast read failed."), ...statements],
     };
   }
 }
@@ -1096,12 +1151,12 @@ const openMeteoSchema = z.object({
     .optional(),
   daily: z
     .object({
-      temperature_2m_max: z.array(z.number()),
-      temperature_2m_min: z.array(z.number()),
-      precipitation_sum: z.array(z.number()),
-      weather_code: z.array(z.number().int()),
+      temperature_2m_max: z.array(z.number().nullable()).nullish(),
+      temperature_2m_min: z.array(z.number().nullable()).nullish(),
+      precipitation_sum: z.array(z.number().nullable()).nullish(),
+      weather_code: z.array(z.number().int().nullable()).nullish(),
     })
-    .optional(),
+    .nullish(),
 });
 
 function describeWeatherCode(code: number): string {

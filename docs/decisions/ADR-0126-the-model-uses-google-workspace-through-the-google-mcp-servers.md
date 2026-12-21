@@ -54,6 +54,10 @@ status: accepted
 
 7. **Background code stays on REST.** Gmail ingestion (watch, Pub/Sub, history, poll, sweep, media, embed), triage and its label writes, briefing, knowledge, reply drafts, the Drive context search source (ADR-0104), cold start, and the backfills keep `@alfred/integrations/google` on the same credential.
 
+## Amendment 2026-12-21 — Repeat the briefing Calendar read
+
+[Run surface decision 19](../theory/run-surface.md) permits the briefing composer to call `integrations.calendar.refresh`. This is one exception to decision 6. The call repeats the background REST gather from decision 7. The run supplies the date, slot and time zone. The gather selects the connected accounts and sets the interval. The composer cannot select an account, change the interval, supply a query or write an event through this call. Chat has no access to it. General Calendar queries still use the Google Calendar MCP server.
+
 ## The trade-off (the losses the owner accepted)
 
 The retirement rule: name the failure that each deleted curated tool stopped.

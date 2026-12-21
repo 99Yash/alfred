@@ -845,9 +845,18 @@ export const searchContextInput = coerceJsonArrayFields(
     .strict(),
 );
 
+export const PRIOR_BRIEFINGS_DEFAULT_LIMIT = 5;
+
+export const PRIOR_BRIEFINGS_MAX_LIMIT = 10;
+
 export const listOutputsInputSchema = z.object({
   kind: z.literal("briefing"),
-  limit: z.coerce.number().int().min(1).max(10).default(5),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(PRIOR_BRIEFINGS_MAX_LIMIT)
+    .default(PRIOR_BRIEFINGS_DEFAULT_LIMIT),
 });
 
 export interface BriefingOutput {
@@ -862,6 +871,8 @@ export interface BriefingOutput {
   runAt: string;
   subject: string | null;
   bodyText: string | null;
+  /** Historical facts only. They do not establish present connection health. */
+  connectionFactsAtRun: string[];
 }
 
 /**
@@ -940,6 +951,11 @@ export interface ActivityLine {
 export type ActivityList =
   | {
       readonly status: "listed";
+      readonly deliveryWindow: { since: string; until: string };
+      readonly coverage: readonly (
+        | { source: SourceIdentity; state: "live" }
+        | { source: SourceIdentity; state: "unavailable"; cause: string; reason: string }
+      )[];
       readonly counts: ActivityCounts;
       readonly matched: number;
       readonly items: readonly ActivityLine[];

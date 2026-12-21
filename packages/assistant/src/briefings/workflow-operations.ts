@@ -8,6 +8,8 @@ import { resolveBriefingPreferences } from "./preferences";
 import {
   fetchLatestWatermark,
   gatherCounts,
+  gatheredBrokenConnections,
+  listGatheredBrokenConnections,
   isQuietMorning,
   readBriefingActivityWindow,
   sendableOfficialWarningCount,
@@ -26,6 +28,7 @@ import { emailLogoUrl } from "@alfred/assistant/settings";
 import type { StepContext, StepResult } from "@alfred/assistant/execution";
 import {
   brokenConnectionRepairPath,
+  checkRepairs,
   describeBrokenConnection,
   listBrokenConnections,
   readBriefingBrokenConnections,
@@ -52,6 +55,7 @@ import {
   sanitizeToolResult,
   toMessage,
 } from "@alfred/contracts";
+import type { RepairCheckItem } from "@alfred/contracts/app-errors";
 import { db } from "@alfred/db";
 import { user } from "@alfred/db/schemas";
 import { serverEnv } from "@alfred/env/server";
@@ -754,11 +758,13 @@ export async function runDailyBriefingSend<State extends DailyBriefingOperationS
   const webOrigin = serverEnv().CORS_ORIGIN.replace(/\/$/, "");
   const apiOrigin = serverEnv().BETTER_AUTH_URL.replace(/\/$/, "");
 
+  // A checkpoint can resume directly at send. Recheck each need here, even for reused prose.
+  const rows = listStateBrokenConnections(state, state.composeRepairs);
+  const current = await currentConnectionRows(ctx.userId, rows);
+
   const blockRows = toBlockRows(
-    // The rows of the gathered facts, plus the repairs that this composition's own reads
-    // reported (ADR-0138): the email shows the account's button for each one.
-    listStateBrokenConnections(state, state.composeRepairs),
-    composed.connectionNotices,
+    current.rows,
+    composed.connectionNotices.filter((notice) => !current.changed.has(notice.key)),
     apiOrigin,
   );
 
@@ -836,6 +842,70 @@ export async function runDailyBriefingSend<State extends DailyBriefingOperationS
       slot: state.slot,
     },
   };
+}
+
+/** Keep unknown repairs. If just one need cleared, its old notice can no longer describe the row. */
+async function currentConnectionRows(userId: string, rows: BrokenConnection[]) {
+  const checks = new Map<BrokenConnection, RepairCheckItem>();
+
+  for (const row of rows) {
+    if (row.kind === "composed") {
+      checks.set(row, { action: "connect", integrations: [row.integration] });
+    }
+
+    if (row.kind !== "credential") continue;
+
+    for (const { fact, repair } of row.facts) {
+      const integration =
+        fact.kind === "input"
+          ? fact.entry.recovery.integration
+          : fact.kind === "delivery"
+            ? fact.alert.integration
+            : fact.kind === "mcp"
+              ? "mcp"
+              : fact.integration;
+
+      checks.set(fact, {
+        action: "reconnect",
+        integrations: [integration],
+        target: repair.target,
+        needs: [repair.need],
+      });
+    }
+  }
+
+  const changed = new Set<string>();
+
+  if (!checks.size) return { rows, changed };
+
+  const states = await checkRepairs(userId, [...checks.values()]).catch((err: unknown) => {
+    logger.warn({ err, userId }, "[briefing.send] could not verify repairs");
+
+    return [];
+  });
+
+  const resolved = new Set(
+    [...checks.keys()].filter((_, i) => states[i] === "usable" || states[i] === "gone"),
+  );
+
+  const kept: BrokenConnection[] = [];
+
+  for (const row of rows) {
+    if (resolved.has(row)) continue;
+
+    if (row.kind !== "credential") {
+      kept.push(row);
+      continue;
+    }
+
+    const facts = row.facts.filter(({ fact }) => !resolved.has(fact));
+
+    if (facts.length !== row.facts.length) changed.add(row.key);
+
+    if (facts.length) kept.push({ ...row, facts });
+  }
+
+  return { rows: kept, changed };
 }
 
 /**
@@ -924,24 +994,6 @@ function keptNotices(
 
     return true;
   });
-}
-
-/** The set a gather stored. A gather from before a field reads that field as none. */
-function gatheredBrokenConnections(
-  gather: Pick<BriefingGather, "broken_connections" | "broken_mcp_connections"> | null | undefined,
-): BriefingBrokenConnections {
-  return {
-    integrations: gather?.broken_connections ?? [],
-    mcp: gather?.broken_mcp_connections ?? [],
-  };
-}
-
-/** Every row a stored gather implies. A gather from before provenance has no input rows. */
-function listGatheredBrokenConnections(gather: BriefingGather): BrokenConnection[] {
-  return listBrokenConnections(
-    gatheredBrokenConnections(gather),
-    blockingProvenance(gather.provenance ?? []),
-  );
 }
 
 /**

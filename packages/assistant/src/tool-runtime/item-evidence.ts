@@ -6,6 +6,7 @@
 
 import {
   toReadEvidence,
+  type JsonValue,
   type ReadCoverage,
   type ReadEvidence,
   type ReadEvidenceRef,
@@ -18,6 +19,11 @@ export interface DeliveredItem {
   ref: ReadEvidenceRefDraft;
   /** The item as the reader returned it: a row, a hit, a card block, or a whole response. */
   item: unknown;
+}
+
+/** A record without a public URL or a single provider id. Hash the identity separately from the body. */
+export function recordByIdentity(store: string, identity: JsonValue, item: unknown): DeliveredItem {
+  return { ref: { kind: "record", store, id: sha256Canonical(identity), depth: "body" }, item };
 }
 
 export function itemEvidence(

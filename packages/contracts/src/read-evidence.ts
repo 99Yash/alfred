@@ -90,7 +90,7 @@ export type ReadEvidenceRefDraft = ReadEvidenceRef extends infer R
  * `morePages`: a cursor or a flag says that more items exist. `truncated`: the reader cut an item
  * or the list. `returned` and `total` are counts when the reader knows them.
  */
-export const readCoverageSchema = z
+export const readExtentSchema = z
   .object({
     morePages: z.literal(true).optional(),
     truncated: z.literal(true).optional(),
@@ -98,6 +98,12 @@ export const readCoverageSchema = z
     total: z.number().int().nonnegative().optional(),
   })
   .strict();
+
+/** Material gaps are host facts even if a script returns only the data. */
+export const readCoverageSchema = readExtentSchema.extend({
+  gaps: z.array(z.string().min(1)).min(1).optional(),
+  failed: z.literal(true).optional(),
+});
 
 export type ReadCoverage = z.infer<typeof readCoverageSchema>;
 

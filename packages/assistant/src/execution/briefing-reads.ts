@@ -4,15 +4,14 @@ import {
   DAILY_BRIEFING_WORKFLOW_SLUG,
   type BriefingSlot,
   type ChatConnectNudge,
-  isToolName,
   type ToolName,
 } from "@alfred/contracts";
 import { readIntegrationAvailability, type ActivityWindow } from "@alfred/assistant/connections";
+import { getWorkflow } from "./registry";
 import { callableScriptReads } from "./connected-summary";
 import {
   codeRunIndexPaths,
   executeToolCallRound,
-  GUEST_OUTPUT_TYPES,
   resolveToolSurface,
   type ToolCallRun,
 } from "@alfred/assistant/tool-runtime";
@@ -71,17 +70,6 @@ function isMcpRead(name: BackgroundRead): name is McpRead {
   return name.startsWith("mcp.");
 }
 
-/**
- * The capability definition of the briefing revision (harness.md §6): the background reads each
- * layer authorizes, by the layer's own type, before the live connection checks narrow it. It
- * comes from the guest index, which declares each read with its output, and not from the live
- * availability read, so `requiredCapabilities` is an independent statement of what the revision
- * authorizes. The live checks narrow it to `allowedTools`.
- */
-// Only names are known at import time. The server registers the tools at boot, so the
-// background read check must run after registration.
-const INDEXED_TOOLS = Object.keys(GUEST_OUTPUT_TYPES).filter(isToolName);
-
 interface LayeredReads {
   readonly alfred: readonly AlfredRead[];
   readonly integrations: readonly IntegrationRead[];
@@ -89,7 +77,7 @@ interface LayeredReads {
   readonly mcp: readonly McpRead[];
 }
 
-/** One classifier for the definition and the live layers, so the two cannot disagree. */
+/** Split the reads admitted by the revision and the live checks by layer. */
 function layerReads(reads: readonly BackgroundRead[]): LayeredReads {
   const alfred: AlfredRead[] = [];
   const web: WebRead[] = [];
@@ -148,8 +136,12 @@ export async function briefingReadTools(
   /** One typed repair that a read reported, from its dispatch result (ADR-0138). */
   noteRepair?: (repair: ChatConnectNudge) => void,
 ): Promise<ToolSet> {
+  const revision = getWorkflow(DAILY_BRIEFING_WORKFLOW_SLUG)?.definitionTools;
+
+  if (!revision) throw new Error("[briefing] Missing revision tools");
+
   const availability = await readIntegrationAvailability(step.userId);
-  const script = availability.codeModeReadPath === true;
+  const script = availability.codeModeReadPath === true && revision.includes(CODE_RUN_TOOL);
 
   const runContext: ToolCallRun["runContext"] & { caller: "boss" } = {
     caller: "boss",
@@ -162,14 +154,16 @@ export async function briefingReadTools(
     ...(script ? { readPath: "code_run" } : {}),
   };
 
-  const revision = layerReads(INDEXED_TOOLS.filter(isBackgroundRead));
-
   // The live connection checks narrow the revision's definition: a read stays only when the
   // user's connections and policies admit it in this run. A declared read that can still wait
   // for a card is not a background read, so it leaves here.
   const callable: readonly BackgroundRead[] = (
     await callableScriptReads(step.userId, availability, [], runContext)
-  ).filter(isBackgroundRead);
+  )
+    .filter(isBackgroundRead)
+    .filter(
+      (name) => revision.includes(name) && (!isMcpRead(name) || revision.includes(MCP_CALL_TOOL)),
+    );
 
   const reads = await Effect.runPromise(
     Effect.provide(briefingReads, briefingLayers(callable, script)),
@@ -179,16 +173,6 @@ export async function briefingReadTools(
   const allowedTools: ToolName[] = script ? [CODE_RUN_TOOL, ...reads] : [...reads];
 
   if (reads.includes(MCP_LIST_TOOL)) allowedTools.push(MCP_CALL_TOOL);
-
-  // The revision's own statement of what it authorizes: the definition, not the narrowed set.
-  // Dispatch requires one binding for each allowed tool, so the definition covers them all.
-  const requiredNames: ToolName[] = [...revision.alfred, ...revision.integrations, ...revision.web];
-
-  if (script) {
-    requiredNames.push(CODE_RUN_TOOL, ...revision.mcp);
-
-    if (revision.mcp.includes(MCP_LIST_TOOL)) requiredNames.push(MCP_CALL_TOOL);
-  }
 
   const run: ToolCallRun = {
     runId: step.runId,
@@ -201,7 +185,7 @@ export async function briefingReadTools(
     caller: "boss",
     runContext,
     allowedTools,
-    requiredCapabilities: requiredNames.map((tool) => ({ tool })),
+    requiredCapabilities: revision.map((tool) => ({ tool })),
   };
 
   const surface = resolveToolSurface({

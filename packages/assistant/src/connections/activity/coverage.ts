@@ -532,7 +532,8 @@ export function settleActivityCoverage(args: {
   coverage: UnsettledActivityCoverage;
   unreadable: number;
   capped: boolean;
-  evidence: SilenceEvidence;
+  /** A local page has no independent provider read to disprove a silence. */
+  evidence: SilenceEvidence | null;
 }): ActivityCoverage[] {
   const { userId, unreadable, capped, evidence } = args;
   const { window } = args.coverage;
@@ -589,11 +590,11 @@ function settleSilence(args: {
   failure: SilentFailure;
   unreadable: number;
   capped: boolean;
-  evidence: SilenceEvidence;
+  evidence: SilenceEvidence | null;
 }): ActivityCoverage {
   const { userId, window, source, recorded, failure, unreadable, capped, evidence } = args;
-  const provider = evidence[recorded];
-  const covered = windowCovers(provider.window, window);
+  const provider = evidence?.[recorded];
+  const covered = provider && windowCovers(provider.window, window);
 
   const proofOf = (gap: DeliveryGap): GapProof =>
     covered ? ACTIVITY_SOURCES[recorded].gapProof(provider.read, gap) : { kind: "unknown" };

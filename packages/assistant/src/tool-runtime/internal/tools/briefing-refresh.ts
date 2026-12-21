@@ -1,12 +1,12 @@
 import {
   briefingRefreshInput,
   type CalendarContribution,
-  type GatherProvenance,
+  type Sourced,
   type OfficialWarningsContribution,
   type WeatherContribution,
 } from "@alfred/contracts";
 import { briefingReaders } from "../../briefing-refresh";
-import { itemEvidence } from "../../item-evidence";
+import { itemEvidence, recordByIdentity, type DeliveredItem } from "../../item-evidence";
 import { liveTool, readResult, type RegisteredTool, type ToolExecuteContext } from "../registry";
 import { connectNudgesFromFix } from "../result-routing";
 
@@ -37,10 +37,31 @@ function request(ctx: ToolExecuteContext) {
   };
 }
 
-function gaps(entries: readonly GatherProvenance[]): string[] {
-  return entries.flatMap((entry) =>
+/** Project one sourced read into guest data and host facts. The guest cannot omit the latter. */
+function refreshResult<T>({ value, provenance }: Sourced<T | null>, items: DeliveredItem[]) {
+  const gaps = provenance.flatMap((entry) =>
     entry.state === "unavailable" || entry.state === "fallback" ? [entry.reason] : [],
   );
+
+  const output: Refresh<T> = { value, gaps };
+
+  const cut = provenance.find(
+    (entry) => entry.state === "unavailable" && entry.cause === "truncated",
+  );
+
+  const evidence = itemEvidence(items, {
+    ...cut?.coverage,
+    ...(gaps.length ? { gaps } : {}),
+    ...(value === null ? { failed: true } : {}),
+  });
+
+  const repairs = provenance.flatMap((entry) =>
+    entry.state === "unavailable" && entry.recovery.kind === "reconnect"
+      ? connectNudgesFromFix(entry.recovery)
+      : [],
+  );
+
+  return Object.assign(readResult(output, evidence), { repairs });
 }
 
 const refresh = {
@@ -61,25 +82,15 @@ export const briefingRefreshTools: readonly RegisteredTool[] = [
       "Read the briefing calendar again across the connected accounts. Check gaps even when events were returned.",
     outsideText: true,
     execute: async (_, ctx) => {
-      const { value, provenance } = await briefingReaders.read().calendar(request(ctx));
+      const read = await briefingReaders.read().calendar(request(ctx));
 
-      const output: CalendarRefresh = { value, gaps: gaps(provenance) };
-
-      const evidence = itemEvidence(
-        (value?.events ?? []).map((item) => ({
+      return refreshResult(
+        read,
+        (read.value?.events ?? []).map((item) => ({
           ref: { kind: "record", store: "calendar", id: item.eventId, depth: "body" },
           item,
         })),
       );
-
-      // Keep repair targets out of the guest value. Dispatch records them even on partial success.
-      const repairs = provenance.flatMap((entry) =>
-        entry.state === "unavailable" && entry.recovery.kind === "reconnect"
-          ? connectNudgesFromFix(entry.recovery)
-          : [],
-      );
-
-      return Object.assign(readResult(output, evidence), { repairs });
     },
     readEvidence: "returned_by_execute",
     effects: ({ repairs }) => (repairs.length ? { connectNudges: repairs } : {}),
@@ -90,22 +101,22 @@ export const briefingRefreshTools: readonly RegisteredTool[] = [
     name: "integrations.weather.forecast",
     description:
       "Read Open-Meteo again for the user's place and briefing day. Check gaps for a default city.",
-    execute: async (_, ctx): Promise<ForecastRefresh> => {
-      const { value, provenance } = await briefingReaders.read().forecast(request(ctx));
+    execute: async (_, ctx) => {
+      const read = await briefingReaders.read().forecast(request(ctx));
 
-      return { value, gaps: gaps(provenance) };
-    },
-    readEvidence: ({ value }) =>
-      itemEvidence(
-        value === null
+      return refreshResult(
+        read,
+        read.value === null
           ? []
           : [
               {
                 ref: { kind: "web", url: "https://open-meteo.com/", depth: "body" },
-                item: value,
+                item: read.value,
               },
             ],
-      ),
+      );
+    },
+    readEvidence: "returned_by_execute",
   }),
   liveTool({
     ...refresh,
@@ -114,18 +125,24 @@ export const briefingRefreshTools: readonly RegisteredTool[] = [
     description:
       "Check official hazard feeds again for the user's place and briefing day. Check gaps for incomplete coverage.",
     outsideText: true,
-    execute: async (_, ctx): Promise<WarningsRefresh> => {
-      const { value, provenance } = await briefingReaders.read().warnings(request(ctx));
+    execute: async (_, ctx) => {
+      const read = await briefingReaders.read().warnings(request(ctx));
 
-      return { value, gaps: gaps(provenance) };
+      return refreshResult(
+        read,
+        (read.value?.items ?? []).map((item): DeliveredItem => {
+          if (item.url) return { ref: { kind: "web", url: item.url, depth: "body" }, item };
+          // A bulletin can have no public URL. Its identity survives a change of severity or expiry.
+          const { source, issuer, event, area, onset } = item;
+
+          return recordByIdentity(
+            "official_warnings",
+            { source, issuer, event, area, onset },
+            item,
+          );
+        }),
+      );
     },
-    readEvidence: ({ value }) =>
-      itemEvidence(
-        (value?.items ?? []).flatMap((item) =>
-          item.url === undefined
-            ? []
-            : [{ ref: { kind: "web" as const, url: item.url, depth: "body" as const }, item }],
-        ),
-      ),
+    readEvidence: "returned_by_execute",
   }),
 ];

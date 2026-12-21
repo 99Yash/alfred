@@ -46,6 +46,8 @@ export type CodeRunResult = (
   | { status: ReadProgramFailure; message: string }
 ) & {
   reads: ReadCounts;
+  /** Failed, partial or fallback reads, including when the script returned only the value. */
+  gaps?: Array<{ path: string; reasons: string[] }>;
   sources?: ScriptSource[];
   /** Pages left out above the count or byte cap of `sources`. */
   omittedSources?: number;
@@ -182,7 +184,7 @@ export function codeRunTool(readTools: readonly RegisteredTool[]): RegisteredToo
   });
 }
 
-function codeRunResult(outcome: ReadProgramOutcome): CodeRunResult {
+export function codeRunResult(outcome: ReadProgramOutcome): CodeRunResult {
   const reads = readCounts(outcome.ledger);
   const { sources, omitted: aboveCaps } = scriptSources(webRefsOf(outcome.ledger));
   // Pages whose reference did not fit its schema (a URL above the cap) are omitted too.
@@ -193,7 +195,16 @@ function codeRunResult(outcome: ReadProgramOutcome): CodeRunResult {
   const refusals = refusalFactsOf(outcome.ledger);
   const loadedFetchedAt = oldestLoadedFetchOf(outcome.ledger);
 
+  const gaps = outcome.ledger
+    .toSorted((a, b) => a.index - b.index)
+    .flatMap(({ path, evidence }) => {
+      const reasons = evidence?.coverage?.gaps;
+
+      return reasons ? [{ path, reasons }] : [];
+    });
+
   const pages = {
+    ...(gaps.length ? { gaps } : {}),
     ...(sources.length > 0 ? { sources } : {}),
     ...(omitted > 0 ? { omittedSources: omitted } : {}),
     ...(approvals.length > 0 ? { approvals } : {}),

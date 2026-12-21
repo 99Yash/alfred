@@ -1,12 +1,15 @@
 import {
   assertNever,
   GATHER_PROVENANCE_MAX,
+  OFFICIAL_WARNINGS_MAX,
   GATHER_PROVENANCE_TEXT_MAX,
   GATHER_STALE_PROVENANCE_MAX,
   INTEGRATIONS,
   isLiveProviderSlug,
   type BlockingGatherProvenance,
   type GatherInput,
+  type Sourced,
+  type StatedProvenance,
   type GatherProvenance,
   type IanaTimezone,
   type IntegrationActivityItem,
@@ -32,21 +35,33 @@ import type {
 import type { StatedPlace, UserLocation } from "../knowledge";
 import type { BriefingActivityWindow } from "./read";
 
-/** At least one statement. A producer cannot return an empty list for an input. */
-export type StatedProvenance = readonly [GatherProvenance, ...GatherProvenance[]];
-
-/**
- * A gather input's value and the statement of how Alfred got it (ADR-0117 decision 1). The
- * statement is non-empty, and the gather's table is total over `GATHER_INPUTS`, so each input
- * states at least one entry.
- */
-export interface Sourced<T> {
-  readonly value: T;
-  readonly provenance: StatedProvenance;
-}
-
 export function live(input: GatherInput): GatherProvenance {
   return { input, state: "live" };
+}
+
+/** A provider cursor leaves the total unknown. A local cut alone has an exact count. */
+export function truncatedInput(
+  input: "calendar" | "official_warnings",
+  returned: number,
+  found: number,
+  morePages: boolean,
+): GatherProvenance {
+  const subject = input === "calendar" ? "calendar events" : "official warnings";
+
+  return {
+    input,
+    state: "unavailable",
+    cause: "truncated",
+    recovery: { kind: "none" },
+    reason: morePages
+      ? `Alfred kept ${returned} ${subject} from ${found} read. More pages remain unread.`
+      : `Alfred kept ${returned} of ${found} ${subject}.`,
+    coverage: {
+      truncated: true,
+      returned,
+      ...(morePages ? { morePages: true } : { total: found }),
+    },
+  };
 }
 
 export function readFailed(input: GatherInput, reason: string): GatherProvenance {
@@ -116,6 +131,7 @@ export function provenanceAudience(entry: GatherProvenance): ProvenanceAudience 
           return FACT_AND_LOG;
         // A past gap or a hole in the record: no reconnect repairs it, but the window is not quiet.
         case "silent":
+        case "truncated":
         case "record_incomplete":
           return FACT_AND_LOG;
         // The record holds nothing from these sources. This is the scope of the record, not a
@@ -167,6 +183,7 @@ const ACTIVITY_CAUSE_STOPS_QUIET = {
   not_delivered: true,
   read_failed: true,
   silent: true,
+  truncated: true,
   record_incomplete: true,
   no_place: true,
   not_connected: false,
@@ -745,7 +762,7 @@ export function placeProvenance(
 }
 
 /**
- * The warnings statement (ADR-0117 decision 4), at most two entries, after the feed reads:
+ * The warnings statement (ADR-0117 decision 4), up to three entries, after the feed reads:
  *
  * 1. The place: the `fallback` entry of a default city, or else `no_place` when Alfred read only
  *    GDACS for the user's place. `coverageGap` is that sentence. A fallback wins over the gap: the
@@ -755,13 +772,15 @@ export function placeProvenance(
  * 2. `read_failed` with `retry`, when a feed or a part of it could not be read. `failures` names
  *    each one.
  *
- * With neither, the input is `live`. A place `fault` or `none` reads no feed, so its statement
+ * 3. A cut when the feed matches exceed the stored limit.
+ * With none, the input is `live`. A place `fault` or `none` reads no feed, so its statement
  * comes from `placeProvenance` alone and does not pass here.
  */
 export function officialWarningsProvenance(args: {
   fallback: FallbackProvenance | null;
   coverageGap: CoverageGap | null;
   failures: readonly string[];
+  found: number;
 }): StatedProvenance {
   const { fallback, coverageGap, failures } = args;
   const entries: GatherProvenance[] = [];
@@ -783,6 +802,10 @@ export function officialWarningsProvenance(args: {
 
   if (failures.length > 0)
     entries.push(readFailed("official_warnings", provenanceText(failures.join(" "))));
+
+  if (args.found > OFFICIAL_WARNINGS_MAX) {
+    entries.push(truncatedInput("official_warnings", OFFICIAL_WARNINGS_MAX, args.found, false));
+  }
 
   const [first, ...rest] = entries;
 

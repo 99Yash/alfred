@@ -305,6 +305,7 @@ const BLIND_COST = {
   read_failed: "So this briefing may be missing",
   no_place: "So this briefing may be missing",
   silent: "So this briefing may be missing",
+  truncated: "So this briefing may be missing",
   record_incomplete: "So this briefing may be missing",
   window_clipped: "So this briefing does not show the older part of",
 } as const satisfies Record<Exclude<UnavailableCause, "no_record">, string>;
@@ -438,11 +439,18 @@ function weatherFacts(weather: WeatherContribution | null | undefined): string {
 
   const { current, forecast } = weather;
 
+  const daily = [
+    forecast.highC === null ? null : `high ${forecast.highC}°C`,
+    forecast.lowC === null ? null : `low ${forecast.lowC}°C`,
+    forecast.precipitationMm === null ? null : `${forecast.precipitationMm} mm of precipitation`,
+    forecast.description,
+  ].filter((field) => field !== null);
+
   return (
     `\n\nThe weather: the forecast that this briefing's gather read for the briefing day, for the place that this request names ` +
     `(the user's place, or the default city for the user's time zone when a line below says so). ` +
     `Now: ${current.temperatureC}°C, feels like ${current.apparentTemperatureC}°C, ${current.description}. ` +
-    `The day: high ${forecast.highC}°C, low ${forecast.lowC}°C, ${forecast.precipitationMm} mm of rain, ${forecast.description}. ` +
+    (daily.length ? `The day: ${daily.join(", ")}. ` : "") +
     `Use it only where it touches something real in the briefing, as one clause in the sentence about that thing. ` +
     `Say nothing about the weather when nothing in the day's story needs it. ` +
     `Never change these numbers, and never take the weather from a prior briefing.`
@@ -699,19 +707,24 @@ async function withEarlierGatherReads(args: RunBriefingAgentArgs): Promise<RunBr
       windowEnd: args.activityWindow.end,
     }));
 
-  const calendar =
-    args.calendar !== undefined
-      ? args.calendar
-      : (
-          await gatherCalendarContribution({
-            userId: args.userId,
-            briefingDate: args.briefingDate,
-            timezone: args.timezone,
-            slot: args.slot,
-          })
-        ).value;
+  if (args.calendar !== undefined) return { ...args, dayShape };
 
-  return { ...args, dayShape, calendar };
+  const calendar = await gatherCalendarContribution({
+    userId: args.userId,
+    briefingDate: args.briefingDate,
+    timezone: args.timezone,
+    slot: args.slot,
+  });
+
+  return {
+    ...args,
+    dayShape,
+    calendar: calendar.value,
+    provenance: [
+      ...(args.provenance ?? []).filter((entry) => entry.input !== "calendar"),
+      ...calendar.provenance,
+    ],
+  };
 }
 
 export async function runBriefingAgent(

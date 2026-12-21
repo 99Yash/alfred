@@ -3,6 +3,7 @@
 import { z } from "zod";
 
 import { credentialRepairSchema } from "./app-errors/repair";
+import { readExtentSchema } from "./read-evidence";
 import { attentionBandSchema } from "./attention";
 import { chatConnectNudgesSchema } from "./chat";
 import { LOOP_CLOSING_STATE_CATEGORIES, OBJECT_STATE_CATEGORIES } from "./integration-objects";
@@ -168,10 +169,10 @@ export const weatherContributionSchema = z.object({
     description: z.string(),
   }),
   forecast: z.object({
-    highC: z.number(),
-    lowC: z.number(),
-    precipitationMm: z.number(),
-    description: z.string(),
+    highC: z.number().nullable(),
+    lowC: z.number().nullable(),
+    precipitationMm: z.number().nullable(),
+    description: z.string().nullable(),
   }),
 });
 
@@ -418,6 +419,17 @@ const provenanceTextSchema = z.string().min(1).max(GATHER_PROVENANCE_TEXT_MAX);
  */
 const unavailableProvenanceSchema = z.discriminatedUnion("cause", [
   z.object({
+    input: z.enum(["calendar", "official_warnings"]),
+    state: z.literal("unavailable"),
+    cause: z.literal("truncated"),
+    reason: provenanceTextSchema,
+    recovery: noRecoverySchema,
+    coverage: readExtentSchema.extend({
+      truncated: z.literal(true),
+      returned: z.number().int().nonnegative(),
+    }),
+  }),
+  z.object({
     input: gatherInputSchema,
     state: z.literal("unavailable"),
     cause: z.enum(["scope_missing", "needs_reauth", "not_delivered"]),
@@ -492,6 +504,19 @@ export const gatherProvenanceSchema = z.union([
 
 export type GatherProvenance = z.infer<typeof gatherProvenanceSchema>;
 
+/** At least one statement. A producer cannot return an empty list for an input. */
+export type StatedProvenance = readonly [GatherProvenance, ...GatherProvenance[]];
+
+/**
+ * A gather input's value and the statement of how Alfred got it (ADR-0117 decision 1). The
+ * statement is non-empty, and the gather's table is total over `GATHER_INPUTS`, so each input
+ * states at least one entry.
+ */
+export interface Sourced<T> {
+  readonly value: T;
+  readonly provenance: StatedProvenance;
+}
+
 /**
  * An entry whose recovery is `connect` or `reconnect`: the shape that a connection-block row needs. The briefing
  * decides which entries become rows (`provenanceAudience` in `@alfred/assistant`).
@@ -508,11 +533,10 @@ export type BlockingGatherProvenance = Extract<
 export const GATHER_STALE_PROVENANCE_MAX = 10;
 
 /**
- * The most entries that one input other than `integration_activity` states, except the stale
- * entries. Weather states a failed read and its fallback. Warnings state a place entry and a
- * failed read.
+ * Storage budget per input other than activity. Warnings can state a place, a feed failure
+ * and a cut. Calendar can use spare capacity for additional accounts.
  */
-const GATHER_INPUT_PROVENANCE_MAX = 2;
+const GATHER_INPUT_PROVENANCE_MAX = 3;
 
 /**
  * The `integration_activity` entries that are not about one source with a reducer: one `no_record`
@@ -521,8 +545,8 @@ const GATHER_INPUT_PROVENANCE_MAX = 2;
 const ACTIVITY_WINDOW_PROVENANCE_MAX = 2;
 
 /**
- * Upper bound on stored entries. Each input other than `integration_activity` states at most
- * `GATHER_INPUT_PROVENANCE_MAX` entries. `integration_activity` states one entry for each source
+ * Upper bound on stored entries. Each input other than `integration_activity` contributes
+ * `GATHER_INPUT_PROVENANCE_MAX` slots to the shared bound. `integration_activity` states one entry for each source
  * with an activity reducer (`ACTIVITY_OBSERVATION_SOURCES`), or one `live` entry, and then at most
  * `ACTIVITY_WINDOW_PROVENANCE_MAX` entries. Its share is never less than
  * `GATHER_INPUT_PROVENANCE_MAX`, so a list stored under an older bound still parses. Then add the
