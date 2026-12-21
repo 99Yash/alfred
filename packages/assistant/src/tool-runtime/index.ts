@@ -1,10 +1,5 @@
 import type { ToolSet, TranscriptMessage } from "@alfred/ai";
 import type { ApprovalCause } from "./approval-rule";
-import { GUEST_OUTPUT_TYPES } from "./code-mode/guest-index.generated";
-
-/** The declared output of each Code Mode read, for a reader of the guest index. */
-export { GUEST_OUTPUT_TYPES };
-
 import type {
   UNCONFIRMED_CLAIM_LABEL,
   IntegrationSlug,

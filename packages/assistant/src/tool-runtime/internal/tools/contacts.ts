@@ -14,6 +14,7 @@ import type { Integrations } from "@alfred/integrations";
 import type { ContactSummary } from "@alfred/integrations/google";
 import { logger } from "@alfred/logging";
 import { liveTool, type RegisteredTool } from "@alfred/assistant/tool-runtime";
+import { connectNudgesFromFix } from "../result-routing";
 import { classifyToolFailure, isKnownToolFailure } from "../tool-failure";
 
 type ContactsClient = Integrations["google"]["contacts"];
@@ -100,7 +101,18 @@ export const contactsTools: readonly RegisteredTool[] = [
 
       return { contacts, ...(failures.length > 0 ? { failures } : {}) };
     },
-    readEvidence: (output) => itemEvidence(output.contacts.map((c) => contactItem(c, "hit"))),
+    readEvidence: ({ contacts, failures }) =>
+      itemEvidence(
+        contacts.map((c) => contactItem(c, "hit")),
+        failures
+          ? { gaps: failures.map(({ source, message }) => `${source}: ${message}`) }
+          : undefined,
+      ),
+    effects: ({ failures }) => {
+      const connectNudges = failures?.flatMap(({ fix }) => connectNudgesFromFix(fix));
+
+      return connectNudges?.length ? { connectNudges } : {};
+    },
   }),
   liveTool({
     integration: "contacts",

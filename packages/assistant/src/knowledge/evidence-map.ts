@@ -23,6 +23,7 @@ import type {
   modelPrices,
 } from "@alfred/db/schemas";
 import {
+  briefings,
   chatExchanges,
   chatMessages,
   documents,
@@ -78,7 +79,7 @@ interface StoreEntry {
   readonly reach: string;
   /** What the store does not hold. */
   readonly gaps: string | null;
-  /** A retired store answers nothing: it is not evidence. */
+  /** Retired stores and Alfred’s own outputs supply no independent evidence. */
   readonly answers: readonly [EvidenceQuestion, ...EvidenceQuestion[]] | "not evidence";
   /** What replaced the store, or what it replaces, and the ADR that decided it. */
   readonly lineage?: { readonly adr: `ADR-${number}`; readonly change: string };
@@ -120,9 +121,17 @@ const EVIDENCE_MAP = defineEvidenceMap([
   {
     store: "Activity record",
     tables: [observations],
-    reach: "from each integration connect",
-    gaps: "no actor mark; acts and state changes, not each delivery (forty CI webhooks on one branch are one change)",
+    reach:
+      "alfred.activity.list reads acts by delivery window from each source with an activity record",
+    gaps: "late deliveries can name older acts. An act does not prove the current state",
     answers: ["did", "usually"],
+  },
+  {
+    store: "Briefings",
+    tables: [briefings],
+    reach: 'alfred.outputs.list({kind:"briefing"}) reads up to ten recent briefings',
+    gaps: "Alfred wrote them. Check original sources for facts. A suppressed briefing was never sent",
+    answers: "not evidence",
   },
   {
     store: "Deliveries",

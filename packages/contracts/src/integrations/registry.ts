@@ -150,6 +150,10 @@ export const INTEGRATIONS = {
       "alfred.todos.suggest",
       "integrations.web.search",
       "integrations.web.fetch",
+      "integrations.weather.forecast",
+      "integrations.weather.warnings",
+      "alfred.outputs.list",
+      "alfred.activity.list",
       "alfred.record.find",
       "alfred.record.get",
       "alfred.artifacts.create",
@@ -200,10 +204,10 @@ export const INTEGRATIONS = {
       readScopes: { anyOf: [GOOGLE_SCOPE.calendar.readonly, GOOGLE_SCOPE.calendar.events] },
       grants: { write: [GOOGLE_SCOPE.calendar.events] },
     },
-    // The model reads Google through the Google Workspace MCP built-ins (ADR-0126). The credential
-    // stays for ingestion and the kept REST tools, so the entry has no passthrough.
+    // Only the briefing can repeat its fixed gather read (run-surface.md decision 19).
+    // General Calendar queries still go through Google Workspace MCP (ADR-0126).
     passthrough: null,
-    tools: [],
+    tools: ["integrations.calendar.refresh"],
     summaryBlurb: "the user's calendar",
     domain: "calendar.google.com",
   },

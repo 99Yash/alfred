@@ -1,15 +1,10 @@
 import { INTEGRATION_ACTIVITY_TITLE_MAX, type IntegrationActivityItem } from "@alfred/contracts";
-import type { ActivityEvent } from "../knowledge";
+import { activityActorLabel, type ActivityEvent } from "../knowledge";
 
 /**
  * The briefing's words for the activity record (ADR-0118 decision 6). `knowledge` reads the
- * record; this file makes the lines and the actor names that the gather and the composer tools show.
+ * record; this file makes the lines and the actor names that the gather shows.
  */
-
-/** The actor as a briefing names it: `you` for the user, else the provider login. */
-export function activityActorLabel(actor: ActivityEvent["actor"]): string {
-  return actor.kind === "user" ? "you" : (actor.login ?? "someone");
-}
 
 /**
  * The key of the actor of one act. It uses the stable identity of the actor, not the label, so two

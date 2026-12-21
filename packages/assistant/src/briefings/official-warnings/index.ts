@@ -5,6 +5,7 @@ import {
   type OfficialWarning,
   type OfficialWarningSource,
   type Place,
+  type Sourced,
   type OfficialWarningsContribution,
 } from "@alfred/contracts";
 import { logger } from "@alfred/logging";
@@ -15,7 +16,6 @@ import {
   officialWarningsProvenance,
   type CoverageGap,
   type PlaceNaming,
-  type Sourced,
 } from "../provenance";
 import type { FeedRead, RankedWarning } from "./feed";
 import { readGdacs } from "./gdacs";
@@ -106,6 +106,7 @@ export async function gatherOfficialWarnings(args: {
     fallback: statement,
     coverageGap: coverageGap(place, naming, district),
     failures,
+    found: found.length,
   });
 
   if (!readAny) return { value: null, provenance };

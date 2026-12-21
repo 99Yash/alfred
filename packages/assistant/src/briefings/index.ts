@@ -47,6 +47,7 @@ export type { DailyBriefingWorkflowInput } from "./workflow-input";
 export {
   listEmailsSinceWatermark,
   listPriorBriefings,
+  briefingOutput,
   fetchLatestWatermark,
   scorePriorityEmailDemand,
   isQuietMorning,
@@ -63,8 +64,6 @@ export { enqueueBriefingRun } from "./run";
 export { buildSystemPrompt } from "./agent/prompt";
 
 export { buildBriefingSeed, type BriefingSeed, type BriefingSeedArgs } from "./agent/agent";
-
-export { listActivityInputSchema, type ActivityList } from "./agent/tools";
 
 export {
   auditComposedBriefing,

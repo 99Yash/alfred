@@ -11,7 +11,7 @@
  * result changes the index.
  */
 
-import type { JsonValue, PassthroughResult } from "@alfred/contracts";
+import type { ActivityList, BriefingOutput, JsonValue, PassthroughResult } from "@alfred/contracts";
 import type { z } from "zod";
 import type { GuestRefusal } from "../src/tool-runtime/code-mode/run-read-program";
 import type {
@@ -25,6 +25,11 @@ import type {
   ContactsListResult,
   ContactsSearchResult,
 } from "../src/tool-runtime/internal/tools/contacts";
+import type {
+  CalendarRefresh,
+  ForecastRefresh,
+  WarningsRefresh,
+} from "../src/tool-runtime/internal/tools/briefing-refresh";
 import type { FetchUrlResult } from "../src/tool-runtime/internal/tools/fetch-url";
 import type { McpInspectToolResult, McpListToolsResult } from "../src/connections/mcp/list-tools";
 import type { LoadResultOutput } from "../src/tool-runtime/internal/tools/load-result";
@@ -91,6 +96,11 @@ export const GUEST_OUTPUTS = {
   "integrations.vercel.request": guest<PassthroughResult>(),
   "integrations.web.search": guest<WebSearchToolResult>(),
   "integrations.web.fetch": guest<FetchUrlResult>(),
+  "integrations.calendar.refresh": guest<CalendarRefresh>(),
+  "integrations.weather.forecast": guest<ForecastRefresh>(),
+  "integrations.weather.warnings": guest<WarningsRefresh>(),
+  "alfred.outputs.list": guest<BriefingOutput[]>(),
+  "alfred.activity.list": guest<ActivityList>(),
   "alfred.record.find": guest<RecordFindResult>(),
   "alfred.record.get": guest<RecordGetResult>(),
   "system.read_user_context": guest<ReadUserContextResult>(),

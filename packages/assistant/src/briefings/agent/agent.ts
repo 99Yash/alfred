@@ -14,6 +14,7 @@ import {
   type BoundedResult,
   type CancellationFence,
   type JsonValue,
+  type ToolName,
   type BriefingFootprintVerdict,
   type BriefingGather,
   type BriefingLoop,
@@ -63,7 +64,7 @@ export interface RunBriefingAgentArgs {
   sinceIngestedAt: Date | null;
   /** Frozen at run start. */
   untilIngestedAt: Date;
-  /** The gather's activity window. `list_activity` reads it. */
+  /** The gather's activity window. `alfred.activity.list` reads it. */
   activityWindow: ActivityWindow;
   /** The day that the briefing is for. */
   briefingDate: LocalDateKey;
@@ -246,10 +247,10 @@ type BriefingRequestPart =
 /** One input that the composer reads, and what the user cannot see when Alfred could not read it. */
 interface ComposerRead {
   /**
-   * Where the composer reads the input: a tool of the bag, or a part of the briefing request.
-   * Typed against both, so a renamed tool or part fails `check-types`.
+   * Where the composer reads the input: a local tool, shared read or request fact.
+   * A renamed tool or part fails `check-types`.
    */
-  readonly read: BriefingToolName | BriefingRequestPart;
+  readonly read: BriefingToolName | ToolName | BriefingRequestPart;
   /** What a blind read hides from this briefing, as a noun phrase. */
   readonly hides: string;
 }
@@ -258,8 +259,8 @@ interface ComposerRead {
  * The inputs that the composer reads, through its tools or in the briefing request, and so the
  * inputs that get a composer fact. Warnings and weather are parts of the request, so a warnings
  * `fallback` (the default city) is a fact, and the same weather `fallback` is a fact too. The
- * activity record reaches the composer through `list_activity` (ADR-0118 slice 3), so a gap in
- * the record is a fact. The verified pull is a separate input, `deploy_status`: `list_activity`
+ * activity record reaches the composer through `alfred.activity.list` (ADR-0118 slice 3), so a gap in
+ * the record is a fact. The verified pull is a separate input, `deploy_status`: `alfred.activity.list`
  * never returns its items, and the day shape counts them in `activityVolume`. So a failed pull
  * names the day shape, whose volume can then be too low. A stale item left the list in the gather,
  * and no read returns it, so a `stale` entry stays a log line (`provenanceAudience`).
@@ -278,7 +279,7 @@ const COMPOSER_READS = {
     hides: "official hazard warnings for your area",
   },
   integration_activity: {
-    read: "list_activity",
+    read: "alfred.activity.list",
     hides: "what happened in your connected tools",
   },
   deploy_status: {
@@ -304,6 +305,7 @@ const BLIND_COST = {
   read_failed: "So this briefing may be missing",
   no_place: "So this briefing may be missing",
   silent: "So this briefing may be missing",
+  truncated: "So this briefing may be missing",
   record_incomplete: "So this briefing may be missing",
   window_clipped: "So this briefing does not show the older part of",
 } as const satisfies Record<Exclude<UnavailableCause, "no_record">, string>;
@@ -338,7 +340,7 @@ function composerFact(entry: GatherProvenance, read: ComposerRead): string | nul
       return null;
     case "unavailable":
       // `provenanceAudience` keeps `no_record` out: it is the scope of the record, which the
-      // `list_activity` description states, not a failure of this read.
+      // `alfred.activity.list` description states, not a failure of this read.
       if (entry.cause === "no_record") return null;
 
       return `- ${read.read}: ${entry.reason}${geocodedPlaceFact(entry)} ${BLIND_COST[entry.cause]} ${read.hides}.`;
@@ -368,8 +370,8 @@ function inputProvenanceFacts(provenance: readonly GatherProvenance[]): string {
   return (
     `\n\nAlfred did not get a full, current read of these inputs for this briefing. ` +
     `Each line names the tool or the part of this request, what Alfred knows, and what this briefing cannot see as a result. ` +
-    `What those tools and parts give is incomplete. ` +
-    `Acknowledge each one in the body in one short clause: name the source, say what you could not read or which default you used, and say what the user cannot rely on as a result. ` +
+    `A fresh read can fill a gap. Cite it and describe only what remains uncertain. ` +
+    `For each remaining gap, use one short clause: name the source, say what you could not read or which default you used, and say what the user cannot rely on as a result. ` +
     `Put the clause where it matters, for example where you talk about the day ahead for the calendar. ` +
     `For example: Calendar isn't connected, so I can't see your meetings. ` +
     `When a connection key above names the same source, its notice already says this below the body, so do not repeat it. ` +
@@ -437,11 +439,18 @@ function weatherFacts(weather: WeatherContribution | null | undefined): string {
 
   const { current, forecast } = weather;
 
+  const daily = [
+    forecast.highC === null ? null : `high ${forecast.highC}°C`,
+    forecast.lowC === null ? null : `low ${forecast.lowC}°C`,
+    forecast.precipitationMm === null ? null : `${forecast.precipitationMm} mm of precipitation`,
+    forecast.description,
+  ].filter((field) => field !== null);
+
   return (
     `\n\nThe weather: the forecast that this briefing's gather read for the briefing day, for the place that this request names ` +
     `(the user's place, or the default city for the user's time zone when a line below says so). ` +
     `Now: ${current.temperatureC}°C, feels like ${current.apparentTemperatureC}°C, ${current.description}. ` +
-    `The day: high ${forecast.highC}°C, low ${forecast.lowC}°C, ${forecast.precipitationMm} mm of rain, ${forecast.description}. ` +
+    (daily.length ? `The day: ${daily.join(", ")}. ` : "") +
     `Use it only where it touches something real in the briefing, as one clause in the sentence about that thing. ` +
     `Say nothing about the weather when nothing in the day's story needs it. ` +
     `Never change these numbers, and never take the weather from a prior briefing.`
@@ -655,7 +664,7 @@ export function buildBriefingSeed(args: BriefingSeedArgs): BriefingSeed {
         role: "user",
         content:
           `Compose the ${args.slot} briefing for ${args.recipientFirstName ?? "the user"}. ` +
-          `Start by reading list_prior_briefings, then list_emails_since and list_loops. ` +
+          `Start by reading alfred.outputs.list({ kind: "briefing" }), then list_emails_since and list_loops. ` +
           BRIEFING_EVIDENCE_TASK +
           ` Apply the three honest loop-state tiers, then end with dump_briefing.` +
           currentTimeFact({
@@ -698,19 +707,24 @@ async function withEarlierGatherReads(args: RunBriefingAgentArgs): Promise<RunBr
       windowEnd: args.activityWindow.end,
     }));
 
-  const calendar =
-    args.calendar !== undefined
-      ? args.calendar
-      : (
-          await gatherCalendarContribution({
-            userId: args.userId,
-            briefingDate: args.briefingDate,
-            timezone: args.timezone,
-            slot: args.slot,
-          })
-        ).value;
+  if (args.calendar !== undefined) return { ...args, dayShape };
 
-  return { ...args, dayShape, calendar };
+  const calendar = await gatherCalendarContribution({
+    userId: args.userId,
+    briefingDate: args.briefingDate,
+    timezone: args.timezone,
+    slot: args.slot,
+  });
+
+  return {
+    ...args,
+    dayShape,
+    calendar: calendar.value,
+    provenance: [
+      ...(args.provenance ?? []).filter((entry) => entry.input !== "calendar"),
+      ...calendar.provenance,
+    ],
+  };
 }
 
 export async function runBriefingAgent(
@@ -728,7 +742,6 @@ export async function runBriefingAgent(
     userId: args.userId,
     sinceIngestedAt: args.sinceIngestedAt,
     untilIngestedAt: args.untilIngestedAt,
-    activityWindow: args.activityWindow,
     timezone: args.timezone,
     loops: args.loops,
     footprintVerdicts: args.footprintVerdicts,

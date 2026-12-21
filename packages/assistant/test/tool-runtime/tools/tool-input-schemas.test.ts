@@ -10,7 +10,13 @@ import { listToolsForIntegration } from "../../../src/tool-runtime/internal/regi
  * Every other tool must expose accepted keys, or `normalizeToolInputKeys` silently no-ops for
  * it.
  */
-const PARAMLESS_TOOLS = new Set(["alfred.instructions.list", "alfred.run.now"]);
+const PARAMLESS_TOOLS = new Set([
+  "alfred.instructions.list",
+  "alfred.run.now",
+  "integrations.calendar.refresh",
+  "integrations.weather.forecast",
+  "integrations.weather.warnings",
+]);
 
 /**
  * A top-level discriminated union serializes to a typeless `oneOf`, and Anthropic

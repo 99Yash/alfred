@@ -118,6 +118,8 @@ export const HOST_READS_IN_FLIGHT = 8;
 export async function runReadProgram(args: {
   source: string;
   hosts: readonly HostBinding[];
+  /** A replay can pin guest dates to the same instant as its clock binding. */
+  now?: Date;
   /** Dispatch's ledger of this call. It freezes when `run` returns. */
   ledger: HostCallLedger;
   /** For the log line of an `internal` failure only. */
@@ -141,7 +143,7 @@ export async function runReadProgram(args: {
 }
 
 async function runScript(
-  args: { source: string; hosts: readonly HostBinding[]; ledger: HostCallLedger; runId: string },
+  args: Parameters<typeof runReadProgram>[0],
   slots: HostReadSlots,
 ): Promise<ReadProgramOutcome> {
   const limits = READ_PROGRAM_LIMITS;
@@ -153,7 +155,7 @@ async function runScript(
     return failure("source_too_large", "The script source is too long.", args.ledger.freeze());
   }
 
-  const source = guestSource(args.source, args.hosts);
+  const source = guestSource(args.source, args.hosts, args.now);
 
   try {
     const result = await run({
@@ -315,10 +317,24 @@ function guestPrelude(paths: readonly string[]): string {
  * break, so the line numbers of a guest error stay the same. The end is on its own line, so a
  * last-line comment cannot hide it.
  */
-function guestSource(script: string, hosts: readonly HostBinding[]): string {
+function guestSource(script: string, hosts: readonly HostBinding[], now?: Date): string {
   const prelude = guestPrelude(hosts.flatMap(guestPaths));
 
-  return `${prelude} return await (async () => {${script}\n})();`;
+  // The sandbox freezes Date. A lexical binding preserves the native parser and explicit dates.
+  const clock =
+    now === undefined
+      ? ""
+      : `const Date = ((Native, instant) => {
+    function FixedDate(...args) {
+      if (!new.target) return new Native(instant).toString();
+      return Reflect.construct(Native, args.length ? args : [instant], new.target);
+    }
+    FixedDate.prototype = Native.prototype;
+    FixedDate.now = () => instant;
+    return Object.setPrototypeOf(FixedDate, Native);
+  })(globalThis.Date, ${now.getTime()});`;
+
+  return `${prelude} ${clock} return await (async () => {${script}\n})();`;
 }
 
 function nodeSource(node: GuestNode): string {
@@ -441,10 +457,15 @@ async function callHost(
   }
 
   settle({
-    kind: isJsonObject(outcome.value) && outcome.value.ok === false ? "tool_error" : "executed",
+    kind:
+      outcome.evidence?.coverage?.failed ||
+      (isJsonObject(outcome.value) && outcome.value.ok === false)
+        ? "tool_error"
+        : "executed",
     call: outcome.call,
     message: undefined,
     evidence: outcome.evidence,
+    connectNudges: outcome.connectNudges,
     // The value that the guest gets, whole and sanitized: no bound of Alfred's cut it (ADR-0124
     // amendment 2026-11-18 (b)). A provider's own cut stays in the evidence's coverage.
     contentHash: sha256Canonical(outcome.value),

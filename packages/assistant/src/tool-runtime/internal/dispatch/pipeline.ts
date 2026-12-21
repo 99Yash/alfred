@@ -933,6 +933,7 @@ function hostReadOutcome(
         bytes: jsonBytes(value),
         call,
         evidence: result.effects.evidence,
+        connectNudges: result.effects.connectNudges,
       };
     }
 

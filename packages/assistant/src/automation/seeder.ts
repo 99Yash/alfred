@@ -32,7 +32,7 @@ function seededFields(wf: Workflow<unknown>) {
 
 /**
  * The content hash of a built-in revision (workflows.md §4). It covers the module slug, its
- * `definitionVersion`, its prompt constants, its step ids, and the fields that the seeder copies
+ * `definitionVersion`, its prompt constants, its shared tools, its step ids, and the fields that the seeder copies
  * (owner, 2026-12-11). `pnpm check:builtin-revisions` reads the same hash, so a changed prompt
  * with no new `definitionVersion` fails the check.
  */
@@ -45,6 +45,7 @@ export function builtinRevisionContentHash(wf: Workflow<unknown>): string {
     ...fields,
     allowedIntegrations: fields.allowedIntegrations.toSorted(),
     prompts: wf.definitionPrompts ?? [],
+    ...(wf.definitionTools ? { tools: wf.definitionTools.toSorted() } : {}),
     initialStep: wf.initialStep,
     stepIds: Object.keys(wf.steps).toSorted(),
   });
@@ -178,6 +179,12 @@ async function seedBuiltinRevisions(
         ...fields,
         brief: null,
         codeVersion: wf.definitionVersion,
+        ...(wf.definitionTools
+          ? {
+              allowedTools: [...wf.definitionTools],
+              requiredCapabilities: wf.definitionTools.map((tool) => ({ tool })),
+            }
+          : {}),
         approvedAt: new Date(),
       })
       .returning({ id: workflowRevisions.id });

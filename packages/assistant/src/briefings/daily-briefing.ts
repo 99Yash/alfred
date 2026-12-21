@@ -1,4 +1,4 @@
-import { DAILY_BRIEFING_WORKFLOW_SLUG } from "@alfred/contracts";
+import { CODE_RUN_TOOL, DAILY_BRIEFING_WORKFLOW_SLUG } from "@alfred/contracts";
 import type { z } from "zod";
 import type { Workflow } from "@alfred/assistant/execution";
 import { BRIEFING_PROMPTS } from "./agent/prompt";
@@ -22,7 +22,32 @@ export const dailyBriefingWorkflow: Workflow<
 > = {
   slug: DAILY_BRIEFING_WORKFLOW_SLUG,
   name: "Daily briefing (LLM-composed)",
-  definitionVersion: 4,
+  definitionVersion: 6,
+  // A new registered read needs a decision here before a briefing can use it (harness §6).
+  definitionTools: [
+    CODE_RUN_TOOL,
+    "alfred.outputs.list",
+    "alfred.activity.list",
+    "alfred.record.find",
+    "alfred.record.get",
+    "alfred.instructions.list",
+    "alfred.todos.list",
+    "alfred.run.scratch.read",
+    "system.read_user_context",
+    "integrations.contacts.search",
+    "integrations.contacts.list",
+    "integrations.contacts.get",
+    "integrations.vercel.listProjects",
+    "integrations.vercel.listDeployments",
+    "integrations.web.search",
+    "integrations.web.fetch",
+    "integrations.calendar.refresh",
+    "integrations.weather.forecast",
+    "integrations.weather.warnings",
+    "mcp.list_tools",
+    "mcp.inspect_tool",
+    "mcp.call",
+  ],
   definitionPrompts: BRIEFING_PROMPTS,
   description:
     "Watermarked LLM-composed daily briefing in two slots (morning, evening). Reads its own prior briefings as memory. Writes the canonical `briefings` table (ADR-0048).",

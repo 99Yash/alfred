@@ -11,7 +11,6 @@ import {
   toJsonValue,
   type ChatConnectNudge,
   type JsonValue,
-  type ResultTruncation,
   withHandle,
 } from "@alfred/contracts";
 
@@ -61,19 +60,7 @@ async function dispatchResultToToolOutput(
     case "executed":
       return {
         type: "json",
-        value: toJsonValue({
-          status: "executed",
-          ...(await boundedResultFields(call, result.toolResult, run)),
-          editedByUser: result.editedByUser,
-          ...(result.sanitized
-            ? {
-                sanitized: true,
-                notice:
-                  "Non-text bytes were stripped from this result before storage; it may be incomplete.",
-              }
-            : {}),
-          ...approvalCauseField(result),
-        }),
+        value: await executedResultForModel(result, { call, run }),
       };
     case "failed":
       return {
@@ -138,32 +125,44 @@ function boundedWithApprovalCause(envelope: CardEnvelope, result: CardOutcome): 
   return toJsonValue({ ...bounded, ...approvalCauseField(result) });
 }
 
-/**
- * The tool result under the one size rule (ADR-0130 decision 5), with its truncation note beside it.
- * A stored result gives its handle, and a cut note points at it.
- */
-async function boundedResultFields(
-  call: ProposedToolCall,
-  toolResult: unknown,
-  run: ToolCallRun,
-): Promise<{ result: JsonValue; truncation?: ResultTruncation; handle?: string }> {
-  const whole = toJsonValue(toolResult);
+/** Both the live transcript and a fixture use the same executed envelope and size rule.
+ * Only a live chat can park the whole result for a later turn. */
+export async function executedResultForModel(
+  result: Pick<
+    Extract<TerminalToolCallDispatchResult, { kind: "executed" }>,
+    "toolResult" | "editedByUser" | "sanitized" | "approvalCause"
+  >,
+  context?: { call: ProposedToolCall; run: ToolCallRun },
+): Promise<JsonValue> {
+  const whole = toJsonValue(result.toolResult);
   const bounded = boundForModel(whole);
 
-  const handle = await parkResult({
-    run,
-    call,
-    toolResult: whole,
-    modelCopyCut: bounded.truncation !== undefined,
+  const handle = context?.run.chat
+    ? await parkResult({
+        ...context,
+        toolResult: whole,
+        modelCopyCut: bounded.truncation !== undefined,
+      })
+    : undefined;
+
+  const truncation =
+    bounded.truncation && handle ? withHandle(bounded.truncation, handle) : bounded.truncation;
+
+  return toJsonValue({
+    status: "executed",
+    result: bounded.value,
+    ...(truncation ? { truncation } : {}),
+    ...(handle ? { handle } : {}),
+    editedByUser: result.editedByUser,
+    ...(result.sanitized
+      ? {
+          sanitized: true,
+          notice:
+            "Non-text bytes were stripped from this result before storage; it may be incomplete.",
+        }
+      : {}),
+    ...approvalCauseField(result),
   });
-
-  if (!bounded.truncation) {
-    return handle ? { result: bounded.value, handle } : { result: bounded.value };
-  }
-
-  return handle
-    ? { result: bounded.value, truncation: withHandle(bounded.truncation, handle), handle }
-    : { result: bounded.value, truncation: bounded.truncation };
 }
 
 /** An envelope under the one size rule. A cut record carries its note as a field. */

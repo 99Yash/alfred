@@ -64,6 +64,7 @@ const listEventsResponseSchema = z.object({
 });
 
 export interface ListEventsArgs {
+  signal?: AbortSignal | undefined;
   accessToken: string;
   calendarId?: string | undefined;
   /** Inclusive. */
@@ -74,10 +75,12 @@ export interface ListEventsArgs {
   singleEvents?: boolean | undefined;
   orderBy?: "startTime" | "updated" | undefined;
   maxResults?: number | undefined;
+  pageToken?: string | undefined;
 }
 
 export interface ListEventsResult {
   events: CalendarEvent[];
+  nextPageToken?: string | undefined;
   timeZone?: string | undefined;
 }
 
@@ -96,7 +99,10 @@ export async function listEvents(
   url.searchParams.set("orderBy", orderBy);
   url.searchParams.set("maxResults", String(args.maxResults ?? 50));
 
+  if (args.pageToken) url.searchParams.set("pageToken", args.pageToken);
+
   const parsed = await googleJson("calendar", listEventsResponseSchema, {
+    signal: args.signal,
     url: url.toString(),
     accessToken: args.accessToken,
     retry,
@@ -104,7 +110,7 @@ export async function listEvents(
 
   const events = (parsed.items ?? []).filter((e) => e.status !== "cancelled");
 
-  return { events, timeZone: parsed.timeZone };
+  return { events, timeZone: parsed.timeZone, nextPageToken: parsed.nextPageToken };
 }
 
 export interface CreateEventArgs {

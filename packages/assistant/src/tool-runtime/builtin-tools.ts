@@ -10,6 +10,7 @@ import {
   type RegisteredTool,
 } from "./internal/registry";
 import { codeRunTool } from "./internal/tools/code-run";
+import { briefingRefreshTools } from "./internal/tools/briefing-refresh";
 import { contactsTools } from "./internal/tools/contacts";
 import { loadResultTool } from "./internal/tools/load-result";
 import { mcpTools } from "./internal/tools/mcp";
@@ -37,6 +38,7 @@ export function registerBuiltinTools(): BuiltinToolRegistry {
   registerTools(recordTools);
   registerTools(sheetsTools);
   registerTools(contactsTools);
+  registerTools(briefingRefreshTools);
   registerTools(vercelTools);
   registerTools(mcpTools);
   registerTools([loadResultTool]);
