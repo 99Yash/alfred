@@ -10,6 +10,7 @@ import {
   type EventSource,
   type LiveProviderSlug,
 } from "@alfred/contracts";
+import { accountRepair, type CredentialRepair } from "@alfred/contracts/app-errors";
 import { gmailMailboxWritesEnabled } from "@alfred/env/server";
 import { eventDeliveryRows, readEventSourceHealth } from "./event-source-health";
 import type { EventDeliveryFailure, EventDeliveryRecovery } from "./ingress/descriptor";
@@ -24,6 +25,7 @@ import { logger } from "@alfred/logging";
  */ export interface DeliveryAlertVerdict {
   /** Server-side only: keys the email repeat window. */
   source: EventSource;
+  credentialRepair?: CredentialRepair;
   integration: LiveProviderSlug;
   reason: string;
 }
@@ -60,24 +62,46 @@ export async function readBrokenConnections(
   return EVENT_SOURCES.flatMap((source): DeliveryAlertVerdict[] => {
     const entry = health[source];
 
-    const verdicts =
-      entry.grain === "source"
-        ? [entry.health]
-        : eventDeliveryRows(rows, entry.accounts).map(entry.healthOf);
+    if (entry.grain === "account") {
+      return eventDeliveryRows(rows, entry.accounts).flatMap((row) => {
+        const verdict = entry.healthOf(row);
 
-    return verdicts.flatMap((verdict) => {
-      if (verdict.healthy) return [];
-      const integration = alertableIntegration(verdict, unrepairable);
+        if (verdict.healthy) return [];
+        const integration = alertableIntegration(verdict, unrepairable);
 
-      return integration ? [{ source, integration, reason: verdict.reason }] : [];
-    });
+        if (!integration) return [];
+
+        return [
+          {
+            source,
+            integration,
+            reason: verdict.reason,
+            // The need is the delivery failure itself, not a sign-in: `eventDeliveryRows` passes
+            // only rows that pass the connected rule, so this credential is healthy. A `reauth`
+            // here would read as a false diagnosis, and the repair check would call the repair
+            // usable while delivery stays broken. The check reads delivery health instead
+            // (ADR-0138 amendment: the need names what the repair must satisfy).
+            credentialRepair: accountRepair(
+              { provider: entry.accounts.provider, ...row },
+              { kind: "delivery", source },
+            ),
+          },
+        ];
+      });
+    }
+
+    if (entry.health.healthy) return [];
+    const integration = alertableIntegration(entry.health, unrepairable);
+
+    return integration ? [{ source, integration, reason: entry.health.reason }] : [];
   });
 }
 
 /**
  * The live integration that a person reconnects to repair `failure` on this instance, or `null`
  * when no reconnect here repairs it. This is the one rule for a reconnect row: the delivery alert
- * and each briefing `not_delivered` row use it, so the two rows always merge.
+ * and each briefing `not_delivered` row use it, so a shared target groups their rows into one
+ * credential row, and a failure with no credential keeps its own source-wide row.
  *
  * A `silent` failure is a delivery gap in the activity record (`readActivityCoverage`). Only a gap
  * to now has a `connect` recovery: it is a break that the delivery health did not see.

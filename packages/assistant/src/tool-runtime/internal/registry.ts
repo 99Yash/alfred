@@ -189,6 +189,8 @@ export interface ToolExecuteContext {
    * thread of a sub-agent. Dispatch reads the flag from it, so a route quote reads the same one.
    */
   approvalThreadId?: string | undefined;
+  /** A workflow's exact tool cap. A script binds only these host functions. */
+  allowedTools?: readonly ToolName[] | undefined;
   /** Empty or undefined means unrestricted. */
   allowedIntegrations?: readonly IntegrationSlug[] | undefined;
   /**
@@ -198,7 +200,12 @@ export interface ToolExecuteContext {
   hostRead?: HostReadDispatcher | undefined;
   /** Set only by dispatch, beside `hostRead`: the record of this call's host reads. */
   hostCalls?: HostCallLedger | undefined;
-  // TODO(#286): no abort signal yet, so a network tool outlives a stopped turn until its own timeout.
+  /**
+   * The caller's abort signal (#286). Set from the run's `signal`. A tool passes it to its
+   * external calls, so a stopped caller cancels them. `undefined`: the caller gave no signal, and
+   * the tool's own deadline applies.
+   */
+  abortSignal?: AbortSignal | undefined;
 }
 
 /** One read that a `system.code_run` script asks for (ADR-0124). */
@@ -798,13 +805,13 @@ export function evaluateToolRunContext(
  * live approval (`refuseMisroutedRead` in the pipeline).
  */
 function evaluateReadPath(tool: RegisteredTool, context: ToolRunContext): ToolAvailabilityResult {
-  const route = staticReadRoute(tool);
+  const route = staticReadRoute(tool, context);
 
   if (route?.route === "script" && context.readPath === "code_run") {
     return {
       available: false,
       code: "wrong_caller",
-      reason: `In this chat, ${tool.name} runs only inside system.code_run. ${readRouteReasonText(route)} Call it there as ${tool.name}(input).`,
+      reason: `In this run, ${tool.name} runs only inside system.code_run. ${readRouteReasonText(route)} Call it there as ${tool.name}(input).`,
     };
   }
 
@@ -813,7 +820,7 @@ function evaluateReadPath(tool: RegisteredTool, context: ToolRunContext): ToolAv
     return {
       available: false,
       code: "not_allowed",
-      reason: "Only a chat that reads through scripts can use this tool.",
+      reason: "Only a run that reads through scripts can use this tool.",
     };
   }
 
@@ -824,10 +831,10 @@ function evaluateReadPath(tool: RegisteredTool, context: ToolRunContext): ToolAv
  * The route of every call of `tool`, when no input and no live policy can change it: a declared
  * read that never meets a card. `null` when dispatch must decide each call.
  */
-function staticReadRoute(tool: RegisteredTool): ReadRoute | null {
+function staticReadRoute(tool: RegisteredTool, context: ToolRunContext): ReadRoute | null {
   if (tool.readClass === undefined || toolCanWaitForApproval(tool)) return null;
 
-  return decideReadRoute(declaredStructuredRead(tool.readClass), false);
+  return decideReadRoute(declaredStructuredRead(tool.readClass), false, context.interaction);
 }
 
 /**

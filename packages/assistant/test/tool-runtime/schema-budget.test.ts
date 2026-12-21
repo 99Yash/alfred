@@ -28,9 +28,11 @@ import { registerBuiltinTools } from "../../src/tool-runtime/builtin-tools";
 // 2026-11-21: kernel 12,800 B / ~3,201 tok across 10 tools, with the short alfred.run.now
 // text (275 B).
 // 2026-11-22 (#1806): kernel 10,908 B / ~2,728 tok across 8 tools; the sub-agent tools left it.
-const KERNEL_SCHEMA_BYTES_CEILING = 12_000;
+// 2026-12-21 (#2032): kernel 12,012 B / ~3,004 tok across 8 tools, with the `unavailable` route
+// documented in the system.search_tools description.
+const KERNEL_SCHEMA_BYTES_CEILING = 13_200;
 
-const KERNEL_SCHEMA_TOKENS_CEILING = 3_000;
+const KERNEL_SCHEMA_TOKENS_CEILING = 3_300;
 
 // The minimum first step of a Code Mode chat: the kernel plus `system.code_run`, through the same
 // projection that the chat surface uses (`resolveToolSurface`), so the reads that run only in a

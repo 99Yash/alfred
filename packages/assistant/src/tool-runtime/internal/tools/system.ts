@@ -70,6 +70,7 @@ import { inZone } from "@alfred/assistant/time";
 import { logger } from "@alfred/logging";
 import { redactCredentialUrl, runFetchUrl, type FetchUrlResult } from "./fetch-url";
 import { urlAppearsInPriorContext } from "@alfred/assistant/tool-runtime/url-provenance";
+import { checkRunFetch, recordRunFetch } from "@alfred/assistant/tool-runtime/fetch-budget";
 import {
   fetchUrlEvidence,
   listInstructionsEvidence,
@@ -144,7 +145,7 @@ export const systemTools: readonly RegisteredTool[] = [
     lifetime: "thread",
     availability: { surface: "kernel" },
     description:
-      "Search registered tools and connected MCP catalogs by capability. The result field loaded names the registered hit that is already loaded: call it directly on your next turn. Connected catalog hits instead return name mcp.call with a ref (connectionId, remoteName); load mcp.call with system.load_tool and pass that ref's fields to invoke the remote tool. A hit named system.code_run is a read that runs inside a script: call its hostFunction there (mcp.read(ref, args) for a connected read). A runnable hit gives `route` (script or direct, with `directReason`) and `approval` (card: the call shows the user an approval card). A classified read also gives `class`: `secret` (it can return a key or a token) or `ordinary`.",
+      "Search registered tools and connected MCP catalogs by capability. The result field loaded names the registered hit that is already loaded: call it directly on your next turn. Connected catalog hits instead return name mcp.call with a ref (connectionId, remoteName); load mcp.call with system.load_tool and pass that ref's fields to invoke the remote tool. A hit named system.code_run is a read that runs inside a script: call its hostFunction there (mcp.read(ref, args) for a connected read). A runnable hit gives `route` (`script`: call it in the script; `direct`: call it directly, with `directReason`; `unavailable`: this run cannot call the tool) and `approval` (card: the call shows the user an approval card). A classified read also gives `class`: `secret` (it can return a key or a token) or `ordinary`.",
     discovery: {
       title: "Search tools",
       summary:
@@ -819,8 +820,28 @@ export const systemTools: readonly RegisteredTool[] = [
       ))
         ? null
         : { kind: "text", message: FETCH_URL_NOT_IN_PRIOR_CONTEXT },
-    execute: async (input): Promise<FetchUrlResult> => {
-      return await runFetchUrl({ url: input.url });
+    execute: async (input, ctx): Promise<FetchUrlResult> => {
+      // One budget for the run (harness.md decision 28): a cap, and no repeat. Direct calls and
+      // the nested reads of a script dispatch this tool, so both meet the same check.
+      const budget = checkRunFetch(ctx.runId, input.url);
+
+      if (!budget.ok) {
+        return {
+          ok: false,
+          url: input.url,
+          reason: budget.reason,
+          message: budget.message,
+        };
+      }
+
+      recordRunFetch(ctx.runId, input.url);
+
+      // The caller's signal cancels the read with its run (#286); without one, the fetch keeps
+      // its own deadline.
+      return await runFetchUrl({
+        url: input.url,
+        ...(ctx.abortSignal ? { abortSignal: ctx.abortSignal } : {}),
+      });
     },
     // Scrub credential values from the URL before it reaches a trace or a staging row.
     redactInput: (input) => ({ ...input, url: redactCredentialUrl(input.url) }),

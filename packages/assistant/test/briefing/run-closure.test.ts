@@ -114,6 +114,7 @@ async function seedComposeRun(args: {
     briefingId: args.briefingId,
     closedLoops: [],
     loops: [],
+    composeRepairs: [],
   };
 
   createdRunIds.push(args.runId);

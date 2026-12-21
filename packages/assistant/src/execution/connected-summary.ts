@@ -118,6 +118,18 @@ export async function buildCodeRunIndexFromAvailability(
   allowedIntegrations: readonly IntegrationSlug[],
   context: ToolRunContext,
 ): Promise<string[]> {
+  return codeRunIndexPaths(
+    await callableScriptReads(userId, availability, allowedIntegrations, context),
+  );
+}
+
+/** The declared reads behind both the chat index and a background run's capabilities. */
+export async function callableScriptReads(
+  userId: string,
+  availability: IntegrationAvailabilitySnapshot,
+  allowedIntegrations: readonly IntegrationSlug[],
+  context: ToolRunContext,
+): Promise<ToolName[]> {
   const { readPath: _readPath, ...directView } = context;
 
   const availableByIntegration = availableToolNamesByIntegration({
@@ -133,11 +145,9 @@ export async function buildCodeRunIndexFromAvailability(
       await mcpServerIdsAdmittedBy(userId, allowedIntegrations),
     ));
 
-  const reads = [...availableByIntegration]
+  return [...availableByIntegration]
     .filter(([integration]) => integration !== "mcp" || mcpCallable)
     .flatMap(([, names]) => names.filter((name) => isDeclaredScriptRead(name)));
-
-  return codeRunIndexPaths(reads);
 }
 
 /** A connection that `mcpConnectionLines` names as callable: in scope, authorized, with tools. */

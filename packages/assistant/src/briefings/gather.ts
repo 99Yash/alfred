@@ -917,14 +917,20 @@ export async function gatherCalendarContribution(
 ): Promise<Sourced<CalendarContribution | null>> {
   const calendar = integrations({ userId: args.userId, retry: "none" }).google.calendar;
   let calendarCreds: GoogleCredential[];
+  // One statement per failed account, in row order (ADR-0138: a healthy account hides no offer).
+  let selectionFailures: GatherProvenance[];
 
   try {
-    calendarCreds = await calendar.readCredentials();
+    const selection = await calendar.readCredentialSelection();
+    calendarCreds = selection.credentials;
+    selectionFailures = selection.failures.map((err) =>
+      googleSelectionProvenance("calendar", "calendar", err),
+    );
   } catch (err) {
     if (err instanceof GoogleCredentialSelectionError) {
       return {
         value: null,
-        provenance: [await googleSelectionProvenance(args.userId, "calendar", "calendar", err)],
+        provenance: [googleSelectionProvenance("calendar", "calendar", err)],
       };
     }
 
@@ -934,6 +940,7 @@ export async function gatherCalendarContribution(
   const { timeMin, timeMax } = calendarWindow(args.briefingDate, args.timezone, args.slot);
   const events: CalendarContribution["events"] = [];
   let successfulReads = 0;
+  const readFailures: GatherProvenance[] = [];
 
   for (const cred of calendarCreds) {
     try {
@@ -953,22 +960,20 @@ export async function gatherCalendarContribution(
       }
     } catch (err) {
       logger.warn({ err }, `[briefing.gather] calendar unavailable credential=${cred.id}`);
+      readFailures.push(
+        err instanceof GoogleCredentialSelectionError
+          ? googleSelectionProvenance("calendar", "calendar", err)
+          : readFailed("calendar", "Alfred could not read one calendar account."),
+      );
     }
-  }
-
-  if (successfulReads === 0) {
-    return {
-      value: null,
-      provenance: [readFailed("calendar", "Every calendar read failed.")],
-    };
   }
 
   events.sort((a, b) => a.start.localeCompare(b.start));
 
-  // One account that failed beside one that read is a log line above, not a blind input.
+  // Keep a failed account beside the events of the accounts that did answer.
   return {
-    value: { events: events.slice(0, MAX_CALENDAR_EVENTS) },
-    provenance: [live("calendar")],
+    value: successfulReads === 0 ? null : { events: events.slice(0, MAX_CALENDAR_EVENTS) },
+    provenance: mergeInputProvenance("calendar", [...selectionFailures, ...readFailures]),
   };
 }
 

@@ -24,6 +24,8 @@ import {
   type IanaTimezone,
   type OfficialWarning,
   type WeatherContribution,
+  mergeConnectNudges,
+  type ChatConnectNudge,
 } from "@alfred/contracts";
 import {
   BROKEN_CONNECTION_GUIDANCE,
@@ -141,6 +143,12 @@ export interface RunBriefingAgentResult {
    * tool result. The compose step stores it in `agent_runs.transcript`, for an audit only.
    */
   transcript: TranscriptMessage[];
+  /**
+   * The repairs that this compose's own reads reported (ADR-0138): one typed repair per target
+   * and need. The briefing keeps the repair on its input row (harness.md decision 30), so the
+   * send step builds the account's row from it and the email shows the button.
+   */
+  repairs: ChatConnectNudge[];
 }
 
 /** The instructions that the seed carried, or the failed read that it stated. */
@@ -290,8 +298,8 @@ type UnavailableCause = Extract<GatherProvenance, { state: "unavailable" }>["cau
  */
 const BLIND_COST = {
   not_connected: "So this briefing cannot see",
-  needs_reauth: "Until the user signs in again, this briefing cannot see",
-  scope_missing: "Until the user grants that permission, this briefing cannot see",
+  needs_reauth: "Until the user signs in to that account again, this briefing may be missing",
+  scope_missing: "Until the user grants that permission, this briefing may be missing",
   not_delivered: "Until the user reconnects, this briefing cannot see",
   read_failed: "So this briefing may be missing",
   no_place: "So this briefing may be missing",
@@ -716,18 +724,23 @@ export async function runBriefingAgent(
     selfIdentity: selfIdentityGrounding(),
   });
 
-  const bag = buildBriefingTools(
-    {
-      userId: args.userId,
-      sinceIngestedAt: args.sinceIngestedAt,
-      untilIngestedAt: args.untilIngestedAt,
-      activityWindow: args.activityWindow,
-      timezone: args.timezone,
-      loops: args.loops,
-      footprintVerdicts: args.footprintVerdicts,
-    },
-    { runId: args.runId, stepId: args.stepId, attempt: args.attempt, fence: args.fence },
-  );
+  const bag = buildBriefingTools({
+    userId: args.userId,
+    sinceIngestedAt: args.sinceIngestedAt,
+    untilIngestedAt: args.untilIngestedAt,
+    activityWindow: args.activityWindow,
+    timezone: args.timezone,
+    loops: args.loops,
+    footprintVerdicts: args.footprintVerdicts,
+  });
+
+  const { briefingReadTools } = await import("@alfred/assistant/execution");
+  // One fact per target and need (ADR-0138), across every pass of this compose.
+  const repairs = new Map<string, ChatConnectNudge>();
+
+  const reads = await briefingReadTools(args, bag.noteDocumentRead, (repair) => {
+    mergeConnectNudges(repairs, [repair]);
+  });
 
   const { seed, standingInstructions } = buildBriefingSeed(args);
 
@@ -736,7 +749,7 @@ export async function runBriefingAgent(
       model: route("boss").model(),
       instructions: system,
       messages: seed,
-      tools: bag.tools,
+      tools: { ...bag.tools, ...reads },
       // If `dump_briefing` is not reached in this budget, fail rather than burn tokens.
       stopWhen: isStepCount(MAX_STEPS),
       abortSignal: AbortSignal.timeout(AGENT_TIMEOUT_MS),
@@ -777,6 +790,8 @@ export async function runBriefingAgent(
     standingInstructions,
     // The messages of every step, not only of the final step.
     transcript: composerRecord(seed, result.responseMessages),
+    // The repairs that this compose's own reads reported (ADR-0138, decision 2).
+    repairs: [...repairs.values()],
   };
 }
 

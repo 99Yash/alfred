@@ -39,11 +39,8 @@ import { asc, eq } from "drizzle-orm";
 import { settings } from "@alfred/assistant/settings";
 import { gmailPushStaleStatus, readGmailDeliveryFacts } from "./ingestion/gmail-delivery-facts";
 import { readBrokenConnections, readDeliveryAlerts, toDeliveryAlerts } from "./delivery-alerts";
-import {
-  readMcpConnectionAlertFacts,
-  readMcpConnectionAlerts,
-  type McpConnectionAlertFact,
-} from "./mcp/connection-alerts";
+import { readMcpConnectionAlertFacts, type McpConnectionAlertFact } from "./mcp/connection-alerts";
+import { mcpCredentialRepair } from "./mcp/repair";
 import { logger } from "@alfred/logging";
 
 /**
@@ -266,7 +263,7 @@ async function readWireMcpAlerts(userId: string): Promise<WireMcpAlerts> {
   }
 }
 
-/** What one briefing reports as broken: integrations by slug, MCP connections by id. */
+/** The briefing retains each account and the permission or sign-in it needs. */
 export interface BriefingBrokenConnections {
   integrations: DeliveryAlert[];
   mcp: McpConnectionAlert[];
@@ -274,7 +271,7 @@ export interface BriefingBrokenConnections {
 
 /**
  * The broken connections for one briefing (ADR-0100 amendment 2026-10-28): the alert rule
- * without the banner's credential-nag dedup, one row per integration, plus the MCP connections
+ * without the banner's credential or integration dedup, plus the MCP connections
  * the user must repair. A read fault throws, unlike {@link readWireDeliveryAlerts}: an empty
  * list here would let a quiet morning suppress a briefing that could not check its connections.
  * The gather fails and the run retries.
@@ -284,10 +281,27 @@ export async function readBriefingBrokenConnections(
 ): Promise<BriefingBrokenConnections> {
   const rows = await loadCredentialRowsByProvider(userId);
 
-  const [integrations, mcp] = await Promise.all([
-    readBrokenConnections(userId, rows).then(toDeliveryAlerts),
-    readMcpConnectionAlerts(userId),
+  const [integrations, facts] = await Promise.all([
+    readBrokenConnections(userId, rows),
+    readMcpConnectionAlertFacts(userId),
   ]);
+
+  const borrowed = facts.some((fact) => fact.borrowsGoogleCredential)
+    ? await getGoogleMcpAccount(userId)
+    : null;
+
+  const mcp = facts.map(({ alert, borrowsGoogleCredential }): McpConnectionAlert => {
+    if (alert.repair !== "reconnect") return alert;
+
+    return {
+      ...alert,
+      credentialRepair: mcpCredentialRepair(
+        alert.connectionId,
+        alert.missingScopes,
+        borrowsGoogleCredential ? borrowed : null,
+      ),
+    };
+  });
 
   return { integrations, mcp };
 }

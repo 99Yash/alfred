@@ -66,6 +66,7 @@ function reads(input: {
 
       return input.alerts ?? [];
     },
+    deliveryHealth: async () => "unknown",
   };
 }
 

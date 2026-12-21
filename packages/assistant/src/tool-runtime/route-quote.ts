@@ -12,7 +12,7 @@
 import type {
   PolicyMode,
   ToolName,
-  ToolReadPath,
+  ToolRunContext,
   ToolRiskTier,
   ToolRouteQuote,
 } from "@alfred/contracts";
@@ -30,7 +30,7 @@ import {
 
 const MCP_CALL_TOOL = "mcp.call" satisfies ToolName;
 
-/** What one discovery call shares for all of its hits. */
+/** The facts of a quote. Whether the run can make a direct call decides the `unavailable` route. */
 export interface RouteQuoteRun {
   userId: string;
   /**
@@ -38,6 +38,13 @@ export interface RouteQuoteRun {
    * read. In another run each call is direct.
    */
   scriptReads: boolean;
+  /**
+   * Whether the run can make a direct tool call at all. A `code_run` run cannot: its only tool is
+   * `system.code_run`, so a call whose route is direct is one this run cannot make, and the quote
+   * is `unavailable`.
+   */
+  directCallable: boolean;
+  interaction: ToolRunContext["interaction"];
   /**
    * The thread's Full Autonomy, which waives a card. Read at most one time, and only when the
    * rule would stage a card, as dispatch reads it.
@@ -51,7 +58,7 @@ export interface RouteQuoteRun {
  */
 export function routeQuoteRun(args: {
   userId: string;
-  readPath: ToolReadPath | undefined;
+  context: ToolRunContext;
   approvalThreadId: string | undefined;
 }): RouteQuoteRun {
   const { userId, approvalThreadId } = args;
@@ -59,7 +66,9 @@ export function routeQuoteRun(args: {
 
   return {
     userId,
-    scriptReads: args.readPath !== undefined,
+    scriptReads: args.context.readPath !== undefined,
+    directCallable: args.context.readPath === undefined,
+    interaction: args.context.interaction,
     fullAutonomy: () => {
       read ??=
         approvalThreadId === undefined
@@ -100,13 +109,22 @@ function quote(run: RouteQuoteRun, facts: ReadFacts, requiresApproval: boolean):
   const readClass = facts.readClass;
   const classField = readClass === undefined ? {} : { class: readClass };
 
-  if (!run.scriptReads) return { route: "direct", approval, ...classField };
+  if (!run.scriptReads) {
+    // A run with no direct surface cannot call the tool either way.
+    return run.directCallable
+      ? { route: "direct", approval, ...classField }
+      : { route: "unavailable", approval, ...classField };
+  }
 
-  const route = decideReadRoute(facts, requiresApproval);
+  const route = decideReadRoute(facts, requiresApproval, run.interaction);
 
-  return route.route === "script"
-    ? { route: "script", approval: "none", ...classField }
-    : { route: "direct", directReason: route.reason, approval, ...classField };
+  if (route.route === "script") return { route: "script", approval: "none", ...classField };
+
+  // A `code_run` run has no direct surface: a direct route is one this run cannot make, also
+  // when its approval is `none`.
+  if (!run.directCallable) return { route: "unavailable", approval, ...classField };
+
+  return { route: "direct", directReason: route.reason, approval, ...classField };
 }
 
 /**

@@ -30,6 +30,7 @@ import { mcpConnections } from "@alfred/db/schemas";
 import { logger } from "@alfred/logging";
 import { and, eq, inArray } from "drizzle-orm";
 import { loadCredentialRowsByProvider } from "./availability";
+import { readEventSourceHealth, type EventSourceHealthMap } from "./event-source-health";
 import { readMcpConnectionAlerts } from "./mcp/connection-alerts";
 
 type CredentialRows = Awaited<ReturnType<typeof loadCredentialRowsByProvider>>;
@@ -45,12 +46,23 @@ interface RepairReads {
   credentialRows(userId: string): Promise<CredentialRows>;
   mcpRows(userId: string, connectionIds: readonly string[]): Promise<McpRow[]>;
   mcpAlerts(userId: string): Promise<readonly McpConnectionAlert[]>;
+  /**
+   * The health of each event source, for a `delivery` need. `unknown` on a read fault: a failed
+   * read never reads as healthy.
+   */
+  deliveryHealth(userId: string, rows: CredentialRows): Promise<EventSourceHealthMap | "unknown">;
 }
 
 const REPAIR_READS: RepairReads = {
   credentialRows: loadCredentialRowsByProvider,
   mcpRows: readMcpRows,
   mcpAlerts: readMcpConnectionAlerts,
+  deliveryHealth: (userId, rows) =>
+    readEventSourceHealth(userId, rows, new Date()).catch((err: unknown) => {
+      logger.warn({ err, userId }, "[repair-check] delivery health read failed");
+
+      return "unknown" as const;
+    }),
 };
 
 /** One state for each item, in the order of `items`. */
@@ -66,17 +78,23 @@ export async function checkRepairs(
   );
 
   // A credential read that fails fails the request; the web shows that as `unknown` for each offer.
+  const needsDelivery = items.some(
+    (item) => item.action === "reconnect" && item.needs.some((need) => need.kind === "delivery"),
+  );
+
   const [rows, mcp] = await Promise.all([
     reads.credentialRows(userId),
     connectionIds.length === 0 ? undefined : readMcpFacts(userId, connectionIds, reads),
   ]);
+
+  const health = needsDelivery ? await reads.deliveryHealth(userId, rows) : undefined;
 
   return items.map((item) => {
     switch (item.action) {
       case "connect":
         return connectState(rows, item.integrations);
       case "reconnect":
-        return reconnectState(rows, mcp, item.integrations, item.target, item.needs);
+        return reconnectState(rows, mcp, item.integrations, item.target, item.needs, health);
       default:
         return assertNever(item, "repair check item");
     }
@@ -104,6 +122,7 @@ function reconnectState(
   integrations: readonly IntegrationSlug[],
   target: RepairTarget,
   needs: readonly RepairNeed[],
+  health: EventSourceHealthMap | "unknown" | undefined,
 ): RepairState {
   switch (target.kind) {
     case "account": {
@@ -112,9 +131,12 @@ function reconnectState(
       // A removed account is still repaired by its reconnect: the consent adds it back.
       if (row === undefined) return "needs_repair";
 
-      return accountServes(row, integrations) && holdsNeeds(row.scopes, needs)
-        ? "usable"
-        : "needs_repair";
+      if (!accountServes(row, integrations) || !holdsNeeds(row.scopes, needs))
+        return "needs_repair";
+
+      // A `delivery` need is not a fact of the credential: only healthy delivery repairs it. A
+      // failed health read keeps the offer (`unknown`), never healthy.
+      return deliveryNeedsState(needs, target, rows, health);
     }
 
     case "mcp_connection": {
@@ -136,6 +158,36 @@ function reconnectState(
   }
 }
 
+/** Whether each `delivery` need of a reconnect is repaired. One entry for each source. */
+function deliveryNeedsState(
+  needs: readonly RepairNeed[],
+  target: RepairTarget & { kind: "account" },
+  rows: CredentialRows,
+  health: EventSourceHealthMap | "unknown" | undefined,
+): RepairState {
+  const deliveryNeeds = needs.flatMap((need) => (need.kind === "delivery" ? [need] : []));
+
+  if (deliveryNeeds.length === 0) return "usable";
+
+  if (health === undefined || health === "unknown") return "unknown";
+
+  return deliveryNeeds.every((need) => {
+    const entry = health[need.source];
+
+    if (entry.grain === "account") {
+      const row = rows
+        .get(entry.accounts.provider)
+        ?.find((each) => each.accountId === target.accountId);
+
+      return row === undefined ? false : entry.healthOf(row).healthy;
+    }
+
+    return entry.health.healthy;
+  })
+    ? "usable"
+    : "needs_repair";
+}
+
 /** The row is active and satisfies the connected rule of each integration that it serves. */
 function accountServes(row: CredentialProofRow, integrations: readonly IntegrationSlug[]): boolean {
   if (row.status !== "active") return false;
@@ -150,7 +202,9 @@ function holdsNeeds(granted: Iterable<string>, needs: readonly RepairNeed[]): bo
   const held = [...granted];
 
   return needs.every((need) =>
-    need.kind === "reauth" ? true : need.rules.every((rule) => holdsScopes(held, rule)),
+    need.kind === "reauth" || need.kind === "delivery"
+      ? true
+      : need.rules.every((rule) => holdsScopes(held, rule)),
   );
 }
 

@@ -22,7 +22,7 @@ export const dailyBriefingWorkflow: Workflow<
 > = {
   slug: DAILY_BRIEFING_WORKFLOW_SLUG,
   name: "Daily briefing (LLM-composed)",
-  definitionVersion: 3,
+  definitionVersion: 4,
   definitionPrompts: BRIEFING_PROMPTS,
   description:
     "Watermarked LLM-composed daily briefing in two slots (morning, evening). Reads its own prior briefings as memory. Writes the canonical `briefings` table (ADR-0048).",
@@ -46,6 +46,7 @@ export const dailyBriefingWorkflow: Workflow<
       briefingDate: parsed.briefingDate,
       closedLoops: [],
       loops: [],
+      composeRepairs: [],
     };
   },
   steps: {

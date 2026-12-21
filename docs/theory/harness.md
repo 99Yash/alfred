@@ -135,7 +135,7 @@ The table uses the tool names of today. [run-surface.md §3](./run-surface.md#3-
 
 Code Mode reads. A write is one typed call through dispatch, so each write has a tool-call row with its run and step.
 
-Gaps today: chat sees standing instructions only by chance; a workflow that the owner wrote gets only its `allowedTools`; the briefing has a fixed set of tools with no web search (`briefings/agent/tools.ts`); memory (today the claim rows of `user_facts`) can be read but not searched; only the briefing can read the activity record and past briefings.
+Gaps today: chat sees standing instructions only by chance; a workflow that the owner wrote gets only its `allowedTools`; the briefing still has five local tools beside its shared reads (`briefings/agent/tools.ts`); memory (today the claim rows of `user_facts`) can be read but not searched; only the briefing can read the activity record and past briefings.
 
 ### 3.2 Reach (integrations)
 
@@ -391,7 +391,7 @@ Each new primitive is checked against these workflows:
 | Context layer on by default, the core, the day block | Settled (owner review 2026-12-02; the last three briefings, decision 24) | Not built | Three loops, each with its own context path; an authored workflow gets only its `allowedTools` |
 | Gather: recall and selection | Settled (owner review 2026-12-02) | Partly (reply drafting only) | Four designs, one built |
 | Recall for Instructions (section 4.1) | Settled (decision 25, 2026-12-07) | Not built | The briefing reads every Instruction in words (`briefings/workflow-operations.ts`). A run reads only the user's words, so "do that for briefings too" loses its "that" (`instructionText` in `knowledge/instructions-in-words.ts`). The `directive` field already holds a reading, but not in the shape of decision 26. The `instructions` table has no embedding and no full-text column. Search today is vector only (`knowledge/chunks.ts`, `knowledge/chat-exchanges.ts`) |
-| Refusals | Settled (ADR-0138, amendment 2026-12-07; decision 30) | Partly | Code Mode returns the refusal and its fix as a value (run-surface.md §4 rule 4). The floor never produces `missing_scope`. The briefing (`connectRecoverySchema`), the alert email (`BrokenConnection`), and workflow recovery (`WorkflowRecoveryAction`) name a credential by its slug. Chat cannot read briefings or workflow history |
+| Refusals | Settled (ADR-0138, amendment 2026-12-07; decision 30) | Partly | Code Mode returns the refusal and its fix as a value (run-surface.md §4 rule 4). The floor never produces `missing_scope`. The briefing and the alert email group their rows by the repair target (ADR-0138): one credential row per account, one source-wide row beside it, and a `delivery` need whose check reads delivery health. Workflow recovery (`WorkflowRecoveryAction`) still names a credential by its slug. Chat cannot read briefings or workflow history |
 | Run memory | Settled | Not built | No run reads its earlier runs |
 | No memory writes from a background run, no instruction writes | Settled (owner review 2026-12-02; amended by ADR-0137, 2026-12-03) | Not built | Only the thread worker and the nightly pass write Notes; neither exists yet |
 | Run record, budget, dry run | Settled shape (owner review 2026-12-02); the values are a trial | Partly | No record for a quiet or skipped run; step caps only; no cost cap |
@@ -399,7 +399,7 @@ Each new primitive is checked against these workflows:
 | Triggers: schedule presets, typed conditions, state change, watch a read, the gate | Settled (owner review 2026-12-02) | Partly | Raw cron box; `filter` never checked; no transition event; no watch; no gate |
 | The eval gate | Settled (owner review 2026-12-02; decisions 19 to 21) | Partly: `packages/assistant/evals/harness-*.eval.ts` in the private clone (decision 21), and the judgments in `@alfred/assistant/harness` | Case 1 holds the owner's five distinct directives (all mail triage); the other cases are synthetic. The owner's production claims cite no Alfred output (0 of 208 on 2026-12-02), but briefings restate beyond the mail they cite, so cases for the cited write need a check against all sources of a briefing, not only its cited mail. The change gate waits for real poll results |
 | Effects in stop points | Settled (ADR-0132, ADR-0136) | Not built | #1853 |
-| Effect as the implementation | Owner decision 2026-12-02 (ADR-0129) | Not built | Effect only in the MCP manager and `infra/` |
+| Effect as the implementation | Owner decision 2026-12-02 (ADR-0129) | Partly | The briefing composes read layers in `execution/briefing-reads.ts`. The rest of the harness has no layers yet |
 
 ## 11. Order of work
 

@@ -88,33 +88,22 @@ export function codeRunDescription(
   );
 
   return [
-    "Read the user's data by running one JavaScript (or TypeScript) script. Every read is an async " +
-      "function below. The script gets each full result, up to " +
-      `${HOST_READ_DELIVERY_MAX_BYTES / 1024} KiB for one read, and only the value the script ` +
-      "returns comes back to you.",
-    "",
-    "How to write the script:",
-    "- Top-level `await` and `return` work. Return plain JSON data under " +
-      `${READ_PROGRAM_LIMITS.maxResultBytes / 1024} KiB. You read at most ` +
-      `${MODEL_RESULT_MAX_BYTES / 1024} KiB of it: a larger value keeps whole list items from the ` +
-      "start, and its `truncation` names each cut with the kept and total counts.",
-    `- Alfred stores each value that a script returns, for ${RESULT_HANDLE_TTL_DAYS} days, and ` +
-      "gives its `handle`. A later " +
-      "script reads the whole value with `alfred.run.result({ handle })`, so do not read the " +
-      "same data again. Each earlier turn ends with a line for each stored result: its handle, " +
-      "the input that made it, the item count, and the fetch time. Fetch again only when the data " +
-      "is too old for the question.",
-    "- Code can filter by known fields (state, labels, dates, authors). Code cannot judge prose, " +
-      "so return the text that you must read to answer.",
-    '- Check `"refused" in result` before using a read. Return refusals with the successful results. ' +
-      `For \`fix: "${CALL_DIRECTLY_FIX}"\`, call the tool directly with the same input. ` +
-      "Use try/catch for unexpected host errors.",
-    "- Use Promise.all for reads that do not depend on each other. The host runs at most " +
-      `${HOST_READS_IN_FLIGHT} at once and queues the rest. Await every read.`,
-    `- The script stops after ${READ_PROGRAM_LIMITS.timeoutMs / 1000} s and ` +
-      `${READ_PROGRAM_LIMITS.maxBridgeRequests} reads. It has no network, no imports, and no ` +
-      "timers. `Date.now()` and `Math.random()` are fixed for the run, and `Date` uses the server's " +
-      "timezone: get the user's date and time from `alfred.run.now()`.",
+    `Run JavaScript or TypeScript. Each async read below returns up to ${HOST_READ_DELIVERY_MAX_BYTES / 1024} KiB to the script.`,
+    "- Use top-level await and return. Return plain JSON under " +
+      `${READ_PROGRAM_LIMITS.maxResultBytes / 1024} KiB. You see up to ${MODEL_RESULT_MAX_BYTES / 1024} KiB. ` +
+      "Long lists keep whole items from the start. `truncation` gives kept and total counts.",
+    ...(isListed("alfred.run.result")
+      ? [
+          `- Script results last ${RESULT_HANDLE_TTL_DAYS} days. Read the full value with \`alfred.run.result({ handle })\`. ` +
+            "Earlier turns list each handle, input, item count and fetch time. Fetch again only if stale.",
+        ]
+      : []),
+    "- Filter on known fields. Return prose you need to judge.",
+    '- Check `"refused" in result`. Return refusals alongside successes. ' +
+      `For \`fix: "${CALL_DIRECTLY_FIX}"\`, call directly if available. Catch unexpected host errors.`,
+    `- Await all reads. Use Promise.all for independent calls. The host queues calls above ${HOST_READS_IN_FLIGHT} in flight.`,
+    `- Limits: ${READ_PROGRAM_LIMITS.timeoutMs / 1000} s, ${READ_PROGRAM_LIMITS.maxBridgeRequests} reads. No network, imports or timers. ` +
+      "Date.now() and Math.random() are fixed. Date uses server time. Use alfred.run.now() for user time.",
     ...(isListed(MCP_READ_PATH)
       ? [
           "- MCP tools: find one with `mcp.list_tools({ query })`, read its schemas with " +

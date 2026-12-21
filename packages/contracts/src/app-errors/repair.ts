@@ -11,6 +11,7 @@ import {
   type CredentialProvider,
   type ScopeRule,
 } from "../integrations";
+import { EVENT_SOURCES } from "../event-triggers";
 
 /**
  * One credential row, named by its address. `address` is the row's label (an email for Google),
@@ -49,11 +50,15 @@ export const scopeRuleSchema: z.ZodType<ScopeRule> = z.union([
 
 /**
  * `reauth`: the sign-in is dead. `scopes`: the sign-in works, but the grant fails these rules.
- * Each rule must hold (`unmetScopeRule` gives one rule for each read that failed).
+ * Each rule must hold (`unmetScopeRule` gives one rule for each read that failed). `delivery`:
+ * the credential is healthy, but the provider's events do not reach Alfred — for example a
+ * lapsed Gmail watch. No credential change repairs it, so the check reads delivery health, not
+ * the credential (ADR-0138 amendment: the need names what the repair must satisfy).
  */
 export const repairNeedSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("reauth") }),
   z.object({ kind: z.literal("scopes"), rules: z.array(scopeRuleSchema).min(1) }),
+  z.object({ kind: z.literal("delivery"), source: z.enum(EVENT_SOURCES) }),
 ]);
 
 export type RepairNeed = z.infer<typeof repairNeedSchema>;
@@ -75,6 +80,8 @@ export function repairTargetKey(target: RepairTarget): string {
 /** One key for each need, so the same need from two failures counts one time. */
 export function repairNeedKey(need: RepairNeed): string {
   if (need.kind === "reauth") return "reauth";
+
+  if (need.kind === "delivery") return `delivery:${need.source}`;
 
   return `scopes:${need.rules.map(scopeRuleKey).toSorted().join(";")}`;
 }

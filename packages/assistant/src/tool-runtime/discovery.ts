@@ -209,7 +209,7 @@ export async function searchAvailableTools(args: {
   // read to the script.
   const run = routeQuoteRun({
     userId: args.userId,
-    readPath: args.context.readPath,
+    context: args.context,
     approvalThreadId: args.approvalThreadId,
   });
 
@@ -244,19 +244,23 @@ async function routeConnectedHit(
     catalogRevision,
   });
 
-  if (quote.route === "direct") return { ...candidate, risk: riskTier, ...quote };
+  if (quote.route === "script") {
+    return {
+      name: CODE_RUN_TOOL,
+      hostFunction: MCP_READ_PATH,
+      ref: candidate.ref,
+      title: candidate.title,
+      summary: candidate.summary,
+      reason: candidate.reason,
+      risk: riskTier,
+      availability: "available",
+      ...quote,
+    };
+  }
 
-  return {
-    name: CODE_RUN_TOOL,
-    hostFunction: MCP_READ_PATH,
-    ref: candidate.ref,
-    title: candidate.title,
-    summary: candidate.summary,
-    reason: candidate.reason,
-    risk: riskTier,
-    availability: "available",
-    ...quote,
-  };
+  // `direct` keeps the `mcp.call` hit; `unavailable` keeps it too, and its quote says that this
+  // run cannot make the call.
+  return { ...candidate, risk: riskTier, ...quote };
 }
 
 /**
@@ -276,18 +280,22 @@ async function routeCuratedHit(
 
   if (quote === null) return candidate;
 
-  if (quote.route === "direct") return { ...candidate, ...quote };
+  if (quote.route === "script") {
+    return {
+      name: CODE_RUN_TOOL,
+      hostFunction: candidate.name,
+      title: candidate.title,
+      summary: candidate.summary,
+      reason: candidate.reason,
+      risk: candidate.risk,
+      availability: "available",
+      ...quote,
+    };
+  }
 
-  return {
-    name: CODE_RUN_TOOL,
-    hostFunction: candidate.name,
-    title: candidate.title,
-    summary: candidate.summary,
-    reason: candidate.reason,
-    risk: candidate.risk,
-    availability: "available",
-    ...quote,
-  };
+  // `direct` keeps the hit; `unavailable` keeps it too, and its quote says that this run cannot
+  // make the call.
+  return { ...candidate, ...quote };
 }
 
 /** Above one name-word hit (55), so naming the connection ranks its tools over another server's. */

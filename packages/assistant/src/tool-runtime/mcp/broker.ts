@@ -11,6 +11,7 @@ import {
   type McpBoundCallInput,
   type McpEffectClass,
   type McpResultProvenance,
+  type ToolRunContext,
   unrefTimer,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
@@ -103,7 +104,7 @@ export interface McpBrokerCallInput {
    * descriptor again with `mcpReadFacts`: a confirmed read with structured output, or a refusal.
    * Separate from the approval tier: dispatch decided that already.
    */
-  requireScriptRead?: true;
+  requireScriptRead?: ToolRunContext["interaction"];
   /** Run trace id. Observability only; ledger correlation still copies the staging row. */
   traceId?: string;
   signal?: AbortSignal;
@@ -1421,7 +1422,7 @@ export class McpExecutionBroker {
 
     if (input.requireScriptRead) {
       const facts = liveIdentity ? mcpReadFacts(liveIdentity) : NOT_A_CONFIRMED_READ;
-      const route = decideReadRoute(facts, false);
+      const route = decideReadRoute(facts, false, input.requireScriptRead);
 
       if (route.route !== "script") {
         throw new AppError("mcp_read_route_changed", { reason: route.reason });

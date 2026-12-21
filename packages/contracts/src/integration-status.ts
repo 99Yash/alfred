@@ -4,7 +4,7 @@
  */
 
 import { z } from "zod";
-import { accountRepairTargetSchema } from "./app-errors/repair";
+import { accountRepairTargetSchema, credentialRepairSchema } from "./app-errors/repair";
 import { integrationHealthSchema } from "./integration-availability";
 import {
   CREDENTIAL_PROVIDERS,
@@ -97,6 +97,8 @@ export type GoogleAccountRepair = z.infer<typeof googleAccountRepairSchema>;
  * report itself, so the server checks. Listed only when the user can fix it here.
  */
 export const deliveryAlertSchema = z.object({
+  /** The credential behind this briefing alert, when the source names one (ADR-0138). */
+  credentialRepair: credentialRepairSchema.optional(),
   /** The integration to reconnect. An integration slug, not an event source (ADR-0097). */
   integration: z.enum(LIVE_PROVIDER_SLUGS),
   /** The sentence from the source's health check. */
@@ -117,6 +119,8 @@ export const MCP_ALERT_ERROR_MAX = 500;
  * these facts, and the web renders them as labels.
  */
 export const mcpConnectionAlertSchema = z.object({
+  /** The credential behind this briefing alert, when the source names one (ADR-0138). */
+  credentialRepair: credentialRepairSchema.optional(),
   connectionId: z.string().min(1),
   /** The connection's own label. User data, not copy. */
   label: z.string().min(1),

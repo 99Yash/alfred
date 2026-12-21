@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 
+import { credentialRepairSchema } from "./app-errors/repair";
 import { attentionBandSchema } from "./attention";
 import { LOOP_CLOSING_STATE_CATEGORIES, OBJECT_STATE_CATEGORIES } from "./integration-objects";
 import { sourceIdentitySchema } from "./source-identity";
@@ -401,7 +402,7 @@ const provenanceTextSchema = z.string().min(1).max(GATHER_PROVENANCE_TEXT_MAX);
 
 /**
  * Why Alfred could not read an input. Each cause pins the recovery that it allows, so a wrong
- * pair does not compile. Three causes ask the user to act, with recovery `connect`:
+ * pair does not compile. Three causes ask the user to act, with a connection recovery:
  * `scope_missing` (the account is connected without the grant for this input), `needs_reauth`
  * (a credential row exists, but no row is active), and `not_delivered` (the provider's events do
  * not reach Alfred, ADR-0118 decision 4). `not_connected` has recovery `none`, because no
@@ -420,7 +421,14 @@ const unavailableProvenanceSchema = z.discriminatedUnion("cause", [
     state: z.literal("unavailable"),
     cause: z.enum(["scope_missing", "needs_reauth", "not_delivered"]),
     reason: provenanceTextSchema,
-    recovery: connectRecoverySchema,
+    // Source-wide delivery failures and old gathers carry only the integration.
+    recovery: z.discriminatedUnion("kind", [
+      connectRecoverySchema,
+      connectRecoverySchema.extend({
+        kind: z.literal("reconnect"),
+        repair: credentialRepairSchema,
+      }),
+    ]),
   }),
   z.object({
     input: gatherInputSchema,
@@ -484,12 +492,12 @@ export const gatherProvenanceSchema = z.union([
 export type GatherProvenance = z.infer<typeof gatherProvenanceSchema>;
 
 /**
- * An entry whose recovery is `connect`: the shape that a connection-block row needs. The briefing
+ * An entry whose recovery is `connect` or `reconnect`: the shape that a connection-block row needs. The briefing
  * decides which entries become rows (`provenanceAudience` in `@alfred/assistant`).
  */
 export type BlockingGatherProvenance = Extract<
   GatherProvenance,
-  { state: "unavailable"; recovery: { kind: "connect" } }
+  { state: "unavailable"; recovery: { kind: "connect" | "reconnect" } }
 >;
 
 /**

@@ -9,6 +9,7 @@ import {
   DIRECT_READ_ROUTE_REASON_TEXT,
   type DirectRouteReason,
   type ToolOutputKind,
+  type ToolRunContext,
   type ToolReadClass,
 } from "@alfred/contracts";
 
@@ -51,15 +52,27 @@ export type ReadRoute = { route: "script" } | { route: "direct"; reason: DirectR
  * The route table. `requiresApproval` is the live approval of the call: its staging arm, its
  * policy and tier, and the thread's Full Autonomy. A read with no card goes to the script, so a
  * `fast_path` catalog read is a script read.
+ *
+ * `interaction` is required: in a background run a `secret` or unclassified read can never meet
+ * a card, so the interaction changes the answer. A caller that omits it would decide one route
+ * for both run kinds, and a quote could disagree with dispatch.
  */
-export function decideReadRoute(facts: ReadFacts, requiresApproval: boolean): ReadRoute {
+export function decideReadRoute(
+  facts: ReadFacts,
+  requiresApproval: boolean,
+  interaction: ToolRunContext["interaction"],
+): ReadRoute {
   if (!facts.read) return { route: "direct", reason: "not_a_confirmed_read" };
 
   if (facts.output === "binary") return { route: "direct", reason: "binary_output" };
 
   if (facts.output === undefined) return { route: "direct", reason: "undeclared_output" };
 
-  if (requiresApproval) return { route: "direct", reason: "needs_approval" };
+  // A background script has no revision approval for a secret or unclassified read
+  // (harness.md §3.2). An interactive policy cannot grant one.
+  if (requiresApproval || (interaction === "background" && facts.readClass !== "ordinary")) {
+    return { route: "direct", reason: "needs_approval" };
+  }
 
   return { route: "script" };
 }

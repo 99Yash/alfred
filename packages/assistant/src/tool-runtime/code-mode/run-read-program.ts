@@ -122,13 +122,22 @@ export async function runReadProgram(args: {
   ledger: HostCallLedger;
   /** For the log line of an `internal` failure only. */
   runId: string;
+  /** The caller's signal (#286). An abort closes the queue, so no queued read starts. */
+  signal?: AbortSignal | undefined;
 }): Promise<ReadProgramOutcome> {
   const slots = new HostReadSlots(HOST_READS_IN_FLIGHT);
 
   // After `run` returns, no queued read may start: the script that asked for it has ended.
   // A read in flight at that time stays `unfinished`: dispatch takes no abort signal, so it runs
   // to its own deadline, and the frozen ledger ignores its late settlement.
-  return runScript(args, slots).finally(() => slots.close());
+  const onAbort = args.signal ? () => slots.close() : undefined;
+
+  if (args.signal && onAbort) args.signal.addEventListener("abort", onAbort, { once: true });
+
+  return runScript(args, slots).finally(() => {
+    if (args.signal && onAbort) args.signal.removeEventListener("abort", onAbort);
+    slots.close();
+  });
 }
 
 async function runScript(

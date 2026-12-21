@@ -9,13 +9,23 @@ import {
   assertNever,
   INTEGRATIONS,
   integrationConnectPath,
+  isLiveProviderSlug,
   type BlockingGatherProvenance,
+  type ChatConnectNudge,
+  type IntegrationSlug,
   type LiveProviderSlug,
   mcpConnectionAuthorizePath,
   type DeliveryAlert,
   type McpConnectionAlert,
   type McpConnectionRepair,
 } from "@alfred/contracts";
+import {
+  repairTargetKey,
+  type CredentialRepair,
+  type RepairTarget,
+} from "@alfred/contracts/app-errors";
+import { accountRepairRoute } from "@alfred/contracts/oauth-return";
+import { sha256Canonical } from "@alfred/db/hash";
 import type { BriefingBrokenConnections } from "./availability";
 
 /**
@@ -25,7 +35,7 @@ import type { BriefingBrokenConnections } from "./availability";
  * `input` when a briefing input of the same integration is also a block row, so the one row states
  * both facts.
  */
-export type BrokenConnection =
+type ConnectionFact =
   | {
       kind: "delivery";
       key: string;
@@ -34,7 +44,26 @@ export type BrokenConnection =
       input?: BlockingGatherProvenance | undefined;
     }
   | { kind: "mcp"; key: string; name: string; alert: McpConnectionAlert }
-  | { kind: "input"; key: string; name: string; entry: BlockingGatherProvenance };
+  | { kind: "input"; key: string; name: string; entry: BlockingGatherProvenance }
+  | {
+      /** A read of this composition failed and dispatch reported a repair (ADR-0138). */
+      kind: "composed";
+      key: string;
+      name: string;
+      integration: IntegrationSlug;
+      reason: string;
+    };
+
+/** One button for a credential, with all affected inputs and all their needs. */
+interface CredentialRow {
+  kind: "credential";
+  key: string;
+  name: string;
+  target: RepairTarget;
+  facts: { fact: ConnectionFact; repair: CredentialRepair }[];
+}
+
+export type BrokenConnection = ConnectionFact | CredentialRow;
 
 /**
  * A stable key per connection. An MCP connection keys by id, because two connections can share a
@@ -53,61 +82,115 @@ export function mcpConnectionKey(alert: McpConnectionAlert): string {
   return `mcp:${alert.connectionId}`;
 }
 
-/**
- * Every broken connection, one per key. An input row shares its key with a delivery alert for
- * the same integration, so one integration is one row. The delivery alert takes the row, because
- * the repair link is the same, and it carries the input entry, so the row does not lose the fact
- * that the read failed. When two inputs share an integration, the first one counts. `blockingInputs`
- * are the briefing's block rows (`blockingProvenance` in `briefings/provenance.ts`); a caller
- * without input rows passes `[]`.
- */
+/** Group only facts that name the same target. A source-wide failure keeps its own row. */
 export function listBrokenConnections(
   broken: BriefingBrokenConnections,
   blockingInputs: readonly BlockingGatherProvenance[],
+  foundRepairs: readonly ChatConnectNudge[] = [],
 ): BrokenConnection[] {
-  const inputByKey = new Map<string, BlockingGatherProvenance>();
+  const rows = new Map<string, BrokenConnection>();
 
-  for (const entry of blockingInputs) {
-    const key = integrationConnectionKey(entry.recovery.integration);
+  function add(fact: ConnectionFact, repair?: CredentialRepair): void {
+    if (!repair) {
+      const existing = rows.get(fact.key);
 
-    if (!inputByKey.has(key)) inputByKey.set(key, entry);
-  }
+      if (!existing) rows.set(fact.key, fact);
+      else if (existing.kind === "delivery" && fact.kind === "input") existing.input ??= fact.entry;
 
-  const listed: BrokenConnection[] = [
-    ...broken.integrations.map((alert): BrokenConnection => {
-      const key = deliveryConnectionKey(alert);
+      return;
+    }
 
-      return {
-        kind: "delivery",
-        key,
-        name: INTEGRATIONS[alert.integration].displayName,
-        alert,
-        input: inputByKey.get(key),
-      };
-    }),
-    ...broken.mcp.map(
-      (alert): BrokenConnection => ({
-        kind: "mcp",
-        key: mcpConnectionKey(alert),
-        name: alert.label,
-        alert,
-      }),
-    ),
-  ];
+    const { target } = repair;
+    // The composer echoes this key. Keep provider account ids out of its instructions.
+    const key = `repair:${sha256Canonical(repairTargetKey(target))}`;
+    const existing = rows.get(key);
 
-  const keys = new Set(listed.map((connection) => connection.key));
+    if (existing?.kind === "credential") {
+      existing.facts.push({ fact, repair });
 
-  for (const [key, entry] of inputByKey) {
-    if (keys.has(key)) continue;
-    listed.push({
-      kind: "input",
+      return;
+    }
+
+    rows.set(key, {
+      kind: "credential",
       key,
-      name: INTEGRATIONS[entry.recovery.integration].displayName,
-      entry,
+      name: target.kind === "account" ? target.address : fact.name,
+      target,
+      facts: [{ fact, repair }],
     });
   }
 
-  return listed;
+  for (const alert of broken.integrations) {
+    add(
+      {
+        kind: "delivery",
+        key: deliveryConnectionKey(alert),
+        name: INTEGRATIONS[alert.integration].displayName,
+        alert,
+      },
+      alert.credentialRepair,
+    );
+  }
+
+  for (const alert of broken.mcp) {
+    add(
+      { kind: "mcp", key: mcpConnectionKey(alert), name: alert.label, alert },
+      alert.repair === "reconnect" ? alert.credentialRepair : undefined,
+    );
+  }
+
+  for (const entry of blockingInputs) {
+    const { recovery } = entry;
+
+    add(
+      {
+        kind: "input",
+        key: integrationConnectionKey(recovery.integration),
+        name: INTEGRATIONS[recovery.integration].displayName,
+        entry,
+      },
+      recovery.kind === "reconnect" ? recovery.repair : undefined,
+    );
+  }
+
+  // A repair that a read of this composition reported (harness.md decision 30: the repair stays
+  // on the briefing's row). A reconnect joins the row of its credential; a connect joins the
+  // row of its integration when one is already there.
+  for (const nudge of foundRepairs) {
+    const repair = nudge.action === "reconnect" ? nudge.repair : undefined;
+    const integration = nudge.integration;
+
+    // A reconnect joins the row of its credential, whatever kind of integration the failure
+    // named: the target carries the account or the MCP connection.
+    if (repair) {
+      add(
+        {
+          kind: "composed",
+          key: `repair:${sha256Canonical(repairTargetKey(repair.target))}`,
+          name: INTEGRATIONS[integration].displayName,
+          integration,
+          reason: "A read during this composition could not run for this connection.",
+        },
+        repair,
+      );
+
+      continue;
+    }
+
+    // A connect names no credential. Its row is the integration's row, so a delivery or input
+    // row for the same integration keeps its one place.
+    if (!isLiveProviderSlug(integration)) continue;
+
+    add({
+      kind: "composed",
+      key: integrationConnectionKey(integration),
+      name: INTEGRATIONS[integration].displayName,
+      integration,
+      reason: "A read during this composition could not run for this connection.",
+    });
+  }
+
+  return [...rows.values()];
 }
 
 /**
@@ -132,10 +215,26 @@ const MCP_REPAIR_FACT = {
  */
 export function brokenConnectionRepairPath(connection: BrokenConnection): string | null {
   switch (connection.kind) {
+    case "credential": {
+      const { target } = connection;
+
+      if (target.kind === "mcp_connection") return mcpConnectionAuthorizePath(target.connectionId);
+      const route = accountRepairRoute(target);
+      const query = new URLSearchParams(route.query);
+
+      return query.size ? `${route.path}?${query.toString()}` : route.path;
+    }
+
     case "delivery":
       return integrationConnectPath(connection.alert.integration);
     case "input":
       return integrationConnectPath(connection.entry.recovery.integration);
+    // A connect names no credential. Its row is the integration's row, so a delivery or input
+    // row for the same integration keeps its one place. A slug with no connect flow has no route.
+    case "composed":
+      return isLiveProviderSlug(connection.integration)
+        ? integrationConnectPath(connection.integration)
+        : null;
     case "mcp":
       return MCP_REPAIR_RECONNECTS[connection.alert.repair]
         ? mcpConnectionAuthorizePath(connection.alert.connectionId)
@@ -176,7 +275,45 @@ export const BROKEN_CONNECTION_GUIDANCE = [
  * code sentence.
  */
 export function describeBrokenConnection(connection: BrokenConnection): string {
-  const lines = [`- key: ${connection.key}`, `  name: ${connection.name}`];
+  const key = `- key: ${connection.key}`;
+
+  if (connection.kind !== "credential") return `${key}\n${describeFact(connection)}`;
+
+  const facts = connection.facts.map(({ fact, repair }) => {
+    const need =
+      repair.need.kind === "reauth"
+        ? "new sign-in"
+        : repair.need.kind === "delivery"
+          ? "a working delivery of its events"
+          : untrustedText(
+              { source: "integration", field: "scope_rules" },
+              JSON.stringify(repair.need.rules),
+            );
+
+    return `${describeFact(fact)}\n  needs: ${need}`;
+  });
+
+  const account =
+    connection.target.kind === "account"
+      ? [
+          `  account: ${untrustedText({ source: "integration", field: "address" }, connection.target.address)}`,
+        ]
+      : [];
+
+  return [key, ...account, ...facts].join("\n");
+}
+
+function describeFact(connection: ConnectionFact): string {
+  const lines = [`  name: ${connection.name}`];
+
+  if (connection.kind === "composed") {
+    lines.push(
+      `  kind: composed (a read during this composition failed)`,
+      `  reason: ${connection.reason}`,
+    );
+
+    return lines.join("\n");
+  }
 
   if (connection.kind === "delivery") {
     lines.push(
