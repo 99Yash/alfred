@@ -445,6 +445,7 @@ async function callHost(
     call: outcome.call,
     message: undefined,
     evidence: outcome.evidence,
+    connectNudges: outcome.connectNudges,
     // The value that the guest gets, whole and sanitized: no bound of Alfred's cut it (ADR-0124
     // amendment 2026-11-18 (b)). A provider's own cut stays in the evidence's coverage.
     contentHash: sha256Canonical(outcome.value),

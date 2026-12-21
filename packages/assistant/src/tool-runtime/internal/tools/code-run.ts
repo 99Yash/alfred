@@ -22,7 +22,7 @@ import {
   type RegisteredTool,
 } from "@alfred/assistant/tool-runtime";
 import { readCurrentMcpCatalogRevision } from "@alfred/assistant/tool-runtime/mcp";
-import type { HostCallEntry } from "../registry";
+import { evaluateToolRunContext, type HostCallEntry } from "../registry";
 import { readHostBindings, runNowBinding } from "../../code-mode/host-bindings";
 import { codeRunDescription } from "../../code-mode/index-text";
 import {
@@ -56,9 +56,8 @@ export type CodeRunResult = (
    */
   approvals?: ApprovalCauseFact[];
   /**
-   * The repairs of the reads that failed for a connection: the credential and what it needs
-   * (ADR-0138 amendment 2026-12-07, decision 2). From the host ledger, so a script that omits
-   * the failure does not lose them. One entry per credential. The chat offers each one.
+   * Repairs from the host ledger (ADR-0138 amendment 2026-12-07, decision 2). A script can
+   * return one account's results and omit another account's failure. Each repair stays here.
    */
   repairs?: ChatConnectNudge[];
   /**
@@ -130,7 +129,12 @@ export function codeRunTool(readTools: readonly RegisteredTool[]): RegisteredToo
         // One pass, one set of catalog pins (ADR-0116 amendment 2026-11-18).
         hosts: [
           ...readHostBindings({
-            readTools,
+            // An uncapped chat still has no host function for a briefing-only read.
+            readTools: readTools.filter(
+              (tool) =>
+                evaluateToolRunContext(tool, { ...ctx.runContext, readPath: "code_run_host" })
+                  .available,
+            ),
             allowedTools: ctx.allowedTools,
             hostRead,
             readCatalogRevision: (connectionId) =>
@@ -234,7 +238,7 @@ function approvalFactsOf(ledger: readonly HostCallEntry[]): ApprovalCauseFact[] 
   return [...byRule.values()].slice(0, MAX_APPROVAL_FACTS);
 }
 
-/** The repairs of the failed reads, in request order, one for each credential. */
+/** Repairs from all reads, in request order, one for each distinct need on a target. */
 function repairsOf(ledger: readonly HostCallEntry[]): ChatConnectNudge[] {
   const byTarget = new Map<string, ChatConnectNudge>();
 

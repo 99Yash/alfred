@@ -2,6 +2,7 @@ import type {
   BriefingClosedLoop,
   BriefingGather,
   BriefingSlot,
+  ChatConnectNudge,
   FullBriefing,
   IanaTimezone,
 } from "@alfred/contracts";
@@ -107,7 +108,8 @@ export async function markBriefingComposing(briefingId: string): Promise<Briefin
 export async function markBriefingComposed(args: {
   briefingId: string;
   breakingSummary: string;
-  fullBriefing: FullBriefing;
+  /** A new run can resume this row without the composing run's checkpoint. */
+  fullBriefing: FullBriefing & { composeRepairs: ChatConnectNudge[] };
   model: string;
   composeFallback: boolean;
   /**

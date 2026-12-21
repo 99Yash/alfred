@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { credentialRepairSchema } from "./app-errors/repair";
 import { attentionBandSchema } from "./attention";
+import { chatConnectNudgesSchema } from "./chat";
 import { LOOP_CLOSING_STATE_CATEGORIES, OBJECT_STATE_CATEGORIES } from "./integration-objects";
 import { sourceIdentitySchema } from "./source-identity";
 import { triageCategorySchema } from "./triage";
@@ -683,6 +684,8 @@ export const fullBriefingSchema = briefingComposerSchema.shape.fullBriefing.exte
   surfacedDocumentIds: z.array(z.string().min(1)).max(100).optional(),
   /** The composer's notices for the broken connections, so a resumed send reuses them. */
   connectionNotices: z.array(briefingConnectionNoticeSchema).max(50).optional(),
+  /** Repairs found while composing, including reads with no notice. Older rows have none. */
+  composeRepairs: chatConnectNudgesSchema.optional(),
 });
 
 // ─── Contributor contract ─────────────────────────────────────────────────

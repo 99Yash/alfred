@@ -78,6 +78,7 @@ import {
   readScratchEvidence,
   webSearchEvidence,
 } from "./system-read-evidence";
+import { historyTools } from "./history";
 import { liveTool, NO_TOOL_EFFECTS, type RegisteredTool } from "@alfred/assistant/tool-runtime";
 import {
   resolveExactToolLoad,
@@ -137,6 +138,7 @@ export type ReadScratchResult =
   | { ok: true; key: string; found: true; entry: ScratchEntry<unknown> };
 
 export const systemTools: readonly RegisteredTool[] = [
+  ...historyTools,
   liveTool({
     integration: "system",
     name: "system.search_tools",

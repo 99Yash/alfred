@@ -96,6 +96,8 @@ interface ToolAvailabilityMetadata {
   surface?: "kernel";
   callers?: readonly ("boss" | "sub_agent")[];
   requiresLiveChat?: boolean;
+  /** Only a briefing supplies the date and slot for a fresh read of its inputs. */
+  requiresBriefing?: true;
   /**
    * A read-only passthrough tool (ADR-0074), gated by the default-off
    * `feature.passthrough.<slug>` preference. Dispatch re-checks it so a stale surface cannot bypass it.
@@ -265,6 +267,8 @@ export type HostReadOutcome =
       bytes: number;
       call: HostReadCall;
       evidence: ReadEvidence | undefined;
+      /** A read can return data from one account and a repair for another. */
+      connectNudges?: readonly ChatConnectNudge[] | undefined;
     }
   | {
       kind: "refused";
@@ -323,8 +327,8 @@ export interface HostCallEntry {
    */
   approvalCause?: ApprovalCause | undefined;
   /**
-   * Set only on a read that failed for a connection: the repairs that the chat offers. The
-   * `code_run` result carries them, so a script that omits the failure does not hide the offer
+   * Repairs for a refused or partially successful read. The `code_run` result carries them,
+   * so a script that omits the failure does not hide the offer
    * (ADR-0138 amendment 2026-12-07, decision 2). The saved record does not keep them.
    */
   connectNudges?: readonly ChatConnectNudge[] | undefined;
@@ -400,8 +404,8 @@ export const toolEffectsSchema = z.object({
   /** The web pages of a `system.code_run` script, for the chat sources strip. */
   scriptSources: scriptSourcesSchema.optional(),
   /**
-   * The repairs of the reads of a `system.code_run` script that failed for a connection, from the
-   * host ledger, so a script that omits the failure does not hide the offer (ADR-0138 amendment
+   * The repairs a read reports beside its results, or a `system.code_run` script collects from
+   * its host ledger, so a script that omits the failure does not hide the offer (ADR-0138 amendment
    * 2026-12-07, decision 2). An offer that no longer parses is dropped, not the effects.
    */
   connectNudges: chatConnectNudgesSchema.optional(),
@@ -790,6 +794,10 @@ export function evaluateToolRunContext(
       code: "requires_thread",
       reason: "Runs only inside a live chat.",
     };
+  }
+
+  if (tool.availability?.requiresBriefing && !context.briefing) {
+    return { available: false, code: "not_allowed", reason: "Requires a briefing window." };
   }
 
   return evaluateReadPath(tool, context);

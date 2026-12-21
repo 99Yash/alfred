@@ -120,7 +120,7 @@ export function provenanceAudience(entry: GatherProvenance): ProvenanceAudience 
           return FACT_AND_LOG;
         // The record holds nothing from these sources. This is the scope of the record, not a
         // failure of this read, and it is the same on each run. So it is a log line. The
-        // `list_activity` description names the sources that the record holds.
+        // `alfred.activity.list` description names the sources that the record holds.
         case "no_record":
           return LOG_ONLY;
         // The window starts after the last briefing. No reconnect repairs it, and `activityGaps`
@@ -347,7 +347,7 @@ type CoverageFailure = Extract<ActivityCoverage, { state: "unavailable" }>["fail
  *
  * The sources with no reducer (`no_record`: a `tools_only` or `live` source) share one entry, so
  * the list stays inside `GATHER_PROVENANCE_MAX`. It is a log line only (`provenanceAudience`). The
- * composer learns the scope of the record from the `list_activity` description, which names the
+ * composer learns the scope of the record from the `alfred.activity.list` description, which names the
  * sources with a reducer, so it does not call the day of the other sources quiet. It is not a gap (`activityGaps`): the record never held events
  * from such a source, so a sent briefing would not show them either.
  */

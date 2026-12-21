@@ -2,6 +2,11 @@ import {
   activityPayloadSchema,
   isActivityVerb,
   type ActivityVerb,
+  type ActivityCounts,
+  type ActivityList,
+  type ActivityLine,
+  type listActivityInputSchema,
+  type IanaTimezone,
   type IdentityRef,
   type SourceIdentity,
 } from "@alfred/contracts";
@@ -11,7 +16,8 @@ import type { Document, Observation } from "@alfred/db/schemas";
 import { logger } from "@alfred/logging";
 import { and, count, desc, eq, gte, inArray, lt, ne, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { z } from "zod";
+import type { z } from "zod";
+import { inZone } from "@alfred/assistant/time";
 import {
   ACTIVITY_SOURCE_SLUGS,
   arrivalWindowOf,
@@ -53,6 +59,82 @@ export type ActivityEvent = Pick<Observation, "id" | "occurredAt"> &
     readonly object: string | null;
   };
 
+/** The name for one actor in a briefing or a shared read: `you` for the user, else the provider login. */
+export function activityActorLabel(actor: ActivityEvent["actor"]): string {
+  return actor.kind === "user" ? "you" : (actor.login ?? "someone");
+}
+
+/** The acts that pass the filter, from the counts of the whole window. */
+function matchedCount(
+  counts: ActivityCounts,
+  filter: z.infer<typeof listActivityInputSchema>,
+): number {
+  const buckets = filter.actor === "any" ? [counts.user, counts.other] : [counts[filter.actor]];
+
+  return buckets
+    .flatMap((bucket) => Object.entries(bucket))
+    .filter(([verb]) => filter.verb === undefined || verb === filter.verb)
+    .reduce((sum, [, acts]) => sum + acts, 0);
+}
+
+/** The same filtered page for chat and for the briefing's frozen window. */
+export async function listActivity(
+  args: { userId: string; window: ActivityWindow; timezone: IanaTimezone },
+  filter: z.infer<typeof listActivityInputSchema>,
+): Promise<ActivityList> {
+  const { window } = args;
+
+  if (
+    filter.before !== undefined &&
+    !(await activityCursorExists({ userId: args.userId, before: filter.before }))
+  ) {
+    return {
+      status: "unknown_cursor",
+      message:
+        "The before value names no act. Send the before value of the previous result, or omit it to get the newest acts.",
+    };
+  }
+
+  const [counts, page] = await Promise.all([
+    countActivityEvents({ userId: args.userId, window }),
+    readActivityEvents({
+      userId: args.userId,
+      window,
+      page: {
+        actor: filter.actor === "any" ? undefined : filter.actor,
+        verb: filter.verb,
+        before: filter.before,
+        limit: filter.limit,
+      },
+    }),
+  ]);
+
+  const zone = inZone(args.timezone);
+
+  const items = page.events.toReversed().map(
+    (event): ActivityLine => ({
+      ref: event.id,
+      source: event.source,
+      author: event.actor.kind === "user" ? "user" : "third_party",
+      happenedAt: event.occurredAt.toISOString(),
+      verb: event.verb,
+      actor: activityActorLabel(event.actor),
+      title: event.title ?? event.object,
+      url: event.url,
+      occurredAt: event.occurredAt.toISOString(),
+      occurredAtLocal: zone.format(event.occurredAt),
+    }),
+  );
+
+  return {
+    status: "listed",
+    counts,
+    matched: matchedCount(counts, filter),
+    items,
+    before: page.before,
+  };
+}
+
 /** The most rows of one page. A window with more rows gives the newest of them and a `before` cursor. */
 const ACTIVITY_READ_MAX = 500;
 
@@ -79,22 +161,6 @@ interface ActivityPage {
    * against the stored time of that row, so the cursor loses no microseconds of `occurred_at`.
    */
   readonly before: string | null;
-}
-
-/**
- * The shape of a `before` cursor. A cursor is the id of an observation row, which
- * `createId("obs")` makes: the prefix, `_`, then 12 of `[0-9a-z]`.
- */
-export const activityCursorSchema = z
-  .string()
-  .regex(/^obs_[0-9a-z]{12}$/, { error: "not an activity cursor" });
-
-/** The count of acts in a window, by actor kind and verb. */
-export interface ActivityCounts {
-  readonly user: Partial<Record<ActivityVerb, number>>;
-  readonly other: Partial<Record<ActivityVerb, number>>;
-  /** The rows with no verb or a verb that this build does not declare. No bucket counts them. */
-  readonly unreadable: number;
 }
 
 interface ActivityRead {
@@ -194,7 +260,7 @@ export async function countActivityActs(args: {
  * A row reaches no window when its document is gone, because the arrival is then not known. The
  * payload schema requires `documentId`, and only the user cascade deletes a GitHub document.
  */
-export async function readActivityEvents(args: {
+async function readActivityEvents(args: {
   userId: string;
   window: ActivityWindow;
   /** One page of the window, newest first. Postgres applies the filter before the limit. */
@@ -287,7 +353,7 @@ export async function readActivityEvents(args: {
  * as `readActivityEvents` counts it. A row with a known verb and another payload fault counts in
  * its bucket here, but the read skips it.
  */
-export async function countActivityEvents(args: {
+async function countActivityEvents(args: {
   userId: string;
   window: ActivityWindow;
 }): Promise<ActivityCounts> {
@@ -375,10 +441,7 @@ function olderThan(userId: string, before: string): SQL {
  * that names no row, so a reader checks the cursor first. An unknown cursor is then not the end
  * of the list.
  */
-export async function activityCursorExists(args: {
-  userId: string;
-  before: string;
-}): Promise<boolean> {
+async function activityCursorExists(args: { userId: string; before: string }): Promise<boolean> {
   const rows = await db()
     .select({ id: observations.id })
     .from(observations)

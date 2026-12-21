@@ -564,21 +564,9 @@ export async function gatherBriefing(args: GatherBriefingArgs): Promise<GatherBr
     args.activityWindow ??
     (await readBriefingActivityWindow({ userId: args.userId, end: windowEnd }));
 
-  // One place read for weather and warnings. It does not throw: a fault is its `fault` basis.
-  // This one deadline bounds the place read and the forecast read together. The warnings feeds
-  // have their own deadline (`OFFICIAL_WARNINGS_DEADLINE_MS`), which starts after the place read.
-  const weatherDeadline = AbortSignal.timeout(WEATHER_DEADLINE_MS);
-
-  // When a read below fails, `Promise.all` rejects and the gather stops. This controller then stops
-  // the warnings feed reads and the live loop reads, so they do not run on to their own deadline.
+  // Stop the remaining reads when one of the gather inputs throws.
   const gatherCancel = new AbortController();
-
-  const placeRead = readUserLocation({
-    userId: args.userId,
-    settings: args.settings,
-    timezone: args.timezone,
-    signal: weatherDeadline,
-  });
+  const placeRead = refreshBriefingPlace({ ...args, signal: gatherCancel.signal });
 
   const [digest, calendar, weather, officialWarnings, activity, brokenConnections, email] =
     await Promise.all([
@@ -594,25 +582,10 @@ export async function gatherBriefing(args: GatherBriefingArgs): Promise<GatherBr
         briefingDate: args.briefingDate,
         timezone: args.timezone,
         slot,
+        signal: gatherCancel.signal,
       }),
-      placeRead.then((place) =>
-        gatherWeatherContribution({
-          located: place,
-          deadline: weatherDeadline,
-          briefingDate: args.briefingDate,
-          timezone: args.timezone,
-        }),
-      ),
-      placeRead.then((place) =>
-        gatherOfficialWarnings({
-          userId: args.userId,
-          located: place,
-          timezone: args.timezone,
-          briefingDate: args.briefingDate,
-          now: new Date(),
-          signal: gatherCancel.signal,
-        }),
-      ),
+      placeRead.then((place) => place.forecast()),
+      placeRead.then((place) => place.warnings()),
       readActivity({ userId: args.userId, window: activityWindow, clock: new Date() }),
       readBriefingBrokenConnections(args.userId),
       emailProvenance(args.userId, () =>
@@ -905,6 +878,7 @@ export async function gatherDayShape(args: {
 const MAX_ACTIVITY_ITEMS = 25;
 
 export interface GatherCalendarArgs {
+  signal?: AbortSignal | undefined;
   userId: string;
   /** YYYY-MM-DD calendar date in the user's timezone. */
   briefingDate: LocalDateKey;
@@ -943,6 +917,8 @@ export async function gatherCalendarContribution(
   const readFailures: GatherProvenance[] = [];
 
   for (const cred of calendarCreds) {
+    args.signal?.throwIfAborted();
+
     try {
       const result = await calendar.listEvents({
         credentialId: cred.id,
@@ -951,6 +927,7 @@ export async function gatherCalendarContribution(
         singleEvents: true,
         orderBy: "startTime",
         maxResults: MAX_CALENDAR_EVENTS,
+        signal: args.signal,
       });
 
       successfulReads++;
@@ -959,6 +936,7 @@ export async function gatherCalendarContribution(
         events.push(calendarEventToContributionEvent(cred.id, event));
       }
     } catch (err) {
+      args.signal?.throwIfAborted();
       logger.warn({ err }, `[briefing.gather] calendar unavailable credential=${cred.id}`);
       readFailures.push(
         err instanceof GoogleCredentialSelectionError
@@ -1004,6 +982,34 @@ function calendarEventToContributionEvent(
       })
       .filter((a): a is string => a !== null),
     ...(event.location ? { location: event.location } : {}),
+  };
+}
+
+/**
+ * The gather shares one place lookup. A refresh starts a new one. The forecast deadline includes
+ * the lookup. Warning feeds start their own deadline after the lookup.
+ */
+export async function refreshBriefingPlace(args: {
+  userId: string;
+  settings: UserSettings;
+  timezone: IanaTimezone;
+  briefingDate: LocalDateKey;
+  signal?: AbortSignal | undefined;
+}) {
+  const timeout = AbortSignal.timeout(WEATHER_DEADLINE_MS);
+  const deadline = args.signal ? AbortSignal.any([args.signal, timeout]) : timeout;
+  const located = await readUserLocation({ ...args, signal: deadline });
+  args.signal?.throwIfAborted();
+
+  return {
+    forecast: () => gatherWeatherContribution({ ...args, located, deadline }),
+    warnings: () =>
+      gatherOfficialWarnings({
+        ...args,
+        located,
+        now: new Date(),
+        signal: args.signal ?? new AbortController().signal,
+      }),
   };
 }
 

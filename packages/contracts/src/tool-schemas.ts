@@ -33,6 +33,8 @@ import { STANDING_INSTRUCTION_CAPTURE_EFFECT_KINDS } from "./standing-instructio
 import { LIVE_TODO_STATUSES, TODO_STATUSES, todoSourceSchema } from "./todos";
 import { triageCategorySchema } from "./triage";
 import type { ToolName } from "./tools";
+import type { SourceIdentity } from "./source-identity";
+import { ACTIVITY_VERBS, type ActivityVerb } from "./user-model";
 
 /** Zod's email check emits lookahead, which OpenAI rejects in tool parameters. */
 const MODEL_TOOL_EMAIL_PATTERN =
@@ -843,6 +845,109 @@ export const searchContextInput = coerceJsonArrayFields(
     .strict(),
 );
 
+export const listOutputsInputSchema = z.object({
+  kind: z.literal("briefing"),
+  limit: z.coerce.number().int().min(1).max(10).default(5),
+});
+
+export interface BriefingOutput {
+  ref: string;
+  source: "briefing";
+  status: "sent" | "suppressed";
+  author: "alfred";
+  happenedAt: string;
+  id: string;
+  slot: string;
+  briefingDate: string;
+  runAt: string;
+  subject: string | null;
+  bodyText: string | null;
+}
+
+/**
+ * The shape of a `before` cursor. A cursor is the id of an observation row, which
+ * `createId("obs")` makes: the prefix, `_`, then 12 of `[0-9a-z]`.
+ */
+const activityCursorSchema = z
+  .string()
+  .regex(/^obs_[0-9a-z]{12}$/, { error: "not an activity cursor" });
+
+/** Most activity lines that one `alfred.activity.list` call returns. */
+const ACTIVITY_PAGE_MAX = 25;
+
+/** The activity lines that one `alfred.activity.list` call returns when it names no limit. */
+const ACTIVITY_PAGE_DEFAULT = 10;
+
+export const listActivityInputSchema = z.object({
+  since: z.iso.datetime({ offset: true }).optional(),
+  until: z.iso.datetime({ offset: true }).optional(),
+  actor: z
+    .enum(["user", "other", "any"])
+    .default("any")
+    .describe("Whose acts to return: the user's, other people's, or both. Defaults to any."),
+  verb: z.enum(ACTIVITY_VERBS).optional().describe("Return only acts with this verb."),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(ACTIVITY_PAGE_MAX)
+    .default(ACTIVITY_PAGE_DEFAULT)
+    .describe(
+      `Max acts to return, newest first. Defaults to ${ACTIVITY_PAGE_DEFAULT}, at most ${ACTIVITY_PAGE_MAX}.`,
+    ),
+  before: activityCursorSchema
+    .optional()
+    .describe(
+      "The before value of the previous result. Send it with the same actor and verb to get the next older acts. Omit it to get the newest acts.",
+    ),
+});
+
+/** The count of acts in a window, by actor kind and verb. */
+export interface ActivityCounts {
+  readonly user: Partial<Record<ActivityVerb, number>>;
+  readonly other: Partial<Record<ActivityVerb, number>>;
+  /** The rows with no verb or a verb that this build does not declare. No bucket counts them. */
+  readonly unreadable: number;
+}
+
+/**
+ * One act in the `alfred.activity.list` page. `actor` is `you` for the user, else the provider login.
+ * `occurredAtLocal` is the same instant as wall-clock time in the user's zone, so the composer
+ * does not convert a UTC time when it says when an act happened.
+ */
+export interface ActivityLine {
+  readonly ref: string;
+  readonly source: SourceIdentity;
+  readonly author: "user" | "third_party";
+  readonly happenedAt: string;
+  readonly verb: ActivityVerb;
+  readonly actor: string;
+  readonly title: string | null;
+  readonly url: string | null;
+  readonly occurredAt: string;
+  readonly occurredAtLocal: string;
+}
+
+/**
+ * The `alfred.activity.list` result. One status for each state, so an unknown cursor cannot look like
+ * the end of the list.
+ *
+ * - `listed`: `counts` covers the whole window, for all filters, so the composer can see the size
+ *   of the record before it pages through it. `matched` is the count of acts that pass the filter.
+ *   `items` holds one page of them, newest first, and `before` gets the next page.
+ * - `unknown_cursor`: the `before` of the call names no activity row. Alfred read no page.
+ */
+export type ActivityList =
+  | {
+      readonly status: "listed";
+      readonly counts: ActivityCounts;
+      readonly matched: number;
+      readonly items: readonly ActivityLine[];
+      /** The cursor of the next older page, or null when `items` holds the oldest matched act. */
+      readonly before: string | null;
+    }
+  | { readonly status: "unknown_cursor" | "invalid_window"; readonly message: string };
+
 /**
  * `alfred.record.find` input (run-surface.md decisions 9, 22, and 23): {@link contextSearchRequestSchema}
  * without `userId` and the server-owned budgets `expand` and `maxSourceCost`, with a `thread` filter.
@@ -1296,6 +1401,9 @@ export const spawnSubAgentInput = coerceJsonArrayFields(
 
 export type SpawnSubAgentInput = z.infer<typeof spawnSubAgentInput>;
 
+/** The run binds the date, window and place. The model cannot redirect a refresh. */
+export const briefingRefreshInput = z.object({}).strict();
+
 /** By `ToolName`, so the web can find a schema without server code. Every name has a row. */
 export const TOOL_INPUT_SCHEMAS = {
   "integrations.vercel.listProjects": vercelListProjectsInput,
@@ -1327,6 +1435,11 @@ export const TOOL_INPUT_SCHEMAS = {
   "alfred.todos.suggest": suggestTodoInput,
   "integrations.web.search": webSearchInput,
   "integrations.web.fetch": fetchUrlInput,
+  "integrations.calendar.refresh": briefingRefreshInput,
+  "integrations.weather.forecast": briefingRefreshInput,
+  "integrations.weather.warnings": briefingRefreshInput,
+  "alfred.outputs.list": listOutputsInputSchema,
+  "alfred.activity.list": listActivityInputSchema,
   "alfred.record.find": recordFindInput,
   "alfred.record.get": recordGetInput,
   "alfred.artifacts.create": createArtifactInput,

@@ -1,3 +1,13 @@
+import {
+  gatherCalendarContribution,
+  refreshBriefingPlace,
+} from "@alfred/assistant/briefings/gather";
+import {
+  briefingReaders,
+  type RefreshRequest,
+} from "@alfred/assistant/tool-runtime/briefing-refresh";
+import { parseLocalDateKey } from "@alfred/assistant/time";
+import { settings } from "@alfred/assistant/settings";
 import { isQuotaOrBillingError } from "@alfred/ai";
 import type { TodoAttribution, TodoSource, UserClaimProvenance } from "@alfred/contracts";
 import { AppError } from "@alfred/contracts/app-errors";
@@ -9,12 +19,15 @@ import {
   findUserWordsInThread,
   forgetStandingInstruction,
   listStandingInstructions,
+  listActivity,
   readUserContextItems,
   readUserTurnOfRun,
   runWebSearch,
   saveStandingInstruction,
   userApprovedStaging,
 } from "@alfred/assistant/knowledge";
+import { historyReaders, type HistoryReads } from "@alfred/assistant/tool-runtime/history-reads";
+import { briefingOutput, listPriorBriefings } from "@alfred/assistant/briefings/read";
 import { readGmailThreadClosure } from "@alfred/assistant/triage";
 import {
   itemEvidence,
@@ -317,22 +330,50 @@ const taskAdapter: SystemToolTaskAdapter = {
   },
 };
 
+const historyReads: HistoryReads = {
+  async listBriefings(args) {
+    return (await listPriorBriefings(args)).map(briefingOutput);
+  },
+  listActivity,
+};
+
+let unregisterHistory: (() => void) | undefined;
+
 let unregisterKnowledge: (() => void) | undefined;
 
 let unregisterInstructions: (() => void) | undefined;
 
 let unregisterWebSearch: (() => void) | undefined;
 
+function readPlace(request: RefreshRequest) {
+  return refreshBriefingPlace({
+    ...request,
+    settings: settings({ userId: request.userId }),
+    briefingDate: parseLocalDateKey(request.date),
+  });
+}
+
+let unregisterRefresh: (() => void) | undefined;
+
 let unregisterTasks: (() => void) | undefined;
 
 export function registerSystemToolProductAdapters(): void {
+  unregisterHistory ??= historyReaders.install(historyReads);
   unregisterKnowledge ??= registerSystemToolKnowledgeAdapter(knowledgeAdapter);
   unregisterInstructions ??= registerSystemToolInstructionAdapter(instructionAdapter);
   unregisterWebSearch ??= registerSystemToolWebSearchAdapter(webSearchAdapter);
   unregisterTasks ??= registerSystemToolTaskAdapter(taskAdapter);
+  unregisterRefresh ??= briefingReaders.install({
+    calendar: (request) =>
+      gatherCalendarContribution({ ...request, briefingDate: parseLocalDateKey(request.date) }),
+    forecast: async (request) => (await readPlace(request)).forecast(),
+    warnings: async (request) => (await readPlace(request)).warnings(),
+  });
 }
 
 export function unregisterSystemToolProductAdapters(): void {
+  unregisterRefresh?.();
+  unregisterRefresh = undefined;
   unregisterTasks?.();
   unregisterTasks = undefined;
   unregisterWebSearch?.();
@@ -341,4 +382,6 @@ export function unregisterSystemToolProductAdapters(): void {
   unregisterInstructions = undefined;
   unregisterKnowledge?.();
   unregisterKnowledge = undefined;
+  unregisterHistory?.();
+  unregisterHistory = undefined;
 }

@@ -29,6 +29,17 @@ const PERMISSIVE = { caller: "boss", interaction: "live_chat" } as const;
 /** `system.code_run` clears phase 1 only in a `code_run` run (ADR-0124: the pin rules the run). */
 const SCRIPT_READS = { ...PERMISSIVE, readPath: "code_run" } as const;
 
+/** Refresh reads require the briefing's window even when no credential is involved. */
+const BRIEFING = {
+  caller: "boss",
+  interaction: "background",
+  briefing: {
+    date: "2026-12-21",
+    slot: "morning",
+    activityWindow: { start: new Date("2026-12-20"), end: new Date("2026-12-21") },
+  },
+} as const;
+
 before(() => {
   clearToolRegistryForTests();
   registerBuiltinTools();
@@ -44,7 +55,12 @@ describe("skipping the credential read is a promise phase 2 keeps", () => {
     assert.ok(excused.length > 0, "expected some tools to skip the read — otherwise vacuous");
 
     for (const tool of excused) {
-      const context = tool.availability?.codeModeReadPath ? SCRIPT_READS : PERMISSIVE;
+      const context = tool.availability?.requiresBriefing
+        ? BRIEFING
+        : tool.availability?.codeModeReadPath
+          ? SCRIPT_READS
+          : PERMISSIVE;
+
       const result = evaluateToolAvailability(EMPTY_SNAPSHOT, tool, new Set(), context);
       assert.equal(
         result.available,

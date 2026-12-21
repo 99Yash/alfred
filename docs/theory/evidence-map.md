@@ -56,7 +56,8 @@ Verified against the code on 2026-11-14. This table is the seed of the map; the 
 | Store | Reach | Gaps | Answers |
 | --- | --- | --- | --- |
 | Mail (`documents`) | Years back: Gmail holds mail from before sign-in | — | Q-A (sent mail), Q-E, source facts |
-| Activity record (`observations`, ADR-0118) | From the integration connect | No actor mark; acts and state changes, not each delivery (forty CI webhooks on one branch are one change) | Q-A, Q-B |
+| Activity record (`observations`, ADR-0118) | `alfred.activity.list` reads a delivery window from connected sources with an activity record. A briefing uses its frozen window. | Late deliveries can report older acts. An act alone cannot establish current state. | Q-A, Q-B |
+| Briefings | `alfred.outputs.list` reads up to ten recent sent or suppressed briefings. | A suppressed briefing never reached the user. Check original sources for claims. | What Alfred reported |
 | `event_receipts` | Every delivery, raw kinds kept (ADR-0097) | Holds no body: a webhook body is in its document (`documents.raw`); Gmail receipts never had one; no actor mark | Q-A |
 | Object state | From connect | Exact ids only today ([memory.md §11](./memory.md#11-theory-state-and-code-state)) | Q-A, Q-D |
 | Chat turns | From the first turn | A sweep starts every 2 minutes and embeds at most 50 new exchanges into `chat_exchanges` ([memory.md §6.3](./memory.md#63-past-chats)), so a backfill, a queue delay, or a provider failure delays an exchange; a message with only attachments is not searchable; an Alfred reply is not evidence | Q-E, Q-C |
@@ -64,7 +65,7 @@ Verified against the code on 2026-11-14. This table is the seed of the map; the 
 | Page snapshots | From cold start | Stored per run, not per claim | Q-B, Q-D |
 | Alfred's own stores: ADRs, `decisions.md`, git history, run records | The life of the repository | Too large to load as text — read through the map, not dumped | Self-awareness |
 | Canonical external sources (provider status pages, public registries) | Live, fetched on demand | Not Alfred's own data; a fetch can fail, and the map must say which source answers which provider | Confirming a claim from the outside (Q-A) |
-| GitHub and Google reads | MCP only (ADR-0125, ADR-0126) | The allowlist check is `allowlistAdmits` (`packages/assistant/src/tool-runtime/internal/registry.ts:396`). `mcp.*` tools pass when a listed integration has a built-in MCP server. A workflow that lists `mcp` itself still fails activation (ADR-0125 item 6) | Q-A, Q-D |
+| GitHub and Google reads | General queries use MCP (ADR-0125, ADR-0126). The briefing can repeat its own Calendar read. | The allowlist check is `allowlistAdmits` (`packages/assistant/src/tool-runtime/internal/registry.ts:396`). `mcp.*` tools pass when a listed integration has a built-in MCP server. A workflow that lists `mcp` itself still fails activation (ADR-0125 item 6) | Q-A, Q-D |
 
 The GitHub-and-Google row is the honest edge case the map must carry: a store can be known and still unreachable. The map says so, so the gather does not waste a step, and the workflow rewrite can close the gap knowingly.
 

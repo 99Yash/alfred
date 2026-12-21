@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { BriefingSlot } from "./briefing";
 import { enumGuard, isIndexable, isRecord, keyGuard } from "./guards";
 import { typedKeys } from "./records";
 import {
@@ -37,6 +38,12 @@ export interface ToolRunContext {
    * `system.code_run` script, set only by its nested dispatch.
    */
   readPath?: ToolReadPath;
+  /** The briefing's frozen inputs. Both direct reads and script reads inherit them. */
+  briefing?: {
+    readonly date: string;
+    readonly slot: BriefingSlot;
+    readonly activityWindow: { readonly start: Date; readonly end: Date };
+  };
 }
 
 export type ToolReadPath = "code_run" | "code_run_host";
@@ -875,6 +882,21 @@ export const TOOL_LABELS = {
     done: "Suggested a to-do",
     title: "suggest a to-do",
   },
+  "integrations.calendar.refresh": {
+    running: "Checking your calendar",
+    done: "Checked your calendar",
+    title: "refresh the briefing calendar",
+  },
+  "integrations.weather.forecast": {
+    running: "Checking the forecast",
+    done: "Checked the forecast",
+    title: "check the forecast",
+  },
+  "integrations.weather.warnings": {
+    running: "Checking official warnings",
+    done: "Checked official warnings",
+    title: "check official warnings",
+  },
   "integrations.web.search": {
     running: "Searching the web",
     done: "Searched the web",
@@ -884,6 +906,16 @@ export const TOOL_LABELS = {
     running: "Reading a web page",
     done: "Read a web page",
     title: "read a web page",
+  },
+  "alfred.outputs.list": {
+    running: "Reading past briefings",
+    done: "Read past briefings",
+    title: "read past briefings",
+  },
+  "alfred.activity.list": {
+    running: "Reading recent activity",
+    done: "Read recent activity",
+    title: "read activity",
   },
   "alfred.record.find": {
     running: "Gathering context",
@@ -1011,8 +1043,13 @@ export const TOOL_CATEGORIES = {
   "alfred.todos.list": "source",
   "alfred.todos.dismiss": "action",
   "alfred.todos.suggest": "action",
+  "integrations.calendar.refresh": "source",
+  "integrations.weather.forecast": "source",
+  "integrations.weather.warnings": "source",
   "integrations.web.search": "source",
   "integrations.web.fetch": "source",
+  "alfred.outputs.list": "source",
+  "alfred.activity.list": "source",
   "alfred.record.find": "source",
   "alfred.record.get": "source",
   "alfred.artifacts.create": "action",

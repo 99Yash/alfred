@@ -1,34 +1,19 @@
 import {
   emailCursorInWindow,
   listEmailsSinceWatermark,
-  listPriorBriefings,
   OUTSIDE_TRIAGE_VALUES,
   type EmailListPage,
-  type PriorBriefingSummary,
 } from "../read";
 import { sanitizeVoice } from "@alfred/ai/voice";
 import { tool, type ToolSet } from "@alfred/ai";
 import {
-  ACTIVITY_VERBS,
   briefingConnectionNoticeSchema,
-  INTEGRATIONS,
-  type ActivityVerb,
   type BriefingConnectionNotice,
   type BriefingFootprintVerdict,
   type BriefingLoop,
   type IanaTimezone,
 } from "@alfred/contracts";
-import { ACTIVITY_SOURCE_SLUGS, type ActivityWindow } from "@alfred/assistant/connections";
-import { inZone } from "@alfred/assistant/time";
 import { z } from "zod";
-import {
-  activityCursorExists,
-  activityCursorSchema,
-  countActivityEvents,
-  readActivityEvents,
-  type ActivityCounts,
-} from "../../knowledge";
-import { activityActorLabel } from "../activity-lines";
 
 /**
  * The briefing agent's own tools. The loop must end in `dump_briefing`, whose schema validates the
@@ -64,12 +49,7 @@ interface BuildArgs {
   sinceIngestedAt: Date | null;
   /** Frozen "now". */
   untilIngestedAt: Date;
-  /**
-   * The gather's activity window (`readBriefingActivityWindow`), which `list_activity` reads. It
-   * is the window of the coverage facts in the briefing request.
-   */
-  activityWindow: ActivityWindow;
-  /** The user's zone, for the local times of the mail and the acts. */
+  /** The user's zone, for the local times of the mail. */
   timezone: IanaTimezone;
   /** The verdict of each loop, from the gather (`verifyLoops`). */
   loops: BriefingLoop[];
@@ -134,143 +114,6 @@ async function listEmails(
   return { status: "listed", ...listed };
 }
 
-/** Most activity lines that one `list_activity` call returns. */
-const ACTIVITY_PAGE_MAX = 25;
-
-/** The activity lines that one `list_activity` call returns when it names no limit. */
-const ACTIVITY_PAGE_DEFAULT = 10;
-
-export const listActivityInputSchema = z.object({
-  actor: z
-    .enum(["user", "other", "any"])
-    .default("any")
-    .describe("Whose acts to return: the user's, other people's, or both. Defaults to any."),
-  verb: z.enum(ACTIVITY_VERBS).optional().describe("Return only acts with this verb."),
-  limit: z
-    .number()
-    .int()
-    .min(1)
-    .max(ACTIVITY_PAGE_MAX)
-    .default(ACTIVITY_PAGE_DEFAULT)
-    .describe(
-      `Max acts to return, newest first. Defaults to ${ACTIVITY_PAGE_DEFAULT}, at most ${ACTIVITY_PAGE_MAX}.`,
-    ),
-  before: activityCursorSchema
-    .optional()
-    .describe(
-      "The before value of the previous result. Send it with the same actor and verb to get the next older acts. Omit it to get the newest acts.",
-    ),
-});
-
-/**
- * One act in the `list_activity` page. `actor` is `you` for the user, else the provider login.
- * `occurredAtLocal` is the same instant as wall-clock time in the user's zone, so the composer
- * does not convert a UTC time when it says when an act happened.
- */
-interface ActivityLine {
-  readonly verb: ActivityVerb;
-  readonly actor: string;
-  readonly title: string | null;
-  readonly url: string | null;
-  readonly occurredAt: string;
-  readonly occurredAtLocal: string;
-}
-
-/**
- * The sources that the activity record holds: the sources with an activity reducer. The record
- * holds no act from any other source (`no_record`), so `list_activity` names these and nothing
- * else. A new reducer changes this list, and the prompt needs no change.
- */
-const RECORDED_SOURCE_NAMES = ACTIVITY_SOURCE_SLUGS.map(
-  (slug) => INTEGRATIONS[slug].displayName,
-).join(", ");
-
-/**
- * The `list_activity` result. One status for each state, so an unknown cursor cannot look like
- * the end of the list.
- *
- * - `listed`: `counts` covers the whole window, for all filters, so the composer can see the size
- *   of the record before it pages through it. `matched` is the count of acts that pass the filter.
- *   `items` holds one page of them, newest first, and `before` gets the next page.
- * - `unknown_cursor`: the `before` of the call names no activity row. Alfred read no page.
- */
-export type ActivityList =
-  | {
-      readonly status: "listed";
-      readonly counts: ActivityCounts;
-      readonly matched: number;
-      readonly items: readonly ActivityLine[];
-      /** The cursor of the next older page, or null when `items` holds the oldest matched act. */
-      readonly before: string | null;
-    }
-  | { readonly status: "unknown_cursor"; readonly message: string };
-
-/** The acts that pass the filter, from the counts of the whole window. */
-function matchedCount(
-  counts: ActivityCounts,
-  filter: z.infer<typeof listActivityInputSchema>,
-): number {
-  const buckets = filter.actor === "any" ? [counts.user, counts.other] : [counts[filter.actor]];
-
-  return buckets
-    .flatMap((bucket) => Object.entries(bucket))
-    .filter(([verb]) => filter.verb === undefined || verb === filter.verb)
-    .reduce((sum, [, acts]) => sum + acts, 0);
-}
-
-async function listActivity(
-  args: Pick<BuildArgs, "userId" | "activityWindow" | "timezone">,
-  filter: z.infer<typeof listActivityInputSchema>,
-): Promise<ActivityList> {
-  const window = args.activityWindow;
-
-  if (
-    filter.before !== undefined &&
-    !(await activityCursorExists({ userId: args.userId, before: filter.before }))
-  ) {
-    return {
-      status: "unknown_cursor",
-      message:
-        "The before value names no act. Send the before value of the previous result, or omit it to get the newest acts.",
-    };
-  }
-
-  const [counts, page] = await Promise.all([
-    countActivityEvents({ userId: args.userId, window }),
-    readActivityEvents({
-      userId: args.userId,
-      window,
-      page: {
-        actor: filter.actor === "any" ? undefined : filter.actor,
-        verb: filter.verb,
-        before: filter.before,
-        limit: filter.limit,
-      },
-    }),
-  ]);
-
-  const zone = inZone(args.timezone);
-
-  const items = page.events.toReversed().map(
-    (event): ActivityLine => ({
-      verb: event.verb,
-      actor: activityActorLabel(event.actor),
-      title: event.title ?? event.object,
-      url: event.url,
-      occurredAt: event.occurredAt.toISOString(),
-      occurredAtLocal: zone.format(event.occurredAt),
-    }),
-  );
-
-  return {
-    status: "listed",
-    counts,
-    matched: matchedCount(counts, filter),
-    items,
-    before: page.before,
-  };
-}
-
 const dumpInputSchema = z
   .object({
     subject: z.string().min(1).max(200),
@@ -327,12 +170,7 @@ const dumpInputSchema = z
  * the union does not name, or a name with no tool, fails `check-types`. A table that names a tool
  * types its keys with this union, so a renamed tool fails there too.
  */
-export type BriefingToolName =
-  | "list_emails_since"
-  | "list_prior_briefings"
-  | "list_activity"
-  | "list_loops"
-  | "dump_briefing";
+export type BriefingToolName = "list_emails_since" | "list_loops" | "dump_briefing";
 
 export function buildBriefingTools(args: BuildArgs): BriefingToolBag {
   let dumped: DumpedBriefing | null = null;
@@ -376,29 +214,6 @@ export function buildBriefingTools(args: BuildArgs): BriefingToolBag {
 
         return result;
       },
-    }),
-
-    list_prior_briefings: tool({
-      description:
-        "Read the user's recent prior briefing bodies (both slots interleaved by run time). This is the memory mechanism — an evening briefing should check what morning surfaced so it can close loops naturally; a morning should check yesterday's evening for context.",
-      inputSchema: z.object({
-        limit: z
-          .number()
-          .int()
-          .min(1)
-          .max(10)
-          .default(5)
-          .describe("How many recent briefings to fetch. Defaults to 5."),
-      }),
-      execute: async ({ limit }): Promise<PriorBriefingSummary[]> => {
-        return listPriorBriefings({ userId: args.userId, limit });
-      },
-    }),
-
-    list_activity: tool({
-      description: `The activity record over the briefing window: what the user did and what other people did. The record holds acts from ${RECORDED_SOURCE_NAMES} only. It holds no acts from the user's other tools, so a small or empty result says nothing about them: never call the day quiet in those tools, and do not list the tools that it does not cover. The verbs are: ${ACTIVITY_VERBS.join(", ")}. Returns { status: 'listed', counts, matched, items, before }, or { status: 'unknown_cursor', message } when before names no act: then fix before, because Alfred read no page. counts gives the number of acts by actor (user, other) and verb for the whole window, for all filters. counts.unreadable is the number of rows of the window that Alfred cannot read; when it is above zero, the record is not complete. matched is the number of acts that pass the filter. items holds the newest acts that pass the filter, at most limit, each with verb, actor ('you' or a login), title, url, occurredAt (UTC), and occurredAtLocal (the same time as wall-clock in the user's timezone, e.g. 'Mon, Nov 2, 9:32 PM'). When you say when an act happened, use occurredAtLocal only. Call an act overnight only when occurredAtLocal is after midnight. To get older acts, send before from the result with the same filter. before is null when no older act passes the filter. An act can have an occurredAt before the window when its event reached Alfred late; it is still new to the user. Use counts to see the shape of the window, then page with actor and verb to find what matters. You decide which acts are worth a sentence; most are not. Never list pull requests or pushes: recap work in one collapsed clause. An act is evidence of what occurred, not the current state of the thing. So an act never closes a loop, also a merged or closed act: only a closed item of list_loops, or the same object in the shipped work of the day shape in the briefing request, closes a loop. This tool never grants closure authority. An empty result is not proof of a quiet window: when the briefing request says that the activity record is incomplete, follow that fact.`,
-      inputSchema: listActivityInputSchema,
-      execute: async (filter): Promise<ActivityList> => listActivity(args, filter),
     }),
 
     list_loops: tool({

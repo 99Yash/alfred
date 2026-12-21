@@ -64,6 +64,7 @@ const listEventsResponseSchema = z.object({
 });
 
 export interface ListEventsArgs {
+  signal?: AbortSignal | undefined;
   accessToken: string;
   calendarId?: string | undefined;
   /** Inclusive. */
@@ -97,6 +98,7 @@ export async function listEvents(
   url.searchParams.set("maxResults", String(args.maxResults ?? 50));
 
   const parsed = await googleJson("calendar", listEventsResponseSchema, {
+    signal: args.signal,
     url: url.toString(),
     accessToken: args.accessToken,
     retry,

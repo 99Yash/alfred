@@ -5,6 +5,7 @@ import {
   parseGmailDocumentMetadata,
   scoreAttentionForItems,
   type BriefingFootprintVerdict,
+  type BriefingOutput,
 } from "@alfred/contracts";
 import type {
   AttentionBand,
@@ -92,13 +93,18 @@ export interface EmailListItem {
   footprint?: BriefingFootprintVerdict | undefined;
 }
 
-export interface PriorBriefingSummary {
-  id: string;
-  slot: string;
-  briefingDate: string;
+export interface PriorBriefingSummary extends Pick<
+  BriefingOutput,
+  "id" | "slot" | "briefingDate" | "status" | "subject" | "bodyText"
+> {
   runAt: Date;
-  subject: string | null;
-  bodyText: string | null;
+}
+
+/** The model sees the original author and time even when reading one of its own outputs. */
+export function briefingOutput(row: PriorBriefingSummary): BriefingOutput {
+  const runAt = row.runAt.toISOString();
+
+  return { ...row, runAt, ref: row.id, source: "briefing", author: "alfred", happenedAt: runAt };
 }
 
 interface ListEmailsSinceArgs {
@@ -636,6 +642,7 @@ export async function listPriorBriefings(
       slot: briefings.slot,
       briefingDate: briefings.briefingDate,
       runAt: briefings.createdAt,
+      status: briefings.status,
       breakingSummary: briefings.breakingSummary,
       fullBriefing: briefings.fullBriefing,
     })
@@ -649,6 +656,7 @@ export async function listPriorBriefings(
     slot: row.slot,
     briefingDate: row.briefingDate,
     runAt: row.runAt,
+    status: row.status === "sent" ? "sent" : "suppressed",
     subject: row.fullBriefing?.headline ?? row.breakingSummary,
     bodyText: priorBriefingBodyText(row.fullBriefing, row.breakingSummary),
   }));

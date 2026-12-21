@@ -2,11 +2,12 @@ import type { ToolSet } from "@alfred/ai";
 import {
   CODE_RUN_TOOL,
   DAILY_BRIEFING_WORKFLOW_SLUG,
+  type BriefingSlot,
   type ChatConnectNudge,
   isToolName,
   type ToolName,
 } from "@alfred/contracts";
-import { readIntegrationAvailability } from "@alfred/assistant/connections";
+import { readIntegrationAvailability, type ActivityWindow } from "@alfred/assistant/connections";
 import { callableScriptReads } from "./connected-summary";
 import {
   codeRunIndexPaths,
@@ -24,7 +25,11 @@ import { Context, Effect, Layer } from "effect";
 type BriefingStep = Pick<
   ToolCallRun,
   "userId" | "timezone" | "runId" | "stepId" | "attempt" | "fence"
->;
+> & {
+  briefingDate: string;
+  slot: BriefingSlot;
+  activityWindow: ActivityWindow;
+};
 
 const MCP_LIST_TOOL = "mcp.list_tools" satisfies ToolName;
 
@@ -73,9 +78,9 @@ function isMcpRead(name: BackgroundRead): name is McpRead {
  * availability read, so `requiredCapabilities` is an independent statement of what the revision
  * authorizes. The live checks narrow it to `allowedTools`.
  */
-const BRIEFING_REVISION_READS: readonly BackgroundRead[] = Object.keys(GUEST_OUTPUT_TYPES)
-  .filter(isToolName)
-  .filter(isBackgroundRead);
+// Only names are known at import time. The server registers the tools at boot, so the
+// background read check must run after registration.
+const INDEXED_TOOLS = Object.keys(GUEST_OUTPUT_TYPES).filter(isToolName);
 
 interface LayeredReads {
   readonly alfred: readonly AlfredRead[];
@@ -85,25 +90,21 @@ interface LayeredReads {
 }
 
 /** One classifier for the definition and the live layers, so the two cannot disagree. */
-function layerReads(
-  reads: readonly BackgroundRead[],
-  into: { alfred: AlfredRead[]; integrations: IntegrationRead[]; web: WebRead[]; mcp: McpRead[] },
-): void {
+function layerReads(reads: readonly BackgroundRead[]): LayeredReads {
+  const alfred: AlfredRead[] = [];
+  const web: WebRead[] = [];
+  const mcp: McpRead[] = [];
+  const integrations: IntegrationRead[] = [];
+
   for (const name of reads) {
-    if (isAlfredRead(name)) into.alfred.push(name);
-    else if (isWebRead(name)) into.web.push(name);
-    else if (isMcpRead(name)) into.mcp.push(name);
-    else into.integrations.push(name);
+    if (isAlfredRead(name)) alfred.push(name);
+    else if (isWebRead(name)) web.push(name);
+    else if (isMcpRead(name)) mcp.push(name);
+    else integrations.push(name);
   }
+
+  return { alfred, integrations, web, mcp };
 }
-
-const REVISION_CAPABILITIES: LayeredReads = (() => {
-  const layers = { alfred: [], integrations: [], web: [], mcp: [] };
-
-  layerReads(BRIEFING_REVISION_READS, layers);
-
-  return layers;
-})();
 
 /**
  * The run's reads, joined inside Effect. Each service contributes only names of its own type, so
@@ -124,9 +125,7 @@ function briefingLayers(
   callable: readonly BackgroundRead[],
   script: boolean,
 ): Layer.Layer<AlfredReads | IntegrationReads | WebReads | McpReads> {
-  const layers = { alfred: [], integrations: [], web: [], mcp: [] };
-
-  layerReads(callable, layers);
+  const layers = layerReads(callable);
 
   return Layer.mergeAll(
     Layer.effect(AlfredReads, Effect.succeed(layers.alfred)),
@@ -155,8 +154,15 @@ export async function briefingReadTools(
   const runContext: ToolCallRun["runContext"] & { caller: "boss" } = {
     caller: "boss",
     interaction: "background",
+    briefing: {
+      date: step.briefingDate,
+      slot: step.slot,
+      activityWindow: step.activityWindow,
+    },
     ...(script ? { readPath: "code_run" } : {}),
   };
+
+  const revision = layerReads(INDEXED_TOOLS.filter(isBackgroundRead));
 
   // The live connection checks narrow the revision's definition: a read stays only when the
   // user's connections and policies admit it in this run. A declared read that can still wait
@@ -172,25 +178,17 @@ export async function briefingReadTools(
   const activeNames: ToolName[] = script ? [CODE_RUN_TOOL] : reads;
   const allowedTools: ToolName[] = script ? [CODE_RUN_TOOL, ...reads] : [...reads];
 
-  if (reads.includes("mcp.list_tools")) allowedTools.push("mcp.call");
+  if (reads.includes(MCP_LIST_TOOL)) allowedTools.push(MCP_CALL_TOOL);
 
   // The revision's own statement of what it authorizes: the definition, not the narrowed set.
   // Dispatch requires one binding for each allowed tool, so the definition covers them all.
-  const requiredNames: ToolName[] = [];
+  const requiredNames: ToolName[] = [...revision.alfred, ...revision.integrations, ...revision.web];
 
-  if (script) requiredNames.push(CODE_RUN_TOOL);
-  requiredNames.push(...REVISION_CAPABILITIES.alfred);
-  requiredNames.push(...REVISION_CAPABILITIES.integrations);
-  requiredNames.push(...REVISION_CAPABILITIES.web);
+  if (script) {
+    requiredNames.push(CODE_RUN_TOOL, ...revision.mcp);
 
-  if (script) requiredNames.push(CODE_RUN_TOOL);
-
-  // The MCP reads are allowed in both paths, direct and script, so each needs its binding.
-  const mcpAllowed = reads.filter(isMcpRead);
-
-  if (mcpAllowed.length > 0) requiredNames.push(...mcpAllowed);
-
-  if (reads.includes(MCP_LIST_TOOL)) requiredNames.push(MCP_CALL_TOOL);
+    if (revision.mcp.includes(MCP_LIST_TOOL)) requiredNames.push(MCP_CALL_TOOL);
+  }
 
   const run: ToolCallRun = {
     runId: step.runId,

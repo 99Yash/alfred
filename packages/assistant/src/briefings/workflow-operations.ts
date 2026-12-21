@@ -83,7 +83,7 @@ import {
  *   2. compose: a quiet cron morning suppresses with no LLM call. Otherwise run the agent.
  *   3. send: render the email, `notify()` with a slot-scoped idempotency key, mark sent.
  * The agent emits one markdown body: `breaking_summary` is `bodyMarkdown`, and
- * `full_briefing` is `{ headline: subject, sections: [] }`.
+ * `full_briefing` holds the subject, citation ids, connection notices and repairs.
  * Morning may suppress; evening and manual runs always send.
  */
 
@@ -259,11 +259,13 @@ export async function runDailyBriefingGather<State extends DailyBriefingOperatio
           brokenMcpConnections: broken.mcp,
           // The gather did not run again, so the stored statements still match the prose.
           provenance: begun.row.gather?.provenance ?? [],
-          // `bodyText` and citations are not persisted, so reuse the markdown and no citations.
+          // A new run starts without the prior run's checkpoint. Restore its repairs with the prose.
+          composeRepairs: fullBriefing.composeRepairs ?? [],
           // Use the frozen window end, not now.
           untilIngestedAt: watermarkAt.toISOString(),
           composed: {
             subject: fullBriefing.headline,
+            // Only the markdown was saved, so reuse it for the plain text too.
             bodyText: breakingSummary,
             bodyMarkdown: breakingSummary,
             citedDocumentIds: fullBriefing.surfacedDocumentIds ?? [],
@@ -453,7 +455,8 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
 
   // The repairs that the composer's own reads report (ADR-0138). Send builds the account's row
   // from them, so a repair found during composition gets its button in the email.
-  const composeRepairs = new Map<string, ChatConnectNudge>();
+  const repairsByKey = new Map<string, ChatConnectNudge>();
+  let composeRepairs: ChatConnectNudge[];
 
   // A step does not parse its stored state at load. Parse it here, so a run persisted before
   // ADR-0120 slice 2 gives the composer no loops and no provenance, not an undefined list.
@@ -507,7 +510,7 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
         missingConnectionNotices,
       });
 
-      mergeConnectNudges(composeRepairs, pass.repairs);
+      mergeConnectNudges(repairsByKey, pass.repairs);
 
       return pass;
     };
@@ -569,6 +572,8 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
       surfacedDocumentIds = filterDroppedCitations(result.briefing.citedDocumentIds, violations);
     }
 
+    // Keep the same repairs from both passes on the briefing row and the run checkpoint.
+    composeRepairs = [...repairsByKey.values()];
     await markBriefingComposed({
       briefingId,
       // One markdown body, no structured sections.
@@ -578,6 +583,7 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
         sections: [],
         surfacedDocumentIds,
         connectionNotices,
+        composeRepairs,
       },
       model: result.modelId,
       composeFallback: false,
@@ -600,8 +606,7 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
     kind: "next",
     state: {
       ...ctx.state,
-      // The repairs that the composer's own reads reported, so send renders their rows.
-      composeRepairs: [...composeRepairs.values()],
+      composeRepairs,
       composed: {
         subject: body.subject,
         bodyText: body.bodyText,
