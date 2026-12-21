@@ -30,22 +30,6 @@ import {
 
 const MCP_CALL_TOOL = "mcp.call" satisfies ToolName;
 
-/** What one discovery call shares for all of its hits. */
-export interface RouteQuoteRun {
-  userId: string;
-  /**
-   * The run reads through `system.code_run` (ADR-0124): a `code_run` run, or a script's nested
-   * read. In another run each call is direct.
-   */
-  scriptReads: boolean;
-  interaction: ToolRunContext["interaction"];
-  /**
-   * The thread's Full Autonomy, which waives a card. Read at most one time, and only when the
-   * rule would stage a card, as dispatch reads it.
-   */
-  fullAutonomy: () => Promise<boolean>;
-}
-
 /** The facts of a quote. Whether the run can make a direct call decides the `unavailable` route. */
 export interface RouteQuoteRun {
   userId: string;
