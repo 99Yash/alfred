@@ -766,7 +766,7 @@ Status: open (not yet verified independently)
 - Evidence: the prod Railway row was not `ready` from about 2026-12-17 to 2026-12-22 12:15 UTC. Its keep-alive last attempt was 2026-12-17 04:13 UTC, while Notion, Sentry, Cloudflare, and Polylane got keep-alive passes in that window. The owner open re-authorized it at 2026-12-22 12:15 UTC. The prod logs hold no `mcp_oauth_*` failure in that window. `packages/http/src/mcp.ts` calls `disconnect()` in all three doors; `packages/assistant/src/connections/mcp/manager.ts` `reconnect()` does the same.
 - Impact: the tile shows Disconnected until the owner clicks. The verified pull for that provider silently misses (its read requires `ready` and a pinned issuer), and the briefing alerts exclude `disconnected`, so a briefing cannot name the strand.
 
-Status: open
+Status: fixed in #2034. A consent door tears down with the `consent` intent and writes `connecting`; the recovery pass re-probes a no-fault `connecting` row that holds a grant, with no live authorization attempt.
 
 ### SM-14 Deleting a chat thread does not stop its run
 
