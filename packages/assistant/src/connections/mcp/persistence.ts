@@ -11,6 +11,7 @@ import {
   mcpConnections,
   mcpOauthCredentials,
   mcpApiKeyCredentials,
+  mcpOauthAuthorizationAttempts,
   mcpServers,
   type McpCatalogRevision,
   type McpConnection,
@@ -26,6 +27,7 @@ import {
   desc,
   eq,
   exists,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -113,7 +115,12 @@ function joinConnection(input: {
 }
 
 /**
- * Oldest-first page for background recovery: `connecting` and `failed` rows.
+ * Oldest-first page for background recovery. Two classes of row:
+ * - `connecting` and `failed` rows with a `lastError` (a fault to re-probe).
+ * - `connecting` rows with no `lastError` that hold a stored grant: a consent door
+ *   writes this state with no fault (SM-47), and the recovery open then succeeds with
+ *   the stored grant or records a fault of its own. A live authorization attempt
+ *   (consent in flight) keeps such a row out of the page.
  * `auth_required` is skipped because only the owner can fix it.
  */
 export async function listRecoverableCredentialedConnectionIds(
@@ -121,6 +128,11 @@ export async function listRecoverableCredentialedConnectionIds(
   limit: number,
   runner: DbRunner = db(),
 ): Promise<string[]> {
+  const credentialUsable = or(
+    and(isNotNull(mcpOauthCredentials.accessToken), isNotNull(mcpOauthCredentials.tokenType)),
+    isNotNull(mcpApiKeyCredentials.id),
+  );
+
   const rows = await runner
     .select({ id: mcpConnections.id })
     .from(mcpConnections)
@@ -140,14 +152,27 @@ export async function listRecoverableCredentialedConnectionIds(
         eq(mcpApiKeyCredentials.userId, mcpConnections.userId),
       ),
     )
-    .where(
+    .leftJoin(
+      mcpOauthAuthorizationAttempts,
       and(
-        inArray(mcpConnections.status, ["connecting", "failed"]),
-        isNotNull(mcpConnections.lastError),
-        lt(mcpConnections.updatedAt, cutoff),
-        or(
-          and(isNotNull(mcpOauthCredentials.accessToken), isNotNull(mcpOauthCredentials.tokenType)),
-          isNotNull(mcpApiKeyCredentials.id),
+        eq(mcpOauthAuthorizationAttempts.connectionId, mcpConnections.id),
+        gt(mcpOauthAuthorizationAttempts.expiresAt, new Date()),
+      ),
+    )
+    .where(
+      or(
+        and(
+          inArray(mcpConnections.status, ["connecting", "failed"]),
+          isNotNull(mcpConnections.lastError),
+          lt(mcpConnections.updatedAt, cutoff),
+          credentialUsable,
+        ),
+        and(
+          eq(mcpConnections.status, "connecting"),
+          isNull(mcpConnections.lastError),
+          lt(mcpConnections.updatedAt, cutoff),
+          credentialUsable,
+          isNull(mcpOauthAuthorizationAttempts.id),
         ),
       ),
     )

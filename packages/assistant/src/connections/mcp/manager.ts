@@ -116,6 +116,16 @@ const DISCONNECTED_PATCH: McpConnectionUpdate = {
   currentCatalogRevisionId: null,
 };
 
+/**
+ * A consent door tears down the live client before navigation to the provider
+ * consent screen, but it records a connect in progress, not a user disconnect
+ * (SM-47). The pointer clears like a disconnect, so catalog readers re-read.
+ */
+const CONSENT_PATCH: McpConnectionUpdate = {
+  status: "connecting",
+  currentCatalogRevisionId: null,
+};
+
 type McpManagerCloseIntent =
   | "shutdown"
   | "failure"
@@ -125,7 +135,9 @@ type McpManagerCloseIntent =
   // Close only; the next generation writes the status.
   | "credential_replaced"
   // Close only; `markGrantEnded` already wrote `auth_required`.
-  | "grant_ended";
+  | "grant_ended"
+  // A consent door teardown: the user wants a new consent, not a disconnect.
+  | "consent";
 
 /**
  * One live client for one connection. `scope` owns the client and every fiber
@@ -608,6 +620,22 @@ export class McpConnectionManager {
   }
 
   /**
+   * Tear down the live client for a consent ask (built-in connect, authorize, reconsent,
+   * reconnect). The user asked for a new consent, not a disconnect, so the row records
+   * `connecting` and the recovery loop can re-probe it when the consent round-trip fails
+   * or a restart lands before the callback (SM-47). Never writes `disconnected`.
+   */
+  async beginConsent(connectionId: string, userId: string): Promise<boolean> {
+    const owned = await this.#persistence.readOwnedConnection(connectionId, userId);
+
+    if (!owned) return false;
+    const generation = this.#generations.get(connectionId) ?? this.#tombstone(connectionId);
+    await this.#closeGeneration(generation, "consent");
+
+    return true;
+  }
+
+  /**
    * Reopen the connection. On failure, restore the old status and revision
    * pointer and record `lastError`, so a failed reconnect never loses a working catalog.
    * A consent ask is the exception: the start wrote `auth_required`, and the card offers consent.
@@ -616,7 +644,7 @@ export class McpConnectionManager {
     const before = await this.#persistence.readOwnedConnection(connectionId, userId);
 
     if (!before) return { outcome: "not_found" };
-    await this.disconnect(connectionId, userId);
+    await this.beginConsent(connectionId, userId);
 
     try {
       await this.openForOwner(connectionId);
@@ -1129,14 +1157,16 @@ export class McpConnectionManager {
     intent: McpManagerCloseIntent,
     failure?: unknown,
   ): Promise<void> {
-    // `disconnect` and `removal` always win; `failure` cannot override them.
+    // `disconnect`, `removal`, and `consent` always win; `failure` cannot override them.
     // `shutdown`, `credential_replaced`, and `grant_ended` apply only when nothing stronger is set.
     if (
       intent === "disconnect" ||
       intent === "removal" ||
+      intent === "consent" ||
       (intent === "failure" &&
         generation.closeIntent !== "disconnect" &&
-        generation.closeIntent !== "removal") ||
+        generation.closeIntent !== "removal" &&
+        generation.closeIntent !== "consent") ||
       generation.closeIntent === null
     ) {
       generation.closeIntent = intent;
@@ -1158,6 +1188,8 @@ export class McpConnectionManager {
 
         if (selectedIntent === "disconnect") {
           yield* this.#store.updateConnection(connectionId, DISCONNECTED_PATCH);
+        } else if (selectedIntent === "consent") {
+          yield* this.#store.updateConnection(connectionId, CONSENT_PATCH);
         } else if (selectedIntent === "failure") {
           yield* this.#store.compareAndSetCatalogRevision({
             connectionId,
@@ -1172,6 +1204,8 @@ export class McpConnectionManager {
 
           if (generation.closeIntent === "disconnect") {
             yield* this.#store.updateConnection(connectionId, DISCONNECTED_PATCH);
+          } else if (generation.closeIntent === "consent") {
+            yield* this.#store.updateConnection(connectionId, CONSENT_PATCH);
           }
         }
 

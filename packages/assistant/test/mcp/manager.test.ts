@@ -3,7 +3,12 @@ import { randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
 import { closeConnections, db } from "@alfred/db";
-import { mcpConnections, mcpOauthCredentials, user } from "@alfred/db/schemas";
+import {
+  mcpConnections,
+  mcpOauthAuthorizationAttempts,
+  mcpOauthCredentials,
+  user,
+} from "@alfred/db/schemas";
 import type { Tool } from "@modelcontextprotocol/client";
 import { eq, inArray, like } from "drizzle-orm";
 
@@ -295,5 +300,57 @@ describe("mcp connection manager (DB-backed)", { skip: SKIP }, () => {
     assert.ok(ownerId);
     await manager.disconnect(connId, ownerId);
     assert.equal((await readConnection(connId))?.status, "disconnected");
+  });
+
+  test("a consent door teardown marks connecting with a cleared pointer, never disconnected", async () => {
+    const connId = await seedConnection();
+    const manager = managerWith(new FakeProtocol([tool("tool_a")]));
+
+    await manager.openForOwner(connId);
+    const ownerId = (await readConnection(connId))?.userId;
+    assert.ok(ownerId);
+
+    await manager.beginConsent(connId, ownerId);
+
+    const row = await readConnection(connId);
+    assert.equal(row?.status, "connecting", "a consent ask is not a user disconnect (SM-47)");
+    assert.equal(row.currentCatalogRevisionId, null, "the door drops the live catalog");
+
+    // The callback (or recovery with the stored grant) re-opens the row.
+    await manager.openForOwner(connId);
+    assert.equal((await readConnection(connId))?.status, "ready");
+  });
+
+  test("recovery picks up a consent-door connecting row that holds a grant", async () => {
+    const connId = await seedConnection();
+    const ownerId = (await readConnection(connId))?.userId;
+    assert.ok(ownerId);
+    await storeGrantForTest(connId, ownerId);
+    await db()
+      .update(mcpConnections)
+      .set({ status: "connecting" })
+      .where(eq(mcpConnections.id, connId));
+
+    // A door wrote this state with no fault. The pass must find it anyway.
+    assert.ok((await recoverableIds()).includes(connId));
+
+    // A live consent ask keeps the row out: the owner may be mid-consent.
+    const stateHash = `state_${randomUUID()}`;
+    await db()
+      .insert(mcpOauthAuthorizationAttempts)
+      .values({
+        userId: ownerId,
+        connectionId: connId,
+        stateHash,
+        expiresAt: new Date(Date.now() + 5 * 60_000),
+      });
+    assert.ok(!(await recoverableIds()).includes(connId), "a live attempt holds the row");
+
+    // The attempt expired without a callback, so recovery may re-probe with the stored grant.
+    await db()
+      .update(mcpOauthAuthorizationAttempts)
+      .set({ expiresAt: new Date(Date.now() - 60_000) })
+      .where(eq(mcpOauthAuthorizationAttempts.stateHash, stateHash));
+    assert.ok((await recoverableIds()).includes(connId));
   });
 });

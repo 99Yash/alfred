@@ -544,8 +544,9 @@ export const mcpIntegrationRoutes = new Elysia({
             // Inside the try: it can fail, and a navigation must not show a 500 page.
             const connection = await ensureBuiltInConnection(user.id, params.provider);
 
-            // A session from the old grant must not outlive the new ask.
-            await getMcpConnectionManager().disconnect(connection.id, user.id);
+            // A session from the old grant must not outlive the new ask. A consent ask is not
+            // a disconnect: the row records `connecting` (SM-47).
+            await getMcpConnectionManager().beginConsent(connection.id, user.id);
             connectionId = connection.id;
           } catch {
             return redirectToIntegrations(set);
@@ -566,7 +567,7 @@ export const mcpIntegrationRoutes = new Elysia({
 
           if (connectedBy) return redirectToOwnerConnect(set, user.id, connectedBy, returnTo);
 
-          await getMcpConnectionManager().disconnect(params.id, user.id);
+          await getMcpConnectionManager().beginConsent(params.id, user.id);
 
           return navigateToConsent(set, {
             connectionId: params.id,
@@ -586,9 +587,9 @@ export const mcpIntegrationRoutes = new Elysia({
 
           if (connectedBy) return redirectToOwnerConnect(set, user.id, connectedBy);
 
-          const disconnected = await getMcpConnectionManager().disconnect(params.id, user.id);
+          const opened = await getMcpConnectionManager().beginConsent(params.id, user.id);
 
-          if (!disconnected) throw Errors.NotFoundError("MCP connection not found");
+          if (!opened) throw Errors.NotFoundError("MCP connection not found");
 
           return navigateToConsent(set, {
             connectionId: params.id,
