@@ -183,6 +183,16 @@ When an actor mapping is absent or ambiguous, Alfred researches the provider. He
 
 A source with no event feed gets a state-watch poll. Alfred reads the target at the declared interval. He compares the hash. A difference writes an `observed` change. No model call takes part. The interval and the first-read bound come from production data. This ADR sets no global number. A target with no feed and no poll gives a detection time with no bound. Coverage states that limit.
 
+**Read state comes from the source (owner decision, 2026-12-14, principle 8).** The provider reports an item as marked read or unread. Gmail reports this for each message. Use the latest source evidence that covers the item. If the evidence cannot support a current value, read state is `unknown`. A stored arrival value describes the item at arrival. Attribute the change by decision 3. A Gmail label change with no proof of the actor has actor `unknown`.
+
+Use read state only to adjust the wording when Alfred reports an ask. When the item is marked read, Alfred can soften the wording. A claim that the owner saw the item needs separate evidence. Keep any action that current evidence supports. Closing an ask requires evidence about the action itself (decision 11).
+
+**The Record keeps observations. State gives the current value.** Keep the arrival snapshot, later provider changes, and recovery snapshots as observations of the item. Current read state is rebuildable State ([memory.md §2](../theory/memory.md#2-the-words)). Each observation identifies the item in its source account. For Gmail that key is the message in the mailbox. Use source order when the source supplies it. A retry of an observation leaves the result the same.
+
+**A gap limits what the reader can say.** If a gap could hide a change to an item's read state, the value is `unknown` until a provider read of that item or a later event establishes the value again. Resuming a cursor covers subsequent changes. A recovery snapshot establishes the state at the read and leaves the missing history marked as a gap. Gmail can read label snapshots for the messages in scope and resume polling from a valid history ID. [Gmail sync guide](https://developers.google.com/workspace/gmail/api/guides/sync).
+
+**The gate checks the state and the wording.** The State fold keeps two messages in one thread independent. It gives the same result after replay, uses the latest provider observation, and keeps an item `unknown` across an unrepaired gap. In the private `briefing-gmail-read-state` eval, the arrival snapshot says unread and the composer gets the state at briefing time. In one case the provider marks the message read before the briefing. In the other case a gap leaves the current value unknown. In both cases the briefing keeps the real ask. Any statement about read state matches the current evidence. A claim that the owner saw the message needs separate evidence. The `briefing-railway-evidence` replay checks that the composer can correct an earlier action while keeping a separate real ask ([harness.md §1](../theory/harness.md#1-the-job)).
+
 A late integration joins old things with a map at read time. It uses a key alias and one run at connect, with no sweep (ADR-0122 decisions 3b and 3c). The connect run:
 
 1. Reads a snapshot from the new source, within the declared bound.
@@ -250,8 +260,8 @@ Code reads the declaration for both steps. It does not branch on the slug. A new
 
 | Source class | Example | What this ADR gives |
 | --- | --- | --- |
-| Mail | A dunning notice and its Stripe receipt. A GitHub notification mail. | A fixed body. The ingest writes the activity. Step 0 reads DMARC and a tie. |
-| Event or API | A GitHub webhook. A teammate edits a Linear issue. Alfred sets a Vercel env var. | A push or a poll with a cursor. The actor comes from the declared fields. An Alfred write is `read_back` or `asserted`. |
+| Mail | A dunning notice and its Stripe receipt. A GitHub notification mail. A Gmail message marked read. | A fixed body. The ingest writes the activity. Step 0 reads DMARC and a tie. Gmail supplies read state for each message. |
+| Event or API | A GitHub webhook. A teammate edits a Linear issue. Alfred sets a Vercel env var. | A push or a poll with a cursor. The actor comes from the declared fields. An Alfred write is `read_back` or `asserted`. A notification API that reports read state supplies that state for the notification. |
 | Unknown MCP | A Cloudflare MCP server with no event feed. | The declaration comes from the provider surface and the owner's review. A state-watch poll finds changes. Evidence is tier D until the declaration names a proof of origin. |
 | Local file | A Code Mode file. An Obsidian vault. | One transaction for a file that Alfred owns. A vault gives a change time, and the actor stays `unknown`. |
 | Chat | "I paid it." | The user's word closes the ask (ADR-0139 decision 4). |
@@ -315,6 +325,7 @@ The 2026-12-09 session asked how evidence from any source joins the correct ask.
 - **Mirror receipts.** One event can reach Alfred two times: a GitHub webhook and the notification mail for the same PR, or a Vercel event and its mail. ADR-0122 decision 2 merges a fact for a thing with a key. No rule merges two activity rows. No rule names which receipt counts first. Agent recommendation, not decided: the direct receipt from the source ranks above the mail copy, and the mail copy attaches as a second receipt of the same row (ADR-0103).
 - **Two asks for one obligation.** A Linear issue imported from a GitHub issue, or two mail threads for one bill, can open two asks. ADR-0139 has no merge when an ask opens. A stated link between the two things is a candidate for a merge. Not decided.
 - **The owner's words outside chat.** "Done" in a Slack reply or in a Linear comment by the owner can end an ask. ADR-0139 decision 4 closes an ask on a chat reply only. Not decided.
+- **Mail-state build.** The physical storage and the bound for a recovery read are open. Decision 6 gives the Record and State rule, the recovery rule, and the gate. The State fold needs its own fixtures for provider changes and recovery.
 - **The tamper threat.** The hash chain and the R2 anchor detect a rewrite of history. Only the owner can write the database, so this ADR names no attacker. The owner's goal is to debug and verify what Alfred did. Versions, the base, and the actor meet that goal. Build step 4 stays last. The owner can drop the chain hash and the anchor before step 4 builds.
 
 ## Residual risk
