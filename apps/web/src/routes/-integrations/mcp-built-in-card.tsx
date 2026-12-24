@@ -9,6 +9,7 @@ import type { McpConnection } from "~/lib/integrations/mcp-connections";
 import { useMcpConnectionActions, type McpConnectionActions } from "./mcp-connection-actions";
 import { McpActionErrorText, McpConnectionMenu } from "./mcp-connection-menu";
 import {
+  mcpConnectionNeedsConsent,
   mcpConnectionNeedsRepair,
   mcpConnectionPresentation,
   mcpConnectionStatusDot,
@@ -45,7 +46,7 @@ function builtInState(input: {
 
   if (connection.status === "connecting") return { kind: "connecting", connection };
 
-  if (connection.status === "auth_required") return { kind: "needs_consent", connection };
+  if (mcpConnectionNeedsConsent(connection)) return { kind: "needs_consent", connection };
 
   if (mcpConnectionNeedsRepair(connection)) return { kind: "needs_repair", connection };
 
@@ -149,7 +150,9 @@ function McpBuiltInCardView({
       // Catalog entries are provider slugs, and every provider has brand artwork.
       icon={{
         brand: brandForIntegration(entry.slug),
-        connected: state.kind === "connected" && state.connection.status === "ready",
+        connected:
+          (state.kind === "connected" || state.kind === "needs_consent") &&
+          state.connection.status === "ready",
       }}
       label={stateConnection?.label ?? entry.label}
       subtitle={subtitle}

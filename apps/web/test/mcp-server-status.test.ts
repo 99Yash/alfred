@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { mcpConnectionPresentation } from "../src/routes/-integrations/mcp-server-status";
 
-/** The fields that a server before 2026-12-12 omitted, at the values the list read fills in. */
-const PRE_AMENDMENT_DEFAULTS = { repair: "reconnect" as const, refusedTools: [] };
+/** A connection with no other fault. */
+const PRE_AMENDMENT_DEFAULTS = {
+  repair: "reconnect" as const,
+  refusedTools: [],
+  requiredScopes: [],
+};
 
 describe("MCP connection status presentation", () => {
   test("renders every durable connection state", () => {
@@ -61,5 +65,18 @@ describe("MCP connection status presentation", () => {
       }).statusText,
       "Server unavailable",
     );
+  });
+
+  test("a ready connection still names the scopes that wait for consent", () => {
+    const { statusText, alert } = mcpConnectionPresentation({
+      status: "ready",
+      lastError: null,
+      readEndpointFault: null,
+      ...PRE_AMENDMENT_DEFAULTS,
+      requiredScopes: ["repo:write"],
+    });
+
+    assert.equal(statusText, "Connected");
+    assert.match(alert?.diagnostic ?? "", /repo:write/);
   });
 });

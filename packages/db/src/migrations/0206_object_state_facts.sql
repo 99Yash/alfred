@@ -29,7 +29,7 @@ WITH "migrated" AS (
     'fact',
     coalesce("provider_event_at", "state_delivered_at", "valid_from"),
     "family_key",
-    'migrated:0205:' || "id",
+    'migrated:0206:' || "id",
     jsonb_build_object('kind', 'integration_object_key', 'value', "provider" || ':' || "kind" || ':' || "external_id"),
     jsonb_build_object(
       'via', 'migrated',
@@ -62,4 +62,4 @@ INSERT INTO "observation_family_heads" ("id", "user_id", "family_key", "head_obs
 SELECT 'ofh_' || substr("id", 5), "user_id", "family_key", "id" FROM "facts";--> statement-breakpoint
 UPDATE "integration_objects" SET "state_fact_id" = "observations"."id"
 FROM "observations"
-WHERE "observations"."evidence_hash" = 'migrated:0205:' || "integration_objects"."id" AND "observations"."source" = 'object_state' AND "observations"."user_id" = "integration_objects"."user_id";
+WHERE "observations"."evidence_hash" = 'migrated:0206:' || "integration_objects"."id" AND "observations"."source" = 'object_state' AND "observations"."user_id" = "integration_objects"."user_id";

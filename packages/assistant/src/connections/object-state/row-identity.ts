@@ -34,7 +34,7 @@ export function rowIdentity(userId: string, vocabulary: ObjectVocabulary, name: 
     /**
      * The fact family of the row: one family for each row (ADR-0122 decision 2). A stable id keeps
      * one family when the URL of the thing changes. It is a hash, because a thing key can be longer
-     * than a family key. Migration 0205 builds the same text in SQL, so do not change this form.
+     * than a family key. Migration 0206 builds the same text in SQL, so do not change this form.
      */
     familyKey: `fact:${sha256Hex(order.join("\u001f"))}`,
     predicate: sql`${eq(t.userId, userId)} and ${and(...parts.map(([column, value]) => eq(column, value)))}`,

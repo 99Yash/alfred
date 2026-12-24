@@ -1,5 +1,5 @@
 {
-  "id": "7f837fbd-5468-44ce-aece-3f1ca509fa05",
+  "id": "9a98a5b4-1580-4710-b2ea-6daa079419aa",
   "prevId": "8b34f57c-934c-466d-9dd9-0c3c3ddea8be",
   "version": "7",
   "dialect": "postgresql",
@@ -5222,12 +5222,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "state_fact_id": {
-          "name": "state_fact_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "valid_from": {
           "name": "valid_from",
           "type": "timestamp with time zone",
@@ -5393,21 +5387,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "integration_objects_state_fact_idx": {
-          "name": "integration_objects_state_fact_idx",
-          "columns": [
-            {
-              "expression": "state_fact_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -5422,19 +5401,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "integration_objects_state_fact_id_observations_id_fk": {
-          "name": "integration_objects_state_fact_id_observations_id_fk",
-          "tableFrom": "integration_objects",
-          "tableTo": "observations",
-          "columnsFrom": [
-            "state_fact_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "integration_objects_mcp_server_owner_fk": {
@@ -6575,6 +6541,12 @@
         "read_endpoint_fault": {
           "name": "read_endpoint_fault",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recovery_due_at": {
+          "name": "recovery_due_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

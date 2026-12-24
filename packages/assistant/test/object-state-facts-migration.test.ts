@@ -17,12 +17,12 @@ import { rowIdentity } from "../src/connections/object-state/row-identity";
 import { dbBackedSkip } from "./support/db-backed";
 
 /**
- * Migration 0205 builds the fact family key in SQL, and `rowIdentity` builds it in TypeScript. If
+ * Migration 0206 builds the fact family key in SQL, and `rowIdentity` builds it in TypeScript. If
  * they differ, the next fold starts a second family for a migrated row. The test runs the real
- * migration files in a database of its own, because 0205 changes the tables that the other suites use.
+ * migration files in a database of its own, because 0206 changes the tables that the other suites use.
  */
 
-const MIGRATION = "0205_object_state_facts";
+const MIGRATION = "0206_object_state_facts";
 
 const MIGRATIONS_FOLDER = fileURLToPath(new URL("../../db/src/migrations", import.meta.url));
 
@@ -34,7 +34,7 @@ interface StoredRow {
   key: string | null;
 }
 
-/** One row of each kind that a row could have when 0205 ran. The migration is history: add no kind. */
+/** One row of each kind that a row could have when 0206 ran. The migration is history: add no kind. */
 const ROWS: readonly StoredRow[] = [
   {
     vocabulary: "github",
@@ -97,7 +97,7 @@ const ROWS: readonly StoredRow[] = [
 
 const journalSchema = z.object({ entries: z.array(z.object({ tag: z.string() })) });
 
-/** The statements of the migrations before 0205, and those of 0205, as the migrator splits them. */
+/** The statements of the migrations before 0206, and those of 0206, as the migrator splits them. */
 function readMigrations() {
   const journal = journalSchema.parse(
     JSON.parse(readFileSync(`${MIGRATIONS_FOLDER}/meta/_journal.json`, "utf8")),
@@ -114,7 +114,7 @@ function readMigrations() {
 
 const SKIP = dbBackedSkip("database");
 
-describe("migration 0205 fact families (DB-backed)", { skip: SKIP }, () => {
+describe("migration 0206 fact families (DB-backed)", { skip: SKIP }, () => {
   const database = `test_fact_migration_${randomUUID().replaceAll("-", "")}`;
   const userId = "test-fact-migration-user";
   let client: pg.Client;
