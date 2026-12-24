@@ -481,6 +481,24 @@ describe(
         assert.equal(await runCount(userId, "morning"), 1);
       });
 
+      test("two settings writes at the same time both reach the row", async () => {
+        const userId = await seedUser({ seededAt: at("00:00") });
+        const now = at("01:00");
+
+        const second = await db().transaction(async (tx) => {
+          await settings({ userId, exec: tx }).set("briefing.delivery_hour", 9);
+          await syncModuleSchedules({ userId, exec: tx, now });
+          const result = setPreference(userId, "timezone", "Asia/Kolkata", now);
+          await waitUntilBlockedBy(await backendPid(tx));
+
+          return { result };
+        });
+
+        await second.result;
+        // 09:00 in Kolkata. A write that read the hour before its lock gives 07:00, which is 01:30.
+        assert.deepEqual((await rowOf(userId, slug)).nextRunAt, at("03:30"));
+      });
+
       for (const [name, changeHour] of [
         [
           "moves the row",
