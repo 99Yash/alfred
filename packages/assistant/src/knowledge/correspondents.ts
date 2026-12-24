@@ -9,7 +9,7 @@ import { db, rowsFromExecute } from "@alfred/db";
 import { observationFamilyHeads, observations } from "@alfred/db/schemas";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { liveObservationHeadJoin } from "./observations";
+import { liveObservationHeadJoin } from "@alfred/assistant/observations";
 
 const PEOPLE_LIMIT = 20;
 

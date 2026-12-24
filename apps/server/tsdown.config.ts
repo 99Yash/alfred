@@ -12,6 +12,7 @@ const bundle = {
     // Separate, so `start` can preload it with `--import`. Sentry.init() must run before other libs load.
     "./src/instrument.ts",
     "./src/scripts/ops/trigger-cold-start-committed.ts",
+    "./src/scripts/ops/replay-object-facts-committed.ts",
     "./src/scripts/dry-runs/dry-run-triage-recategorize-committed.ts",
     "./src/scripts/dry-runs/dry-run-reply-reeval-reconcile.ts",
     "./src/scripts/probes/probe-chat-ttft.ts",

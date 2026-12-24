@@ -8,6 +8,13 @@ export {
 
 export { objectStateStore, type ObjectState, type ObjectStateStore } from "./store";
 
+export {
+  checkFactReplay,
+  FACT_REPLAY_VERDICTS,
+  type FactReplayResult,
+  listFactReplayUsers,
+} from "./fact-replay";
+
 export { candidateIdentity, type CandidateKey, type ClosureReading } from "./adapter";
 
 export { identityProbeFromGatedLinks } from "./identity-containment";

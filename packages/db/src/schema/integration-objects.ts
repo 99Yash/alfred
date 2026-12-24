@@ -20,6 +20,7 @@ import {
 import { createId, inList, lifecycle_dates } from "../helpers";
 import { user } from "./auth";
 import { mcpServers } from "./mcp";
+import { observations } from "./user-model";
 
 /**
  * State of external work objects, such as GitHub PRs and deploys (ADR-0062).
@@ -126,9 +127,18 @@ export const integrationObjects = pgTable(
     stateDeliveredAt: timestamp("state_delivered_at", { withTimezone: true }),
     /**
      * Provider time of the held state. Target rows order by this, then `state_delivered_at`.
-     * Null when the delta has no provider time (PRs, attempts) or for older rows.
+     * Null when the delta has no provider time (for example a Vercel dispatch) or for older rows.
      */
     providerEventAt: timestamp("provider_event_at", { withTimezone: true }),
+    /**
+     * The `fact` row that set the current state (ADR-0141 decision 1). A new read of the same state
+     * is a new fact, so this moves with `state_delivered_at`.
+     *
+     * Do not trust it alone: `NULL` or a fact that does not match the row means that an older server
+     * wrote the row. The next fold of the thing, or the fact replay script with `--commit`, writes a
+     * `migrated` fact for that state.
+     */
+    stateFactId: text("state_fact_id").references(() => observations.id, { onDelete: "set null" }),
     validFrom: timestamp("valid_from", { withTimezone: true }).defaultNow().notNull(),
     validUntil: timestamp("valid_until", { withTimezone: true }),
     supersedesId: text("supersedes_id"),
@@ -147,6 +157,8 @@ export const integrationObjects = pgTable(
     index("integration_objects_mcp_server_idx")
       .on(t.mcpServerId, t.userId)
       .where(sql`${t.mcpServerId} IS NOT NULL`),
+    // The FK action on an observation delete reads this index, not the whole table.
+    index("integration_objects_state_fact_idx").on(t.stateFactId),
     // The server has the same owner as the row.
     foreignKey({
       columns: [t.mcpServerId, t.userId],

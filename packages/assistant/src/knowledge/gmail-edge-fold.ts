@@ -42,7 +42,7 @@ import { parse as parseDomainName } from "tldts";
 import { ensureEntityNode } from "./entities";
 import { classifyEntityKind, type GmailPayloadSignals } from "./entity-kind-classifier";
 import { gmailHighWatermarkCondition, parseGmailObservationPayload } from "./gmail-kind-fold";
-import { liveObservationHeadJoin } from "./observations";
+import { liveObservationHeadJoin } from "@alfred/assistant/observations";
 
 /** The block's stated name and org domain. */
 interface EmploymentSignature {

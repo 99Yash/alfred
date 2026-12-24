@@ -93,11 +93,32 @@ export function sourceIdentityColumns(source: SourceIdentity): {
  * source can have two routes, for example the GitHub webhook and the GitHub MCP server, and the
  * account tells them apart (ADR-0141 decision 2).
  */
-export type SourceAccount =
+export const sourceAccountSchema = z.discriminatedUnion("kind", [
   /** `integration_credentials.account_id`: the provider's own id, as `documents.account_id`. */
-  | { readonly kind: "credential"; readonly accountId: string }
+  z
+    .object({ kind: z.literal("credential"), accountId: z.string().min(1) })
+    .strict()
+    .readonly(),
   /** `mcp_connections.id`. */
-  | { readonly kind: "mcp_connection"; readonly connectionId: string };
+  z
+    .object({ kind: z.literal("mcp_connection"), connectionId: z.string().min(1) })
+    .strict()
+    .readonly(),
+]);
+
+export type SourceAccount = z.infer<typeof sourceAccountSchema>;
+
+/** The parser of the two stored account columns. `null` when the row names no account. */
+export function parseStoredSourceAccount(columns: {
+  accountId: string | null;
+  mcpConnectionId: string | null;
+}): SourceAccount | null {
+  if (columns.accountId !== null) return { kind: "credential", accountId: columns.accountId };
+
+  return columns.mcpConnectionId === null
+    ? null
+    : { kind: "mcp_connection", connectionId: columns.mcpConnectionId };
+}
 
 /** The two columns of one account, for a writer. A CHECK allows at most one of them. */
 export function sourceAccountColumns(account: SourceAccount): {

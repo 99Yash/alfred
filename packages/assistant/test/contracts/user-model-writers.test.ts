@@ -31,7 +31,7 @@ import {
   ensureEntityNode,
   recordEntityIdentity,
 } from "../../src/knowledge/entities";
-import { insertObservation } from "../../src/knowledge/observations";
+import { insertObservation } from "../../src/observations/log";
 
 /**
  * The ADR-0067 user-model write and read helpers. `user-model-rails.test.ts` pins the raw constraints.

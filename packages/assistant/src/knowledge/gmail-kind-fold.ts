@@ -20,7 +20,7 @@ import {
 } from "@alfred/db/schemas";
 import { and, asc, eq, lte, or, sql, type SQL } from "drizzle-orm";
 import type { DbTransaction } from "@alfred/db";
-import { liveObservationHeadJoin } from "./observations";
+import { liveObservationHeadJoin } from "@alfred/assistant/observations";
 import { classifyEntityKind, type GmailPayloadSignals } from "./entity-kind-classifier";
 import { ensureEntityNode, recordEntityIdentity } from "./entities";
 import { requireEntityIdNamespace } from "./namespace";

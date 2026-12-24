@@ -14,6 +14,7 @@ import {
   jsonValueSchema,
   MCP_HEALTH_MAPPING_RESULT_ITEM_MAX,
   MCP_HEALTH_MAPPING_TOKEN_MAX,
+  type FactEvidence,
   type LoopEntityRef,
   type McpHealthMappingDefinition,
   type SourceAccount,
@@ -41,6 +42,7 @@ import {
   objectStateStore,
   type ApprovedMcpHealthEvent,
   type CandidateKey,
+  type DeliveryInstant,
   type ObjectState,
 } from "@alfred/assistant/connections";
 import { and, desc, eq, sql } from "drizzle-orm";
@@ -84,8 +86,14 @@ export interface ApprovedMcpHealthCallInput {
   mappingRevision: number;
 }
 
+/** A governed read and its `mcp_invocation` row, which is the receipt of each fact of the read. */
+export interface ApprovedMcpHealthRead {
+  invocationId: string;
+  envelope: McpCallEnvelope;
+}
+
 export interface ApprovedMcpHealthDependencies {
-  callApprovedHealthRead(input: ApprovedMcpHealthCallInput): Promise<McpCallEnvelope | null>;
+  callApprovedHealthRead(input: ApprovedMcpHealthCallInput): Promise<ApprovedMcpHealthRead | null>;
 }
 
 const MAX_APPROVED_HEALTH_MAPPINGS = 5;
@@ -101,6 +109,9 @@ type ParsedHealthItem = { identity: string } & Pick<
 
 interface MappingRead {
   connectionId: string;
+  invocationId: string;
+  /** The instant just before the read went out. Another mapping can finish much later. */
+  readAt: DeliveryInstant;
   source: SourceIdentity;
   identityProvider: McpHealthMappingDefinition["identityProvider"];
   items: ParsedHealthItem[];
@@ -177,16 +188,19 @@ async function foldAndRead(
     userId: string;
     source: SourceIdentity;
     account: SourceAccount;
+    evidence: FactEvidence;
+    readAt: DeliveryInstant;
   } & ApprovedMcpHealthEvent["payload"],
 ): Promise<ObjectState | null> {
-  const { userId, source, account, ...payload } = input;
+  const { userId, source, account, evidence, readAt, ...payload } = input;
 
   await objectStateStore.applyEvent({
     userId,
     event: { provider: "mcp", eventType: MCP_APPROVED_HEALTH_EVENT_TYPE, payload },
     source,
     account,
-    deliveredAt: deliveryInstantNow(),
+    evidence,
+    deliveredAt: readAt,
   });
 
   return objectStateStore.getByIdentity(userId, {
@@ -273,7 +287,9 @@ async function readMapping(
   mapping: CurrentMcpHealthMapping,
   dependencies: ApprovedMcpHealthDependencies,
 ): Promise<MappingRead | null> {
-  const envelope = await dependencies.callApprovedHealthRead({
+  const readAt = deliveryInstantNow();
+
+  const read = await dependencies.callApprovedHealthRead({
     userId,
     connectionId: mapping.connectionId,
     remoteName: mapping.remoteName,
@@ -282,9 +298,9 @@ async function readMapping(
     mappingRevision: mapping.mappingRevision,
   });
 
-  if (!envelope || envelope.outcome !== "completed") return null;
+  if (!read || read.envelope.outcome !== "completed") return null;
 
-  const payload = parseMcpToolResult(envelope.result, jsonValueSchema);
+  const payload = parseMcpToolResult(read.envelope.result, jsonValueSchema);
 
   if (payload === null) return null;
 
@@ -293,6 +309,8 @@ async function readMapping(
   return items
     ? {
         connectionId: mapping.connectionId,
+        invocationId: read.invocationId,
+        readAt,
         source: mapping.source,
         identityProvider: mapping.definition.identityProvider,
         items,
@@ -407,6 +425,8 @@ async function verifyLoop(args: {
       userId: args.userId,
       source: match.read.source,
       account: { kind: "mcp_connection", connectionId: match.read.connectionId },
+      evidence: { kind: "mcp_invocation", invocationId: match.read.invocationId },
+      readAt: match.read.readAt,
       externalId,
       state: match.item.state,
       title: match.item.title,
@@ -477,7 +497,7 @@ export async function verifyApprovedMcpHealth(
     }),
   );
 
-  const successfulReads = reads.filter((read): read is MappingRead => read !== null);
+  const successfulReads = reads.flatMap((read) => read ?? []);
 
   return Promise.all(
     args.loops.map((loop) =>

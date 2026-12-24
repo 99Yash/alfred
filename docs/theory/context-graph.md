@@ -18,7 +18,9 @@ Last verified: 2026-10-21 at `fd13e6427`.
 
 **Name.** A word that the user or a source uses for a thing, for example "alfred" for the repository `99Yash/alfred`. A name is not an identity: it is not unique, and two things can have the same name. Each name link keeps its evidence. Alfred resolves a name to a thing before it acts ([memory.md](./memory.md), ADR-0123). Not built.
 
-**State.** The current condition of a thing, for example `open`, `merged`, or `failed`. Only a provider fact can set a state. A mail from the service itself is a provider fact for a thing that no connected provider tracks (ADR-0120). Table: `integration_objects`.
+**Fact.** One statement from a source about one thing: this thing was in this state at this time. It names its source, account, receipt, handler version, and run (ADR-0141 decision 1). Table: `observations`, kind `fact`. Each fold of object state writes facts since migration 0206 (2026-12-22). No reader uses them yet.
+
+**State.** The current condition of a thing, for example `open`, `merged`, or `failed`. Only a provider fact can set a state. A mail from the service itself is a provider fact for a thing that no connected provider tracks (ADR-0120). Table: `integration_objects`. Its `state_fact_id` names the fact that set the state. The store still writes this table with its own guards. It becomes a projection of the facts in a later step (ADR-0141 slice 2).
 
 **Loop.** A thing that a pointer from any source holds open and that nothing has closed. A loop is not a separate record. A cheap model judges the verdict against the ask, and each closure cites a fact from the source that owns the thing, or the user's own word (ADR-0122 decision 3c, which supersedes the ADR-0120 definition). A matter from chat with no thing is a matter Note, not a loop ([memory.md](./memory.md), ADR-0122 decision 3d).
 

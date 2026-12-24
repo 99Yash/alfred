@@ -13,7 +13,7 @@ export {
   appendObservationFamilyMember,
   readObservationFamilyHeads,
   type AppendObservationFamilyMemberResult,
-} from "./observations";
+} from "@alfred/assistant/observations";
 
 export {
   reduceGmailDocument,

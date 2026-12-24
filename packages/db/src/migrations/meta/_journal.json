@@ -1443,6 +1443,13 @@
       "when": 1798082307546,
       "tag": "0205_mcp_connections_recovery_due_at",
       "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1798096438340,
+      "tag": "0206_object_state_facts",
+      "breakpoints": true
     }
   ]
 }

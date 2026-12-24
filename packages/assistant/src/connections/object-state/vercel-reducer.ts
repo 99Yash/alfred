@@ -1,6 +1,7 @@
 import {
   assertNever,
   canonicalizeVercelTargetId,
+  type FactHandler,
   getObjectDef,
   integrationEntry,
   parseGitBranchRef,
@@ -11,6 +12,15 @@ import {
 import { declaredRegistrableDomain, type ThingKey, thingKey } from "@alfred/contracts/thing-key";
 import type { ObjectStateEvent } from "./events";
 import type { ObjectStateDelta } from "./store";
+
+/**
+ * The handler version of each fact of this reducer (ADR-0141 decision 1). Increase the version when
+ * the same input gives a different fact.
+ */
+export const VERCEL_STATE_REDUCER = {
+  name: "vercel-object-state",
+  version: 1,
+} as const satisfies FactHandler;
 
 type VercelFoldEvent = Extract<ObjectStateEvent, { provider: "vercel" }>;
 

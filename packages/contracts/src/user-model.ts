@@ -8,7 +8,7 @@
 import { z } from "zod";
 import { enumGuard, keyGuard } from "./guards";
 import { HOSTNAME } from "./hostname";
-import { sourceIdentitySchema } from "./source-identity";
+import { sourceAccountSchema, sourceIdentitySchema } from "./source-identity";
 import { classifyConnectedAccount, domainClassSchema } from "./identity-affiliation";
 import { pluckField, typedKeys } from "./records";
 import { assertNever } from "./errors";
@@ -70,6 +70,12 @@ export const OBSERVATION_REDUCERS = {
     identityKinds: [],
     activityVerbs: ["opened", "merged", "closed", "reopened", "reviewed", "pushed"],
   },
+  /**
+   * The object-state fold: one row for each source statement about a thing (ADR-0122 decision 2).
+   * This key names the reducer. `payload.source` names the source, so a new integration or a custom
+   * MCP server adds no entry here.
+   */
+  object_state: { rank: 2, kinds: ["fact"], identityKinds: [] },
 } as const satisfies Record<string, ObservationReducerEntry>;
 
 export type ObservationSource = keyof typeof OBSERVATION_REDUCERS;
@@ -630,6 +636,156 @@ export const activityPayloadSchema = z
 export type ActivityPayload = z.infer<typeof activityPayloadSchema>;
 
 // ───────────────────────────────────────────────────────────────────────────
+// Fact rows (ADR-0122 decision 2, ADR-0141 decision 1)
+// ───────────────────────────────────────────────────────────────────────────
+
+/** The stored record that a fact comes from. */
+export const factEvidenceSchema = z.discriminatedUnion("kind", [
+  /** A webhook delivery. Read the body through `documentId`, as for an `activity` row. */
+  z
+    .object({
+      kind: z.literal("event_receipt"),
+      receiptId: z.string().min(1),
+      documentId: z.string().min(1),
+    })
+    .strict()
+    .readonly(),
+  /** A read through the MCP broker: an `mcp_invocation.id`. */
+  z
+    .object({ kind: z.literal("mcp_invocation"), invocationId: z.string().min(1) })
+    .strict()
+    .readonly(),
+]);
+
+export type FactEvidence = z.infer<typeof factEvidenceSchema>;
+
+/**
+ * The run that executed the handler. `loop_verification` names a `loop_verification_runs` row.
+ * `fold` has no row: its id only joins the facts of one execution, so a replay shows as a new run.
+ */
+export const factRunSchema = z
+  .object({ kind: z.enum(["fold", "loop_verification"]), id: z.string().min(1) })
+  .strict()
+  .readonly();
+
+export type FactRun = z.infer<typeof factRunSchema>;
+
+/** A hand-written reducer: its name and its declared version constant. */
+export const factHandlerSchema = z
+  .object({ name: z.string().min(1), version: z.number().int().min(1) })
+  .strict()
+  .readonly();
+
+export type FactHandler = z.infer<typeof factHandlerSchema>;
+
+/** A provider time in a fact, at the millisecond precision that a provider gives. */
+const factEventTimeSchema = z.iso.datetime({ precision: 3 });
+
+const factStatementShape = {
+  /** The thing key. `null` only for an MCP health row (ADR-0141 decision 11). */
+  thing: z
+    .object({ domain: z.string().min(1), key: z.string().min(1) })
+    .strict()
+    .nullable(),
+  /** How `integration_objects` names the row while stored references still use a vocabulary. */
+  object: z
+    .object({
+      vocabulary: z.string().min(1),
+      kind: z.string().min(1),
+      externalId: z.string().min(1),
+    })
+    .strict(),
+  title: z.string().nullable(),
+  url: z.string().nullable(),
+  repo: z.string().nullable(),
+  /** The attributes that this statement sets. The projection merges them over older ones. */
+  attributes: jsonObjectSchema,
+  /** The vendor's time. `null` when the source gave none. */
+  eventTime: factEventTimeSchema.nullable(),
+};
+
+/** Alfred's time at microsecond precision: the receipt, or the start of the read. */
+const factObservedAtSchema = z.iso.datetime({ precision: 6 });
+
+/**
+ * The state of the row after the fold of a fact, with the fields that it kept from older facts. The
+ * native state, the time, the source and the account of the row are those of the fact itself.
+ */
+const factResultSchema = z
+  .object({
+    stateCategory: z.string().min(1),
+    title: z.string().nullable(),
+    url: z.string().nullable(),
+    repo: z.string().nullable(),
+    attributes: jsonObjectSchema,
+    eventTime: factEventTimeSchema.nullable(),
+  })
+  .strict();
+
+const writtenFactShape = {
+  ...factStatementShape,
+  /** The token that the reducer gives for the source's state, for example `merged`. */
+  nativeState: z.string().min(1),
+  observedAt: factObservedAtSchema,
+  source: sourceIdentitySchema,
+  account: sourceAccountSchema,
+  handler: factHandlerSchema,
+  run: factRunSchema,
+  /** `null` when a guard refused the fact, so it did not set the state. */
+  result: factResultSchema.nullable(),
+};
+
+const [eventReceiptEvidenceSchema, mcpInvocationEvidenceSchema] = factEvidenceSchema.options;
+
+/**
+ * The payload of a `fact` row: one statement about one thing, with the five provenance fields of
+ * ADR-0141 decision 1 (`source`, `account`, `evidence`, `handler`, `run`).
+ */
+export const factPayloadSchema = z.discriminatedUnion("via", [
+  /** A push always has its stored delivery. */
+  z
+    .object({
+      ...writtenFactShape,
+      via: z.literal("push"),
+      evidence: eventReceiptEvidenceSchema,
+    })
+    .strict(),
+  z
+    .object({
+      ...writtenFactShape,
+      via: z.literal("read"),
+      /** `null` for a REST read, or an MCP read by code: neither stores a receipt yet. */
+      evidence: mcpInvocationEvidenceSchema.nullable(),
+    })
+    .strict()
+    .refine(({ evidence, account }) => evidence === null || account.kind === "mcp_connection", {
+      error: "only a read through an MCP connection has an mcp_invocation",
+      path: ["evidence"],
+    }),
+  /**
+   * The state of a row that no fact explains: a row from before the fact rows, or one that an older
+   * server wrote. It is a copy of the whole row. What the row does not say stays `null`.
+   */
+  z
+    .object({
+      ...factStatementShape,
+      via: z.literal("migrated"),
+      nativeState: z.string().nullable(),
+      /** Stored, because the native state can be absent. */
+      stateCategory: z.string().min(1),
+      observedAt: factObservedAtSchema.nullable(),
+      source: sourceIdentitySchema.nullable(),
+      account: sourceAccountSchema.nullable(),
+      evidence: z.null(),
+      handler: z.null(),
+      run: z.null(),
+    })
+    .strict(),
+]);
+
+export type FactPayload = z.infer<typeof factPayloadSchema>;
+
+// ───────────────────────────────────────────────────────────────────────────
 // Observation write boundary
 // ───────────────────────────────────────────────────────────────────────────
 
@@ -732,6 +888,12 @@ export const observationInsertSchema = z
           message: "activity verb is not in its source's list",
         });
       }
+
+      return;
+    }
+
+    if (kind === "fact") {
+      parsePayload(factPayloadSchema, payload, ctx);
 
       return;
     }

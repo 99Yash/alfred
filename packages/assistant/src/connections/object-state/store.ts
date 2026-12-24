@@ -2,10 +2,12 @@ import {
   assertNever,
   type ClosureSource,
   enumGuard,
+  type FactEvidence,
+  type FactHandler,
+  type FactRun,
   getObjectDef,
   getObjectKindDef,
   getStringPath,
-  isAbsorbingState,
   isObjectVocabulary,
   OBJECT_STATE_CATEGORIES,
   type ObjectIdentity,
@@ -18,7 +20,6 @@ import {
   sourceIdentityColumns,
   type StateCategory,
   type JsonObject,
-  toRecord,
   vocabularyHoldsDomain,
   vocabularyRows,
 } from "@alfred/contracts";
@@ -30,9 +31,9 @@ import {
   integrationObjectKeys,
   integrationObjectPulls,
   integrationObjects,
-  stableObjectIdPredicate,
+  observations,
 } from "@alfred/db/schemas";
-import { escapeLike } from "@alfred/db/helpers";
+import { createId, escapeLike } from "@alfred/db/helpers";
 import { logger } from "@alfred/logging";
 import {
   and,
@@ -57,10 +58,21 @@ import {
   deliveryInstantValue,
 } from "./delivery-instant";
 import type { ObjectStateEvent } from "./events";
-import { reduceGithubEvent } from "./github-reducer";
-import { reduceMcpEvent } from "./mcp-reducer";
-import { reduceRailwayEvent } from "./railway-reducer";
-import { reduceVercelEvent } from "./vercel-reducer";
+import {
+  appendFact,
+  ensureStateFact,
+  factOfDelta,
+  heldStateOf,
+  isFactOfRow,
+  type LockedObjectRow,
+  setStateFact,
+} from "./facts";
+import { type HeldState, isNewerStatement, leavesFinalState, mergeStatement } from "./fold-rules";
+import { GITHUB_STATE_REDUCER, reduceGithubEvent } from "./github-reducer";
+import { MCP_STATE_REDUCER, reduceMcpEvent } from "./mcp-reducer";
+import { RAILWAY_STATE_REDUCER, reduceRailwayEvent } from "./railway-reducer";
+import { rowIdentity, storedRowFamilyKey } from "./row-identity";
+import { reduceVercelEvent, VERCEL_STATE_REDUCER } from "./vercel-reducer";
 
 /**
  * Integration object-state store (ADR-0062). Consumers use {@link ObjectStateStore}, never the
@@ -154,17 +166,25 @@ interface ApplyEventArgs {
    * REST read, or the MCP connection of an MCP read.
    */
   account: SourceAccount;
+  /**
+   * The stored record that the fact comes from (ADR-0141 decision 1). A webhook must name its
+   * receipt. `null` only for a read that stores no record: a REST read, or an MCP read by code that
+   * goes around the broker.
+   */
+  evidence: FactEvidence | null;
 }
 
 /**
- * One fact for {@link ObjectStateStore.applyEvents}: an event, its source, its account, and its
- * receipt time.
+ * One fact for {@link ObjectStateStore.applyEvents}: an event, its source, its account, its
+ * evidence, and its receipt time.
  */
 type ObjectStateFact = Omit<ApplyEventArgs, "userId">;
 
 interface ApplyEventsArgs {
   userId: string;
   facts: readonly ObjectStateFact[];
+  /** The stored run that this fold is part of. Without it, the fold gets a run id of its own. */
+  run?: FactRun;
   /**
    * Runs last, inside the same transaction, after every fold. A throw rolls back every fold. The
    * loop verifier records its run here (ADR-0120 decision 7).
@@ -189,13 +209,17 @@ export interface ObjectStateStore {
   applyEvent(args: ApplyEventArgs): Promise<void>;
   /**
    * Fold many facts in one transaction (ADR-0120 decision 7). Each fact goes through the same
-   * guards as {@link applyEvent}. The recency guard refuses an older fact. A fact that it accepts
-   * writes the row also when the state does not change, because it moves `stateDeliveredAt`
-   * forward: a reader takes that as proof that the state was read again. Thus a repeated fact is
-   * idempotent, but it is not a no-op. All object rows lock in one identity order, so two calls
-   * cannot deadlock.
+   * guards as {@link applyEvent}. The recency guard refuses an older fact. A new read that repeats
+   * the state writes the row, because it moves `stateDeliveredAt` forward: a reader takes that as
+   * proof that the state was read again. A retried fold of one receipt changes nothing. All object
+   * rows lock in one identity order, so two calls cannot deadlock.
    */
   applyEvents(args: ApplyEventsArgs): Promise<void>;
+  /**
+   * Write a `migrated` fact for a row whose state no fact explains, and return true. A row that
+   * holds its fact stays as it is. An older server leaves such a row during a deploy.
+   */
+  repairStateFact(userId: string, objectId: string): Promise<boolean>;
   /** Keep ambiguity visible to a caller that can ask for a narrower reference. */
   lookupByKey(
     userId: string,
@@ -306,16 +330,16 @@ interface IdentityCandidateRow {
 const IDENTITY_VALUE_CHUNK = 1000;
 
 /** The only per-provider code in the store. A provider with no reducer does not compile. */
-function reduce(event: ObjectStateEvent): ObjectStateDelta[] {
+function reduce(event: ObjectStateEvent) {
   switch (event.provider) {
     case "github":
-      return reduceGithubEvent(event);
+      return { handler: GITHUB_STATE_REDUCER, deltas: reduceGithubEvent(event) };
     case "railway":
-      return reduceRailwayEvent(event);
+      return { handler: RAILWAY_STATE_REDUCER, deltas: reduceRailwayEvent(event) };
     case "vercel":
-      return reduceVercelEvent(event);
+      return { handler: VERCEL_STATE_REDUCER, deltas: reduceVercelEvent(event) };
     case "mcp":
-      return reduceMcpEvent(event);
+      return { handler: MCP_STATE_REDUCER, deltas: reduceMcpEvent(event) };
     default:
       return assertNever(event, "object-state event provider");
   }
@@ -500,36 +524,6 @@ async function lookupKeys(
   return matches;
 }
 
-/** Derive the lock, its order and the conflict target from the same ordered columns. */
-function rowIdentity(userId: string, vocabulary: ObjectVocabulary, delta: ObjectStateDelta) {
-  const { thing, kind, externalId } = delta;
-  const t = integrationObjects;
-  const stable = getObjectKindDef(vocabulary, kind)?.stableExternalId;
-
-  if (!thing && !stable) throw new Error("[object-state] missing row identity");
-
-  const parts =
-    thing && !stable
-      ? ([
-          [t.domain, thing.domain],
-          [t.key, thing.key],
-        ] as const)
-      : ([
-          [t.provider, vocabulary],
-          [t.kind, kind],
-          [t.externalId, externalId],
-        ] as const);
-
-  return {
-    order: parts.flatMap(([column, value]) => [column.name, value]),
-    predicate: sql`${eq(t.userId, userId)} and ${and(...parts.map(([column, value]) => eq(column, value)))}`,
-    conflict: {
-      target: [t.userId, ...parts.map(([column]) => column)],
-      ...(stable ? { where: stableObjectIdPredicate } : {}),
-    },
-  };
-}
-
 /**
  * Lock the row of a delta `FOR NO KEY UPDATE` so the JS recency decision and the write act as one
  * step. A second fold blocks, then sees the committed row. This needs `READ COMMITTED` (the
@@ -545,9 +539,9 @@ function rowIdentity(userId: string, vocabulary: ObjectVocabulary, delta: Object
 async function lockDeltaRow(
   tx: DbTransaction,
   { delta, identity }: PendingDelta,
-): Promise<LockedIdentityRow | undefined> {
+): Promise<LockedObjectRow | undefined> {
   const { thing, kind } = delta;
-  const row = await lockRowWhere(tx, identity.predicate);
+  const row = await lockRowWhere(tx, identity.predicate, identity.familyKey);
 
   if (thing && row && row.kind !== kind) {
     throw new ThingKeyKindConflictError({
@@ -572,24 +566,37 @@ class ThingKeyKindConflictError extends Error {
   }
 }
 
-/** `where` is `SQL`, not the `SQL | undefined` of `and`: no filter would lock any row. */
-function lockRowWhere(tx: DbTransaction, where: SQL): Promise<LockedIdentityRow | undefined> {
+/**
+ * `where` is `SQL`, not the `SQL | undefined` of `and`: no filter would lock any row. The join reads
+ * the state fact in the same round trip. After a wait for the lock, Postgres reads the new version
+ * of the row but not a fact that is newer than this statement, so a changed pointer joins nothing
+ * and `ensureStateFact` reads it again.
+ */
+function lockRowWhere(
+  tx: DbTransaction,
+  where: SQL,
+  familyKey: string,
+): Promise<LockedObjectRow | undefined> {
   return tx
     .select({
       ...getTableColumns(integrationObjects),
       stateDeliveredAtExact: deliveryInstantOf(integrationObjects.stateDeliveredAt),
+      stateFact: { id: observations.id, payload: observations.payload },
     })
     .from(integrationObjects)
+    .leftJoin(observations, isFactOfRow(familyKey))
     .where(where)
     .limit(1)
-    .for("no key update")
+    .for("no key update", { of: integrationObjects })
     .then((rows) => rows[0]);
 }
 
-/** The locked row plus `state_delivered_at` at microsecond precision, read in the same select. */
-type LockedIdentityRow = IntegrationObject & {
-  stateDeliveredAtExact: DeliveryInstant | null;
-};
+/** The state columns except `state_delivered_at`, which a `Date` cannot hold exactly. */
+function stateColumns(state: HeldState) {
+  const { observedAt: _observedAt, eventTime, ...columns } = state;
+
+  return { ...columns, providerEventAt: eventTime };
+}
 
 /** Code-unit order: a locale can rank distinct keys equal and break lock order. */
 function compareIdentity(a: PendingDelta, b: PendingDelta): number {
@@ -608,14 +615,15 @@ function compareTuples(a: readonly string[], b: readonly string[]): number {
 }
 
 /**
- * One reduced delta, with the vocabulary, the source, the account, and the receipt time of its
- * fact.
+ * One reduced delta, with the vocabulary, the provenance, and the receipt time of its fact.
  */
 interface PendingDelta {
   identity: ReturnType<typeof rowIdentity>;
   vocabulary: ObjectVocabulary;
   source: SourceIdentity;
   account: SourceAccount;
+  evidence: FactEvidence | null;
+  handler: FactHandler;
   delta: ObjectStateDelta;
   deliveredAt: DeliveryInstant;
 }
@@ -625,7 +633,8 @@ interface PendingDelta {
  * Phase 2 locks key rows after the loop, in `inKeyLockOrder`. A key upsert takes only
  * `FOR KEY SHARE` on its parent object, which does not conflict with `FOR NO KEY UPDATE`, so no
  * wait crosses phases. `sort` is stable, so two deltas for one identity keep their order and the
- * later one wins. `applyEvents` is the only app writer of either table; `applyEvent` calls it.
+ * later one wins. `applyEvents` is the only app writer of a
+ * state or a key; `applyEvent` calls it. `repairStateFact` locks one row and sets only its fact.
  */
 function inLockOrder(deltas: readonly PendingDelta[]): PendingDelta[] {
   return deltas.toSorted(compareIdentity);
@@ -676,11 +685,15 @@ export const objectStateStore: ObjectStateStore = {
       // The lexical comparison below needs the fixed-width shape, so parse, not trust.
       const deliveredAt = deliveryInstantSchema.parse(fact.deliveredAt);
 
-      return reduce(fact.event).map((delta) => ({
+      const { handler, deltas: reduced } = reduce(fact.event);
+
+      return reduced.map((delta) => ({
         identity: rowIdentity(args.userId, fact.event.provider, delta),
         vocabulary: fact.event.provider,
         source: fact.source,
         account: fact.account,
+        evidence: fact.evidence,
+        handler,
         delta,
         deliveredAt,
       }));
@@ -688,12 +701,15 @@ export const objectStateStore: ObjectStateStore = {
 
     if (deltas.length === 0 && !args.inTransaction) return;
 
+    const run: FactRun = args.run ?? { kind: "fold", id: createId("fold") };
+
     await db().transaction(async (tx) => {
       // Key upserts lock a second table, so they wait for phase 2.
       const pendingKeys: PendingKeyUpsert[] = [];
 
       for (const pending of inLockOrder(deltas)) {
-        const { vocabulary, source, account, delta, deliveredAt } = pending;
+        const { vocabulary, source, account, evidence, handler, delta, deliveredAt } = pending;
+        const { familyKey } = pending.identity;
 
         if (!deltaKeyFitsVocabulary(vocabulary, delta.thing)) {
           throw new Error(
@@ -715,6 +731,19 @@ export const objectStateStore: ObjectStateStore = {
             ? delta.providerEventTime
             : null;
 
+        const statement = {
+          stateCategory,
+          nativeState: delta.nativeState,
+          title: delta.title ?? null,
+          url: delta.url ?? null,
+          repo: delta.repo ?? null,
+          attributes: delta.attributes ?? {},
+          observedAt: deliveredAt,
+          eventTime,
+        } satisfies HeldState;
+
+        const provenance = { source, account, evidence, handler, run };
+
         // Null means this transaction creates the row.
         let existing = await lockDeltaRow(tx, pending);
         let objectId: string;
@@ -732,20 +761,26 @@ export const objectStateStore: ObjectStateStore = {
               ...sourceAccountColumns(account),
               kind: delta.kind,
               externalId: delta.externalId,
-              stateCategory,
-              nativeState: delta.nativeState,
-              title: delta.title ?? null,
-              url: delta.url ?? null,
-              repo: delta.repo ?? null,
-              attributes: delta.attributes ?? {},
+              ...stateColumns(statement),
               stateDeliveredAt: deliveryInstantValue(deliveredAt),
-              providerEventAt: eventTime,
             })
             .onConflictDoNothing(pending.identity.conflict)
             .returning({ id: integrationObjects.id });
 
           if (row) {
             objectId = row.id;
+            // The row lock comes before the family lock on every path, so the fact follows the row.
+            await setStateFact(
+              tx,
+              objectId,
+              (
+                await appendFact(tx, {
+                  userId: args.userId,
+                  familyKey,
+                  fact: factOfDelta(vocabulary, delta, statement, statement, provenance),
+                })
+              ).id,
+            );
           } else {
             // Another transaction committed this thing first. Lock it and go through the guard.
             existing = await lockDeltaRow(tx, pending);
@@ -761,52 +796,36 @@ export const objectStateStore: ObjectStateStore = {
         }
 
         if (existing) {
-          // Recency (#1093, #1200). The provider clock orders two facts only when both carry a
-          // provider time, and the receipt clock at microsecond precision breaks a tie. When either
-          // side has no provider time, the receipt clock alone orders them, so the guard never
-          // compares two clocks. Thus a read with a provider time does not beat a later webhook
-          // with none. `>=`, not `>`: a retried fold of the same receipt must re-apply, so the fold
-          // stays idempotent.
-          const existingDelivered =
-            existing.stateDeliveredAtExact === null
-              ? null
-              : deliveryInstantSchema.parse(existing.stateDeliveredAtExact);
+          const held = heldStateOf(existing);
 
-          const receiptIsNewer = existingDelivered === null || deliveredAt >= existingDelivered;
+          await ensureStateFact(tx, existing, familyKey);
 
-          const isNewer =
-            eventTime !== null && existing.providerEventAt !== null
-              ? eventTime.getTime() > existing.providerEventAt.getTime() ||
-                (eventTime.getTime() === existing.providerEventAt.getTime() && receiptIsNewer)
-              : receiptIsNewer;
+          const next =
+            isNewerStatement(held, statement) &&
+            !leavesFinalState(vocabulary, delta.kind, held, statement)
+              ? mergeStatement(held, statement)
+              : null;
 
-          // The kind declares which states are final. CI runs and deploys declare none (#1093).
-          const wouldLeaveAbsorbingState =
-            stateCategory !== existing.stateCategory &&
-            isAbsorbingState(vocabulary, delta.kind, existing.stateCategory);
+          // The fact is stored also when it repeats the state, and when a guard refuses it.
+          const written = await appendFact(tx, {
+            userId: args.userId,
+            familyKey,
+            fact: factOfDelta(vocabulary, delta, statement, next, provenance),
+          });
 
-          if (isNewer && !wouldLeaveAbsorbingState) {
-            // `providerEventAt` stays with the native state that it timed. A fact with no provider
-            // time that sets a new native state clears it, and one that keeps the state keeps it.
-            const providerEventAt =
-              eventTime ??
-              (delta.nativeState === existing.nativeState ? existing.providerEventAt : null);
-
+          // A retry must not run the guards again: against a later row they can accept what the
+          // first fold refused, and no fact would show it.
+          if (next && !written.retried) {
             await tx
               .update(integrationObjects)
               .set({
-                // The row names the source and the account of the last fact that won the guard, as
-                // `stateDeliveredAt` does, also when that fact did not change the state.
+                // The row names the source, the account and the fact of the last statement that won
+                // the guard, as `stateDeliveredAt` does, also when it did not change the state.
                 ...sourceIdentityColumns(source),
                 ...sourceAccountColumns(account),
-                stateCategory,
-                nativeState: delta.nativeState,
-                title: delta.title ?? existing.title,
-                url: delta.url ?? existing.url,
-                repo: delta.repo ?? existing.repo,
-                attributes: { ...toRecord(existing.attributes), ...delta.attributes },
+                ...stateColumns(next),
                 stateDeliveredAt: deliveryInstantValue(deliveredAt),
-                providerEventAt,
+                stateFactId: written.id,
               })
               .where(eq(integrationObjects.id, objectId));
           }
@@ -842,6 +861,19 @@ export const objectStateStore: ObjectStateStore = {
       }
 
       await args.inTransaction?.(tx);
+    });
+  },
+
+  async repairStateFact(userId, objectId) {
+    return db().transaction(async (tx) => {
+      const where = sql`${eq(integrationObjects.userId, userId)} and ${eq(integrationObjects.id, objectId)}`;
+
+      // The columns of the identity do not change after the insert, so they need no lock.
+      const [named] = await tx.select().from(integrationObjects).where(where).limit(1);
+      const familyKey = named ? storedRowFamilyKey(named) : null;
+      const row = familyKey === null ? undefined : await lockRowWhere(tx, where, familyKey);
+
+      return row && familyKey !== null ? ensureStateFact(tx, row, familyKey) : false;
     });
   },
 

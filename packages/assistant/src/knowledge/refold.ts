@@ -19,7 +19,7 @@ import type { DbTransaction } from "@alfred/db";
 import { computeGmailKindChecksum } from "./gmail-kind-fold";
 import { foldGmailProjectionRun } from "./gmail-projection-run";
 import { requireEntityIdNamespace } from "./namespace";
-import { liveObservationHeadJoin } from "./observations";
+import { liveObservationHeadJoin } from "@alfred/assistant/observations";
 import { activateProjectionVersion } from "./projection";
 import { userModelReader } from "./reader";
 import { logger } from "@alfred/logging";

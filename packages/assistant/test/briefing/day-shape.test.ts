@@ -71,6 +71,11 @@ async function foldPr(
     event,
     source: { kind: "integration", slug: "github" },
     account: { kind: "credential", accountId: "gh-test-account" },
+    evidence: {
+      kind: "event_receipt",
+      receiptId: `evr-${payload.pull_request.id}-${deliveredAt.getTime()}`,
+      documentId: "doc-test",
+    },
     deliveredAt: deliveryInstantFromDate(deliveredAt),
   });
 }

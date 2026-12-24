@@ -53,6 +53,7 @@ export {
   type ApprovedMcpHealthDependencies,
   type ApprovedMcpHealthLoop,
   type ApprovedMcpHealthLoopResult,
+  type ApprovedMcpHealthRead,
   type CurrentMcpHealthMapping,
 } from "./health";
 

@@ -1,5 +1,6 @@
 import type { BriefingLoop, LoopEvidenceTier, TriageCategory } from "@alfred/contracts";
 import { db } from "@alfred/db";
+import { createId } from "@alfred/db/helpers";
 import { loopVerificationRuns, type NewLoopVerificationRun } from "@alfred/db/schemas";
 import { logger } from "@alfred/logging";
 import { desc, eq } from "drizzle-orm";
@@ -291,6 +292,8 @@ async function readAndCommit(args: {
     }
   }
 
+  // Named before the fold, so each fact names the row of its run.
+  const runId = createId("lvr");
   // One fact for each target. Two things that name one target share one read.
   const facts = new Set(readByThing.values());
   let committed = true;
@@ -303,10 +306,14 @@ async function readAndCommit(args: {
         event: read.fact,
         source: read.source,
         account: read.account,
+        // The readers call an API with no stored receipt (ADR-0141 slice 3).
+        evidence: null,
         deliveredAt: read.readAt,
       })),
+      run: { kind: "loop_verification", id: runId },
       inTransaction: async (tx) => {
         await tx.insert(loopVerificationRuns).values({
+          id: runId,
           userId: args.userId,
           ranAt: args.clock,
           windowStart: args.windowStart,

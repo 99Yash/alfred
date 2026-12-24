@@ -37,7 +37,7 @@ import { instructions, type Instruction } from "@alfred/db/schemas";
 import { and, desc, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { emitReplicachePokes } from "@alfred/assistant/triggers";
-import { insertObservation } from "./observations";
+import { insertObservation } from "@alfred/assistant/observations";
 
 /** A stored v1 row, for the v1 writer and `alfred.instructions.edit`. Both leave with plan PR 5. */
 interface ActiveStandingInstructionV1 {
