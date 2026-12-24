@@ -59,6 +59,7 @@ import {
 } from "./built-ins";
 import type { McpAuthorizedOAuth, McpAuthorizedOAuthServer } from "./endpoint-authorization";
 import { isMcpAuthorizationChallenge, McpClientError } from "./errors";
+import { MCP_RECOVERY_QUIET_MS } from "./persistence";
 
 const oauthMetadataSchema = z.looseObject({
   issuer: z.url(),
@@ -283,10 +284,16 @@ export interface McpOAuthCredentialStore {
     codeVerifier: McpOauthAuthorizationAttempt["codeVerifier"];
   }): Promise<void>;
   deleteAttempt(stateHash: string, userId: string): Promise<void>;
+  /**
+   * Record the scopes of a saved grant. `newGrant`: an owner consent or an adopted grant, not a
+   * refresh. It answers the scopes that the row waited for, and it moves the row to `connecting`,
+   * so recovery opens the row if the process stops before the client opens (SM-47).
+   */
   updateConnectionAuthorization(input: {
     connectionId: string;
     userId: string;
     grantedScopes: string[];
+    newGrant: boolean;
   }): Promise<void>;
   /**
    * Serialize refreshes of one connection across processes. The body gets a store bound to
@@ -497,12 +504,19 @@ class DbMcpOAuthCredentialStore implements McpOAuthCredentialStore {
     connectionId: string;
     userId: string;
     grantedScopes: string[];
+    newGrant: boolean;
   }): Promise<void> {
     await this.#db()
       .update(mcpConnections)
       .set({
         grantedScopes: input.grantedScopes,
-        requiredScopes: [],
+        ...(input.newGrant
+          ? {
+              status: "connecting" as const,
+              recoveryDueAt: new Date(Date.now() + MCP_RECOVERY_QUIET_MS),
+              requiredScopes: [],
+            }
+          : {}),
         lastError: null,
         lastErrorCode: null,
         updatedAt: new Date(),
@@ -924,6 +938,7 @@ export class McpOAuthProvider implements OAuthClientProvider, McpBoundOAuthSessi
       connectionId: this.#connectionId,
       userId: this.#userId,
       grantedScopes: parseOAuthScopeList(scope),
+      newGrant: omitted === "replace" || this.#attemptStateHash !== null,
     });
 
     if (this.#attemptStateHash) {

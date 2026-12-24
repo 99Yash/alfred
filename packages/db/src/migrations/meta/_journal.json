@@ -1436,6 +1436,13 @@
       "when": 1797512234539,
       "tag": "0204_integration_objects_drop_shared_reference",
       "breakpoints": true
+    },
+    {
+      "idx": 205,
+      "version": "7",
+      "when": 1798082307546,
+      "tag": "0205_mcp_connections_recovery_due_at",
+      "breakpoints": true
     }
   ]
 }

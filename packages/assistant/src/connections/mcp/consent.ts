@@ -4,6 +4,9 @@ import type { McpConnection, McpServer } from "@alfred/db/schemas";
 
 import { builtInAuthorizationScopes } from "./built-ins";
 
+/** The `lastError` of a connection that has no grant yet. */
+export const MCP_CONSENT_REQUIRED_MESSAGE = "Authorization is required to connect this MCP server.";
+
 /** API keys take priority over a past OAuth identity, as they do in the live client. */
 export function mcpConnectionUsesOAuth(
   connection: Pick<McpConnection, "apiKeyCredentialId" | "credentialId" | "authServerIdentity">,
@@ -63,6 +66,6 @@ export function mcpConsentAsk(
     pendingMessage:
       forceReauthorization && connection.grantedScopes.length > 0
         ? "Additional permissions require your consent."
-        : "Authorization is required to connect this MCP server.",
+        : MCP_CONSENT_REQUIRED_MESSAGE,
   };
 }

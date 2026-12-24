@@ -10,7 +10,6 @@ import {
   mcpCatalogRevisions,
   mcpConnections,
   mcpOauthCredentials,
-  mcpApiKeyCredentials,
   mcpOauthAuthorizationAttempts,
   mcpServers,
   type McpCatalogRevision,
@@ -32,6 +31,9 @@ import {
   isNotNull,
   isNull,
   lt,
+  lte,
+  ne,
+  notExists,
   or,
   sql,
   type SQL,
@@ -41,6 +43,7 @@ import { MCP_DISCOVERY_SCAN_BUDGET } from "./discovery-policy";
 import { compareMcpToolNames, projectCatalogRevision } from "./hash";
 
 import { BUILT_IN_REGISTRY, type BuiltInProvider } from "./built-ins";
+import { MCP_CONSENT_REQUIRED_MESSAGE } from "./consent";
 import type { McpClientErrorCode } from "./errors";
 
 // ===========================================================================
@@ -114,72 +117,132 @@ function joinConnection(input: {
   return { ...input.connection, server: input.server };
 }
 
+/** How long after a status write the recovery pass leaves a row alone. */
+export const MCP_RECOVERY_QUIET_MS = 2 * 60_000;
+
+/** The recovery schedule moves with the status, and with nothing else. */
+function withRecoverySchedule<T extends Pick<McpConnectionFieldUpdate, "status">>(patch: T) {
+  return patch.status === undefined
+    ? patch
+    : { ...patch, recoveryDueAt: new Date(Date.now() + MCP_RECOVERY_QUIET_MS) };
+}
+
+/** The row holds a grant that a client can open with: an OAuth access token or an API key. */
+function holdsStoredGrant(runner: DbRunner) {
+  return or(
+    exists(
+      runner
+        .select({ id: mcpOauthCredentials.id })
+        .from(mcpOauthCredentials)
+        .where(
+          and(
+            eq(mcpOauthCredentials.id, mcpConnections.credentialId),
+            isNotNull(mcpOauthCredentials.accessToken),
+            isNotNull(mcpOauthCredentials.tokenType),
+          ),
+        ),
+    ),
+    isNotNull(mcpConnections.apiKeyCredentialId),
+  );
+}
+
 /**
- * Oldest-first page for background recovery. Two classes of row:
- * - `connecting` and `failed` rows with a `lastError` (a fault to re-probe).
- * - `connecting` rows with no `lastError` that hold a stored grant: a consent door
- *   writes this state with no fault (SM-47), and the recovery open then succeeds with
- *   the stored grant or records a fault of its own. A live authorization attempt
- *   (consent in flight) keeps such a row out of the page.
- * `auth_required` is skipped because only the owner can fix it.
+ * A row that recovery may open. It holds a stored grant, it is due, no consent is in progress,
+ * and one of these is true:
+ * - it is `connecting` or `failed`;
+ * - it is `auth_required` and an authorization attempt expired on it. The owner started a consent
+ *   and did not finish it, so the grant from before still applies (ADR-0093 amendment 2026-12-24).
+ * Any other `auth_required` row waits for the owner, and so does a `disconnected` row.
  */
-export async function listRecoverableCredentialedConnectionIds(
-  cutoff: Date,
+function recoverable(now: Date, runner: DbRunner) {
+  const attempts = (live?: SQL) =>
+    runner
+      .select({ id: mcpOauthAuthorizationAttempts.id })
+      .from(mcpOauthAuthorizationAttempts)
+      .where(and(eq(mcpOauthAuthorizationAttempts.connectionId, mcpConnections.id), live));
+
+  return and(
+    holdsStoredGrant(runner),
+    or(isNull(mcpConnections.recoveryDueAt), lte(mcpConnections.recoveryDueAt, now)),
+    notExists(attempts(gt(mcpOauthAuthorizationAttempts.expiresAt, now))),
+    or(
+      inArray(mcpConnections.status, ["connecting", "failed"]),
+      and(eq(mcpConnections.status, "auth_required"), exists(attempts())),
+    ),
+  );
+}
+
+/** One page of {@link recoverable} rows, the longest due first. */
+export async function listRecoverableConnectionIds(
+  now: Date,
   limit: number,
   runner: DbRunner = db(),
 ): Promise<string[]> {
-  const credentialUsable = or(
-    and(isNotNull(mcpOauthCredentials.accessToken), isNotNull(mcpOauthCredentials.tokenType)),
-    isNotNull(mcpApiKeyCredentials.id),
-  );
-
   const rows = await runner
     .select({ id: mcpConnections.id })
     .from(mcpConnections)
-    .leftJoin(
-      mcpOauthCredentials,
-      and(
-        eq(mcpOauthCredentials.id, mcpConnections.credentialId),
-        eq(mcpOauthCredentials.connectionId, mcpConnections.id),
-        eq(mcpOauthCredentials.userId, mcpConnections.userId),
-      ),
-    )
-    .leftJoin(
-      mcpApiKeyCredentials,
-      and(
-        eq(mcpApiKeyCredentials.id, mcpConnections.apiKeyCredentialId),
-        eq(mcpApiKeyCredentials.connectionId, mcpConnections.id),
-        eq(mcpApiKeyCredentials.userId, mcpConnections.userId),
-      ),
-    )
-    .leftJoin(
-      mcpOauthAuthorizationAttempts,
-      and(
-        eq(mcpOauthAuthorizationAttempts.connectionId, mcpConnections.id),
-        gt(mcpOauthAuthorizationAttempts.expiresAt, new Date()),
-      ),
-    )
-    .where(
-      or(
-        and(
-          inArray(mcpConnections.status, ["connecting", "failed"]),
-          isNotNull(mcpConnections.lastError),
-          lt(mcpConnections.updatedAt, cutoff),
-          credentialUsable,
-        ),
-        and(
-          eq(mcpConnections.status, "connecting"),
-          isNull(mcpConnections.lastError),
-          lt(mcpConnections.updatedAt, cutoff),
-          credentialUsable,
-          isNull(mcpOauthAuthorizationAttempts.id),
-        ),
-      ),
-    )
-    .orderBy(asc(mcpConnections.updatedAt), asc(mcpConnections.id))
+    .where(recoverable(now, runner))
+    .orderBy(sql`${mcpConnections.recoveryDueAt} asc nulls first`, asc(mcpConnections.id))
     .limit(limit);
 
   return rows.map((row) => row.id);
+}
+
+/**
+ * Take one row for a probe, only if it is still recoverable: the owner can act after the page read.
+ * It moves the schedule first, so a probe that writes nothing still goes to the back. It uses up an
+ * abandoned consent: the row becomes `connecting`, which stays recoverable after a process stop,
+ * and the expired attempts go, so a later `auth_required` waits for the owner.
+ */
+export async function claimRecoverableConnection(
+  id: string,
+  now: Date,
+  runner: DbRunner = db(),
+): Promise<boolean> {
+  return runAtomic(runner, async (tx) => {
+    const claimed = await tx
+      .update(mcpConnections)
+      .set({
+        ...withRecoverySchedule({ status: "connecting" }),
+        lastError: null,
+        lastErrorCode: null,
+      })
+      .where(and(eq(mcpConnections.id, id), recoverable(now, tx)))
+      .returning({ id: mcpConnections.id });
+
+    if (claimed.length === 0) return false;
+
+    await tx
+      .delete(mcpOauthAuthorizationAttempts)
+      .where(
+        and(
+          eq(mcpOauthAuthorizationAttempts.connectionId, id),
+          lte(mcpOauthAuthorizationAttempts.expiresAt, now),
+        ),
+      );
+
+    return true;
+  });
+}
+
+/**
+ * The row state after a consent door closed the client (SM-47). With a stored grant the row is
+ * `connecting`, which recovery can open. Without one, only the owner can continue, so the row is
+ * `auth_required` and the card offers the consent. An older error does not survive.
+ */
+export async function markConsentTeardown(id: string, runner: DbRunner = db()): Promise<void> {
+  const grant = holdsStoredGrant(runner);
+
+  await runner
+    .update(mcpConnections)
+    .set({
+      ...withRecoverySchedule({ status: "connecting" }),
+      status: sql`case when ${grant} then 'connecting' else 'auth_required' end`,
+      lastError: sql`case when ${grant} then null else ${MCP_CONSENT_REQUIRED_MESSAGE} end`,
+      lastErrorCode: null,
+      currentCatalogRevisionId: null,
+    })
+    .where(eq(mcpConnections.id, id));
 }
 
 /** A keep-alive page row. The inner join on the grant makes `credentialId` non-null. */
@@ -195,9 +258,8 @@ export interface McpOAuthKeepAliveTarget {
 
 /**
  * One keep-alive page: `ready` and `stale` connections whose grant has a refresh token and no
- * refresh since `staleBefore`. Other statuses are skipped: a token save clears `lastError`, which
- * the recovery pass needs on `connecting` and `failed` rows, and `auth_required` and
- * `disconnected` wait for the owner. A row attempted since `attemptedBefore` is skipped. The
+ * refresh since `staleBefore`. Other statuses are skipped: the recovery pass opens `connecting` and
+ * `failed` rows, and `auth_required` and `disconnected` wait for the owner. A row attempted since `attemptedBefore` is skipped. The
  * least recently attempted row comes first, so failing rows cannot block the others.
  */
 export async function listOAuthConnectionsToKeepAlive(
@@ -875,11 +937,29 @@ export async function updateConnection(
 ): Promise<McpConnection | undefined> {
   const [row] = await runner
     .update(mcpConnections)
-    .set(patch)
+    .set(withRecoverySchedule(patch))
     .where(eq(mcpConnections.id, id))
     .returning();
 
   return row;
+}
+
+/**
+ * {@link updateConnection}, but a `disconnected` row stays as it is. For a write that follows an
+ * earlier owner action or a client callback: a Disconnect that came in between wins (SM-12).
+ */
+export async function updateConnectionUnlessDisconnected(
+  id: string,
+  patch: McpConnectionUpdate,
+  runner: DbRunner = db(),
+): Promise<boolean> {
+  const rows = await runner
+    .update(mcpConnections)
+    .set(withRecoverySchedule(patch))
+    .where(and(eq(mcpConnections.id, id), ne(mcpConnections.status, "disconnected")))
+    .returning({ id: mcpConnections.id });
+
+  return rows.length > 0;
 }
 
 /** Rename an owned connection. Owner check is in the `WHERE`; only `label` changes. */
@@ -973,7 +1053,7 @@ export async function compareAndSetCatalogRevision(
   const [row] = await runner
     .update(mcpConnections)
     .set({
-      ...input.patch,
+      ...withRecoverySchedule(input.patch),
       currentCatalogRevisionId: input.nextRevisionId,
       ...(input.nextRevisionId === null ? {} : { readEndpointFault: input.readEndpointFault }),
     })

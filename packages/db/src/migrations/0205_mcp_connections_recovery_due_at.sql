@@ -1,0 +1,1 @@
+ALTER TABLE "mcp_connections" ADD COLUMN "recovery_due_at" timestamp with time zone;

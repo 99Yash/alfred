@@ -322,7 +322,7 @@ describe("mcpIntegrationRoutes", () => {
 
     const connectionManager = {
       events,
-      async openForOwner() {
+      async openWithNewGrant() {
         this.events.push("ready");
 
         return readyClient;

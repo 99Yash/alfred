@@ -57,7 +57,7 @@ import {
   readMcpConnectionAlerts,
   readOwnedConnection,
   searchMcpToolsLocal,
-  updateConnection,
+  updateConnectionUnlessDisconnected,
   withMcpEndpointAuthorization,
   type McpConnectionManager,
   type McpConnectionSummary,
@@ -106,7 +106,7 @@ type McpOAuthCallbackConnection = Pick<McpConnection, "id" | "userId"> & {
 interface McpOAuthCallbackDependencies {
   endpointAuthorizer: McpEndpointAuthorizer;
   providerForConnection(input: McpOAuthProviderForConnectionInput): McpOAuthCallbackProvider;
-  connectionManager: Pick<McpConnectionManager, "openForOwner">;
+  connectionManager: Pick<McpConnectionManager, "openWithNewGrant">;
 }
 
 /** The one callback phase where a transport failure can recover with stored tokens. */
@@ -149,8 +149,7 @@ export async function completeMcpOAuthCallback(input: {
 
       for (let attempt = 1; attempt <= 3; attempt += 1) {
         try {
-          // Writes status only when it opens a new client; each consent door drops the old one first.
-          await dependencies.connectionManager.openForOwner(connection.id);
+          await dependencies.connectionManager.openWithNewGrant(connection.id);
 
           return;
         } catch (error) {
@@ -158,7 +157,7 @@ export async function completeMcpOAuthCallback(input: {
             throw new McpPostConsentHandshakeError(error);
           }
 
-          await updateConnection(connection.id, {
+          await updateConnectionUnlessDisconnected(connection.id, {
             status: "connecting",
             lastError: null,
             lastErrorCode: null,
@@ -295,6 +294,11 @@ async function beginAuthorization(input: ConsentInput): Promise<URL | null> {
 
   if (!connection) throw Errors.NotFoundError("MCP connection not found");
 
+  // `navigateToConsent` closed the client and left another status, so this is a later Disconnect.
+  if (connection.status === "disconnected") {
+    throw Errors.ConflictError("The MCP connection was disconnected");
+  }
+
   // API-key and no-auth connections reopen through the manager below, without OAuth discovery.
   if (!mcpConnectionUsesOAuth(connection)) return null;
 
@@ -324,7 +328,7 @@ async function beginAuthorization(input: ConsentInput): Promise<URL | null> {
   } catch (error) {
     // The SDK throws to ask for a consent screen. That is the normal path.
     if (error instanceof McpOAuthAuthorizationRequiredError) {
-      await updateConnection(connection.id, {
+      await updateConnectionUnlessDisconnected(connection.id, {
         status: "auth_required",
         // A consent ask, not a fault, so it has no code.
         lastError: consent.pendingMessage,
@@ -335,7 +339,7 @@ async function beginAuthorization(input: ConsentInput): Promise<URL | null> {
     }
 
     // Record it here, not in the callback: the authorizer can refuse before the callback runs.
-    await updateConnection(connection.id, {
+    await updateConnectionUnlessDisconnected(connection.id, {
       status: "failed",
       lastError: boundedMcpErrorText(error),
       lastErrorCode: mcpErrorCode(error),
@@ -413,11 +417,17 @@ interface ConsentInput {
 }
 
 /**
- * Every consent door ends here: redirect to the consent screen, or open the client.
- * One try covers both, because each half writes its failure to the row first.
+ * The one consent door: close the live client, then redirect to the consent screen or open the
+ * client. The close is in here so that no route can omit it (ADR-0093 rule 3).
  */
 async function navigateToConsent(set: Context["set"], input: ConsentInput): Promise<null> {
+  const manager = getMcpConnectionManager();
+
   try {
+    if (!(await manager.closeForConsent(input.connectionId, input.userId))) {
+      throw Errors.NotFoundError("MCP connection not found");
+    }
+
     const authorizationUrl = await beginAuthorization(input);
 
     if (authorizationUrl) {
@@ -427,7 +437,7 @@ async function navigateToConsent(set: Context["set"], input: ConsentInput): Prom
       return null;
     }
 
-    await getMcpConnectionManager().openForOwner(input.connectionId);
+    await manager.getReadyClient(input.connectionId);
   } catch (error) {
     // A missing row has no card to show the reason, so it stays a 404.
     if (isApiError(error, "NOT_FOUND")) throw error;
@@ -542,12 +552,7 @@ export const mcpIntegrationRoutes = new Elysia({
 
           try {
             // Inside the try: it can fail, and a navigation must not show a 500 page.
-            const connection = await ensureBuiltInConnection(user.id, params.provider);
-
-            // A session from the old grant must not outlive the new ask. A consent ask is not
-            // a disconnect: the row records `connecting` (SM-47).
-            await getMcpConnectionManager().beginConsent(connection.id, user.id);
-            connectionId = connection.id;
+            connectionId = (await ensureBuiltInConnection(user.id, params.provider)).id;
           } catch {
             return redirectToIntegrations(set);
           }
@@ -557,8 +562,6 @@ export const mcpIntegrationRoutes = new Elysia({
         { params: t.Object({ provider: t.String({ minLength: 1 }) }) },
       )
       // Consent for a stored connection. It does not force a consent screen; `reconsent` does.
-      // It must drop the live client: with a cached client, the callback writes no status,
-      // and the row stays stuck in `auth_required`.
       .get(
         "/connections/:id/authorize",
         async ({ params, query, user, set }) => {
@@ -566,8 +569,6 @@ export const mcpIntegrationRoutes = new Elysia({
           const connectedBy = await integrationConnectedBuiltIn(params.id, user.id);
 
           if (connectedBy) return redirectToOwnerConnect(set, user.id, connectedBy, returnTo);
-
-          await getMcpConnectionManager().beginConsent(params.id, user.id);
 
           return navigateToConsent(set, {
             connectionId: params.id,
@@ -586,10 +587,6 @@ export const mcpIntegrationRoutes = new Elysia({
           const connectedBy = await integrationConnectedBuiltIn(params.id, user.id);
 
           if (connectedBy) return redirectToOwnerConnect(set, user.id, connectedBy);
-
-          const opened = await getMcpConnectionManager().beginConsent(params.id, user.id);
-
-          if (!opened) throw Errors.NotFoundError("MCP connection not found");
 
           return navigateToConsent(set, {
             connectionId: params.id,
@@ -894,7 +891,7 @@ export const mcpIntegrationRoutes = new Elysia({
         !(error instanceof McpOAuthAuthorizationRequiredError) &&
         !(error instanceof McpPostConsentHandshakeError && isMcpAuthorizationChallenge(error))
       ) {
-        await updateConnection(connection.id, {
+        await updateConnectionUnlessDisconnected(connection.id, {
           status:
             error instanceof McpPostConsentHandshakeError && isMcpTransportFailure(error)
               ? "connecting"
