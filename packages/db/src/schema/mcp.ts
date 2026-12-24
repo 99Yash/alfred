@@ -237,6 +237,11 @@ export const mcpConnections = pgTable(
      * connection has no read endpoint. Kept apart from `lastError`, which other paths own.
      */
     readEndpointFault: text("read_endpoint_fault"),
+    /**
+     * When the recovery pass may next probe this row. Null means now. Each status write moves it
+     * past a quiet window, and the pass moves it before each probe. A rename does not move it.
+     */
+    recoveryDueAt: timestamp("recovery_due_at", { withTimezone: true }),
     ...lifecycle_dates,
   },
   (t) => [

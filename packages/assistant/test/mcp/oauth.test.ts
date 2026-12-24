@@ -131,6 +131,7 @@ class MemoryStore implements McpOAuthCredentialStore {
     connectionId: string;
     userId: string;
     grantedScopes: string[];
+    newGrant: boolean;
   }): Promise<void> {
     assert.equal(input.connectionId, "conn_test");
     assert.equal(input.userId, "user_test");

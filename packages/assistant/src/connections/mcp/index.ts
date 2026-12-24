@@ -129,6 +129,7 @@ export {
   listOwnedConnections,
   readOwnedConnection,
   updateConnection,
+  updateConnectionUnlessDisconnected,
   type McpConnectionRemovalGate,
   type McpConnectionSummary,
 } from "./persistence";
