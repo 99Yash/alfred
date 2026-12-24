@@ -3,15 +3,23 @@ import { randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
 import { closeConnections, db } from "@alfred/db";
-import { mcpConnections, mcpOauthCredentials, user } from "@alfred/db/schemas";
+import {
+  mcpConnections,
+  mcpOauthAuthorizationAttempts,
+  mcpOauthCredentials,
+  user,
+} from "@alfred/db/schemas";
 import type { Tool } from "@modelcontextprotocol/client";
 import { eq, inArray, like } from "drizzle-orm";
 
 import { McpConnectionManager } from "../../src/connections/mcp/manager";
 import {
+  claimRecoverableConnection,
   ensureConnection,
-  listRecoverableCredentialedConnectionIds,
+  listRecoverableConnectionIds,
   readConnection,
+  updateConnection,
+  updateConnectionUnlessDisconnected,
 } from "../../src/connections/mcp/persistence";
 import { permissiveMcpEndpointAuthorizerForTests } from "../../src/connections/mcp/test-support";
 import { dbBackedSkip } from "../support/db-backed";
@@ -140,9 +148,24 @@ async function storeGrantForTest(connectionId: string, userId: string): Promise<
     .where(eq(mcpConnections.id, connectionId));
 }
 
-/** Every recoverable id. The cutoff is in the future, so a row written now is old enough. */
+/** A time after the quiet window of a row written now, and before a live attempt ends. */
+function afterQuiet(): Date {
+  return new Date(Date.now() + 3 * 60_000);
+}
+
 async function recoverableIds(): Promise<string[]> {
-  return listRecoverableCredentialedConnectionIds(new Date(Date.now() + 60_000), 100_000);
+  return listRecoverableConnectionIds(afterQuiet(), 100_000);
+}
+
+async function insertAttempt(connectionId: string, userId: string, ttlMs: number): Promise<void> {
+  await db()
+    .insert(mcpOauthAuthorizationAttempts)
+    .values({
+      userId,
+      connectionId,
+      stateHash: `state_${randomUUID()}`,
+      expiresAt: new Date(Date.now() + ttlMs),
+    });
 }
 
 describe("mcp connection manager (DB-backed)", { skip: SKIP }, () => {
@@ -274,7 +297,7 @@ describe("mcp connection manager (DB-backed)", { skip: SKIP }, () => {
     // A process stop here leaves this row. The recovery pass must find it.
     const pending = await readConnection(connId);
     assert.equal(pending?.status, "connecting");
-    assert.ok(pending.lastError, "the pending row needs an error text, or recovery skips it");
+    assert.ok(pending.lastError, "the tile shows why the row is pending");
     assert.ok((await recoverableIds()).includes(connId));
 
     releaseOpen?.();
@@ -295,5 +318,109 @@ describe("mcp connection manager (DB-backed)", { skip: SKIP }, () => {
     assert.ok(ownerId);
     await manager.disconnect(connId, ownerId);
     assert.equal((await readConnection(connId))?.status, "disconnected");
+  });
+
+  test("a consent teardown keeps a row with a grant recoverable and drops its old error", async () => {
+    const connId = await seedConnection();
+    const ownerId = (await readConnection(connId))?.userId;
+    assert.ok(ownerId);
+    await storeGrantForTest(connId, ownerId);
+    const manager = managerWith(new FakeProtocol([tool("tool_a")]));
+    await manager.openForOwner(connId);
+    await updateConnection(connId, { lastError: "an older fault", lastErrorCode: null });
+
+    await manager.closeForConsent(connId, ownerId);
+
+    const row = await readConnection(connId);
+    assert.equal(row?.status, "connecting");
+    assert.equal(row.lastError, null);
+    assert.equal(row.currentCatalogRevisionId, null, "the door drops the live catalog");
+    assert.ok(
+      !(await listRecoverableConnectionIds(new Date(), 100_000)).includes(connId),
+      "the quiet window holds the row",
+    );
+    assert.ok((await recoverableIds()).includes(connId));
+  });
+
+  test("a consent teardown of a row with no grant asks for the consent", async () => {
+    const connId = await seedConnection();
+    const ownerId = (await readConnection(connId))?.userId;
+    assert.ok(ownerId);
+
+    await managerWith(new FakeProtocol([])).closeForConsent(connId, ownerId);
+
+    const row = await readConnection(connId);
+    assert.equal(row?.status, "auth_required", "only the owner can continue");
+    assert.ok(row.lastError);
+  });
+
+  test("an abandoned consent goes back to the stored grant one time", async () => {
+    const connId = await seedConnection();
+    const ownerId = (await readConnection(connId))?.userId;
+    assert.ok(ownerId);
+    await storeGrantForTest(connId, ownerId);
+    // The state after the redirect: the consent door wrote `auth_required`.
+    await updateConnection(connId, {
+      status: "auth_required",
+      lastError: "Additional permissions require your consent.",
+      lastErrorCode: null,
+    });
+    assert.ok(!(await recoverableIds()).includes(connId), "no consent was started");
+
+    await insertAttempt(connId, ownerId, -60_000);
+    await insertAttempt(connId, ownerId, -30_000);
+    assert.equal((await recoverableIds()).filter((id) => id === connId).length, 1);
+
+    // A second tab holds the row.
+    await insertAttempt(connId, ownerId, 5 * 60_000);
+    assert.ok(!(await recoverableIds()).includes(connId));
+    assert.equal(await claimRecoverableConnection(connId, afterQuiet()), false);
+    await db()
+      .update(mcpOauthAuthorizationAttempts)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(mcpOauthAuthorizationAttempts.connectionId, connId));
+
+    assert.equal(await claimRecoverableConnection(connId, afterQuiet()), true);
+    assert.equal((await readConnection(connId))?.status, "connecting", "a stop here can recover");
+    assert.equal(
+      await claimRecoverableConnection(connId, new Date()),
+      false,
+      "the claim moved the schedule",
+    );
+
+    await managerWith(new FakeProtocol([tool("tool_a")])).reopenForRecovery(connId);
+    assert.equal((await readConnection(connId))?.status, "ready");
+
+    // The claim used up the abandoned consent, so a later fault waits for the owner.
+    await updateConnection(connId, { status: "auth_required" });
+    assert.ok(!(await recoverableIds()).includes(connId));
+  });
+
+  test("recovery does not take a row that the owner disconnected after the page read", async () => {
+    const connId = await seedConnection();
+    const ownerId = (await readConnection(connId))?.userId;
+    assert.ok(ownerId);
+    await storeGrantForTest(connId, ownerId);
+    await updateConnection(connId, { status: "connecting" });
+    assert.ok((await recoverableIds()).includes(connId));
+
+    await managerWith(new FakeProtocol([])).disconnect(connId, ownerId);
+
+    assert.equal(await claimRecoverableConnection(connId, afterQuiet()), false);
+    assert.equal(
+      await updateConnectionUnlessDisconnected(connId, { status: "auth_required" }),
+      false,
+    );
+    assert.equal((await readConnection(connId))?.status, "disconnected");
+  });
+
+  test("a rename does not move the recovery schedule", async () => {
+    const connId = await seedConnection();
+    await updateConnection(connId, { status: "connecting" });
+    const before = (await readConnection(connId))?.recoveryDueAt;
+    assert.ok(before);
+
+    await updateConnection(connId, { label: "Renamed" });
+    assert.deepEqual((await readConnection(connId))?.recoveryDueAt, before);
   });
 });

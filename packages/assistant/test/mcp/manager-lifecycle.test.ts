@@ -131,6 +131,23 @@ class MemoryPersistence implements McpConnectionManagerPersistence {
     return this.connection;
   };
 
+  updateConnectionUnlessDisconnected: McpConnectionManagerPersistence["updateConnectionUnlessDisconnected"] =
+    async (id, patch) => {
+      if (this.connection.status === "disconnected") return false;
+
+      return (await this.updateConnection(id, patch)) !== undefined;
+    };
+
+  /** This fake row holds no stored grant. */
+  markConsentTeardown: McpConnectionManagerPersistence["markConsentTeardown"] = async (id) => {
+    await this.updateConnection(id, {
+      status: "auth_required",
+      lastError: "Authorization is required to connect this MCP server.",
+      lastErrorCode: null,
+      currentCatalogRevisionId: null,
+    });
+  };
+
   renameOwnedConnection: McpConnectionManagerPersistence["renameOwnedConnection"] = async (
     input,
   ) => {
@@ -803,6 +820,75 @@ describe("mcp connection manager lifecycle", () => {
     assert.equal(persistence.connection.status, "ready");
   });
 
+  for (const [first, last, status] of [
+    ["closeForConsent", "disconnect", "disconnected"],
+    ["disconnect", "closeForConsent", "auth_required"],
+  ] as const) {
+    test(`${last} during the write of ${first} decides the row`, async () => {
+      const persistence = new MemoryPersistence();
+      const manager = managerWith(new FakeProtocol(), persistence);
+      const { id, userId } = persistence.connection;
+      await manager.openForOwner(id);
+
+      const writing = deferred();
+      const release = deferred();
+      persistence.onUpdate = async () => {
+        persistence.onUpdate = null;
+        writing.resolve();
+        await release.promise;
+      };
+
+      const earlier = manager[first](id, userId);
+      await writing.promise;
+      const later = manager[last](id, userId);
+      // The later action reads the owner before it sets its intent.
+      await new Promise((resolve) => setImmediate(resolve));
+      release.resolve();
+
+      assert.deepEqual(await Promise.all([earlier, later]), [true, true]);
+      assert.equal(persistence.connection.status, status);
+    });
+  }
+
+  test("a Disconnect during a reconnect wins over the restore of the old status", async () => {
+    const protocol = new FakeProtocol();
+    const persistence = new MemoryPersistence();
+    const manager = managerWith(protocol, persistence);
+    const { id, userId } = persistence.connection;
+    await manager.openForOwner(id);
+
+    const connecting = deferred();
+    const release = deferred();
+    protocol.onConnect = async () => {
+      connecting.resolve();
+      await release.promise;
+    };
+
+    const reconnect = manager.reconnect(id, userId);
+    await connecting.promise;
+    const disconnect = manager.disconnect(id, userId);
+    // The disconnect reads the owner before it closes the start.
+    await new Promise((resolve) => setImmediate(resolve));
+    release.resolve();
+    await disconnect;
+
+    assert.equal((await reconnect).outcome, "failed");
+    assert.equal(persistence.connection.status, "disconnected");
+  });
+
+  test("a new grant drops the client that is open on the old grant", async () => {
+    const protocol = new FakeProtocol();
+    const persistence = new MemoryPersistence();
+    const manager = managerWith(protocol, persistence);
+    const old = await manager.openForOwner(persistence.connection.id);
+    // What the grant store writes.
+    persistence.connection.status = "connecting";
+
+    assert.notEqual(await manager.openWithNewGrant(persistence.connection.id), old);
+    assert.equal(protocol.closeCount, 1);
+    assert.equal(persistence.connection.status, "ready");
+  });
+
   test("adoptGrant stores, writes a recoverable connecting, and keeps the catalog until the new open publishes", async () => {
     const protocol = new FakeProtocol();
     const persistence = new MemoryPersistence();
@@ -830,7 +916,7 @@ describe("mcp connection manager lifecycle", () => {
     assert.deepEqual(outcome, { outcome: "connected" });
     assert.deepEqual(events, [
       "store:ready",
-      // The recovery pass lists `connecting` only with an error text.
+      // `connecting` is recoverable; the error text is for the tile.
       "update:connecting:error:revision-1",
       // The old client closes with no status write, and the pointer stays.
       "close:revision-1",

@@ -15,7 +15,7 @@ const READ_ENDPOINT_FAULT_ALERT_TEXT = "Reads ask for approval";
 /** The fields that decide what a connection shows. */
 type McpConnectionStatusFields = Pick<
   McpConnection,
-  "status" | "lastError" | "readEndpointFault" | "repair" | "refusedTools"
+  "status" | "lastError" | "readEndpointFault" | "repair" | "refusedTools" | "requiredScopes"
 >;
 
 /** The alert text of a failed connection, by what repairs it (ADR-0100 amendment 2026-12-12). */
@@ -25,15 +25,21 @@ const FAILED_ALERT_TEXT = {
 } as const satisfies Record<McpConnection["repair"], string>;
 
 /**
- * The alert of a ready connection. Only the catalog activation writes these facts, so no other
- * error shows here. A dropped read endpoint (ADR-0130 decision 9) and refused tools (ADR-0095
+ * The alert of a ready connection. The scopes that wait for consent show here too: after an
+ * abandoned consent the granted tools work, and the gap must stay visible (ADR-0093 amendment
+ * 2026-12-24). The catalog activation writes the other facts, so no other error shows here. A dropped read endpoint (ADR-0130 decision 9) and refused tools (ADR-0095
  * amendment 2026-12-12) can hold at once, so one alert names both. The other tools work; the
  * diagnostic gives the fault and why each tool was left out.
  */
 function readyAlert(connection: McpConnectionStatusFields): McpConnectionAlert | null {
-  const { readEndpointFault, refusedTools } = connection;
+  const { readEndpointFault, refusedTools, requiredScopes } = connection;
   const texts: string[] = [];
   const diagnostics: string[] = [];
+
+  if (requiredScopes.length > 0) {
+    texts.push("More permissions needed");
+    diagnostics.push(`Missing: ${requiredScopes.join(", ")}`);
+  }
 
   if (readEndpointFault !== null) {
     texts.push(READ_ENDPOINT_FAULT_ALERT_TEXT);
@@ -50,7 +56,7 @@ function readyAlert(connection: McpConnectionStatusFields): McpConnectionAlert |
   return { text: texts.join(" · "), diagnostic: diagnostics.join("; ") };
 }
 
-/** The one-line amber alert. Present for `failed`, `connecting` after an error, and `ready` with a dropped read endpoint or refused tools. */
+/** The one-line amber alert. Present for `failed`, `connecting` after an error, and `ready` with missing scopes, a dropped read endpoint, or refused tools. */
 export interface McpConnectionAlert {
   readonly text: string;
   /** The stored diagnostic, shown on hover and to screen readers. */
@@ -131,6 +137,19 @@ export function mcpConnectionStatusDot(
 ): McpStatusDot | null {
   // The connection list arrives as an unparsed HTTP response, so a newer server value can reach here.
   return isDottedStatus(connection.status) ? MCP_STATUS_DOT[connection.status] : null;
+}
+
+/**
+ * Whether the tile's main button asks for consent: the row has no usable grant, or it works on a
+ * grant that lacks scopes (ADR-0093 amendment 2026-12-24).
+ */
+export function mcpConnectionNeedsConsent(
+  connection: Pick<McpConnection, "status" | "requiredScopes">,
+): boolean {
+  return (
+    connection.status === "auth_required" ||
+    (connection.status === "ready" && connection.requiredScopes.length > 0)
+  );
 }
 
 /**

@@ -9,6 +9,7 @@ import { McpActionErrorText, McpConnectionMenu } from "./mcp-connection-menu";
 import { McpConnectionWarning } from "./mcp-connection-warning";
 import { McpTile } from "./mcp-tile";
 import {
+  mcpConnectionNeedsConsent,
   mcpConnectionNeedsRepair,
   mcpConnectionPresentation,
   mcpConnectionStatusDot,
@@ -28,7 +29,7 @@ export interface McpConnectionCardViewProps {
  * navigates to consent instead of offering Reconnect.
  */
 export function McpConnectionCardView({ connection, actions }: McpConnectionCardViewProps) {
-  const needsConsent = connection.status === "auth_required";
+  const needsConsent = mcpConnectionNeedsConsent(connection);
   const needsRepair = mcpConnectionNeedsRepair(connection);
 
   const { alert } = mcpConnectionPresentation(connection);

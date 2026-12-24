@@ -30,7 +30,7 @@ import {
   builtInClientPolicy,
   builtInProviderForEndpoint,
 } from "./built-ins";
-import { mcpConnectionUsesOAuth } from "./consent";
+import { MCP_CONSENT_REQUIRED_MESSAGE, mcpConnectionUsesOAuth } from "./consent";
 import { getMcpEndpointAuthorizer } from "./endpoint-authorization";
 import {
   GOOGLE_RECONNECT_MESSAGE,
@@ -48,10 +48,12 @@ import {
   deleteOwnedConnection,
   insertCatalogRevision,
   markConnectionGrantEnded,
+  markConsentTeardown,
   readConnection,
   readOwnedConnection,
   renameOwnedConnection,
   updateConnection,
+  updateConnectionUnlessDisconnected,
   type McpConnectionRemovalGate,
   type McpConnectionRemovalOutcome,
   type McpConnectionWithServer,
@@ -69,6 +71,8 @@ export interface McpConnectionManagerPersistence {
   readConnection: typeof readConnection;
   readOwnedConnection: typeof readOwnedConnection;
   updateConnection: typeof updateConnection;
+  updateConnectionUnlessDisconnected: typeof updateConnectionUnlessDisconnected;
+  markConsentTeardown: typeof markConsentTeardown;
   renameOwnedConnection: typeof renameOwnedConnection;
   deleteOwnedConnection: typeof deleteOwnedConnection;
   insertCatalogRevision: typeof insertCatalogRevision;
@@ -85,6 +89,8 @@ const DEFAULT_PERSISTENCE: McpConnectionManagerPersistence = {
   readConnection,
   readOwnedConnection,
   updateConnection,
+  updateConnectionUnlessDisconnected,
+  markConsentTeardown,
   renameOwnedConnection,
   deleteOwnedConnection,
   insertCatalogRevision,
@@ -125,7 +131,14 @@ type McpManagerCloseIntent =
   // Close only; the next generation writes the status.
   | "credential_replaced"
   // Close only; `markGrantEnded` already wrote `auth_required`.
-  | "grant_ended";
+  | "grant_ended"
+  // A teardown before a new consent or a reconnect: not a disconnect.
+  | "consent";
+
+/** The intents that are an owner action on the connection. */
+function isOwnerCloseIntent(intent: McpManagerCloseIntent): boolean {
+  return intent === "disconnect" || intent === "consent" || intent === "removal";
+}
 
 /**
  * One live client for one connection. `scope` owns the client and every fiber
@@ -192,6 +205,8 @@ function lifecycleStore(persistence: McpConnectionManagerPersistence) {
     readConnection: (connectionId: string) => step(() => persistence.readConnection(connectionId)),
     updateConnection: (connectionId: string, patch: McpConnectionUpdate) =>
       write(() => persistence.updateConnection(connectionId, patch)),
+    markConsentTeardown: (connectionId: string) =>
+      write(() => persistence.markConsentTeardown(connectionId)),
     insertCatalogRevision: (
       input: Parameters<McpConnectionManagerPersistence["insertCatalogRevision"]>[0],
     ) => write(() => persistence.insertCatalogRevision(input)),
@@ -212,8 +227,9 @@ function needsConsent(err: unknown, connection: McpConnectionWithServer): boolea
 }
 
 /**
- * Who opens a client. `owner`: an owner connect (add, consent, reconnect, an adopted grant).
- * `use`: a call, a catalog read, or recovery. Only `owner` opens a `disconnected` row (SM-12).
+ * Who opens a client. `owner`: an owner add. `use`: every other open. Only `owner` opens a
+ * `disconnected` row (SM-12). A consent, a reconnect, or a new grant first moves the row out of
+ * `disconnected` and then opens as `use`, so a later Disconnect wins.
  */
 type McpOpener = "owner" | "use";
 
@@ -228,7 +244,7 @@ class McpConnectionDisconnectedError extends McpClientError {
   }
 }
 
-/** The text that makes an adopted grant recoverable until its client opens. */
+/** The tile text of an adopted grant until its client opens. */
 const ADOPTED_GRANT_PENDING_MESSAGE = "Alfred is opening this connection with a new sign-in.";
 
 /** The `lastError` of a start that needs consent. A borrowed token names the Google reconnect. */
@@ -238,7 +254,7 @@ function consentMessage(err: unknown, connection: McpConnectionWithServer): stri
   }
 
   return err instanceof McpOAuthAuthorizationRequiredError
-    ? "Authorization is required to connect this MCP server."
+    ? MCP_CONSENT_REQUIRED_MESSAGE
     : boundedMcpErrorText(err);
 }
 
@@ -296,7 +312,7 @@ function liveClientFactory(): McpClientFactory {
       ...(auth.mode === "borrowed"
         ? {
             onAuthorizationRequired: async () => {
-              await updateConnection(connection.id, {
+              await updateConnectionUnlessDisconnected(connection.id, {
                 status: "auth_required",
                 lastError: GOOGLE_RECONNECT_MESSAGE,
                 lastErrorCode: "authorization_required",
@@ -306,7 +322,7 @@ function liveClientFactory(): McpClientFactory {
               const suffix =
                 requiredScopes.length > 0 ? ` Required: ${requiredScopes.join(", ")}.` : "";
 
-              await updateConnection(connection.id, {
+              await updateConnectionUnlessDisconnected(connection.id, {
                 status: "auth_required",
                 lastError: `${GOOGLE_RECONNECT_MESSAGE}${suffix}`,
                 lastErrorCode: "insufficient_scope",
@@ -318,7 +334,7 @@ function liveClientFactory(): McpClientFactory {
       ...(auth.mode === "oauth"
         ? {
             onAuthorizationRequired: async () => {
-              await updateConnection(connection.id, {
+              await updateConnectionUnlessDisconnected(connection.id, {
                 status: "auth_required",
                 lastError: MCP_RECONNECT_MESSAGE,
                 lastErrorCode: "authorization_required",
@@ -328,7 +344,7 @@ function liveClientFactory(): McpClientFactory {
               const suffix =
                 requiredScopes.length > 0 ? ` Required: ${requiredScopes.join(", ")}.` : "";
 
-              await updateConnection(connection.id, {
+              await updateConnectionUnlessDisconnected(connection.id, {
                 status: "auth_required",
                 requiredScopes,
                 lastError: `Reconnect this MCP server to grant additional permissions.${suffix}`,
@@ -365,9 +381,30 @@ export class McpConnectionManager {
     return this.#getReadyClientRetrying(connectionId, "use", trace);
   }
 
-  /** {@link getReadyClient} for an owner connect. It opens a `disconnected` row too. */
+  /** {@link getReadyClient} for an owner add. It opens a `disconnected` row too. */
   async openForOwner(connectionId: string): Promise<McpRawClient> {
     return this.#getReadyClientRetrying(connectionId, "owner");
+  }
+
+  /**
+   * Open on a grant that was stored now. A client on the grant before it must not stay (ADR-0093
+   * rule 3), so drop that client first. The grant store moved the row to `connecting`, so a
+   * `disconnected` row here is a later Disconnect, and it wins.
+   */
+  async openWithNewGrant(connectionId: string): Promise<McpRawClient> {
+    await this.invalidateLiveClient(connectionId);
+
+    return this.getReadyClient(connectionId);
+  }
+
+  /**
+   * Open a row that recovery claimed. The row is not `ready`, so a client that is already open does
+   * not match it, and a cached client writes no status. Drop it. A start that runs now stays.
+   */
+  async reopenForRecovery(connectionId: string): Promise<McpRawClient> {
+    if (this.#generations.get(connectionId)?.client) await this.invalidateLiveClient(connectionId);
+
+    return this.getReadyClient(connectionId);
   }
 
   async #getReadyClientRetrying(
@@ -528,8 +565,8 @@ export class McpConnectionManager {
         });
       } else if (err instanceof McpClientError && err.code === "token_rejected") {
         // A renewed token is not a failure: keep the status and the catalog. Record the error, so
-        // a second rejection in a row does not leave `connecting` with no error, which the
-        // recovery pass skips. The next start writes `lastError: null` again.
+        // the tile shows it after a second rejection in a row, until recovery opens the row.
+        // The next start writes `lastError: null` again.
         yield* Scope.close(generation.scope, Exit.void);
         yield* this.#store.updateConnection(connectionId, {
           lastError: boundedMcpErrorText(err),
@@ -598,11 +635,29 @@ export class McpConnectionManager {
 
   /** Close and forget a connection's live client; mark the row disconnected. */
   async disconnect(connectionId: string, userId: string): Promise<boolean> {
+    return this.#closeOwned(connectionId, userId, "disconnect");
+  }
+
+  /**
+   * Close the live client before a new consent or a reconnect. This is not a disconnect: the row
+   * stays recoverable, or asks for the consent if it holds no grant (SM-47). A Disconnect that
+   * comes during the close wins, so the caller must open with {@link getReadyClient}, which
+   * refuses a `disconnected` row.
+   */
+  async closeForConsent(connectionId: string, userId: string): Promise<boolean> {
+    return this.#closeOwned(connectionId, userId, "consent");
+  }
+
+  async #closeOwned(
+    connectionId: string,
+    userId: string,
+    intent: "disconnect" | "consent",
+  ): Promise<boolean> {
     const owned = await this.#persistence.readOwnedConnection(connectionId, userId);
 
     if (!owned) return false;
     const generation = this.#generations.get(connectionId) ?? this.#tombstone(connectionId);
-    await this.#closeGeneration(generation, "disconnect");
+    await this.#closeGeneration(generation, intent);
 
     return true;
   }
@@ -611,21 +666,22 @@ export class McpConnectionManager {
    * Reopen the connection. On failure, restore the old status and revision
    * pointer and record `lastError`, so a failed reconnect never loses a working catalog.
    * A consent ask is the exception: the start wrote `auth_required`, and the card offers consent.
+   * A Disconnect that comes during the reconnect wins.
    */
   async reconnect(connectionId: string, userId: string): Promise<McpConnectionReconnectOutcome> {
     const before = await this.#persistence.readOwnedConnection(connectionId, userId);
 
     if (!before) return { outcome: "not_found" };
-    await this.disconnect(connectionId, userId);
+    await this.closeForConsent(connectionId, userId);
 
     try {
-      await this.openForOwner(connectionId);
+      await this.getReadyClient(connectionId);
     } catch (error) {
       if (needsConsent(error, before)) return { outcome: "auth_required" };
 
       const lastError = boundedMcpErrorText(error);
 
-      await this.#persistence.updateConnection(connectionId, {
+      await this.#persistence.updateConnectionUnlessDisconnected(connectionId, {
         status: before.status,
         currentCatalogRevisionId: before.currentCatalogRevisionId,
         lastError,
@@ -644,7 +700,7 @@ export class McpConnectionManager {
    * owner's connect for both halves, so this opens a `disconnected` row too.
    * When `store` fails, write `failed` with a CAS on a null pointer: a row with a working catalog
    * keeps it, as after a failed reconnect.
-   * After `store`, the row is `connecting` with an error text, which the recovery pass reopens if
+   * After `store`, the row is `connecting`, which the recovery pass reopens if
    * the process stops before the open. The old client closes with no status write, so the row
    * keeps its catalog pointer until the new open publishes or fails. A failed open writes its own
    * state. Never throws for a failed open or store: the outcome names it.
@@ -678,10 +734,9 @@ export class McpConnectionManager {
       lastError: ADOPTED_GRANT_PENDING_MESSAGE,
       lastErrorCode: null,
     });
-    await this.invalidateLiveClient(connectionId);
 
     try {
-      await this.openForOwner(connectionId);
+      await this.openWithNewGrant(connectionId);
     } catch (error) {
       if (needsConsent(error, owned)) return { outcome: "auth_required" };
 
@@ -1129,15 +1184,14 @@ export class McpConnectionManager {
     intent: McpManagerCloseIntent,
     failure?: unknown,
   ): Promise<void> {
-    // `disconnect` and `removal` always win; `failure` cannot override them.
-    // `shutdown`, `credential_replaced`, and `grant_ended` apply only when nothing stronger is set.
+    // The latest owner action wins, and a removal is final. `failure` replaces only an intent that
+    // is not an owner action. The other intents apply only when none is set.
+    const current = generation.closeIntent;
+
     if (
-      intent === "disconnect" ||
-      intent === "removal" ||
-      (intent === "failure" &&
-        generation.closeIntent !== "disconnect" &&
-        generation.closeIntent !== "removal") ||
-      generation.closeIntent === null
+      current === null ||
+      (isOwnerCloseIntent(intent) && current !== "removal") ||
+      (intent === "failure" && !isOwnerCloseIntent(current))
     ) {
       generation.closeIntent = intent;
     }
@@ -1154,25 +1208,14 @@ export class McpConnectionManager {
         if (generation.start) yield* Fiber.interrupt(generation.start);
         yield* Scope.close(generation.scope, Exit.void);
         this.#activeRevisionIds.delete(connectionId);
-        const selectedIntent = generation.closeIntent;
 
-        if (selectedIntent === "disconnect") {
-          yield* this.#store.updateConnection(connectionId, DISCONNECTED_PATCH);
-        } else if (selectedIntent === "failure") {
-          yield* this.#store.compareAndSetCatalogRevision({
-            connectionId,
-            expectedCurrentRevisionId: null,
-            nextRevisionId: null,
-            patch: {
-              status: "failed",
-              lastError: generation.closeFailure?.text ?? "The MCP catalog refresh failed",
-              lastErrorCode: generation.closeFailure?.code ?? null,
-            },
-          });
+        // The owner can act during the write, so write again until the row holds the last intent.
+        // No step runs between the last check and the delete below.
+        let written: McpManagerCloseIntent | null = null;
 
-          if (generation.closeIntent === "disconnect") {
-            yield* this.#store.updateConnection(connectionId, DISCONNECTED_PATCH);
-          }
+        while (written !== generation.closeIntent) {
+          written = generation.closeIntent;
+          yield* this.#writeCloseState(generation, written);
         }
 
         if (this.#generations.get(connectionId) === generation) {
@@ -1180,5 +1223,37 @@ export class McpConnectionManager {
         }
       }),
     ));
+  }
+
+  /** The row state of one close intent. The other intents write nothing. */
+  #writeCloseState(
+    generation: McpManagerGeneration,
+    intent: McpManagerCloseIntent | null,
+  ): Effect.Effect<unknown, unknown> {
+    const { connectionId, closeFailure } = generation;
+
+    switch (intent) {
+      case "disconnect":
+        return this.#store.updateConnection(connectionId, DISCONNECTED_PATCH);
+      case "consent":
+        return this.#store.markConsentTeardown(connectionId);
+      case "failure":
+        return this.#store.compareAndSetCatalogRevision({
+          connectionId,
+          expectedCurrentRevisionId: null,
+          nextRevisionId: null,
+          patch: {
+            status: "failed",
+            lastError: closeFailure?.text ?? "The MCP catalog refresh failed",
+            lastErrorCode: closeFailure?.code ?? null,
+          },
+        });
+      case "shutdown":
+      case "removal":
+      case "credential_replaced":
+      case "grant_ended":
+      case null:
+        return Effect.void;
+    }
   }
 }
