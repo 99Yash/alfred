@@ -24,8 +24,8 @@ export interface HeldState {
  * Recency (#1093, #1200). The provider clock orders two facts only when both carry a provider time,
  * and the receipt clock at microsecond precision breaks a tie. When either side has no provider
  * time, the receipt clock alone orders them, so the guard never compares two clocks. Thus a read
- * with a provider time does not beat a later webhook with none. `>=`, not `>`: a retried fold of
- * the same receipt must re-apply, so the fold stays idempotent.
+ * with a provider time does not beat a later webhook with none. `>=`, not `>`: of two statements
+ * with one time, the later fold wins. A retried fold of one receipt does not get here.
  */
 export function isNewerStatement(
   held: Pick<HeldState, "observedAt" | "eventTime">,

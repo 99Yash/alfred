@@ -63,7 +63,7 @@ function repositoryThing(repoFullName: string | undefined, id: string): ThingKey
  * GitHub reducer (ADR-0062). Pure. Webhooks and the verified read are the only state sources, so a
  * model-proposed key can never fake a merge. An empty array is a no-op.
  * - `pull_request`: opened, reopened or synchronize gives `open`; closed gives `merged` or
- *   `closed`. Other actions are no-ops.
+ *   `closed`, ordered by the provider time of the act. Other actions are no-ops.
  * - `check_suite` (completed only): an attempt delta plus an `owner/repo#branch` target delta,
  *   ordered by the suite's `updated_at` (#1093). `neutral` and `stale` fold nothing.
  * - `merged_pull_read`: a merge that the GitHub pull read, on a row a webhook minted. It gives
@@ -130,6 +130,7 @@ function reducePullRequest(payload: PullRequestPayload): ObjectStateDelta[] {
       externalId: githubId,
       nativeState,
       closureSource: "verified_push",
+      providerEventTime: pullRequestEventTime(payload),
       title: pr?.title,
       url: pullRequestUrl ?? undefined,
       repo: repoFullName ?? undefined,
@@ -192,6 +193,29 @@ function reducePullRequestRead(payload: PullRequestReadPayload): ObjectStateDelt
       keys: [{ keyKind: "pull_request_url", keyValue: payload.url }],
     },
   ];
+}
+
+/**
+ * The provider time of a pull request act, so a close and a reopen that arrive in the opposite order
+ * give the correct state (ADR-0141 decision 8).
+ *
+ * `updated_at` is the time of the payload, which GitHub can build after the act. When that payload
+ * already holds a close, `updated_at` can be later than the close, and the close would then lose.
+ * So such an act gives no time, and the receipt time orders it.
+ */
+function pullRequestEventTime({ action, pull_request: pr }: PullRequestPayload): Date | undefined {
+  switch (action) {
+    case "opened":
+      return pr?.created_at;
+    case "reopened":
+    case "synchronize":
+      return pr?.closed_at ? undefined : pr?.updated_at;
+    case "closed":
+      return pr?.merged === true ? pr.merged_at : pr?.closed_at;
+    case undefined:
+    default:
+      return undefined;
+  }
 }
 
 /** PR action plus `merged` to one native-state token. */

@@ -30,7 +30,7 @@ WITH "migrated" AS (
     coalesce("provider_event_at", "state_delivered_at", "valid_from"),
     "family_key",
     'migrated:0206:' || "id",
-    jsonb_build_object('kind', 'integration_object_key', 'value', "provider" || ':' || "kind" || ':' || "external_id"),
+    jsonb_build_object('kind', 'integration_object_key', 'value', "provider" || ':' || "kind" || ':' || substr("family_key", 6)),
     jsonb_build_object(
       'via', 'migrated',
       'thing', CASE WHEN "key" IS NOT NULL THEN jsonb_build_object('domain', "domain", 'key', "key") END,

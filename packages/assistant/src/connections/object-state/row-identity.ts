@@ -1,8 +1,16 @@
-import { getObjectKindDef, type ObjectVocabulary } from "@alfred/contracts";
+import { getObjectKindDef, isObjectVocabulary, type ObjectVocabulary } from "@alfred/contracts";
+import { parseStoredThingKey } from "@alfred/contracts/thing-key";
 import { sha256Hex } from "@alfred/db/hash";
-import { integrationObjects, stableObjectIdPredicate } from "@alfred/db/schemas";
+import {
+  type IntegrationObject,
+  integrationObjects,
+  stableObjectIdPredicate,
+} from "@alfred/db/schemas";
 import { and, eq, sql } from "drizzle-orm";
 import type { ObjectStateDelta } from "./store";
+
+/** The rest of a family key is a hex digest, which also names the subject of each fact. */
+export const FACT_FAMILY_PREFIX = "fact:";
 
 /** The part of a delta that names its row. A stored row has the same three values. */
 type RowName = Pick<ObjectStateDelta, "thing" | "kind" | "externalId">;
@@ -36,11 +44,22 @@ export function rowIdentity(userId: string, vocabulary: ObjectVocabulary, name: 
      * one family when the URL of the thing changes. It is a hash, because a thing key can be longer
      * than a family key. Migration 0206 builds the same text in SQL, so do not change this form.
      */
-    familyKey: `fact:${sha256Hex(order.join("\u001f"))}`,
+    familyKey: `${FACT_FAMILY_PREFIX}${sha256Hex(order.join("\u001f"))}`,
     predicate: sql`${eq(t.userId, userId)} and ${and(...parts.map(([column, value]) => eq(column, value)))}`,
     conflict: {
       target: [t.userId, ...parts.map(([column]) => column)],
       ...(stable ? { where: stableObjectIdPredicate } : {}),
     },
   };
+}
+
+/** The fact family of a stored row. `null` when no vocabulary of this build holds the row. */
+export function storedRowFamilyKey(row: IntegrationObject): string | null {
+  if (!isObjectVocabulary(row.provider)) return null;
+
+  return rowIdentity(row.userId, row.provider, {
+    thing: parseStoredThingKey(row),
+    kind: row.kind,
+    externalId: row.externalId,
+  }).familyKey;
 }

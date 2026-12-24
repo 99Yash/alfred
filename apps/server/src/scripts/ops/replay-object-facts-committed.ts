@@ -3,12 +3,15 @@
  * slice 2, ADR-0141 decision 8). It writes nothing by default.
  *
  * The verdicts are in `FACT_REPLAY_VERDICTS`. The exit code is 1 for a `fault`, and for a
- * `needs_migrated_fact` that is still there at the end. The other differences are expected.
+ * `needs_migrated_fact` that is still there at the end. `event_time_order` is expected.
  *
  * Usage, from `apps/server`:
  *   pnpm exec tsx --env-file=.env src/scripts/ops/replay-object-facts-committed.ts
  *   ... --user <id>   # one user
  *   ... --commit      # write a `migrated` fact for each row that an older server wrote
+ *
+ * Read the report before `--commit`: a migrated fact accepts the row as it is, and the report shows
+ * each field that differs from the last fact.
  */
 
 import { parseArgs } from "node:util";
@@ -16,10 +19,9 @@ import {
   checkFactReplay,
   FACT_REPLAY_VERDICTS,
   type FactReplayResult,
+  listFactReplayUsers,
   objectStateStore,
 } from "@alfred/assistant/connections";
-import { db } from "@alfred/db";
-import { integrationObjects } from "@alfred/db/schemas";
 import { toMessage } from "@alfred/contracts";
 import { closeScriptResources } from "../script-runtime";
 
@@ -37,7 +39,7 @@ function report(userId: string, results: readonly FactReplayResult[]): boolean {
 
     console.log(`  ${verdict}: ${found.length}`);
 
-    if (verdict === "match" || verdict === "confirmed_later") continue;
+    if (verdict === "match") continue;
 
     for (const result of found) {
       console.log(`    ${result.objectId ?? result.familyKey} ${result.detail ?? ""}`.trimEnd());
@@ -52,11 +54,7 @@ function report(userId: string, results: readonly FactReplayResult[]): boolean {
 }
 
 async function main(): Promise<void> {
-  const users = values.user
-    ? [values.user]
-    : (await db().selectDistinct({ id: integrationObjects.userId }).from(integrationObjects)).map(
-        (row) => row.id,
-      );
+  const users = values.user ? [values.user] : await listFactReplayUsers();
 
   let clean = true;
 
@@ -72,6 +70,8 @@ async function main(): Promise<void> {
         if (await objectStateStore.repairStateFact(userId, objectId)) repaired += 1;
       }
 
+      // The first report shows what each migrated fact accepted.
+      if (repaired > 0) report(userId, results);
       console.log(`user ${userId}: wrote ${repaired} migrated facts`);
       results = await checkFactReplay(userId);
     }

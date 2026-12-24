@@ -42,6 +42,7 @@ import {
   objectStateStore,
   type ApprovedMcpHealthEvent,
   type CandidateKey,
+  type DeliveryInstant,
   type ObjectState,
 } from "@alfred/assistant/connections";
 import { and, desc, eq, sql } from "drizzle-orm";
@@ -109,6 +110,8 @@ type ParsedHealthItem = { identity: string } & Pick<
 interface MappingRead {
   connectionId: string;
   invocationId: string;
+  /** The instant just before the read went out. Another mapping can finish much later. */
+  readAt: DeliveryInstant;
   source: SourceIdentity;
   identityProvider: McpHealthMappingDefinition["identityProvider"];
   items: ParsedHealthItem[];
@@ -186,9 +189,10 @@ async function foldAndRead(
     source: SourceIdentity;
     account: SourceAccount;
     evidence: FactEvidence;
+    readAt: DeliveryInstant;
   } & ApprovedMcpHealthEvent["payload"],
 ): Promise<ObjectState | null> {
-  const { userId, source, account, evidence, ...payload } = input;
+  const { userId, source, account, evidence, readAt, ...payload } = input;
 
   await objectStateStore.applyEvent({
     userId,
@@ -196,7 +200,7 @@ async function foldAndRead(
     source,
     account,
     evidence,
-    deliveredAt: deliveryInstantNow(),
+    deliveredAt: readAt,
   });
 
   return objectStateStore.getByIdentity(userId, {
@@ -283,6 +287,8 @@ async function readMapping(
   mapping: CurrentMcpHealthMapping,
   dependencies: ApprovedMcpHealthDependencies,
 ): Promise<MappingRead | null> {
+  const readAt = deliveryInstantNow();
+
   const read = await dependencies.callApprovedHealthRead({
     userId,
     connectionId: mapping.connectionId,
@@ -304,6 +310,7 @@ async function readMapping(
     ? {
         connectionId: mapping.connectionId,
         invocationId: read.invocationId,
+        readAt,
         source: mapping.source,
         identityProvider: mapping.definition.identityProvider,
         items,
@@ -419,6 +426,7 @@ async function verifyLoop(args: {
       source: match.read.source,
       account: { kind: "mcp_connection", connectionId: match.read.connectionId },
       evidence: { kind: "mcp_invocation", invocationId: match.read.invocationId },
+      readAt: match.read.readAt,
       externalId,
       state: match.item.state,
       title: match.item.title,
@@ -489,7 +497,7 @@ export async function verifyApprovedMcpHealth(
     }),
   );
 
-  const successfulReads = reads.filter((read): read is MappingRead => read !== null);
+  const successfulReads = reads.flatMap((read) => read ?? []);
 
   return Promise.all(
     args.loops.map((loop) =>

@@ -678,6 +678,9 @@ export const factHandlerSchema = z
 
 export type FactHandler = z.infer<typeof factHandlerSchema>;
 
+/** A provider time in a fact, at the millisecond precision that a provider gives. */
+const factEventTimeSchema = z.iso.datetime({ precision: 3 });
+
 const factStatementShape = {
   /** The thing key. `null` only for an MCP health row (ADR-0141 decision 11). */
   thing: z
@@ -698,11 +701,26 @@ const factStatementShape = {
   /** The attributes that this statement sets. The projection merges them over older ones. */
   attributes: jsonObjectSchema,
   /** The vendor's time. `null` when the source gave none. */
-  eventTime: z.iso.datetime({ precision: 3 }).nullable(),
+  eventTime: factEventTimeSchema.nullable(),
 };
 
 /** Alfred's time at microsecond precision: the receipt, or the start of the read. */
 const factObservedAtSchema = z.iso.datetime({ precision: 6 });
+
+/**
+ * The state of the row after the fold of a fact, with the fields that it kept from older facts. The
+ * native state, the time, the source and the account of the row are those of the fact itself.
+ */
+const factResultSchema = z
+  .object({
+    stateCategory: z.string().min(1),
+    title: z.string().nullable(),
+    url: z.string().nullable(),
+    repo: z.string().nullable(),
+    attributes: jsonObjectSchema,
+    eventTime: factEventTimeSchema.nullable(),
+  })
+  .strict();
 
 const writtenFactShape = {
   ...factStatementShape,
@@ -713,22 +731,37 @@ const writtenFactShape = {
   account: sourceAccountSchema,
   handler: factHandlerSchema,
   run: factRunSchema,
+  /** `null` when a guard refused the fact, so it did not set the state. */
+  result: factResultSchema.nullable(),
 };
+
+const [eventReceiptEvidenceSchema, mcpInvocationEvidenceSchema] = factEvidenceSchema.options;
 
 /**
  * The payload of a `fact` row: one statement about one thing, with the five provenance fields of
  * ADR-0141 decision 1 (`source`, `account`, `evidence`, `handler`, `run`).
  */
 export const factPayloadSchema = z.discriminatedUnion("via", [
-  z.object({ ...writtenFactShape, via: z.literal("push"), evidence: factEvidenceSchema }).strict(),
+  /** A push always has its stored delivery. */
+  z
+    .object({
+      ...writtenFactShape,
+      via: z.literal("push"),
+      evidence: eventReceiptEvidenceSchema,
+    })
+    .strict(),
   z
     .object({
       ...writtenFactShape,
       via: z.literal("read"),
       /** `null` for a REST read, or an MCP read by code: neither stores a receipt yet. */
-      evidence: factEvidenceSchema.nullable(),
+      evidence: mcpInvocationEvidenceSchema.nullable(),
     })
-    .strict(),
+    .strict()
+    .refine(({ evidence, account }) => evidence === null || account.kind === "mcp_connection", {
+      error: "only a read through an MCP connection has an mcp_invocation",
+      path: ["evidence"],
+    }),
   /**
    * The state of a row that no fact explains: a row from before the fact rows, or one that an older
    * server wrote. It is a copy of the whole row. What the row does not say stays `null`.

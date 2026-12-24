@@ -16,6 +16,7 @@ import {
   parseMcpToolResult,
 } from "../mcp";
 import {
+  type DeliveryInstant,
   deliveryInstantNow,
   GITHUB_MERGED_PULL_READ_EVENT_TYPE,
   objectStateStore,
@@ -39,6 +40,8 @@ type GithubMergedReadAttempt =
       read: GithubMergedRead;
       source: SourceIdentity | null;
       account: SourceAccount;
+      /** The instant just before the search went out. */
+      readAt: DeliveryInstant;
     };
 
 /**
@@ -106,6 +109,8 @@ async function readGithubMergedPullRequests(args: {
 
   const prepared = await getMcpConnectionManager().prepareToolCall(connection.id, deadline);
 
+  const readAt = deliveryInstantNow();
+
   const envelope = await prepared.call(
     {
       kind: "mcp",
@@ -167,6 +172,7 @@ async function readGithubMergedPullRequests(args: {
       endpointUrl: connection.server.endpointUrl,
     }),
     account: { kind: "mcp_connection", connectionId: connection.id },
+    readAt,
   };
 }
 
@@ -174,12 +180,15 @@ async function readGithubMergedPullRequests(args: {
  * Fold each read merge into the row that its URL key resolves. A merge with no row mints nothing.
  * A resolved row is skipped, and the store's guards decide the rest. Returns the fold count.
  */
-async function foldGithubMergedPullRequests(
-  userId: string,
-  source: SourceIdentity,
-  account: SourceAccount,
-  items: readonly GithubMergedPullRequest[],
-): Promise<number> {
+async function foldGithubMergedPullRequests(args: {
+  userId: string;
+  source: SourceIdentity;
+  account: SourceAccount;
+  readAt: DeliveryInstant;
+  items: readonly GithubMergedPullRequest[];
+}): Promise<number> {
+  const { userId, source, account, readAt, items } = args;
+
   const refs = await objectStateStore.resolveByKeys(
     userId,
     "github",
@@ -212,7 +221,7 @@ async function foldGithubMergedPullRequests(
       account,
       // The read goes around the broker, so it has no `mcp_invocation` row.
       evidence: null,
-      deliveredAt: deliveryInstantNow(),
+      deliveredAt: readAt,
     });
     folded += 1;
   }
@@ -260,12 +269,13 @@ export async function gatherGithubMergedPullRequests(args: {
   }
 
   try {
-    await foldGithubMergedPullRequests(
-      args.userId,
-      attempt.source,
-      attempt.account,
-      attempt.read.items,
-    );
+    await foldGithubMergedPullRequests({
+      userId: args.userId,
+      source: attempt.source,
+      account: attempt.account,
+      readAt: attempt.readAt,
+      items: attempt.read.items,
+    });
   } catch (err) {
     // The read is still proof for `shipped`. The next gather retries the fold.
     logger.warn({ err }, "[github.merged] fold failed");

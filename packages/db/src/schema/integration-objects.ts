@@ -127,12 +127,12 @@ export const integrationObjects = pgTable(
     stateDeliveredAt: timestamp("state_delivered_at", { withTimezone: true }),
     /**
      * Provider time of the held state. Target rows order by this, then `state_delivered_at`.
-     * Null when the delta has no provider time (PRs, attempts) or for older rows.
+     * Null when the delta has no provider time (for example a Vercel dispatch) or for older rows.
      */
     providerEventAt: timestamp("provider_event_at", { withTimezone: true }),
     /**
-     * The `fact` row that set the current state (ADR-0141 decision 1). A repeated read of the same
-     * statement moves `state_delivered_at` and keeps this fact.
+     * The `fact` row that set the current state (ADR-0141 decision 1). A new read of the same state
+     * is a new fact, so this moves with `state_delivered_at`.
      *
      * Do not trust it alone: `NULL` or a fact that does not match the row means that an older server
      * wrote the row. The next fold of the thing, or the fact replay script with `--commit`, writes a

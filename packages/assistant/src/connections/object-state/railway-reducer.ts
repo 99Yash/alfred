@@ -66,6 +66,8 @@ export function reduceRailwayEvent({
         deployment_id: deploymentId,
         status: token,
       },
+      // No `providerEventTime`: Railway gives only the creation time of the deployment, not the time
+      // of this status. The target uses it to order one attempt against another.
       // No target key, so an attempt row never shadows a target lookup.
       keys: [{ keyKind: "deployment_id", keyValue: deploymentId }],
     });

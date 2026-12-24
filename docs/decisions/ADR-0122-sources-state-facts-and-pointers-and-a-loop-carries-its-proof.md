@@ -131,7 +131,8 @@ Why:
 
 - **Today `applyEvent` writes the state, and the evidence is lost.** The row keeps the newest state and its versions, but not who said it or how. Thus "each closure names its writer" cannot be true. With facts as rows, the writer of each version is the fact that made it.
 - **One reducer for every source.** The reducer reads the `states` map of the kind and applies the recency guard and the absorbing guard. The eight event types and the four reducers of `store.reduce` go away. Each source's `ingest` and `read` produce `Fact` and nothing else.
-- **A fact family is one thing.** It dedups against its head on the native state and the provider time. A repeated read of the same state writes no new fact. The check log (decision 5) records that the read confirmed the state.
+- **A fact family is one thing.** Each receipt and each read gives one fact, also when it repeats the state. A retried receipt gives no second fact.
+  > Amended 2026-12-24 (owner decision). The first text said that a repeated read writes no fact, and that the check log records the confirmation. But the check log (decision 5) records only a change, and only for a loop. So no row recorded a confirmation that moved the time of a state, and a replay could not prove the state.
 - **A fact is also activity.** ADR-0118 decision 1 says that a change of category is an activity row. That row is the fact that changed the category. One row has two readers. It is not two rows.
 - **A link between two things is part of a fact.** The projection writes it to `integration_object_relations`, which no code writes today. That table then joins two `integration_objects` rows, not the old `entities` table.
   > Amended 2026-12-07 (owner decision). The link goes to one `links` table, with the links from Note statements. Each row cites its fact and has a valid time ([memory.md §6.2](../theory/memory.md#62-the-name-lookup-at-the-start-of-a-turn)).

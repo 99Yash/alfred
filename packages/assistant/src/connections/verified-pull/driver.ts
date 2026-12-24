@@ -239,10 +239,8 @@ function unverifiedResult<Target, Names>(
 }
 
 /**
- * Read and fold each target. Dedup is by attempt, not by outcome, so a new
- * attempt with the same status still advances the row. A folded attempt folds
- * again when the row disagrees with the read: an attempt read `pending` that is
- * now `success`, or a row a deleted deployment marked failed (#1167). The
+ * Read and fold each target. Every proved read folds, and the store decides what it changes, so the
+ * facts keep each confirmation and its source. `duplicate` is only a label on the result. The
  * verdict is re-read from the row, so a stale read that lost never prints.
  */
 async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session, Names>(
@@ -317,6 +315,8 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
 
     const current = folded ? await objectStateStore.getByIdentity(userId, identity) : null;
 
+    // For the caller only. The read still folds: another source can have written the row, and then
+    // this read is the first proof from the provider itself.
     if (
       current &&
       current.kind === source.targetKind &&
@@ -324,8 +324,6 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
       current.nativeState === reading.status
     ) {
       result.outcome = "duplicate";
-      results.push(result);
-      continue;
     }
 
     await objectStateStore.applyEvent({
