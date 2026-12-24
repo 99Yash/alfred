@@ -23,6 +23,21 @@ overrides:
   # `tar.extract()` as a stream (node-gyp 13.1.0 lib/install.js). See auditConfig for the
   # advisories that only tar 8 fixes. Drop this when node-gyp moves to tar 8.
   tar: ">=7.5.24 <8"
+  # >=4.1.2 fixes GHSA-42h4-gpjh-8xhf and GHSA-67qx-9g9r-35qr (high, 2026-12-22): CPU blowup in
+  # removeAndReturn and in getFeed() on deep trees. The copies ride
+  # resend>@react-email/render>html-to-text>htmlparser2 and the mailer's react-email chain.
+  # No call site renders plain text, so html-to-text never runs, but the audit gate is
+  # version-based. The parents need a coordinated bump (html-to-text 10 wants htmlparser2 10,
+  # and @react-email/render 2 wants resend a major up), so the override holds the floor.
+  # Smoke-proved: HTML and plain-text renders pass with domutils 4 under htmlparser2 8.
+  # Drop it when the parents resolve 4.1.x on their own.
+  domutils: ^4.1.2
+  # >=8.1.1 fixes GHSA-wp8c-jm64-5g84 (high, 2026-12-22): DoS through incorrect low-surrogate
+  # pairing. The vulnerable copy rides rehype-katex (web markdown) and parses the model-authored
+  # briefing prose. rehype-katex 7.0.1 is the latest and still pulls the parse5 7 line, so the
+  # override moves the floor. Smoke-proved: hast-util-from-html-isomorphic parses with parse5 8.
+  # Drop it when rehype-katex resolves parse5 8 on its own.
+  parse5: ^8.1.1
   "@types/pg": ^8.23.1
   exact-mirror: 1.0.0
 
