@@ -12,7 +12,12 @@ import { cors } from "@elysiajs/cors";
 import { node } from "@elysiajs/node";
 import * as Sentry from "@sentry/node";
 import { Elysia } from "elysia";
-import { OBSERVABILITY_FLUSH_TIMEOUT_MS, startRuntime, stopRuntime } from "./runtime";
+import {
+  OBSERVABILITY_FLUSH_TIMEOUT_MS,
+  startRuntime,
+  stopRuntime,
+  takeOverRuntime,
+} from "./runtime";
 
 // Exit on any unhandled error, so a half-dead process does not keep leasing jobs.
 // Sentry's own handler only warns, and without a DSN there is none.
@@ -56,6 +61,52 @@ await startRuntime();
 // through it waits forever on the open SSE streams. Hold the Node server instead.
 let httpServer: NodeHttpServer | undefined;
 
+let shuttingDown = false;
+
+const HEALTH_POLL_MS = 2000;
+
+/**
+ * True when this server answers `GET /health` on its port. The adapter calls the listen callback
+ * also when the bind failed, so read `listening` too: another process can hold the port and answer.
+ */
+async function isHealthy(): Promise<boolean> {
+  if (httpServer?.listening === false) return false;
+
+  try {
+    const response = await fetch(`http://127.0.0.1:${serverEnv().PORT}/health`, {
+      signal: AbortSignal.timeout(HEALTH_POLL_MS),
+    });
+
+    return response.ok;
+  } catch (err) {
+    logger.debug({ err }, "Own health check did not answer");
+
+    return false;
+  }
+}
+
+/**
+ * Railway keeps the previous server when this one does not pass `GET /health`. So this one must not
+ * archive rows or delete schedules that the previous server needs until the same check passes here.
+ */
+async function takeOverWhenHealthy(): Promise<void> {
+  try {
+    while (!(await isHealthy())) {
+      if (shuttingDown) return;
+      logger.warn("Not healthy yet; the scheduled work stays with the previous server");
+      await sleep(HEALTH_POLL_MS);
+    }
+
+    if (shuttingDown) return;
+    await takeOverRuntime();
+    logger.info("Scheduled work taken over");
+  } catch (err) {
+    // A server with no schedules is half dead. The platform restarts it, and each step can run again.
+    if (shuttingDown) logger.warn({ err }, "Take-over stopped by the shutdown");
+    else await handleFatal("take-over", err);
+  }
+}
+
 /** Bound on the listener close, so one stuck socket cannot block the rest of the shutdown. */
 const HTTP_CLOSE_TIMEOUT_MS = 2000;
 
@@ -98,10 +149,9 @@ new Elysia({ adapter: node(), normalize: "typebox" })
       }
 
       logger.info(`Alfred server running on port ${serverEnv().PORT}`);
+      void takeOverWhenHealthy();
     },
   );
-
-let shuttingDown = false;
 
 async function shutdown(signal: string) {
   // A second signal would double-close the pools.

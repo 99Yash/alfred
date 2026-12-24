@@ -29,7 +29,7 @@ creation. The generic tick, denormalized cursor, and unified trigger decisions r
 
 `briefing.tick` and `memory.extract.daily` are gone. `workflows.tick` dispatches the built-in cron rows too, so alternative (b) below is fully rejected. Three rules change for a row of a registered module:
 
-- `syncModuleSchedules` derives `status`, `trigger` and `next_run_at` from the user's settings at the seed, at a settings write, and at the start of each tick. Thus `next_run_at` has a third writer.
+- `syncModuleSchedules` derives `status`, `trigger` and `next_run_at` from the user's settings at the seed and at a settings write. The tick does the same for each due row in its claim transaction, and a repair pass does it each hour. Thus `next_run_at` has a third writer. The tick does not parse the schedule of a row that is not due, so decision 2 stays.
 - A late row starts one run, for its newest due instant. A user-authored row still replays each missed period.
 - A new built-in revision waits 10 minutes before its first dispatch, because the previous server's worker fails a run of a module that it does not know.
 

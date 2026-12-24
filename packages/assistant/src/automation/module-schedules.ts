@@ -1,15 +1,12 @@
 import { workflowTriggerSchema, type WorkflowTrigger } from "@alfred/contracts";
 import { isDeepStrictEqual } from "node:util";
-import { workflows } from "@alfred/db/schemas";
+import { db, type DbTransaction } from "@alfred/db";
+import { workflows, type Workflow as WorkflowRow } from "@alfred/db/schemas";
 import { logger } from "@alfred/logging";
 import { settings, type UserSettings } from "@alfred/assistant/settings";
-import {
-  listSeededWorkflows,
-  type AgentDbExecutor,
-  type Workflow,
-} from "@alfred/assistant/execution";
-import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { computeNextRunAt, resolveWorkflowTimezone } from "./scheduling";
+import { listSeededWorkflows, type Workflow } from "@alfred/assistant/execution";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { computeNextRunAt, isFireOf, resolveWorkflowTimezone } from "./scheduling";
 
 /**
  * The first schedule of a module's row starts this far back. The hourly and daily ticks that the
@@ -28,33 +25,28 @@ export async function moduleTriggerFor(
   return { ...wf.trigger, schedule: await wf.cron.schedule(userSettings) };
 }
 
-interface ModuleRow {
-  id: string;
-  slug: string;
-  userId: string;
-  status: string;
-  trigger: WorkflowTrigger;
-  nextRunAt: Date | null;
-  lastScheduledAt: Date | null;
-}
+/** The schedule fields that the settings decide. */
+type ModuleSchedule = Pick<WorkflowRow, "status" | "trigger" | "nextRunAt">;
+
+export type ModuleScheduleRow = ModuleSchedule &
+  Pick<WorkflowRow, "id" | "userId" | "lastScheduledAt">;
 
 /**
  * Make each cron row of a registered module agree with the user's settings (workflows.md §4):
- * `status` from the module's flag (always active for an implicit module), `trigger` from the user's hour, and `next_run_at` from both and
- * the user's zone. The settings are the source, and the row is the copy that `workflows.tick`
- * dispatches from. Writes only a row that changed.
+ * `status` from the module's flag (always active for an implicit module), `trigger` from the user's
+ * hour, and `next_run_at` from both and the user's zone. The settings are the source, and the row is
+ * the copy that `workflows.tick` finds due rows from.
  *
- * The seeder calls it at boot and at sign-up, and the preference mutators call it in the
- * transaction of the change. `workflows.tick` calls it first for all users. Thus a write from any
- * other path, such as the previous server during a deploy, is in effect before the next dispatch.
+ * Call it in the transaction of each settings write that can move a schedule. The seeder calls it
+ * at the take-over and at sign-up.
  */
 export async function syncModuleSchedules(opts: {
-  exec: AgentDbExecutor;
-  /** Absent: every user. */
-  userId?: string;
+  /** A transaction, because the row locks must hold until the write commits. */
+  exec: DbTransaction;
+  userId: string;
   now?: Date;
 }): Promise<void> {
-  const { exec, userId, now = new Date() } = opts;
+  const { exec, userId, now } = opts;
 
   const modules = new Map(
     listSeededWorkflows().flatMap((wf) => (wf.trigger.kind === "cron" ? [[wf.slug, wf]] : [])),
@@ -62,8 +54,6 @@ export async function syncModuleSchedules(opts: {
 
   if (modules.size === 0) return;
 
-  // The rows come before the settings. A change of the settings after this read also moves
-  // `next_run_at`, and the guard in `syncRow` then skips the row.
   const rows = await exec
     .select({
       id: workflows.id,
@@ -77,37 +67,56 @@ export async function syncModuleSchedules(opts: {
     .from(workflows)
     .where(
       and(
+        eq(workflows.userId, userId),
         eq(workflows.isBuiltin, true),
         ne(workflows.status, "archived"),
         inArray(workflows.slug, [...modules.keys()]),
-        userId === undefined ? undefined : eq(workflows.userId, userId),
       ),
-    );
+    )
+    .orderBy(asc(workflows.id))
+    .for("update");
 
-  for (const [owner, ownRows] of Map.groupBy(rows, (row) => row.userId)) {
+  // Bound after the locks: a settings write that held them has committed, so this read sees it.
+  const userSettings = settings({ userId, exec });
+
+  for (const row of rows) {
+    const wf = modules.get(row.slug);
+
+    if (wf) await syncLockedModuleRow({ row, wf, userSettings, exec, now: now ?? new Date() });
+  }
+}
+
+/**
+ * Sync the rows of every user, each in its own transaction. This is only a repair: during a deploy
+ * the previous server can write a setting and not sync the row.
+ */
+export async function syncAllModuleSchedules(signal: AbortSignal): Promise<void> {
+  const owners = await db()
+    .selectDistinct({ userId: workflows.userId })
+    .from(workflows)
+    .where(eq(workflows.isBuiltin, true));
+
+  for (const { userId } of owners) {
+    if (signal.aborted) return;
+
     try {
-      const userSettings = settings({ userId: owner, exec });
-
-      for (const row of ownRows) {
-        const wf = modules.get(row.slug);
-
-        if (wf) await syncRow(row, wf, userSettings, exec, now);
-      }
+      await db().transaction((tx) => syncModuleSchedules({ userId, exec: tx }));
     } catch (err) {
-      // One user's failure must not stop the tick of the others.
-      if (userId !== undefined) throw err;
-      logger.error({ err }, `[workflows:schedules] sync failed for user=${owner}`);
+      // One user's failure must not stop the others.
+      logger.error({ err }, `[workflows:schedules] sync failed for user=${userId}`);
     }
   }
 }
 
-async function syncRow(
-  row: ModuleRow,
-  wf: Workflow<unknown>,
-  userSettings: UserSettings,
-  exec: AgentDbExecutor,
-  now: Date,
-): Promise<void> {
+/** Sync one row that the caller locked in `exec`. Writes only a changed row. Returns the result. */
+export async function syncLockedModuleRow(args: {
+  row: ModuleScheduleRow;
+  wf: Workflow<unknown>;
+  userSettings: UserSettings;
+  exec: DbTransaction;
+  now: Date;
+}): Promise<ModuleSchedule> {
+  const { row, wf, userSettings, exec, now } = args;
   const flag = wf.cron?.flag;
   let { status } = row;
 
@@ -122,22 +131,18 @@ async function syncRow(
     nextRunAt?.getTime() === row.nextRunAt?.getTime() &&
     isDeepStrictEqual(trigger, workflowTriggerSchema.safeParse(row.trigger).data);
 
-  if (same) return;
+  if (!same) {
+    await exec
+      .update(workflows)
+      .set({ status, trigger, nextRunAt, rowVersion: sql`${workflows.rowVersion} + 1` })
+      .where(eq(workflows.id, row.id));
+  }
 
-  await exec
-    .update(workflows)
-    .set({ status, trigger, nextRunAt, rowVersion: sql`${workflows.rowVersion} + 1` })
-    .where(
-      and(
-        eq(workflows.id, row.id),
-        // A tick that claimed the instant after our read moved this. Do not move it back.
-        row.nextRunAt ? eq(workflows.nextRunAt, row.nextRunAt) : isNull(workflows.nextRunAt),
-      ),
-    );
+  return { status, trigger, nextRunAt };
 }
 
 async function nextRunFor(args: {
-  row: ModuleRow;
+  row: ModuleScheduleRow;
   status: string;
   trigger: WorkflowTrigger;
   userSettings: UserSettings;
@@ -147,14 +152,16 @@ async function nextRunFor(args: {
 
   if (status !== "active") return null;
 
-  // A due instant belongs to the tick.
-  if (row.nextRunAt && row.nextRunAt <= now) return row.nextRunAt;
+  const timezone = await resolveWorkflowTimezone(row.userId, trigger, userSettings);
+
+  // A due instant of the current schedule is owed, and the tick claims it. A due instant of a
+  // schedule that the user replaced is not: the new schedule starts from now.
+  if (row.nextRunAt && row.nextRunAt <= now && isFireOf(trigger, row.nextRunAt, timezone)) {
+    return row.nextRunAt;
+  }
 
   const firstSchedule = row.status === "active" && !row.nextRunAt && !row.lastScheduledAt;
   const from = firstSchedule ? new Date(now.getTime() - FIRST_SCHEDULE_LOOKBACK_MS) : now;
 
-  return computeNextRunAt(trigger, {
-    from,
-    timezone: await resolveWorkflowTimezone(row.userId, trigger, userSettings),
-  });
+  return computeNextRunAt(trigger, { from, timezone });
 }

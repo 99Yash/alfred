@@ -64,7 +64,7 @@ async function pulledSlugs(userId: string): Promise<string[]> {
   });
 
   assert.ok("cookie" in pull);
-  const slugs = [MEMORY_SLUG, MORNING_SLUG];
+  const slugs = [MEMORY_SLUG, `${MEMORY_SLUG}-2`, MORNING_SLUG];
 
   return slugs.filter((slug) => {
     const key = SYNC_MODEL.workflow.storageKeyForId({ slug });
@@ -141,13 +141,26 @@ describe("workflow rows and the settings of the user (DB/Redis-backed)", { skip:
     assert.deepEqual(await pulledSlugs(userId), [MORNING_SLUG]);
   });
 
-  test("a row that the user wrote stays visible under the slug of an implicit module", async () => {
+  test("a row that the user wrote under the slug of a built-in keeps its identity under a new slug", async () => {
     const userId = await insertUser();
-    await db()
+
+    const [own] = await db()
       .insert(workflows)
-      .values({ userId, slug: MEMORY_SLUG, name: "My own", trigger: { kind: "manual" } });
+      .values({ userId, slug: MEMORY_SLUG, name: "My own", trigger: { kind: "manual" } })
+      .returning({ id: workflows.id });
+
     await seedBuiltinWorkflowsForUser(userId);
 
-    assert.deepEqual(await pulledSlugs(userId), [MEMORY_SLUG, MORNING_SLUG]);
+    const rows = await db()
+      .select({ id: workflows.id, slug: workflows.slug, isBuiltin: workflows.isBuiltin })
+      .from(workflows)
+      .where(eq(workflows.userId, userId));
+
+    const moved = `${MEMORY_SLUG}-2`;
+    assert.deepEqual(
+      rows.filter((row) => !row.isBuiltin),
+      [{ id: own?.id, slug: moved, isBuiltin: false }],
+    );
+    assert.deepEqual(await pulledSlugs(userId), [moved, MORNING_SLUG]);
   });
 });

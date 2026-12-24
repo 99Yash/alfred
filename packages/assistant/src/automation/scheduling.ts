@@ -80,6 +80,14 @@ export function computeNextRunAt(
   }
 }
 
+/** True when `trigger` fires at `instant` in `timezone`. */
+export function isFireOf(trigger: WorkflowTrigger, instant: Date, timezone: IanaTimezone): boolean {
+  // `next()` excludes its start, so start 1 ms early.
+  const fire = computeNextRunAt(trigger, { from: new Date(instant.getTime() - 1), timezone });
+
+  return fire?.getTime() === instant.getTime();
+}
+
 /**
  * The newest fire of `trigger` in `(after, now]`, or `after` when there is none. A row that fell
  * behind uses it to start one run, not one for each missed period.

@@ -17,6 +17,7 @@ import { and, asc, eq, inArray, like } from "drizzle-orm";
 import {
   dispatchDueCronWorkflows,
   seedBuiltinWorkflowsForUser,
+  syncModuleSchedules,
 } from "@alfred/assistant/automation";
 import { NEW_REVISION_HOLD_MS } from "@alfred/assistant/automation/tick";
 import { eveningRecapWorkflow, morningBriefingWorkflow } from "@alfred/assistant/briefings";
@@ -26,38 +27,18 @@ import { buildMemoryExtractionWorkflow } from "@alfred/assistant/knowledge";
 import { settings } from "@alfred/assistant/settings";
 import { gmailSenderAdapter } from "@alfred/assistant/triage";
 import { dbBackedSkip } from "../support/db-backed";
+import { applyServerEnvFixtures } from "../support/server-env";
 
 /**
  * `workflows.tick` with the real briefing and memory modules (workflows.md §4). Each case gives the
  * tick its clock. The days are in the past on purpose: the rows of other suites are due in the
- * present, so no tick here can start one. A tick reads every user, so all tick cases are in this
- * file, and each assertion reads only the runs of its own user.
+ * present, so no tick here can find one. Each user's rows get their schedule on the test clock from
+ * a sync of that user only. All tick cases are in this file, because a tick dispatches the due rows
+ * of every user.
  */
 const SKIP = dbBackedSkip("database+redis");
 
 const ID_PREFIX = "test-cron-dispatch-";
-
-const SERVER_ENV_FIXTURES = {
-  BETTER_AUTH_SECRET: "test better auth secret with length",
-  OAUTH_CREDENTIAL_KEK: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY",
-  BETTER_AUTH_URL: "http://localhost:3001",
-  ALFRED_ALLOWED_EMAIL: "test@example.com",
-  RESEND_API_KEY: "test-resend",
-  RESEND_FROM_EMAIL: "Alfred <noreply@example.com>",
-  CLOUDFLARE_AI_GATEWAY_TOKEN: "test-cf-token",
-  CLOUDFLARE_ACCOUNT_ID: "test-cf-account",
-  CLOUDFLARE_GATEWAY_ID: "test-cf-gateway",
-  GOOGLE_OAUTH_CLIENT_ID: "test-google-client",
-  GOOGLE_OAUTH_CLIENT_SECRET: "test-google-secret",
-  GOOGLE_OAUTH_REDIRECT_URI: "http://localhost:3001/api/auth/callback/google",
-  GITHUB_APP_ID: "1",
-  GITHUB_APP_SLUG: "test-app",
-  GITHUB_APP_CLIENT_ID: "test-github-client",
-  GITHUB_APP_CLIENT_SECRET: "test-github-secret",
-  GITHUB_APP_PRIVATE_KEY: "test-private-key",
-  GITHUB_WEBHOOK_SECRET: "test-webhook-secret",
-  GITHUB_APP_REDIRECT_URI: "http://localhost:3001/api/integrations/github/callback",
-} satisfies Record<string, string>;
 
 const MEMORY_SLUG = "memory-extraction";
 
@@ -73,6 +54,8 @@ const createdUserIds: string[] = [];
 interface SeedOptions {
   emailVerified?: boolean;
   preferences?: Record<string, string | number | boolean>;
+  /** When the rows get their schedule. */
+  seededAt?: Date;
 }
 
 async function insertUser(emailVerified: boolean): Promise<string> {
@@ -86,19 +69,38 @@ async function insertUser(emailVerified: boolean): Promise<string> {
 }
 
 /** A user with the seeded rows, as at sign-up. The revisions are old, so none waits. */
-async function seedUser({ emailVerified = true, preferences = {} }: SeedOptions = {}) {
+async function seedUser({
+  emailVerified = true,
+  preferences = {},
+  seededAt = at("06:00"),
+}: SeedOptions = {}) {
   const userId = await insertUser(emailVerified);
 
-  for (const [key, value] of Object.entries(preferences)) await setPreference(userId, key, value);
+  for (const [key, value] of Object.entries(preferences))
+    await settings({ userId }).set(key, value);
 
   await seedBuiltinWorkflowsForUser(userId);
   await stampRevisions(userId, LONG_AGO);
+  await syncAt(userId, seededAt);
 
   return userId;
 }
 
-async function setPreference(userId: string, key: string, value: string | number | boolean) {
-  await settings({ userId }).set(key, value);
+async function syncAt(userId: string, now: Date): Promise<void> {
+  await db().transaction((tx) => syncModuleSchedules({ userId, exec: tx, now }));
+}
+
+/** A settings write at `now`: the value and the rows in one transaction, as `prefSet` does it. */
+async function setPreference(
+  userId: string,
+  key: string,
+  value: string | number | boolean,
+  now: Date,
+) {
+  await db().transaction(async (tx) => {
+    await settings({ userId, exec: tx }).set(key, value);
+    await syncModuleSchedules({ userId, exec: tx, now });
+  });
 }
 
 async function stampRevisions(userId: string, createdAt: Date): Promise<void> {
@@ -109,7 +111,9 @@ async function stampRevisions(userId: string, createdAt: Date): Promise<void> {
 }
 
 async function tick(...instants: Date[]): Promise<void> {
-  for (const now of instants) await dispatchDueCronWorkflows(now);
+  for (const now of instants) {
+    await dispatchDueCronWorkflows({ clock: () => now });
+  }
 }
 
 async function runsOf(userId: string, slug: string) {
@@ -163,7 +167,7 @@ describe(
   { skip: SKIP },
   () => {
     before(async () => {
-      for (const [key, value] of Object.entries(SERVER_ENV_FIXTURES)) process.env[key] ??= value;
+      applyServerEnvFixtures();
 
       _resetRegistryForTests();
       registerRecipe(morningBriefingWorkflow);
@@ -194,7 +198,11 @@ describe(
     });
 
     test("a due briefing row starts one run with its input and its revision", async () => {
-      const userId = await seedUser({ preferences: { timezone: "Asia/Kolkata" } });
+      const userId = await seedUser({
+        preferences: { timezone: "Asia/Kolkata" },
+        seededAt: at("00:00"),
+      });
+
       const slug = BRIEFING_WORKFLOW_SLUGS.morning;
 
       // 07:00 in Kolkata is 01:30 UTC.
@@ -326,7 +334,6 @@ describe(
     test("a new built-in revision waits before its first run", async () => {
       const userId = await seedUser();
       const seededAt = at("06:55");
-      await tick(at("06:00"));
       await stampRevisions(userId, seededAt);
 
       await tick(at("07:00"), new Date(seededAt.getTime() + NEW_REVISION_HOLD_MS - 1000));
@@ -358,12 +365,12 @@ describe(
 
       test("reads the evening hour and the zone of the user", async () => {
         const preferences = { timezone: "Asia/Kolkata", "briefing.evening_hour": 15 };
-        const early = await seedUser({ preferences });
+        const early = await seedUser({ preferences, seededAt: at("00:00") });
         // 14:59 in Kolkata.
         await tick(at("00:00"), at("09:29"));
         assert.equal(await runCount(early, "morning"), 1);
 
-        const late = await seedUser({ preferences });
+        const late = await seedUser({ preferences, seededAt: at("00:00") });
         await tick(at("00:00"), at("09:30"));
         assert.equal(await runCount(late, "morning"), 0);
       });
@@ -392,8 +399,8 @@ describe(
     describe("one scheduled briefing for one slot and one day", () => {
       /** Moves the morning hour, and ticks before and at the new instant. */
       async function moveMorningTo(userId: string, hour: number): Promise<void> {
-        await setPreference(userId, "briefing.delivery_hour", hour);
         const clock = (h: number, minute: string) => at(`${String(h).padStart(2, "0")}:${minute}`);
+        await setPreference(userId, "briefing.delivery_hour", hour, clock(hour - 1, "15"));
         await tick(clock(hour - 1, "30"), clock(hour, "00"));
 
         const row = await rowOf(userId, BRIEFING_WORKFLOW_SLUGS.morning);
@@ -461,14 +468,14 @@ describe(
           await moveMorningTo(userId, 11);
 
           // Off and on again, before a new instant.
-          await setPreference(userId, FEATURE_FLAG_KEYS.morningBriefing, false);
+          await setPreference(userId, FEATURE_FLAG_KEYS.morningBriefing, false, at("11:05"));
           await tick(at("11:10"));
-          await setPreference(userId, FEATURE_FLAG_KEYS.morningBriefing, true);
+          await setPreference(userId, FEATURE_FLAG_KEYS.morningBriefing, true, at("11:15"));
           await moveMorningTo(userId, 13);
 
           // In Honolulu the same local day has its 07:00 again, at 17:00 UTC.
-          await setPreference(userId, "briefing.delivery_hour", 7);
-          await setPreference(userId, "timezone", "Pacific/Honolulu");
+          await setPreference(userId, "briefing.delivery_hour", 7, at("13:10"));
+          await setPreference(userId, "timezone", "Pacific/Honolulu", at("13:10"));
           await tick(at("16:00"), at("17:00"));
           const row = await rowOf(userId, BRIEFING_WORKFLOW_SLUGS.morning);
           assert.deepEqual(row.lastScheduledAt, at("17:00"));
@@ -496,6 +503,7 @@ describe(
 
       await seedBuiltinWorkflowsForUser(userId);
       await stampRevisions(userId, LONG_AGO);
+      await syncAt(userId, at("02:00"));
       await tick(at("02:00"), at("03:00"), at("03:01"), at("23:59"));
 
       const row = await rowOf(userId, MEMORY_SLUG);
@@ -509,7 +517,7 @@ describe(
       assert.equal(runs[0]?.workflowRevisionId, row.publishedRevisionId);
     });
 
-    test("the tick makes a paused memory extraction row active", async () => {
+    test("the sync makes a paused memory extraction row active", async () => {
       const userId = await seedUser();
       // The previous server can still write to the row during a deploy.
       await db()
@@ -517,7 +525,8 @@ describe(
         .set({ status: "paused", nextRunAt: null })
         .where(and(eq(workflows.userId, userId), eq(workflows.slug, MEMORY_SLUG)));
 
-      await tick(at("02:00"), at("03:00"));
+      await syncAt(userId, at("02:00"));
+      await tick(at("03:00"));
 
       assert.equal((await rowOf(userId, MEMORY_SLUG)).status, "active");
       assert.equal((await runsOf(userId, MEMORY_SLUG)).length, 1);

@@ -427,7 +427,7 @@ describe("workflow revision invariants (#555)", { skip: SKIP }, () => {
 
     // Commit the claim and run row, then fail the enqueue as a Redis outage.
     // The row must stay `pending` for the resume sweep.
-    const tick = await dispatchDueCronWorkflows(new Date(), {
+    const tick = await dispatchDueCronWorkflows({
       startRunInTx: async (spec) => {
         const created = await db().transaction(async (tx) => {
           const args = await spec.claim(tx);

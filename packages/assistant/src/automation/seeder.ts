@@ -1,13 +1,21 @@
 import { FEATURE_FLAG_KEYS } from "@alfred/contracts";
+import { availableSlug } from "@alfred/contracts/slug";
 import { db, type DbTransaction } from "@alfred/db";
 import { sha256Canonical } from "@alfred/db/hash";
-import { user as userTable, workflowRevisions, workflows } from "@alfred/db/schemas";
+import {
+  agentDecisionTraces,
+  agentRuns,
+  user as userTable,
+  workflowRevisions,
+  workflows,
+} from "@alfred/db/schemas";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   listResumeOnlyWorkflows,
   listSeededWorkflows,
   type Workflow,
 } from "@alfred/assistant/execution";
+import { logger } from "@alfred/logging";
 import { settings } from "@alfred/assistant/settings";
 import { moduleTriggerFor, syncModuleSchedules } from "./module-schedules";
 
@@ -62,8 +70,7 @@ export function builtinRevisionContentHash(wf: Workflow<unknown>): string {
  * becomes active. Then {@link syncModuleSchedules} sets both fields of a cron row from the user's
  * settings, and `workflows.tick` runs it.
  * Resume-only definitions are archived, but only when the row is a builtin.
- * A user row that holds a built-in slug is not this seeder's to change: the upsert and the
- * revision write skip it.
+ * A user row that holds a built-in slug first moves to a free slug ({@link moveUserRowsOffSlugs}).
  */
 export async function seedBuiltinWorkflowsForUser(userId: string): Promise<{
   seeded: number;
@@ -73,6 +80,12 @@ export async function seedBuiltinWorkflowsForUser(userId: string): Promise<{
   const { seed: builtins, retireSlugs } = getBuiltinWorkflowSeedPlan();
 
   return db().transaction(async (tx) => {
+    const lastVersions = await moveUserRowsOffSlugs(
+      tx,
+      userId,
+      builtins.map((wf) => wf.slug),
+    );
+
     // Before the archive, which is the last time that the old status can be read.
     await turnOffSuccessorsOfPausedRows(tx, userId, builtins);
 
@@ -88,6 +101,9 @@ export async function seedBuiltinWorkflowsForUser(userId: string): Promise<{
         steps: null,
         status: "active" as const,
         isBuiltin: true,
+        // The client knows a row by its slug and its version, so a row that takes over a slug must
+        // not repeat a version that the client has.
+        rowVersion: (lastVersions.get(wf.slug) ?? 0) + 1,
       })),
     );
 
@@ -127,6 +143,67 @@ export async function seedBuiltinWorkflowsForUser(userId: string): Promise<{
 
     return { seeded: rows.length, retired: retiredRows, slugs: rows.map((r) => r.slug) };
   });
+}
+
+/**
+ * Give each user-authored row that holds a built-in slug a free slug, and move its runs with it. A
+ * run finds its module by the slug, so two workflows cannot share one: the registry would read the
+ * user's workflow as the built-in, and neither could run. Returns the last version that a client can
+ * have for each slug that is now free.
+ */
+async function moveUserRowsOffSlugs(
+  tx: DbTransaction,
+  userId: string,
+  builtinSlugs: string[],
+): Promise<Map<string, number>> {
+  const lastVersions = new Map<string, number>();
+
+  if (builtinSlugs.length === 0) return lastVersions;
+
+  const held = await tx
+    .select({ id: workflows.id, slug: workflows.slug, rowVersion: workflows.rowVersion })
+    .from(workflows)
+    .where(
+      and(
+        eq(workflows.userId, userId),
+        eq(workflows.isBuiltin, false),
+        inArray(workflows.slug, builtinSlugs),
+      ),
+    )
+    .for("update");
+
+  if (held.length === 0) return lastVersions;
+
+  const owned = await tx
+    .select({ slug: workflows.slug })
+    .from(workflows)
+    .where(eq(workflows.userId, userId));
+
+  const taken = new Set([...builtinSlugs, ...owned.map((row) => row.slug)]);
+
+  for (const { id, slug, rowVersion } of held) {
+    const newSlug = availableSlug(slug, taken);
+    taken.add(newSlug);
+    lastVersions.set(slug, rowVersion);
+
+    await tx
+      .update(workflows)
+      .set({ slug: newSlug, rowVersion: rowVersion + 1 })
+      .where(eq(workflows.id, id));
+    await tx
+      .update(agentRuns)
+      .set({ workflowSlug: newSlug })
+      .where(and(eq(agentRuns.userId, userId), eq(agentRuns.workflowSlug, slug)));
+    await tx
+      .update(agentDecisionTraces)
+      .set({ workflowSlug: newSlug })
+      .where(
+        and(eq(agentDecisionTraces.userId, userId), eq(agentDecisionTraces.workflowSlug, slug)),
+      );
+    logger.info(`[workflows:seed] user workflow=${id} moved from slug=${slug} to ${newSlug}`);
+  }
+
+  return lastVersions;
 }
 
 /**
@@ -175,8 +252,11 @@ async function seedBuiltinRevisions(
     const fields = seededFields(wf);
     const contentHash = builtinRevisionContentHash(wf);
 
-    // No row: a user row holds the slug.
-    if (!row || row.currentHash === contentHash) continue;
+    // The user made a workflow with this slug after `moveUserRowsOffSlugs` ran. Roll back, so the
+    // built-in that this one replaces is not archived. The next try moves the row.
+    if (!row) throw new Error(`[workflows:seed] a user row took the slug of builtin=${wf.slug}`);
+
+    if (row.currentHash === contentHash) continue;
 
     const [revision] = await tx
       .insert(workflowRevisions)
@@ -282,7 +362,7 @@ async function retireBuiltinRows(
 }
 
 /**
- * Re-seed builtins for every user. Run at boot: otherwise a changed builtin trigger
+ * Re-seed builtins for every user. Run at the take-over of each boot: otherwise a changed builtin trigger
  * never reaches existing users. That once stopped email triage in production.
  * Idempotent and cheap.
  */

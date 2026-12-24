@@ -23,8 +23,15 @@ import { closeScriptResources } from "../script-runtime";
 // A registered slug, so `requireWorkflow` resolves. No worker runs the run.
 const TEST_SLUG = "echo-with-approval";
 
-// The smoke seeds its row now, and a new built-in revision waits before its first dispatch.
-const tick = () => dispatchDueCronWorkflows(new Date(Date.now() + NEW_REVISION_HOLD_MS + 1000));
+/**
+ * The smoke seeds its row now, and a new built-in revision waits before its first dispatch, so the
+ * clock is ahead. The tick reads only the smoke user, so it starts no workflow of another user.
+ */
+const tick = (userId: string) =>
+  dispatchDueCronWorkflows({
+    clock: () => new Date(Date.now() + NEW_REVISION_HOLD_MS + 1000),
+    userId,
+  });
 
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) {
@@ -94,7 +101,7 @@ async function main() {
   );
 
   // Tick 1.
-  const result1 = await tick();
+  const result1 = await tick(userId);
   console.log(`[smoke-workflows-tick] tick 1 result:`, result1);
   assert(result1.enqueued >= 1, `tick 1 should enqueue at least 1; got ${result1.enqueued}`);
   assert(result1.failed === 0, `tick 1 failed=${result1.failed} expected 0`);
@@ -135,7 +142,7 @@ async function main() {
   );
 
   // Tick 2: next_run_at moved past now, so nothing is due.
-  const result2 = await tick();
+  const result2 = await tick(userId);
   console.log(`[smoke-workflows-tick] tick 2 result:`, result2);
   assert(result2.scanned === 0, `tick 2 scanned=${result2.scanned} expected 0`);
 
@@ -154,7 +161,7 @@ async function main() {
     .set({ nextRunAt: replayScheduledFor })
     .where(eq(workflows.id, wfRow.id));
 
-  const [raceA, raceB] = await Promise.all([tick(), tick()]);
+  const [raceA, raceB] = await Promise.all([tick(userId), tick(userId)]);
 
   console.log(`[smoke-workflows-tick] race A=${JSON.stringify(raceA)} B=${JSON.stringify(raceB)}`);
   const totalEnqueued = raceA.enqueued + raceB.enqueued;

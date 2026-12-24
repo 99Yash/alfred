@@ -255,7 +255,8 @@ export async function getBriefingByUserDateSlot(
 /**
  * True while a run of the slot for this day has not ended. The `briefings` row alone cannot say it:
  * a queued run has no row yet, and a run that will try a step again can hold a `failed` or a
- * `composed` row.
+ * `composed` row. A run with no date counts too: `POST /api/agent/runs` does not require one, and the
+ * gather step then takes the day on which it runs.
  */
 export async function hasLiveBriefingRun(args: {
   userId: string;
@@ -274,7 +275,8 @@ export async function hasLiveBriefingRun(args: {
         eq(agentRuns.userId, userId),
         inArray(agentRuns.workflowSlug, workflowSlugs),
         runIsNotTerminal(agentRuns.status),
-        sql`${agentRuns.state} @> ${JSON.stringify({ slot, briefingDate })}::jsonb`,
+        sql`${agentRuns.state} @> ${JSON.stringify({ slot })}::jsonb`,
+        sql`coalesce(${agentRuns.state}->>'briefingDate', ${briefingDate}) = ${briefingDate}`,
       ),
     )
     .limit(1);

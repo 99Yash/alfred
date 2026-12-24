@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   ensureDefaultActionPolicyForUser,
   startPolicyBustSubscriber,
@@ -63,7 +64,16 @@ export interface RuntimeConfig {
 
 /** The one lifecycle object a host process drives. */
 export interface AssistantRuntime {
+  /**
+   * Start the workers. It changes no state that the previous server depends on, so a server that
+   * fails here or in its health check leaves the previous one able to work.
+   */
   start(): Promise<void>;
+  /**
+   * Take the scheduled work over from the previous server: seed the built-in rows, write the
+   * schedules, and delete the retired queues. The host calls it one time, when it is healthy.
+   */
+  takeOver(): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -112,9 +122,9 @@ const SHUTDOWN_ORDER = [
 type BackgroundServiceName = (typeof SHUTDOWN_ORDER)[number][number];
 
 /**
- * Every background module, in boot order. Workers start in this order, then
- * (with scheduled jobs on) the loops start and the repeatables register in
- * this order. `satisfies` rejects a key that `SHUTDOWN_ORDER` does not name
+ * Every background module, in boot order. Workers start in this order. At the
+ * take-over (with scheduled jobs on) the loops start and the repeatables register
+ * in this order. `satisfies` rejects a key that `SHUTDOWN_ORDER` does not name
  * and a name that has no record, so no module can start without a teardown.
  */
 function backgroundServices(config: RuntimeConfig) {
@@ -156,13 +166,31 @@ function backgroundServices(config: RuntimeConfig) {
  */
 const RETIRED_QUEUES = ["briefing-cron"] as const;
 
-/** No worker reads a retired queue, so a failure here must not fail the boot. The next boot tries again. */
+/** The BullMQ connection has no bound of its own, so a silent Redis would hold the caller forever. */
+const RETIRED_QUEUE_DEADLINE_MS = 10_000;
+
+/**
+ * No worker reads a retired queue, so a failure or a hang here must not fail the take-over. The next
+ * boot tries again.
+ */
 async function deleteRetiredQueues(): Promise<void> {
   for (const name of RETIRED_QUEUES) {
-    try {
-      await deleteRetiredQueue(name);
-    } catch (err) {
-      logger.error({ err }, `[runtime] could not delete the retired queue ${name}`);
+    const deletion = deleteRetiredQueue(name).then(
+      () => "done" as const,
+      (err: unknown) => {
+        logger.error({ err }, `[runtime] could not delete the retired queue ${name}`);
+
+        return "failed" as const;
+      },
+    );
+
+    const outcome = await Promise.race([
+      deletion,
+      sleep(RETIRED_QUEUE_DEADLINE_MS, "timed-out" as const, { ref: false }),
+    ]);
+
+    if (outcome === "timed-out") {
+      logger.warn(`[runtime] the delete of the retired queue ${name} did not end in time`);
     }
   }
 }
@@ -220,14 +248,15 @@ export function createAssistantRuntime(config: RuntimeConfig): AssistantRuntime 
         await ensureDefaultActionPolicyForUser(user.id);
       });
 
-      await seedBuiltinWorkflowsForAllUsers();
       await startPolicyBustSubscriber();
-      // After the seed: the rows that replace the old schedule are due before it goes.
-      await deleteRetiredQueues();
 
       for (const service of bootOrder) {
         if (service.kind === "worker") await service.start();
       }
+    },
+
+    async takeOver(): Promise<void> {
+      await seedBuiltinWorkflowsForAllUsers();
 
       // Crons spend money and send mail with nobody watching, so they are off
       // outside production unless enabled. `pnpm dev` runs under `tsx watch`,
@@ -261,6 +290,9 @@ export function createAssistantRuntime(config: RuntimeConfig): AssistantRuntime 
           }. Set ALFRED_RUN_SCHEDULED_JOBS=true to enable them.`,
         );
       }
+
+      // Last: the rows and the schedule that replace the old schedule are in place before it goes.
+      await deleteRetiredQueues();
     },
 
     async stop(): Promise<void> {
