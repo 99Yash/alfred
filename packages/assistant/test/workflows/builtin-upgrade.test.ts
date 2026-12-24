@@ -154,6 +154,44 @@ describe("the upgrade of the built-in rows (DB-backed)", { skip: SKIP }, () => {
     );
   });
 
+  test("a user workflow that holds the slug of a built-in moves to a free slug with its runs", async () => {
+    const userId = await seedUserWithOldRow(LEGACY_SLUG, "active");
+    const slug = BRIEFING_WORKFLOW_SLUGS.evening;
+
+    const own = await db()
+      .insert(workflows)
+      .values(
+        // The first free name is also in use.
+        [slug, `${slug}-2`].map((held) => ({
+          userId,
+          slug: held,
+          name: "My own",
+          trigger: { kind: "manual" as const },
+          rowVersion: 5,
+        })),
+      )
+      .returning({ id: workflows.id });
+
+    const run = await insertRun(userId, slug, {});
+    await seedBuiltinWorkflowsForUser(userId);
+    // The next boot must not move it again.
+    await seedBuiltinWorkflowsForUser(userId);
+
+    const rows = await rowsBySlug(userId);
+    const moved = rows.get(`${slug}-3`);
+    assert.ok(moved);
+    assert.equal(moved.id, own[0]?.id);
+    assert.equal(moved.isBuiltin, false);
+    assert.equal(rows.get(`${slug}-2`)?.id, own[1]?.id);
+
+    const builtin = rows.get(slug);
+    assert.equal(builtin?.isBuiltin, true);
+    assert.ok(builtin.rowVersion > 5, "a client must not see a version that it has");
+
+    assert.deepEqual(await historyIds(userId, moved.id), [run]);
+    assert.deepEqual(await historyIds(userId, builtin.id), []);
+  });
+
   test("a paused memory extraction row becomes active and keeps its identity and its runs", async () => {
     const userId = await seedUserWithOldRow(MEMORY_SLUG, "paused");
     const before = (await rowsBySlug(userId)).get(MEMORY_SLUG);

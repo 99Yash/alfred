@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import {
   BRIEFING_WORKFLOW_SLUGS,
@@ -9,10 +10,10 @@ import {
   type BriefingSlot,
   type BriefingStatus,
 } from "@alfred/contracts";
-import { closeConnections, db } from "@alfred/db";
+import { closeConnections, db, type DbTransaction } from "@alfred/db";
 import { closeRedis } from "@alfred/db/redis";
 import { agentRuns, briefings, user, workflowRevisions, workflows } from "@alfred/db/schemas";
-import { and, asc, eq, inArray, like } from "drizzle-orm";
+import { and, asc, eq, inArray, like, sql } from "drizzle-orm";
 
 import {
   dispatchDueCronWorkflows,
@@ -21,6 +22,7 @@ import {
 } from "@alfred/assistant/automation";
 import { NEW_REVISION_HOLD_MS } from "@alfred/assistant/automation/tick";
 import { eveningRecapWorkflow, morningBriefingWorkflow } from "@alfred/assistant/briefings";
+import { startRunInTx } from "@alfred/assistant/execution";
 import { agentQueue } from "@alfred/assistant/execution/queue";
 import { _resetRegistryForTests, registerRecipe } from "@alfred/assistant/execution/registry";
 import { buildMemoryExtractionWorkflow } from "@alfred/assistant/knowledge";
@@ -114,6 +116,27 @@ async function tick(...instants: Date[]): Promise<void> {
   for (const now of instants) {
     await dispatchDueCronWorkflows({ clock: () => now });
   }
+}
+
+/** Resolves when another connection waits for a lock that the backend `pid` holds. */
+async function waitUntilBlockedBy(pid: number): Promise<void> {
+  for (let attempt = 0; attempt < 500; attempt++) {
+    const { rows } = await db().execute(
+      sql`SELECT 1 FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`,
+    );
+
+    if (rows.length > 0) return;
+    await sleep(10);
+  }
+
+  assert.fail(`no connection waits for backend ${pid}`);
+}
+
+async function backendPid(tx: DbTransaction): Promise<number> {
+  const { rows } = await tx.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+  assert.ok(rows[0]);
+
+  return rows[0].pid;
 }
 
 async function runsOf(userId: string, slug: string) {
@@ -348,14 +371,13 @@ describe(
     });
 
     describe("a late morning briefing", () => {
-      test("starts until the evening hour, and not from it, also with the recap off", async () => {
-        const recapOff = { [FEATURE_FLAG_KEYS.eveningRecap]: false };
-        const early = await seedUser({ preferences: recapOff });
-        await tick(at("06:00"), at("17:59"));
+      test("starts until 3 hours after its hour, and not from then", async () => {
+        const early = await seedUser();
+        await tick(at("06:00"), at("09:59"));
         assert.equal(await runCount(early, "morning"), 1);
 
-        const late = await seedUser({ preferences: recapOff });
-        await tick(at("06:00"), at("18:00"));
+        const late = await seedUser();
+        await tick(at("06:00"), at("10:00"));
         assert.equal(await runCount(late, "morning"), 0);
 
         // The next day is not affected.
@@ -363,8 +385,14 @@ describe(
         assert.equal(await runCount(late, "morning"), 1);
       });
 
-      test("reads the evening hour and the zone of the user", async () => {
-        const preferences = { timezone: "Asia/Kolkata", "briefing.evening_hour": 15 };
+      test("does not start from the evening hour in the zone of the user, also with the recap off", async () => {
+        const preferences = {
+          timezone: "Asia/Kolkata",
+          "briefing.delivery_hour": 13,
+          "briefing.evening_hour": 15,
+          [FEATURE_FLAG_KEYS.eveningRecap]: false,
+        };
+
         const early = await seedUser({ preferences, seededAt: at("00:00") });
         // 14:59 in Kolkata.
         await tick(at("00:00"), at("09:29"));
@@ -393,6 +421,124 @@ describe(
         const userId = await seedUser();
         await tick(at("17:00"), at("23:59"));
         assert.equal(await runCount(userId, "evening"), 1);
+      });
+    });
+
+    describe("the settings decide each claim", () => {
+      const slug = BRIEFING_WORKFLOW_SLUGS.morning;
+
+      test("a settings write that commits first stops the dispatch that waits for the row", async () => {
+        const userId = await seedUser();
+        const now = at("07:00");
+
+        const dispatch = await db().transaction(async (tx) => {
+          await settings({ userId, exec: tx }).set("briefing.delivery_hour", 9);
+          await syncModuleSchedules({ userId, exec: tx, now });
+          const result = dispatchDueCronWorkflows({ clock: () => now, userId });
+          await waitUntilBlockedBy(await backendPid(tx));
+
+          // Wrapped, because the transaction would wait for a bare promise and never commit.
+          return { result };
+        });
+
+        assert.partialDeepStrictEqual(await dispatch.result, { scanned: 1, enqueued: 0, raced: 1 });
+        assert.equal(await runCount(userId, "morning"), 0);
+        assert.deepEqual((await rowOf(userId, slug)).nextRunAt, at("09:00"));
+
+        await tick(at("09:00"));
+        assert.equal(await runCount(userId, "morning"), 1);
+      });
+
+      test("a settings write that waits for a dispatch keeps the run and moves the row", async () => {
+        const userId = await seedUser();
+        const now = at("07:00");
+        let write: Promise<void> | undefined;
+
+        const result = await dispatchDueCronWorkflows({
+          clock: () => now,
+          userId,
+          startRunInTx: (spec) =>
+            startRunInTx({
+              ...spec,
+              claim: async (tx) => {
+                const claimed = await spec.claim(tx);
+                write = setPreference(userId, "briefing.delivery_hour", 9, now);
+                await waitUntilBlockedBy(await backendPid(tx));
+
+                return claimed;
+              },
+            }),
+        });
+
+        await write;
+        assert.partialDeepStrictEqual(result, { scanned: 1, enqueued: 1 });
+        const row = await rowOf(userId, slug);
+        assert.deepEqual(row.lastScheduledAt, at("07:00"));
+        assert.deepEqual(row.nextRunAt, at("09:00"));
+
+        // The run of 07:00 is still queued, so the new instant starts no second one.
+        await tick(at("09:00"));
+        assert.equal(await runCount(userId, "morning"), 1);
+      });
+
+      for (const [name, changeHour] of [
+        [
+          "moves the row",
+          (userId: string) => setPreference(userId, "briefing.delivery_hour", 9, at("07:05")),
+        ],
+        // The previous server does this during a deploy, so the tick must read the settings.
+        [
+          "does not move the row",
+          (userId: string) => settings({ userId }).set("briefing.delivery_hour", 9),
+        ],
+      ] as const) {
+        test(`a change of the hour that ${name} drops the instant that is due`, async () => {
+          const userId = await seedUser();
+          await changeHour(userId);
+
+          await tick(at("07:05"));
+          assert.equal(await runCount(userId, "morning"), 0);
+          const row = await rowOf(userId, slug);
+          assert.deepEqual(row.nextRunAt, at("09:00"));
+          assert.equal(row.lastScheduledAt, null);
+
+          await tick(at("09:00"));
+          assert.equal(await runCount(userId, "morning"), 1);
+        });
+      }
+
+      test("a row whose settings cannot be read stays due, and the other rows start", async () => {
+        const userId = await seedUser({ seededAt: at("02:00") });
+        const now = at("07:00");
+        let claims = 0;
+
+        const result = await dispatchDueCronWorkflows({
+          clock: () => now,
+          userId,
+          startRunInTx: (spec) =>
+            startRunInTx({
+              ...spec,
+              claim: async (tx) => {
+                // The rows are in due order: memory extraction at 03:00, then the briefing. A
+                // temporary table hides the real one, so only this read of the settings fails.
+                if (++claims === 2) {
+                  await tx.execute(
+                    sql`CREATE TEMP TABLE user_preferences (broken int) ON COMMIT DROP`,
+                  );
+                }
+
+                return spec.claim(tx);
+              },
+            }),
+        });
+
+        assert.partialDeepStrictEqual(result, { scanned: 2, enqueued: 1, failed: 1 });
+        assert.equal((await runsOf(userId, MEMORY_SLUG)).length, 1);
+        assert.equal(await runCount(userId, "morning"), 0);
+        assert.deepEqual((await rowOf(userId, slug)).nextRunAt, now, "the row must stay due");
+
+        await tick(at("07:01"));
+        assert.equal(await runCount(userId, "morning"), 1);
       });
     });
 
@@ -428,6 +574,22 @@ describe(
           assert.equal(await runCount(userId, "morning"), 1);
         });
       }
+
+      test("a live manual run with no date blocks the scheduled run of its slot only", async () => {
+        const userId = await seedUser();
+        await db()
+          .insert(agentRuns)
+          .values({
+            userId,
+            workflowSlug: BRIEFING_WORKFLOW_SLUGS.morning,
+            currentStep: "gather",
+            state: { slot: "morning", reason: "manual" },
+          });
+
+        await tick(at("06:00"), at("07:00"), at("18:00"));
+        assert.equal(await runCount(userId, "morning"), 1);
+        assert.equal(await runCount(userId, "evening"), 1);
+      });
 
       test("a queued run of the retired one-row briefing blocks only its own slot", async () => {
         const userId = await seedUser();

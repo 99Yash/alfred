@@ -36,6 +36,9 @@ type BriefingWorkflow = Workflow<
 /** The one row that held both slots until 2026-12-22. Its runs can still finish. */
 const LEGACY_DAILY_BRIEFING_WORKFLOW_SLUG = "daily-briefing";
 
+/** A morning briefing that is this late does not start (owner, 2026-12-24). */
+const MORNING_MAX_LATE_MS = 3 * 60 * 60 * 1000;
+
 /** What differs between the two briefings. All else is one definition. */
 const SLOTS = {
   morning: {
@@ -45,6 +48,7 @@ const SLOTS = {
     flag: "morningBriefing",
     defaultHour: DEFAULT_BRIEFING_DELIVERY_HOUR,
     hour: (prefs) => prefs.deliveryHour,
+    maxLateMs: MORNING_MAX_LATE_MS,
     // From the evening hour the day belongs to the recap, also when the recap is off. With the
     // evening hour at or before the morning hour, the limit would stop every morning briefing.
     closesAtHour: (prefs) => (prefs.eveningHour > prefs.deliveryHour ? prefs.eveningHour : null),
@@ -55,6 +59,7 @@ const SLOTS = {
     flag: "eveningRecap",
     defaultHour: DEFAULT_BRIEFING_EVENING_HOUR,
     hour: (prefs) => prefs.eveningHour,
+    maxLateMs: null,
     closesAtHour: () => null,
   },
 } satisfies Record<
@@ -65,6 +70,8 @@ const SLOTS = {
     flag: FeatureFlagId;
     defaultHour: number;
     hour: (prefs: BriefingPreferences) => number;
+    /** A scheduled run does not start this long after its instant. Null: no such limit. */
+    maxLateMs: number | null;
     /** The local hour from which a scheduled run is too late to start. Null: the end of the day. */
     closesAtHour: (prefs: BriefingPreferences) => number | null;
   }
@@ -124,6 +131,10 @@ function briefingWorkflow(slot: BriefingSlot): BriefingWorkflow {
         // After downtime, a briefing for a past day is stale. The next one covers its window,
         // because the watermark did not move.
         if (briefingDate !== zone.day(now)) return null;
+
+        const lateMs = now.getTime() - scheduledFor.getTime();
+
+        if (own.maxLateMs !== null && lateMs >= own.maxLateMs) return null;
 
         const prefs = await resolveBriefingPreferences(settings({ userId, exec }));
         const closesAtHour = own.closesAtHour(prefs);

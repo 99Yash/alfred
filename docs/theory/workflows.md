@@ -74,9 +74,10 @@ How the dispatch path works for a cron module:
 - **A new server takes the scheduled work over only when it is healthy.** It seeds the rows, writes the schedules and deletes a retired queue after its own `GET /health` passes. A deploy that fails before that leaves the previous server with its rows and its schedules.
 - **A built-in slug belongs to the built-in.** If a user workflow holds the slug of a new built-in, the seeder gives the user workflow a free slug (`evening-recap-2`) and moves its runs with it. The two workflows keep their identities.
 
-When a scheduled briefing can start. The owner said on 2026-12-24 that a briefing that is not on time is an issue, because it can be abused. The first rule is the implementation reading of those words, not a quotation:
+When a scheduled briefing can start. The owner said on 2026-12-24 that a briefing that is not on time is an issue, because it can be abused. On the same day the owner chose the limit of 3 hours:
 
-- **A morning briefing does not start at or after the evening hour of its local day.** The evening hour in settings counts also when the evening recap is off. If the evening hour is not later than the morning hour, this limit does not apply, because the morning briefing could then never start.
+- **A morning briefing does not start 3 hours or more after its scheduled time** (owner, 2026-12-24). A 07:00 briefing can start until 10:00. The next briefing covers the time window of a briefing that did not start.
+- **A morning briefing does not start at or after the evening hour of its local day.** This is a second limit, for an evening hour that is less than 3 hours after the morning hour. The evening hour in settings counts also when the evening recap is off. If the evening hour is not later than the morning hour, this limit does not apply, because the morning briefing could then never start.
 - **An evening recap can start until the end of its local day.** No briefing starts for a past day.
 - **One slot delivers at most one scheduled briefing for one local day.** The user can change the hour, the zone or the toggle at any time, and each change can make a new instant on the same day. The instant starts no run if the briefing of that day is sent or suppressed, or if a run for it has not ended. Only a day whose run ended with no delivery gets another run.
 - **A run that the user asks for is not under these rules.**
