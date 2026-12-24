@@ -25,6 +25,16 @@ This amendment replaces the original “Idempotency is a BullMQ jobId” decisio
 the implementation note that accepted a missed fire between cursor advance and run
 creation. The generic tick, denormalized cursor, and unified trigger decisions remain.
 
+## Amendment, 2026-12-22 — the generic tick is the only cron dispatch
+
+`briefing.tick` and `memory.extract.daily` are gone. `workflows.tick` dispatches the built-in cron rows too, so alternative (b) below is fully rejected. Three rules change for a row of a registered module:
+
+- `syncModuleSchedules` derives `status`, `trigger` and `next_run_at` from the user's settings at the seed and at a settings write. The tick does the same for each due row in its claim transaction, and a repair pass does it each hour. Thus `next_run_at` has a third writer. The tick does not parse the schedule of a row that is not due, so decision 2 stays.
+- A late row starts one run, for its newest due instant. A user-authored row still replays each missed period.
+- A new built-in revision waits 10 minutes before its first dispatch, because the previous server's worker fails a run of a module that it does not know.
+
+The module supplies the flag, the schedule and the run input in its definition. The tick names no slug. [workflows.md §4](../theory/workflows.md#4-the-lifecycle) holds the rules.
+
 **Decision.** Three coordinated choices that together define how a `workflows` row becomes an `agent_runs` row:
 
 1. **Cron dispatch is a single `workflows.tick` BullMQ repeatable** running every minute. There is no per-workflow BullMQ scheduler. The `workflows` table is the source of truth for "what should fire next."

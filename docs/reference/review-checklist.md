@@ -62,7 +62,7 @@ Each rule has the rule and the reason. Its smell file has a Bad and a Good examp
 - **Make work that BullMQ or a webhook retries idempotent.** Derive a stable key. [Smell](./smells/idempotent-retried-work.md).
   Why: a retry must not repeat a side effect. Example: #576.
 - **Name the clock of each timestamp. Compare only timestamps of one clock.** [Smell](./smells/name-timestamp-clock.md).
-  Why: creation, delivery, provider event and fire time are different clocks. Example: `scheduledFireTime`, #1358.
+  Why: creation, delivery, provider event and fire time are different clocks. Example: the fire time of a scheduled job, #1358.
 - **Do not query in a loop. Paginate every list endpoint.** [Smell](./smells/no-query-in-loop.md).
   Why: an N+1 read grows with the data. Example: #1126.
 - **Do not let a `catch` clause with statements drop the error.** Rethrow it, log it, or return a failure value. `no-empty` fails only an empty `catch` body, and `alfred/no-swallowed-catch` reads only a `.catch(…)` handler, so check a `catch` clause that has statements. [Smell](./smells/no-swallowed-try-catch.md).

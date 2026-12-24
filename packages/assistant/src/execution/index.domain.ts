@@ -28,9 +28,14 @@ export {
   verifyMeteringModels,
 };
 
-export { isInternalWorkflowSlug, listResumeOnlyWorkflows, listSeededWorkflows } from "./registry";
+export {
+  getWorkflow,
+  isUserVisibleWorkflow,
+  listResumeOnlyWorkflows,
+  listSeededWorkflows,
+} from "./registry";
 
-// A module that owns its own tick selects the built-in revision with the occurrence.
+// A module that starts runs from its own event selects the built-in revision with the occurrence.
 export { publishedBuiltinRevisionId } from "./resolve-workflow";
 
 export { normalizeDecisionTraceKey } from "./decision-traces";
@@ -50,8 +55,6 @@ export { persistChatTurnRunInTx, redeliverRun, replayRun };
 
 // Scripts close it; the runtime closes it through `agentWorker`.
 export { agentQueue };
-
-export { scheduledFireTime } from "./job-scheduler";
 
 export type { RunStatus, WakeCondition } from "@alfred/contracts";
 

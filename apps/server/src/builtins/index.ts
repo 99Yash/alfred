@@ -3,7 +3,11 @@ import {
   coldStartResearchWorkflow,
 } from "@alfred/assistant/knowledge";
 import { chatMemoryCaptureWorkflow, chatTurnWorkflow } from "@alfred/assistant/chat";
-import { dailyBriefingWorkflow } from "@alfred/assistant/briefings";
+import {
+  eveningRecapWorkflow,
+  legacyDailyBriefingWorkflow,
+  morningBriefingWorkflow,
+} from "@alfred/assistant/briefings";
 import { emailTriageWorkflow, gmailSenderAdapter } from "@alfred/assistant/triage";
 import { replyDraftingWorkflow } from "@alfred/assistant/reply-drafting";
 import { learnSkillWorkflow, skillDocumentationWorkflow } from "@alfred/assistant/skills";
@@ -17,7 +21,10 @@ export function registerBuiltinWorkflows(): void {
   registerRecipe(emailTriageWorkflow);
   // Started by the post-triage gate, never by the event bus (ADR-0098).
   registerRecipe(replyDraftingWorkflow);
-  registerRecipe(dailyBriefingWorkflow);
+  registerRecipe(morningBriefingWorkflow);
+  registerRecipe(eveningRecapWorkflow);
+  // Resume-only: the row that held both slots until 2026-12-22.
+  registerRecipe(legacyDailyBriefingWorkflow);
   registerRecipe(coldStartResearchWorkflow);
   registerRecipe(learnSkillWorkflow);
   registerRecipe(skillDocumentationWorkflow);

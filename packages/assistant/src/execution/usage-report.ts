@@ -29,6 +29,7 @@ export const SLUG_CATEGORY = {
   "__chat-turn__": "chat",
   "daily-briefing": "briefing",
   "morning-briefing": "briefing",
+  "evening-recap": "briefing",
   "email-triage": "triage",
   "reply-drafting": "reply_drafting",
   "cold-start-research": "cold_start",

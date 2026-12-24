@@ -26,8 +26,6 @@
     "getBuiltinWorkflowSeedPlan"
   ],
   "packages/assistant/src/briefings/preferences.ts": [
-    "DEFAULT_BRIEFING_DELIVERY_HOUR",
-    "DEFAULT_BRIEFING_EVENING_HOUR",
     "DEFAULT_BRIEFING_TIMEZONE",
     "resolveBriefingPreferenceValues"
   ],

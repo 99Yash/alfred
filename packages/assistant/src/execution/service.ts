@@ -298,7 +298,7 @@ export async function startRun(
  * unseen row.
  */
 export async function startRunInTx(spec: {
-  claim: (tx: AgentDbExecutor) => Promise<CreateRunArgs | null>;
+  claim: (tx: DbTransaction) => Promise<CreateRunArgs | null>;
   /** `once`: the producer can retry, so a second enqueue of this run adds nothing. */
   enqueue?: "once";
 }): Promise<CreateRunResult | null> {

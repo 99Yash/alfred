@@ -49,6 +49,10 @@ export async function startRuntime(): Promise<void> {
   await assistantRuntime().start();
 }
 
+export async function takeOverRuntime(): Promise<void> {
+  await assistantRuntime().takeOver();
+}
+
 export async function stopRuntime(): Promise<void> {
   await assistantRuntime().stop();
 }

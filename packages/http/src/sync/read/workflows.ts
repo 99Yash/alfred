@@ -1,4 +1,4 @@
-import { isInternalWorkflowSlug } from "@alfred/assistant/execution";
+import { isUserVisibleWorkflow } from "@alfred/assistant/execution";
 import {
   workflowRevisions,
   workflows,
@@ -21,12 +21,16 @@ const notRetiredBuiltin = sql`NOT (${workflows.isBuiltin} AND ${workflows.status
 export const fetchWorkflows = syncEntity(SYNC_MODEL.workflow, {
   versionQuery: async (tx, userId) => {
     const rows = await tx
-      .select({ slug: workflows.slug, rowVersion: workflows.rowVersion })
+      .select({
+        slug: workflows.slug,
+        rowVersion: workflows.rowVersion,
+        isBuiltin: workflows.isBuiltin,
+      })
       .from(workflows)
       .where(and(ownedByUser(userId), notRetiredBuiltin))
       .orderBy(asc(workflows.slug));
 
-    return rows.filter((r) => !isInternalWorkflowSlug(r.slug));
+    return rows.filter(isUserVisibleWorkflow);
   },
   loadQuery: async (tx, userId, changed) => {
     const rows: WorkflowRow[] = await tx
@@ -53,7 +57,8 @@ export const fetchWorkflows = syncEntity(SYNC_MODEL.workflow, {
     // Show the current draft, not the published row, or a save looks reverted after a pull.
     name: currentRevision?.name ?? w.name,
     description: currentRevision?.description ?? w.description,
-    trigger: currentRevision?.trigger ?? w.trigger,
+    // A built-in row holds the user's own hour; its revision holds the default.
+    trigger: w.isBuiltin ? w.trigger : (currentRevision?.trigger ?? w.trigger),
     brief: currentRevision?.brief ?? w.brief,
     allowedIntegrations: currentRevision?.allowedIntegrations ?? w.allowedIntegrations,
     currentRevisionId: w.currentRevisionId,

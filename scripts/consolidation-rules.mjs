@@ -759,8 +759,8 @@ export const RULES = [
     // that is the right side of an `id ??`, so that site needs no marker.
     re: /(?<!\bid\s*\?\?\s*(?:\w+\.)?)\b(?:job|\w+Job)\.timestamp\b/,
     severity: "gate",
-    owners: ["packages/assistant/src/execution/job-scheduler.ts"],
-    fix: "Use scheduledFireTime(job) from @alfred/assistant/execution for the time a job scheduler fired this job for. BullMQ sets job.timestamp when it creates the job, one interval before a scheduled job runs. For when the job really started, read job.processedOn. If the value is an identity, not a time, append `// drift-ok: <what it identifies>`.",
+    owners: [],
+    fix: "A daily or hourly schedule is a workflow row: `workflows.tick` gives its run the scheduled time. BullMQ sets job.timestamp when it creates the job, one interval before a scheduled job runs. The time a job scheduler fired a job for is job.timestamp plus job.opts.delay. For when the job really started, read job.processedOn. If the value is an identity, not a time, append `// drift-ok: <what it identifies>`.",
   },
   {
     id: "boundary-guard-type-argument",

@@ -6,7 +6,7 @@ import { getPath } from "@alfred/contracts";
 import { createAssistantRuntime, runShutdownStep } from "../../src/runtime/runtime";
 
 /**
- * The runtime exposes only `start` and `stop`, does nothing until `start`,
+ * The runtime exposes only `start`, `takeOver` and `stop`, does nothing until `start`,
  * and one failing teardown step (`runShutdownStep`) does not stop the rest.
  * The full start/stop order is not pinned: the steps are imports, not injected.
  */
@@ -26,11 +26,12 @@ const inertConfig = {
 };
 
 describe("assistant runtime door", () => {
-  test("exposes exactly start and stop", () => {
+  test("exposes exactly start, takeOver and stop", () => {
     const runtime = createAssistantRuntime(inertConfig);
 
-    assert.deepEqual(Object.keys(runtime).toSorted(), ["start", "stop"]);
+    assert.deepEqual(Object.keys(runtime).toSorted(), ["start", "stop", "takeOver"]);
     assert.equal(typeof runtime.start, "function");
+    assert.equal(typeof runtime.takeOver, "function");
     assert.equal(typeof runtime.stop, "function");
   });
 

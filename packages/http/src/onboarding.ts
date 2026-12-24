@@ -5,6 +5,7 @@ import { eq, sql } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { authMacro } from "./middleware/auth";
 import { readOnboarding } from "./middleware/onboarding";
+import { syncModuleSchedules } from "@alfred/assistant/automation";
 import { settings } from "@alfred/assistant/settings";
 
 /** Onboarding state. `routeToOnboarding` comes from `user.onboarded_at`; the client gates on it. */
@@ -41,6 +42,8 @@ export const onboardingRoutes = new Elysia({ prefix: "/api/me/onboarding", norma
 
             if (tz && isIanaTimezone(tz)) {
               await settings({ userId: u.id, exec: tx }).setIfUnset("timezone", tz);
+              // Sign-up seeded the briefing rows before the zone was known.
+              await syncModuleSchedules({ userId: u.id, exec: tx });
             }
 
             return updated;

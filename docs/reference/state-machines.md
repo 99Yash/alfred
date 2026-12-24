@@ -348,7 +348,7 @@ The state set is the `BriefingStatus` union, with no DB CHECK. Companion columns
 | composed                                | sent                             | `markBriefingSent` (also on a duplicate send)                                          | none                                                                   | `packages/assistant/src/briefings/workflow-operations.ts` |
 | pending, gathering, composing           | failed                           | run ends failed or cancelled outside the step: terminal closure (`failBriefingForRun`) | the run owns the row (`agent_run_id`); status re-checked in the update | `packages/assistant/src/briefings/store.ts`               |
 
-Runs start from the hourly tick (`packages/assistant/src/briefings/worker.ts`, one occurrence key per tick time) and from the manual endpoint in `packages/http/src/me.ts`. The endpoint blocks sent, suppressed, pending, gathering, and composing rows, lets composed and failed through, and has a Redis throttle (`BRIEFING_RUN_THROTTLE_SECONDS`) that fails open. Each manual request gets its own request id in `enqueueBriefingRun`, so a retry after a failed run starts a new run (SM-04).
+Runs start from `workflows.tick` (the `cron.start` of `packages/assistant/src/briefings/daily-briefing.ts` refuses a past day, a morning that is 3 hours late or at or after the evening hour, a user with no verified email, a day whose row is sent, suppressed, or live, and a day with a run that has not ended) and from the manual endpoint in `packages/http/src/me.ts`. The endpoint blocks sent, suppressed, pending, gathering, and composing rows, lets composed and failed through, and has a Redis throttle (`BRIEFING_RUN_THROTTLE_SECONDS`) that fails open. Each manual request gets its own request id in `enqueueManualBriefingRun`, so a retry after a failed run starts a new run (SM-04).
 
 Invariants:
 
@@ -451,6 +451,7 @@ States: draft, active, paused, archived. There is no DB CHECK. `blocked` is a nu
 | block set or cleared                              | `reconcileWorkflowReadiness` | caller transaction; the runtime path holds `FOR UPDATE`                | `packages/assistant/src/automation/runtime-readiness.ts`            |
 | block notified time                               | blocked notification worker  | JSON equality CAS                                                      | `packages/assistant/src/execution/workflow-blocked-notification.ts` |
 | next run advanced                                 | cron tick claim              | CAS on the next run time                                               | `packages/assistant/src/automation/tick.ts`                         |
+| built-in cron row follows the settings            | `syncModuleSchedules`        | row lock; a due time of the current schedule stays for the tick; implicit stays active | `packages/assistant/src/automation/module-schedules.ts`             |
 | last run fields                                   | `recordWorkflowLastRun`      | inside the run's guarded commit                                        | `packages/assistant/src/execution/run-outcome.ts`                   |
 
 Invariants: an edit cannot clear a block on a published revision. Activation of a stale revision fails on three checks. A pause clears the next run time, so the tick CAS loses. Assumed only: the tick does not re-check the block at claim time; the run's readiness check then defers or blocks it. Every block write, notification stamp, and last-run write bumps the row version, so a background run can turn an open edit form into a row version conflict.
@@ -646,7 +647,7 @@ Status: fixed in #1700
 - Severity: medium
 - Confidence: confirmed
 - Machine: `briefings.status`, `agent_runs.status` (occurrence index)
-- Interleaving: the cron morning run fails (model or provider outage). The user clicks Run, and manual run 1 fails. After the 60 s throttle the user clicks again. `enqueueBriefingRun` in `packages/assistant/src/briefings/run.ts` uses a fixed manual request id per date and slot, so the occurrence key is the same. The occurrence unique index is not partial. `createRun` does nothing on the conflict and returns the dead run id. `startRun` enqueues it again, and `leaseRun` returns none for a terminal run. The endpoint in `packages/http/src/me.ts` answers queued with that run id.
+- Interleaving: the cron morning run fails (model or provider outage). The user clicks Run, and manual run 1 fails. After the 60 s throttle the user clicks again. The enqueue function in `packages/assistant/src/briefings/run.ts` uses a fixed manual request id per date and slot, so the occurrence key is the same. The occurrence unique index is not partial. `createRun` does nothing on the conflict and returns the dead run id. `startRun` enqueues it again, and `leaseRun` returns none for a terminal run. The endpoint in `packages/http/src/me.ts` answers queued with that run id.
 - Evidence: the endpoint comment says composed and failed rows fall through so that `beginBriefing` can resume or retry them. That retry can never start.
 - Impact: the briefing stays failed for the rest of the day, and the UI says it was queued.
 

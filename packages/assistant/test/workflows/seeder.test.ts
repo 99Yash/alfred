@@ -37,27 +37,27 @@ describe("built-in workflow catalog and seed filtering", () => {
   });
 
   test("resume-only workflows stay registered but are absent from the seeded catalog", () => {
-    registerRecipe(workflow("daily-briefing"));
-    registerRecipe(workflow("morning-briefing", { resumeOnly: true }));
+    registerRecipe(workflow("morning-briefing"));
+    registerRecipe(workflow("daily-briefing", { resumeOnly: true }));
     registerRecipe(workflow("__internal"));
 
-    assert.equal(getWorkflow("morning-briefing")?.resumeOnly, true);
+    assert.equal(getWorkflow("daily-briefing")?.resumeOnly, true);
     assert.deepEqual(
       listSeededWorkflows().map((item) => item.slug),
-      ["daily-briefing"],
+      ["morning-briefing"],
     );
   });
 
   test("the seeder plans active definitions and retires resume-only rows", () => {
-    registerRecipe(workflow("daily-briefing"));
-    registerRecipe(workflow("morning-briefing", { resumeOnly: true }));
+    registerRecipe(workflow("morning-briefing"));
+    registerRecipe(workflow("daily-briefing", { resumeOnly: true }));
 
     const plan = getBuiltinWorkflowSeedPlan();
 
     assert.deepEqual(
       plan.seed.map((item) => item.slug),
-      ["daily-briefing"],
+      ["morning-briefing"],
     );
-    assert.deepEqual(plan.retireSlugs, ["morning-briefing"]);
+    assert.deepEqual(plan.retireSlugs, ["daily-briefing"]);
   });
 });

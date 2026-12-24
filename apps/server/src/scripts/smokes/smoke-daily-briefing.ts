@@ -1,5 +1,5 @@
 /**
- * Smoke test for the daily-briefing workflow: one `dump_briefing` call, a
+ * Smoke test for the briefing workflows: one `dump_briefing` call, a
  * `briefings` row (`composed` with --no-send, else `sent`), and an `email_sends` row.
  *
  *   # Morning slot only (default):
@@ -18,10 +18,10 @@
  *   - The Cloudflare AI Gateway vars set.
  *   - User row with a deliverable email (only when sending).
  */
-import { DAILY_BRIEFING_WORKFLOW_SLUG } from "@alfred/contracts";
+import { BRIEFING_WORKFLOW_SLUGS } from "@alfred/contracts";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { resolveBriefingPreferences, briefingWorker } from "@alfred/assistant/briefings";
+import { resolveBriefingPreferences } from "@alfred/assistant/briefings";
 import { settings } from "@alfred/assistant/settings";
 import { inZone } from "@alfred/assistant/time";
 import { startRun, agentQueue } from "@alfred/assistant/execution";
@@ -151,10 +151,9 @@ async function main() {
 
   const { runId } = await startRun({
     userId: u.id,
-    workflowSlug: DAILY_BRIEFING_WORKFLOW_SLUG,
+    workflowSlug: BRIEFING_WORKFLOW_SLUGS[cli.slot],
     brief: `${cli.slot} briefing for ${briefingDate} (smoke${cli.noSend ? ", dryRun" : ""})`,
     input: {
-      slot: cli.slot,
       reason: "forced",
       briefingDate,
       dryRun: cli.noSend,
@@ -215,5 +214,5 @@ try {
   );
   process.exitCode = 1;
 } finally {
-  await closeScriptResources(agentQueue.close, briefingWorker.close);
+  await closeScriptResources(agentQueue.close);
 }

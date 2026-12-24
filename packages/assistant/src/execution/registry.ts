@@ -1,5 +1,8 @@
 import type {
+  FeatureFlagId,
+  IanaTimezone,
   IntegrationSlug,
+  JsonObject,
   ToolName,
   AgentRunTrigger,
   CancellationFence,
@@ -8,6 +11,7 @@ import type {
   WorkflowTrigger,
 } from "@alfred/contracts";
 import type { TranscriptMessage } from "@alfred/ai";
+import type { UserSettings } from "@alfred/assistant/settings";
 import type { DbRoot, DbTransaction } from "@alfred/db";
 import type { z } from "zod";
 import type { DecisionTraceFor, DecisionTraceKind, DecisionTraceOptions } from "./decision-traces";
@@ -104,6 +108,34 @@ interface WorkflowInitContext {
   db: AgentDbExecutor;
 }
 
+/** One due instant of a cron module, as `workflows.tick` claims it. */
+export interface CronStartContext {
+  userId: string;
+  /** The newest instant of the row's schedule that is due. */
+  scheduledFor: Date;
+  now: Date;
+  /** The zone in which the tick read the schedule. */
+  timezone: IanaTimezone;
+  /** The claim transaction. */
+  exec: AgentDbExecutor;
+}
+
+/**
+ * What a module adds to the generic cron dispatch (workflows.md §4). `workflows.tick` asks each
+ * registered module the same questions, so it holds no slug.
+ */
+interface CronModuleHooks {
+  /**
+   * The Settings > Features flag that turns this workflow on and off. The flag is the only stored
+   * choice of the user. `syncModuleSchedules` copies it to the row's `status`.
+   */
+  flag?: FeatureFlagId;
+  /** The user's own schedule, in the user's zone. Absent: the schedule of `trigger`. */
+  schedule?(userSettings: UserSettings): Promise<string>;
+  /** The run's brief and input. `null` uses up the instant and starts no run. */
+  start?(ctx: CronStartContext): Promise<{ brief?: string; input?: unknown } | null>;
+}
+
 /**
  * A registered workflow definition. `steps` is keyed by `N`, so `initialStep` and every `nextStep`
  * are type-checked.
@@ -115,7 +147,7 @@ interface WorkflowDefinition<S, N extends string, M, I> {
   resumeOnly?: boolean | undefined;
   /**
    * An implicit workflow (workflows.md §3): the seeder gives it a row and a revision per user, and
-   * the user never sees or pauses it. Its slug must be internal (`__`), so the sync never shows it.
+   * keeps the row active. The user never sees it ({@link isUserVisibleWorkflow}) or pauses it.
    */
   implicit?: true | undefined;
   /**
@@ -142,6 +174,13 @@ interface WorkflowDefinition<S, N extends string, M, I> {
   definitionTools?: readonly ToolName[];
   /** Seeded into `workflows.trigger` for built-ins (ADR-0027). */
   trigger: WorkflowTrigger;
+  /** Only for a module whose `trigger` is cron. */
+  cron?: CronModuleHooks | undefined;
+  /**
+   * The retired module whose work this one took over. The History shows the old runs whose
+   * persisted state contains `state`, and a paused old row turns this module's `cron.flag` off.
+   */
+  supersedes?: { slug: string; state: JsonObject } | undefined;
   /** An empty array means no limit beyond the user's connected integrations. */
   allowedIntegrations?: IntegrationSlug[];
   /** Throw to refuse the run. */
@@ -199,8 +238,8 @@ export function registerRecipe<S, N extends string, M, I>(workflow: Workflow<S, 
     throw new Error(`[agent] workflow already registered: ${workflow.slug}`);
   }
 
-  if (workflow.implicit && !isInternalWorkflowSlug(workflow.slug)) {
-    throw new Error(`[agent] implicit workflow ${workflow.slug} must have an internal slug`);
+  if (workflow.implicit && workflow.cron?.flag) {
+    throw new Error(`[agent] implicit workflow ${workflow.slug} must not have a user toggle`);
   }
 
   registry.set(workflow.slug, workflow);
@@ -216,6 +255,16 @@ export function listWorkflows(): Workflow<unknown>[] {
 
 export function isInternalWorkflowSlug(slug: string): boolean {
   return slug.startsWith("__");
+}
+
+/**
+ * False for a workflow that the user never sees: an internal slug, or the built-in row of an
+ * implicit module (workflows.md §3). A row that the user wrote is visible with any public slug.
+ */
+export function isUserVisibleWorkflow(row: { slug: string; isBuiltin: boolean }): boolean {
+  if (isInternalWorkflowSlug(row.slug)) return false;
+
+  return !(row.isBuiltin && getWorkflow(row.slug)?.implicit);
 }
 
 /**

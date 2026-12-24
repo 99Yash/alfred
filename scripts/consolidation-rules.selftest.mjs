@@ -1617,12 +1617,6 @@ const LINE_CASES = [
     code: "  return sql`(${effectiveAt}, ${id}) > (${new Date(key.timestamp)}, ${key.invocationId})`;",
   },
   {
-    name: "bullmq-job-timestamp — the helper reads it, and owns it",
-    caught: false,
-    file: "packages/assistant/src/execution/job-scheduler.ts",
-    code: `  return new Date(job.timestamp + (job.opts.delay ?? 0));`,
-  },
-  {
     // `sender-regex-test` — a regex literal over the raw sender (#1360).
     name: "sender-regex-test — the Railway matcher before #1360",
     caught: true,

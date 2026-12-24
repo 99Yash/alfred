@@ -20,6 +20,8 @@ const stateSchema = z.object({
 
 type State = z.infer<typeof stateSchema>;
 
+export const MEMORY_EXTRACTION_BRIEF = "daily fact extraction over recently-ingested documents";
+
 const inputSchema = z.object({
   mode: z.enum(["auto", "manual"]).default("auto"),
   manualProposals: z.record(z.string(), z.array(factProposalSchema)).optional(),
@@ -37,11 +39,14 @@ export function buildMemoryExtractionWorkflow(
   return {
     slug: "memory-extraction",
     name: "Memory extraction",
+    // It is how the app works, not a choice of the user (owner, 2026-12-24; workflows.md §3).
+    implicit: true,
     definitionVersion: 1,
     definitionPrompts: MEMORY_EXTRACTION_PROMPTS,
     description:
       "Daily extraction of structured facts from recently-ingested documents (ADR-0019).",
     trigger: { kind: "cron", schedule: "0 3 * * *" },
+    cron: { start: async () => ({ brief: MEMORY_EXTRACTION_BRIEF }) },
     initialStep: "pick-documents",
     stateSchema,
     inputSchema,

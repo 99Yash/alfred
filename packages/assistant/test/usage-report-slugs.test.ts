@@ -1,6 +1,6 @@
 import {
+  BRIEFING_WORKFLOW_SLUGS,
   COLD_START_WORKFLOW_SLUG,
-  DAILY_BRIEFING_WORKFLOW_SLUG,
   TRIAGE_WORKFLOW_SLUG,
 } from "@alfred/contracts";
 import assert from "node:assert/strict";
@@ -16,7 +16,8 @@ describe("SLUG_CATEGORY drift guard", () => {
   const CONSTANT_SLUGS: Array<[string, string]> = [
     ["triage", TRIAGE_WORKFLOW_SLUG],
     ["cold_start", COLD_START_WORKFLOW_SLUG],
-    ["briefing (daily)", DAILY_BRIEFING_WORKFLOW_SLUG],
+    ["briefing (morning)", BRIEFING_WORKFLOW_SLUGS.morning],
+    ["briefing (evening)", BRIEFING_WORKFLOW_SLUGS.evening],
     ["skill (learn)", LEARN_SKILL_WORKFLOW_SLUG],
     ["skill (documentation)", SKILL_DOCUMENTATION_WORKFLOW_SLUG],
     ["sub_agent", SUB_AGENT_WORKFLOW_SLUG],
@@ -40,6 +41,7 @@ describe("SLUG_CATEGORY drift guard", () => {
       "cold-start-research",
       "daily-briefing",
       "email-triage",
+      "evening-recap",
       "learn-skill",
       "memory-extraction",
       "morning-briefing",

@@ -240,7 +240,7 @@ export interface BackgroundWorker {
   readonly repeatable?: {
     /** True when the schedules register even with scheduled jobs off. */
     readonly ungated: boolean;
-    /** Write this queue's schedulers. Idempotent. */
+    /** Make this queue's schedulers match its declaration: write each one, remove the others. */
     readonly schedule: () => Promise<void>;
     /** Remove every scheduler on this queue, so a boot with scheduled jobs off fires none. */
     readonly clear: () => Promise<number>;
@@ -263,6 +263,19 @@ async function clearJobSchedulers(queue: SchedulerQueue): Promise<number> {
   for (const scheduler of schedulers) await queue.removeJobScheduler(scheduler.key);
 
   return schedulers.length;
+}
+
+/** Delete a queue that no module declares any more: its schedulers and its jobs, in Redis. */
+export async function deleteRetiredQueue(name: string): Promise<void> {
+  const queue = new Queue(name, { connection: createRedisConnection("queue") });
+
+  try {
+    await clearJobSchedulers(queue);
+    // `force`: the previous server can hold an active job of this queue during a deploy.
+    await queue.obliterate({ force: true });
+  } finally {
+    await queue.close();
+  }
 }
 
 export function defineQueue<const C extends Catalog>(spec: QueueSpec<C>): QueueHandle<C> {
@@ -391,6 +404,13 @@ export function defineQueue<const C extends Catalog>(spec: QueueSpec<C>): QueueH
           repeatable: {
             ungated: consumer.ungated ?? false,
             async schedule() {
+              const declared = new Set<string>(schedules.map((s) => s.kind));
+
+              // A schedule that left the code stays in Redis and fires until it is removed.
+              for (const { key } of await open().getJobSchedulers()) {
+                if (!declared.has(key)) await open().removeJobScheduler(key);
+              }
+
               for (const s of schedules) {
                 await open().upsertJobScheduler(s.kind, s.repeat, {
                   name: s.kind,

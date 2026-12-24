@@ -1,7 +1,7 @@
 import type { ToolSet } from "@alfred/ai";
 import {
+  BRIEFING_WORKFLOW_SLUGS,
   CODE_RUN_TOOL,
-  DAILY_BRIEFING_WORKFLOW_SLUG,
   type BriefingSlot,
   type ChatConnectNudge,
   type ToolName,
@@ -136,7 +136,8 @@ export async function briefingReadTools(
   /** One typed repair that a read reported, from its dispatch result (ADR-0138). */
   noteRepair?: (repair: ChatConnectNudge) => void,
 ): Promise<ToolSet> {
-  const revision = getWorkflow(DAILY_BRIEFING_WORKFLOW_SLUG)?.definitionTools;
+  const workflow = BRIEFING_WORKFLOW_SLUGS[step.slot];
+  const revision = getWorkflow(workflow)?.definitionTools;
 
   if (!revision) throw new Error("[briefing] Missing revision tools");
 
@@ -179,7 +180,7 @@ export async function briefingReadTools(
     stepId: step.stepId,
     attempt: step.attempt,
     fence: step.fence,
-    workflow: DAILY_BRIEFING_WORKFLOW_SLUG,
+    workflow,
     userId: step.userId,
     timezone: step.timezone,
     caller: "boss",
