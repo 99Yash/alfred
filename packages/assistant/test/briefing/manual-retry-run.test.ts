@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
-import { DAILY_BRIEFING_WORKFLOW_SLUG, getStringPath } from "@alfred/contracts";
+import { BRIEFING_WORKFLOW_SLUGS, getStringPath } from "@alfred/contracts";
 import { closeConnections, db } from "@alfred/db";
 import { closeRedis } from "@alfred/db/redis";
 import { agentRuns, user } from "@alfred/db/schemas";
@@ -16,7 +16,7 @@ import {
   registerRecipe,
 } from "@alfred/assistant/execution/registry";
 import { seedBuiltinWorkflowsForUser } from "@alfred/assistant/automation/seeder";
-import { enqueueBriefingRun } from "../../src/briefings/run";
+import { enqueueManualBriefingRun } from "../../src/briefings/run";
 import { dbBackedSkip } from "../support/db-backed";
 
 // SM-04 in docs/reference/state-machines.md: a second manual "Run briefing" for the same day and
@@ -50,7 +50,7 @@ const SERVER_ENV_FIXTURES = {
 
 // Stands in for the real briefing workflow; its step never runs.
 const stubBriefingRecipe: Workflow<unknown> = {
-  slug: DAILY_BRIEFING_WORKFLOW_SLUG,
+  slug: BRIEFING_WORKFLOW_SLUGS.morning,
   name: "briefing manual retry stub",
   definitionVersion: 1,
   trigger: { kind: "manual" },
@@ -87,7 +87,7 @@ describe("manual briefing retry starts a new run (DB/Redis-backed)", { skip: SKI
       process.env[key] ??= value;
     }
 
-    if (!getWorkflow(DAILY_BRIEFING_WORKFLOW_SLUG)) registerRecipe(stubBriefingRecipe);
+    if (!getWorkflow(BRIEFING_WORKFLOW_SLUGS.morning)) registerRecipe(stubBriefingRecipe);
     await db()
       .delete(user)
       .where(like(user.id, `${ID_PREFIX}%`));
@@ -120,10 +120,9 @@ describe("manual briefing retry starts a new run (DB/Redis-backed)", { skip: SKI
       userId,
       slot: "morning" as const,
       briefingDate: "2026-11-07",
-      reason: "manual" as const,
     };
 
-    const first = await enqueueBriefingRun(request);
+    const first = await enqueueManualBriefingRun(request);
     createdRunIds.push(first.runId);
 
     await db()
@@ -131,7 +130,7 @@ describe("manual briefing retry starts a new run (DB/Redis-backed)", { skip: SKI
       .set({ status: "failed", endedAt: new Date() })
       .where(eq(agentRuns.id, first.runId));
 
-    const second = await enqueueBriefingRun(request);
+    const second = await enqueueManualBriefingRun(request);
     createdRunIds.push(second.runId);
 
     assert.notEqual(second.runId, first.runId);

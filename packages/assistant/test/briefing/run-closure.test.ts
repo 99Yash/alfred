@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
 import {
-  DAILY_BRIEFING_WORKFLOW_SLUG,
+  BRIEFING_WORKFLOW_SLUGS,
   getStringPath,
   parseIanaTimezone,
   type BriefingStatus,
@@ -21,7 +21,7 @@ import {
   registerRecipe,
 } from "@alfred/assistant/execution/registry";
 import { cancelRun } from "@alfred/assistant/execution/service";
-import { dailyBriefingWorkflow } from "../../src/briefings/daily-briefing";
+import { morningBriefingWorkflow } from "../../src/briefings/daily-briefing";
 import { beginBriefing } from "../../src/briefings/store";
 import type { DailyBriefingOperationState } from "../../src/briefings/workflow-operations";
 import { dbBackedSkip } from "../support/db-backed";
@@ -121,7 +121,7 @@ async function seedComposeRun(args: {
   await db().insert(agentRuns).values({
     id: args.runId,
     userId: args.userId,
-    workflowSlug: DAILY_BRIEFING_WORKFLOW_SLUG,
+    workflowSlug: BRIEFING_WORKFLOW_SLUGS.morning,
     currentStep: "compose",
     status: "pending",
     attempt: 0,
@@ -151,7 +151,7 @@ describe(
         process.env[key] ??= value;
       }
 
-      if (!getWorkflow(DAILY_BRIEFING_WORKFLOW_SLUG)) registerRecipe(dailyBriefingWorkflow);
+      if (!getWorkflow(BRIEFING_WORKFLOW_SLUGS.morning)) registerRecipe(morningBriefingWorkflow);
       await db()
         .delete(user)
         .where(like(user.id, `${ID_PREFIX}%`));

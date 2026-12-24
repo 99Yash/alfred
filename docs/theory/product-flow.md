@@ -96,7 +96,7 @@ The target model is [`triage.md`](./triage.md) (ADR-0121, proposed). This sectio
 - **Tables.** `integration_objects`, `integration_object_keys`, `integration_object_pulls`, `event_receipts`.
 - **Registry.** `INTEGRATION_OBJECT_DEFS` (`contracts/src/integration-objects.ts:334-539`). Each kind declares `closesAskOn`, `closesAskFrom` (`stored_projection` or `live_confirmation`), `absorbing`, and `identity`.
 - **Closure decision.** Code decides during gather, before the model runs: `verifyLoops` (`assistant/src/knowledge/loops.ts`) resolves the stored `email_interpretation` keys, uses the stored state as the verdict, and reads live only when the state is ambiguous (ADR-0120). Then `dropClosedLoops` (`assistant/src/briefings/gather.ts`) drops a mail only when every thing that it points to is `closed`. A Railway target closes only after a live read of this run. A verified-pull fold of this run counts as that read.
-- **Workflow.** `gather` → `compose` → `send` (`briefings/daily-briefing.ts:58-62`). A quiet cron morning is suppressed before compose, with no model call.
+- **Workflow.** `gather` → `compose` → `send` (`briefings/daily-briefing.ts`). The morning briefing and the evening recap are two workflow rows from one definition, and `workflows.tick` starts both (2026-12-22). A quiet cron morning is suppressed before compose, with no model call.
 - **What the composing model can read.** `list_loops` returns the loop verdicts that gather computed. `get_day_shape` is the only read at call time. No tool can close a loop.
 - **Final check.** A deterministic open-ask guard (`briefings/open-ask-guard.ts:66`) runs after compose and again at send. It only checks GitHub PR URLs. It is not an agent query.
 

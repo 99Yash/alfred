@@ -6,8 +6,14 @@ import type {
   FullBriefing,
   IanaTimezone,
 } from "@alfred/contracts";
-import { db } from "@alfred/db";
-import { briefings, type Briefing, type NewBriefing } from "@alfred/db/schemas";
+import { db, type DbRoot, type DbTransaction } from "@alfred/db";
+import {
+  agentRuns,
+  briefings,
+  runIsNotTerminal,
+  type Briefing,
+  type NewBriefing,
+} from "@alfred/db/schemas";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 /** `Briefing` without the lifecycle dates. */
@@ -45,7 +51,7 @@ export async function beginBriefing(args: {
 
   if (insertedRow) return { action: "created", row: rowToBriefing(insertedRow) };
 
-  const existing = await getBriefingByUserDateSlot(args.userId, args.briefingDate, args.slot);
+  const existing = await getBriefingByUserDateSlot(args.userId, args.briefingDate, args.slot, db());
 
   if (!existing) {
     throw new Error(
@@ -223,12 +229,13 @@ export async function failBriefingForRun(args: { userId: string; runId: string }
     );
 }
 
-async function getBriefingByUserDateSlot(
+export async function getBriefingByUserDateSlot(
   userId: string,
   briefingDate: string,
   slot: BriefingSlot,
+  exec: DbRoot | DbTransaction,
 ): Promise<BriefingRow | null> {
-  const rows = await db()
+  const rows = await exec
     .select()
     .from(briefings)
     .where(
@@ -243,6 +250,36 @@ async function getBriefingByUserDateSlot(
   const row = rows[0];
 
   return row ? rowToBriefing(row) : null;
+}
+
+/**
+ * True while a run of the slot for this day has not ended. The `briefings` row alone cannot say it:
+ * a queued run has no row yet, and a run that will try a step again can hold a `failed` or a
+ * `composed` row.
+ */
+export async function hasLiveBriefingRun(args: {
+  userId: string;
+  briefingDate: string;
+  slot: BriefingSlot;
+  workflowSlugs: string[];
+  exec: DbRoot | DbTransaction;
+}): Promise<boolean> {
+  const { userId, briefingDate, slot, workflowSlugs, exec } = args;
+
+  const rows = await exec
+    .select({ id: agentRuns.id })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.userId, userId),
+        inArray(agentRuns.workflowSlug, workflowSlugs),
+        runIsNotTerminal(agentRuns.status),
+        sql`${agentRuns.state} @> ${JSON.stringify({ slot, briefingDate })}::jsonb`,
+      ),
+    )
+    .limit(1);
+
+  return rows.length > 0;
 }
 
 async function updateBriefing(briefingId: string, set: Partial<NewBriefing>): Promise<BriefingRow> {

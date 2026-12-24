@@ -2,14 +2,12 @@ import { z } from "zod";
 import { defineQueue, job, signal } from "@alfred/assistant/queue-jobs";
 
 /**
- * Memory-cron queue: repeatable jobs that fan out into per-user runs (ADR-0019, ADR-0025 #3).
+ * Memory-cron queue: the repeatable jobs that keep the memory stores current (ADR-0019).
  * The worker is `worker.ts`.
  */
 export const memoryQueue = defineQueue({
   name: "memory-cron",
   jobs: {
-    /** Repeatable: one run per active user. */
-    "memory.extract.daily": signal(),
     /** Ad-hoc run for one user. No producer adds it today; a job already in Redis still runs. */
     "memory.extract.run": job(z.object({ userId: z.string().min(1) })),
     /** Repeatable: embed chunks written without one. */

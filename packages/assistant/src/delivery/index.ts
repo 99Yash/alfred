@@ -1,4 +1,4 @@
-export { selectEmailableUsers } from "./emailable-users";
+export { isEmailableUser, selectEmailableUsers } from "./emailable-users";
 
 export { notify as send } from "./notify";
 

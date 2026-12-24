@@ -8,9 +8,8 @@ import {
   seedBuiltinWorkflowsForUser,
   workflowsWorker,
 } from "@alfred/assistant/automation";
-import { briefingWorker } from "@alfred/assistant/briefings";
 import { ingestionWorker } from "@alfred/assistant/connections/ingestion";
-import type { BackgroundWorker } from "@alfred/assistant/queue-jobs";
+import { deleteRetiredQueue, type BackgroundWorker } from "@alfred/assistant/queue-jobs";
 import {
   startDocumentAskReconciler,
   stopDocumentAskReconciler,
@@ -106,7 +105,6 @@ const SHUTDOWN_ORDER = [
   ["approvalExpiry"],
   ["ingestion"],
   ["memory"],
-  ["briefing"],
   ["priceSync", "resultHandleSweep"],
   ["workflows"],
 ] as const;
@@ -128,7 +126,6 @@ function backgroundServices(config: RuntimeConfig) {
     memory: memoryWorker,
     chatMemory: chatMemoryWorker,
     conversationCompaction: conversationCompactionWorker,
-    briefing: briefingWorker,
     // Daily models.dev price sync. Ungated: it runs in dev too.
     priceSync: priceSyncWorker,
     // Daily sweep of expired result handles (ADR-0087). Ungated: it runs in dev too.
@@ -151,6 +148,23 @@ function backgroundServices(config: RuntimeConfig) {
       stop: stopDocumentAskReconciler,
     },
   } satisfies Record<BackgroundServiceName, BackgroundService>;
+}
+
+/**
+ * Queues that no module declares any more. BullMQ keeps a schedule in Redis after its code is gone.
+ * `briefing-cron` held the hourly `briefing.tick` until 2026-12-22.
+ */
+const RETIRED_QUEUES = ["briefing-cron"] as const;
+
+/** No worker reads a retired queue, so a failure here must not fail the boot. The next boot tries again. */
+async function deleteRetiredQueues(): Promise<void> {
+  for (const name of RETIRED_QUEUES) {
+    try {
+      await deleteRetiredQueue(name);
+    } catch (err) {
+      logger.error({ err }, `[runtime] could not delete the retired queue ${name}`);
+    }
+  }
 }
 
 /**
@@ -208,6 +222,8 @@ export function createAssistantRuntime(config: RuntimeConfig): AssistantRuntime 
 
       await seedBuiltinWorkflowsForAllUsers();
       await startPolicyBustSubscriber();
+      // After the seed: the rows that replace the old schedule are due before it goes.
+      await deleteRetiredQueues();
 
       for (const service of bootOrder) {
         if (service.kind === "worker") await service.start();

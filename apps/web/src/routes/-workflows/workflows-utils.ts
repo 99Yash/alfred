@@ -1,7 +1,7 @@
 import {
   assertNever,
+  BRIEFING_WORKFLOW_SLUGS,
   COLD_START_WORKFLOW_SLUG,
-  DAILY_BRIEFING_WORKFLOW_SLUG,
   eventTriggerPhrase,
   REPLY_DRAFTING_WORKFLOW_SLUG,
   TRIAGE_WORKFLOW_SLUG,
@@ -33,7 +33,8 @@ const KNOWN_PRESENTATION = new Map<
   string,
   { icon: LucideIcon; tint: WorkflowTint; hero?: WorkflowHero }
 >([
-  [DAILY_BRIEFING_WORKFLOW_SLUG, { icon: Mail, tint: "violet", hero: BriefingHero }],
+  [BRIEFING_WORKFLOW_SLUGS.morning, { icon: Mail, tint: "violet", hero: BriefingHero }],
+  [BRIEFING_WORKFLOW_SLUGS.evening, { icon: Mail, tint: "violet", hero: BriefingHero }],
   [TRIAGE_WORKFLOW_SLUG, { icon: CheckCircle2, tint: "emerald", hero: TriageHero }],
   [COLD_START_WORKFLOW_SLUG, { icon: CalendarClock, tint: "amber", hero: ResearchHero }],
   [REPLY_DRAFTING_WORKFLOW_SLUG, { icon: PencilLine, tint: "emerald" }],

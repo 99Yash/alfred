@@ -9,7 +9,7 @@ import {
   type WorkflowTrigger,
 } from "@alfred/contracts";
 import { CronExpressionParser } from "cron-parser";
-import { settings } from "@alfred/assistant/settings";
+import { settings, type UserSettings } from "@alfred/assistant/settings";
 
 /**
  * Workflow scheduling (ADR-0027). Cron is parsed at write time and after each fire,
@@ -46,6 +46,7 @@ export function validateCronTrigger(
 export async function resolveWorkflowTimezone(
   userId: string,
   trigger: WorkflowTrigger,
+  userSettings: UserSettings = settings({ userId }),
 ): Promise<IanaTimezone> {
   // Every caller passes a parsed trigger (the revision service parses at its boundary;
   // the cron tick parses the `workflows.trigger` row before it builds its due rows), so
@@ -54,7 +55,7 @@ export async function resolveWorkflowTimezone(
     return trigger.timezone;
   }
 
-  return settings({ userId }).timezone();
+  return userSettings.timezone();
 }
 
 /**
@@ -77,6 +78,25 @@ export function computeNextRunAt(
   } catch {
     return null;
   }
+}
+
+/**
+ * The newest fire of `trigger` in `(after, now]`, or `after` when there is none. A row that fell
+ * behind uses it to start one run, not one for each missed period.
+ */
+export function latestDueInstant(
+  trigger: Extract<WorkflowTrigger, { kind: "cron" }>,
+  opts: { after: Date; now: Date; timezone: IanaTimezone },
+): Date {
+  // `prev()` excludes its start, so start 1 ms late to include a fire at `now`.
+  const latest = CronExpressionParser.parse(trigger.schedule, {
+    currentDate: new Date(opts.now.getTime() + 1),
+    tz: opts.timezone,
+  })
+    .prev()
+    .toDate();
+
+  return latest > opts.after ? latest : opts.after;
 }
 
 /** Approval copy derived from the trigger. */

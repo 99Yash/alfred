@@ -1,3 +1,4 @@
+import { FEATURE_FLAG_KEYS } from "@alfred/contracts";
 import { db, type DbTransaction } from "@alfred/db";
 import { sha256Canonical } from "@alfred/db/hash";
 import { user as userTable, workflowRevisions, workflows } from "@alfred/db/schemas";
@@ -7,6 +8,8 @@ import {
   listSeededWorkflows,
   type Workflow,
 } from "@alfred/assistant/execution";
+import { settings } from "@alfred/assistant/settings";
+import { moduleTriggerFor, syncModuleSchedules } from "./module-schedules";
 
 export interface BuiltinWorkflowSeedPlan {
   seed: ReturnType<typeof listSeededWorkflows>;
@@ -54,11 +57,10 @@ export function builtinRevisionContentHash(wf: Workflow<unknown>): string {
 /**
  * Upsert one `workflows` row per seeded module for a user, and point it at a revision for its code.
  * Seeded modules are the public built-ins and the implicit ones (workflows.md §3).
- * Refreshes the definition fields and leaves `status` and `next_run_at` alone, so a paused
- * builtin stays paused. The one exception: an archived built-in whose module is seeded again
- * becomes active.
- * Cron builtins keep `next_run_at` null: their own ticks (`briefing.tick`,
- * `memory.extract.daily`) run them, and `workflows.tick` skips them.
+ * The upsert refreshes the definition fields and leaves `status` and `next_run_at` alone, so a
+ * paused builtin stays paused. The one exception: an archived built-in whose module is seeded again
+ * becomes active. Then {@link syncModuleSchedules} sets both fields of a cron row from the user's
+ * settings, and `workflows.tick` runs it.
  * Resume-only definitions are archived, but only when the row is a builtin.
  * A user row that holds a built-in slug is not this seeder's to change: the upsert and the
  * revision write skip it.
@@ -70,17 +72,25 @@ export async function seedBuiltinWorkflowsForUser(userId: string): Promise<{
 }> {
   const { seed: builtins, retireSlugs } = getBuiltinWorkflowSeedPlan();
 
-  const rows = builtins.map((wf) => ({
-    userId,
-    slug: wf.slug,
-    ...seededFields(wf),
-    brief: null,
-    steps: null,
-    status: "active" as const,
-    isBuiltin: true,
-  }));
+  return db().transaction(async (tx) => {
+    // Before the archive, which is the last time that the old status can be read.
+    await turnOffSuccessorsOfPausedRows(tx, userId, builtins);
 
-  const retired = await db().transaction(async (tx) => {
+    const userSettings = settings({ userId, exec: tx });
+
+    const rows = await Promise.all(
+      builtins.map(async (wf) => ({
+        userId,
+        slug: wf.slug,
+        ...seededFields(wf),
+        trigger: await moduleTriggerFor(wf, userSettings),
+        brief: null,
+        steps: null,
+        status: "active" as const,
+        isBuiltin: true,
+      })),
+    );
+
     const retiredRows =
       retireSlugs.length === 0 ? 0 : await retireBuiltinRows(tx, userId, retireSlugs);
 
@@ -104,7 +114,7 @@ export async function seedBuiltinWorkflowsForUser(userId: string): Promise<{
               IS DISTINCT FROM (excluded.name, excluded.description, excluded.trigger, excluded.allowed_integrations)
               OR ${workflows.status} = 'archived'
               THEN ${workflows.rowVersion} + 1 ELSE ${workflows.rowVersion} END`,
-            // `next_run_at` is left out on purpose.
+            // `next_run_at` is left out on purpose: `syncModuleSchedules` owns it.
             updatedAt: sql`now()`,
           },
         });
@@ -112,12 +122,11 @@ export async function seedBuiltinWorkflowsForUser(userId: string): Promise<{
       // The upsert locked each built-in row for this transaction, so two boots cannot mint one
       // number twice.
       await seedBuiltinRevisions(tx, userId, builtins);
+      await syncModuleSchedules({ userId, exec: tx });
     }
 
-    return retiredRows;
+    return { seeded: rows.length, retired: retiredRows, slugs: rows.map((r) => r.slug) };
   });
-
-  return { seeded: rows.length, retired, slugs: rows.map((r) => r.slug) };
 }
 
 /**
@@ -199,6 +208,45 @@ async function seedBuiltinRevisions(
         rowVersion: sql`${workflows.rowVersion} + 1`,
       })
       .where(eq(workflows.id, row.id));
+  }
+}
+
+/**
+ * A paused row of a retired builtin turns off each module that takes over its work, so an upgrade
+ * never starts work that was off. The flag holds the choice, because it is the one on/off source.
+ * It runs one time: the same transaction archives the old row.
+ */
+async function turnOffSuccessorsOfPausedRows(
+  tx: DbTransaction,
+  userId: string,
+  builtins: Workflow<unknown>[],
+): Promise<void> {
+  const successors = builtins.flatMap(({ supersedes, cron }) =>
+    supersedes && cron?.flag ? [{ slug: supersedes.slug, flag: cron.flag }] : [],
+  );
+
+  if (successors.length === 0) return;
+
+  const paused = await tx
+    .select({ slug: workflows.slug })
+    .from(workflows)
+    .where(
+      and(
+        eq(workflows.userId, userId),
+        eq(workflows.isBuiltin, true),
+        inArray(
+          workflows.slug,
+          successors.map((successor) => successor.slug),
+        ),
+        inArray(workflows.status, ["paused", "draft"]),
+      ),
+    );
+
+  const pausedSlugs = new Set(paused.map((row) => row.slug));
+  const userSettings = settings({ userId, exec: tx });
+
+  for (const { slug, flag } of successors) {
+    if (pausedSlugs.has(slug)) await userSettings.set(FEATURE_FLAG_KEYS[flag], false);
   }
 }
 

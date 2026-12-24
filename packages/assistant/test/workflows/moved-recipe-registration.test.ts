@@ -3,7 +3,11 @@ import { describe, test } from "node:test";
 
 import type { WorkflowTrigger } from "@alfred/contracts";
 
-import { dailyBriefingWorkflow } from "@alfred/assistant/briefings";
+import {
+  eveningRecapWorkflow,
+  legacyDailyBriefingWorkflow,
+  morningBriefingWorkflow,
+} from "@alfred/assistant/briefings";
 import { chatMemoryCaptureWorkflow } from "@alfred/assistant/chat";
 import {
   buildMemoryExtractionWorkflow,
@@ -50,12 +54,31 @@ describe("moved product recipes keep their identity at their owning module seam"
   }> = [
     // `slug` is the persisted literal, not the recipe's constant, so a renamed constant goes red.
     {
-      name: "dailyBriefingWorkflow",
-      recipe: dailyBriefingWorkflow,
+      name: "morningBriefingWorkflow",
+      recipe: morningBriefingWorkflow,
+      slug: "morning-briefing",
+      initialStep: "gather",
+      steps: ["gather", "compose", "send"],
+      trigger: { kind: "cron", schedule: "0 7 * * *" },
+      dedup: null,
+    },
+    {
+      name: "eveningRecapWorkflow",
+      recipe: eveningRecapWorkflow,
+      slug: "evening-recap",
+      initialStep: "gather",
+      steps: ["gather", "compose", "send"],
+      trigger: { kind: "cron", schedule: "0 18 * * *" },
+      dedup: null,
+    },
+    {
+      name: "legacyDailyBriefingWorkflow",
+      recipe: legacyDailyBriefingWorkflow,
       slug: "daily-briefing",
       initialStep: "gather",
       steps: ["gather", "compose", "send"],
-      trigger: { kind: "cron", schedule: "0 * * * *" },
+      resumeOnly: true,
+      trigger: { kind: "manual" },
       dedup: null,
     },
     {

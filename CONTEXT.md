@@ -104,13 +104,13 @@ These three bias every subsystem below. Read them first.
 
 **Builtin vs user-authored.** `workflows.is_builtin = true` for alfred-curated workflows seeded from the repo (immutable except `status`); `false` for user-authored (full CRUD). Same table, same toggle UX.
 
-**Workflow provenance.** Who a workflow answers to — `builtin` (default; seeded at deploy, user may pause), `implicit` (system-owned; memory extraction; never shown in settings, never paused), `user` (authored in chat; full lifecycle). Provenance is metadata on one row in one class, not a different class ([docs/theory/workflows.md](./docs/theory/workflows.md)). The gap in today's code: built-ins and implicit run with no definition reference (`tick.ts` dispatches them with `revisionId: null`) and cron built-ins bypass `workflows.tick` — the class work closes both. _Avoid_: system process (memory extraction is a workflow with system activation, not a fourth kind), kind (that word is taken — see _Knowledge kind_).
+**Workflow provenance.** Who a workflow answers to — `builtin` (default; seeded at deploy, user may pause), `implicit` (system-owned; memory extraction; never shown in settings, never paused), `user` (authored in chat; full lifecycle). Provenance is metadata on one row in one class, not a different class ([docs/theory/workflows.md](./docs/theory/workflows.md)). Each seeded row names its revision, and `workflows.tick` dispatches each cron row. _Avoid_: system process (memory extraction is a workflow with system activation, not a fourth kind), kind (that word is taken — see _Knowledge kind_).
 
 ## Runtime primitives
 
-**Tick.** A BullMQ repeatable that fans out per-user. Two exist: `briefing.tick` (`packages/assistant/src/briefings/worker.ts`) and the generic `workflows.tick` (`packages/assistant/src/automation/worker.ts`). ADR-0027.
+**Tick.** `workflows.tick` (`packages/assistant/src/automation/worker.ts`), the one BullMQ repeatable that dispatches cron workflows, each minute. No module owns a tick. ADR-0027.
 
-**Dispatcher.** The piece that turns a trigger into a `createRun` + `enqueueRun` call. `workflows.tick` is the generic dispatcher; the briefing tick handler is a per-feature one. Cron fires via the tick; `event` fires via the `emitEvent` bus (below).
+**Dispatcher.** The piece that turns a trigger into a `createRun` + `enqueueRun` call. Cron fires via the tick; `event` fires via the `emitEvent` bus (below).
 
 **Event bus (`emitEvent`).** The generic `event`-trigger dispatcher. It matches the active workflows whose `trigger` names the event's source and type, and `createRun`s each match with a uniform input and trigger. **One dispatch path:** the email-triage builtin is matched like any other event workflow, and the Gmail ingestion worker calls `emitEvent` for each freshly-inserted document. ADR-0047 (extends ADR-0027).
 
@@ -122,7 +122,7 @@ These three bias every subsystem below. Read them first.
 
 **Event idempotency (bounded).** No DB unique index on `eventId`. The Gmail worker fans out only _freshly-inserted_ `documentIds` (insert-once → emit-once) behind the webhook handler's TTL dedup, and `emitEvent` does a best-effort non-terminal duplicate check on `(userId, workflowSlug, source, type, eventId, reason)` before creating a run so a retried ingestion job does not normally double-fire. This check has a race and is not a guarantee. A hard `(user_id, workflow_slug, eventId)` constraint is explicitly rejected — triage reuses `eventId=documentId` across `reason`s (e.g. a later reply-retriage), which such an index would wrongly block. ADR-0047.
 
-**`next_run_at`.** Denormalized timestamp on the `workflows` row. Recomputed (via `cron-parser`) at exactly two moments: when `trigger`/`status` mutates, and inside the tick after a successful `createRun`. The tick query is an index lookup, not a scan. ADR-0027.
+**`next_run_at`.** Denormalized timestamp on the `workflows` row. Recomputed (via `cron-parser`) when `trigger`/`status` mutates, and inside the tick in the transaction that claims the run. For a row of a registered module, `syncModuleSchedules` derives it from the user's settings: at the seed, at a settings write, and at the start of each tick. The due query is an index lookup, not a scan. ADR-0027.
 
 **`trigger` (on `agent_runs`).** First-class jsonb column on the run, mirroring `workflows.trigger.kind` plus per-kind metadata (`scheduledFor`, `eventId`, `payload`, `signalName`). Source of truth for "why did this run fire?" Replaces ad-hoc `metadata.triggeredBy` stuffing. ADR-0027.
 

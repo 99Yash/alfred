@@ -24,6 +24,8 @@ import {
 import {
   EFFECT_RECEIPT_CAP,
   effectReceiptColumns,
+  getWorkflow,
+  isUserVisibleWorkflow,
   toEffectReceipt,
 } from "@alfred/assistant/execution";
 import {
@@ -31,7 +33,7 @@ import {
   deliveryInstantSchema,
   type DeliveryInstant,
 } from "@alfred/assistant/connections";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { workflowRecoveryNavigation } from "./recovery-navigation";
 
 /**
@@ -85,7 +87,7 @@ function decodeCursor(raw: string): HistoryCursor {
 }
 
 /**
- * Null when the workflow is not the caller's. A bad cursor throws instead of
+ * Null when the workflow is not the caller's, or is one that the user never sees. A bad cursor throws instead of
  * restarting at page one, which would loop a client forever.
  */
 export async function listWorkflowRunHistory(
@@ -98,6 +100,7 @@ export async function listWorkflowRunHistory(
     .select({
       id: workflows.id,
       slug: workflows.slug,
+      isBuiltin: workflows.isBuiltin,
       currentRevisionId: workflows.currentRevisionId,
       publishedRevisionId: workflows.publishedRevisionId,
     })
@@ -105,7 +108,10 @@ export async function listWorkflowRunHistory(
     .where(and(eq(workflows.id, args.workflowId), eq(workflows.userId, args.userId)))
     .limit(1);
 
-  if (!workflow) return null;
+  if (!workflow || !isUserVisibleWorkflow(workflow)) return null;
+
+  // The retired row has no card, so the module that took over its work shows its runs.
+  const superseded = workflow.isBuiltin ? getWorkflow(workflow.slug)?.supersedes : undefined;
 
   const runs = await db()
     .select({
@@ -136,7 +142,15 @@ export async function listWorkflowRunHistory(
     .where(
       and(
         eq(agentRuns.userId, args.userId),
-        eq(agentRuns.workflowSlug, workflow.slug),
+        superseded
+          ? or(
+              eq(agentRuns.workflowSlug, workflow.slug),
+              and(
+                eq(agentRuns.workflowSlug, superseded.slug),
+                sql`${agentRuns.state} @> ${JSON.stringify(superseded.state)}::jsonb`,
+              ),
+            )
+          : eq(agentRuns.workflowSlug, workflow.slug),
         // Same order as the history index, so each page is one range scan. Cast in SQL, not via `Date`.
         cursor
           ? sql`(${agentRuns.createdAt}, ${agentRuns.id}) < (${cursor.createdAt}::timestamptz, ${cursor.id})`

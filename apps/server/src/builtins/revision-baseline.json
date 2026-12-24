@@ -7,13 +7,13 @@
     "definitionVersion": 2,
     "contentHash": "sha256:1969d78674af94aa4129987cc3ed0a1262a7f9ae756dec53844b4fb12894293c"
   },
-  "daily-briefing": {
-    "definitionVersion": 6,
-    "contentHash": "sha256:5db88fa7940aa80d31b3dc8a1d4991944c637d6bb3d43deeff5ab33ff3eaacf1"
-  },
   "email-triage": {
     "definitionVersion": 1,
     "contentHash": "sha256:5f068bfe96bfb46248c923a55b13411fe905ac02174fefd5b23e72a943329d2b"
+  },
+  "evening-recap": {
+    "definitionVersion": 1,
+    "contentHash": "sha256:dabacd4a5016873572b3fd4e79da6857223973330136aec58ae74ff267faa8f8"
   },
   "learn-skill": {
     "definitionVersion": 1,
@@ -22,6 +22,10 @@
   "memory-extraction": {
     "definitionVersion": 1,
     "contentHash": "sha256:8ff641d2086ce4b2f5d3b8f6e904d4ba1f30db85628fc704b92d3eec28b1dfbf"
+  },
+  "morning-briefing": {
+    "definitionVersion": 1,
+    "contentHash": "sha256:1f218d34edd6c990ff73b93bd9ae4a71a68ea3f9be446bfdc04fe78c820bcc19"
   },
   "reply-drafting": {
     "definitionVersion": 1,

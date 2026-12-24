@@ -1,7 +1,7 @@
 import { Elysia, t } from "elysia";
 import { authMacro } from "./middleware/auth";
 import {
-  isInternalWorkflowSlug,
+  isUserVisibleWorkflow,
   startRun,
   replayRun,
   redeliverRun,
@@ -18,7 +18,8 @@ export const agent = new Elysia({ prefix: "/api/agent", normalize: "typebox" })
       .post(
         "/runs",
         async ({ body, user }) => {
-          if (isInternalWorkflowSlug(body.workflowSlug)) {
+          // `isBuiltin`: a registered slug always runs the module, never a row that the user wrote.
+          if (!isUserVisibleWorkflow({ slug: body.workflowSlug, isBuiltin: true })) {
             throw Errors.NotFoundError("Workflow not found");
           }
 

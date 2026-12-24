@@ -40,10 +40,6 @@ export {
   type BriefingRow,
 } from "./store";
 
-export { dailyBriefingWorkflowInputSchema } from "./workflow-input";
-
-export type { DailyBriefingWorkflowInput } from "./workflow-input";
-
 export {
   listEmailsSinceWatermark,
   listPriorBriefings,
@@ -57,9 +53,7 @@ export {
   type PriorityEmailDemandItem,
 } from "./read";
 
-export { briefingWorker } from "./worker";
-
-export { enqueueBriefingRun } from "./run";
+export { enqueueManualBriefingRun } from "./run";
 
 export { buildSystemPrompt } from "./agent/prompt";
 
@@ -85,4 +79,8 @@ export {
 } from "./workflow-operations";
 
 // Registered with execution by `apps/server/src/builtins/index.ts`.
-export { dailyBriefingWorkflow } from "./daily-briefing";
+export {
+  eveningRecapWorkflow,
+  legacyDailyBriefingWorkflow,
+  morningBriefingWorkflow,
+} from "./daily-briefing";

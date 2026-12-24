@@ -210,10 +210,8 @@ export async function resolveWorkflowForRun(args: {
 }
 
 /**
- * The published revision of a user's seeded builtin. A module that owns its own tick or event
+ * The published revision of a user's seeded builtin. A module that starts runs from its own event
  * selects it with the occurrence, as `workflows.tick` reads it from the row.
- * Temporary: workflows.md §4 moves each module tick behind the trigger table. Then the trigger row
- * supplies the revision, and this function goes away.
  */
 export async function publishedBuiltinRevisionId(args: {
   userId: string;

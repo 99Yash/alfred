@@ -3,7 +3,7 @@ import { defineQueue, signal } from "@alfred/assistant/queue-jobs";
 /**
  * Workflow dispatch queue (ADR-0027). It only drives the per-minute `workflows.tick`.
  * Each row is one `startRunInTx` (claim and create in one transaction, enqueue after commit).
- * `briefing-cron` and `memory-cron` are separate queues. The worker is `worker.ts`.
+ * It is the only cron dispatch: no module has a tick of its own. The worker is `worker.ts`.
  */
 export const workflowsQueue = defineQueue({
   name: "workflows-tick",

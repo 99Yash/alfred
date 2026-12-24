@@ -1,7 +1,6 @@
 import { user as userTable } from "@alfred/db/schemas";
 import { embed } from "@alfred/ai/embeddings";
 import { db } from "@alfred/db";
-import { scheduledFireTime } from "@alfred/assistant/execution";
 import { toMessage } from "@alfred/contracts";
 import { logger } from "@alfred/logging";
 import { runDriftHealthCheck } from "./drift-audit/index";
@@ -14,43 +13,14 @@ import { enqueueExtractionForUser } from "./run";
 const CHAT_EXCHANGE_SWEEP_EVERY_MS = 2 * 60 * 1000;
 
 /**
- * The `memory-cron` worker and its boot-time schedules (ADR-0019, ADR-0025 #3): daily
- * extraction, a 5-minute embed sweep, the chat exchange sweep, and the daily drift health check
- * (#219).
+ * The `memory-cron` worker and its boot-time schedules: a 5-minute embed sweep, the chat
+ * exchange sweep, and the daily drift health check (#219). `workflows.tick` starts the daily
+ * extraction from its workflow row.
  */
 export const memoryWorker = memoryQueue.consume({
   label: "memory",
   concurrency: 1,
   handlers: {
-    "memory.extract.daily": async (_data, job) => {
-      const users = await db().select({ id: userTable.id }).from(userTable);
-      const scheduledFor = scheduledFireTime(job).toISOString();
-      let enqueued = 0;
-      const failures: string[] = [];
-
-      // One user's failure must not stop the others. The occurrence key makes the BullMQ retry of
-      // the whole job safe for the users that already have a run.
-      for (const u of users) {
-        try {
-          await enqueueExtractionForUser(u.id, {
-            trigger: { kind: "cron", scheduledFor },
-          });
-          enqueued++;
-        } catch (err) {
-          failures.push(`${u.id}: ${toMessage(err)}`);
-          logger.error({ err }, `[memory:worker] memory.extract.daily failed user=${u.id}`);
-        }
-      }
-
-      logger.info(`[memory:worker] memory.extract.daily fan-out users=${enqueued}`);
-
-      if (failures.length > 0) {
-        throw new Error(`[memory:worker] memory.extract.daily failures: ${failures.join("; ")}`);
-      }
-
-      return { enqueued };
-    },
-
     "memory.extract.run": async (data, job) => {
       const result = await enqueueExtractionForUser(data.userId, {
         requestId: `memory-job:${job.id ?? job.timestamp}`,
@@ -68,16 +38,6 @@ export const memoryWorker = memoryQueue.consume({
     "memory.drift_health_check": async () => driftHealthCheck(),
   },
   schedules: [
-    {
-      kind: "memory.extract.daily",
-      repeat: { every: 24 * 60 * 60 * 1000 },
-      opts: {
-        attempts: 3,
-        backoff: { type: "exponential", delay: 60_000 },
-        removeOnComplete: { count: 7, age: 30 * 24 * 60 * 60 },
-        removeOnFail: { count: 30, age: 90 * 24 * 60 * 60 },
-      },
-    },
     {
       kind: "memory.embed_sweep",
       repeat: { every: 5 * 60 * 1000 },

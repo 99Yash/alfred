@@ -42,6 +42,8 @@ export { acceptEvent } from "./events";
 
 export { seedBuiltinWorkflowsForAllUsers, seedBuiltinWorkflowsForUser } from "./seeder";
 
+export { syncModuleSchedules } from "./module-schedules";
+
 export { dispatchDueCronWorkflows } from "./tick";
 
 export type { TickResult } from "./tick";

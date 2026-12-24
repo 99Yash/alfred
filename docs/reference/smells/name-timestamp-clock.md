@@ -7,7 +7,7 @@ rung: none
 
 # Name the clock of each timestamp. Compare only timestamps of one clock.
 
-Why: creation, delivery, provider event and fire time are different clocks. Example: `scheduledFireTime`, #1358.
+Why: creation, delivery, provider event and fire time are different clocks. Example: the fire time of a scheduled job, #1358.
 
 ## Bad
 
@@ -22,11 +22,8 @@ BullMQ stamps the next scheduled job when the previous one runs, so `job.timesta
 ## Good
 
 ```ts
-export function scheduledFireTime(job: Pick<Job, "timestamp" | "opts">): Date {
-  return new Date(job.timestamp + (job.opts.delay ?? 0));
-}
-
-async (job) => handleTick(scheduledFireTime(job));
+// The time the scheduler fired this job for. A retry overwrites `job.delay`, not `job.opts.delay`.
+async (job) => handleTick(new Date(job.timestamp + (job.opts.delay ?? 0)));
 ```
 
 ## Mechanism
