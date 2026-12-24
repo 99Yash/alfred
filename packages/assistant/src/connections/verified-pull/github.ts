@@ -210,6 +210,8 @@ async function foldGithubMergedPullRequests(
       event,
       source,
       account,
+      // The read goes around the broker, so it has no `mcp_invocation` row.
+      evidence: null,
       deliveredAt: deliveryInstantNow(),
     });
     folded += 1;

@@ -98,6 +98,7 @@ function objectStateFoldConsumer<S extends InboundEventSource>(source: S): Trigg
         event: parsed,
         source: factSource.data,
         account: { kind: "credential", accountId: receipt.accountId },
+        evidence: { kind: "event_receipt", receiptId, documentId: receipt.documentId },
         deliveredAt: receipt.deliveredAt,
       });
     },

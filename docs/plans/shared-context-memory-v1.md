@@ -28,7 +28,7 @@ These are code observations, not a new measurement of the production database.
 
 | Part | Existing implementation | Missing work |
 | --- | --- | --- |
-| Evidence log | `knowledge/observations.ts` validates writes, deduplicates evidence, and maintains family heads. | Typed claim payloads, workspace attribution, source-message references, and time semantics for new writers. |
+| Evidence log | `observations/log.ts` validates writes, deduplicates evidence, and maintains family heads. | Typed claim payloads, workspace attribution, source-message references, and time semantics for new writers. |
 | Entity graph | Stable nodes and typed identities; Gmail kind and grounded `works_at` folds; active-version reader and refold machinery. | Shared consumer reads, broader grounded relationships, and verified activation. A missing active projection still gives an empty read. |
 | User memory | `user_facts`, preferences, instructions, chunks, and review mutations. | One observation-backed writer for each migrated kind; the HTTP fact mutators currently write facts directly. |
 | Chat capture | Idle trigger, transcript loading, and tagged proposition extraction. | The final step has `TODO(#399)`. Extracted propositions have no source message id or effective-date contract. |
@@ -37,7 +37,7 @@ These are code observations, not a new measurement of the production database.
 | Triage reader | Sender priors, narrow instructions, legacy contact/relationship reads, optional active sender kind, and a cold-start context line. | Supported workspace claims from the same memory reader. No general memory search belongs on this path. |
 | User-defined workflow runner | Database-authored workflows resolve to the shared brief runner. Its prompt asks the model to call `system.read_user_context`. | A mandatory local context read at entry, workspace binding, refresh rules, and a read trace. |
 
-Primary code: [observation writer](../../packages/assistant/src/knowledge/observations.ts), [active graph reader](../../packages/assistant/src/knowledge/reader.ts), [chat capture](../../packages/assistant/src/chat/chat-memory-capture.ts), [chat proposition contract](../../packages/contracts/src/chat-memory.ts), [current context reader](../../packages/assistant/src/knowledge/user-context.ts), [fact mutations](../../packages/http/src/sync/write/facts.ts), [triage context assembly](../../packages/assistant/src/triage/workflow-operations.ts), [workflow resolution](../../packages/assistant/src/execution/resolve-workflow.ts), and [brief runner](../../packages/assistant/src/execution/workflows/user-authored-brief.ts).
+Primary code: [observation writer](../../packages/assistant/src/observations/log.ts), [active graph reader](../../packages/assistant/src/knowledge/reader.ts), [chat capture](../../packages/assistant/src/chat/chat-memory-capture.ts), [chat proposition contract](../../packages/contracts/src/chat-memory.ts), [current context reader](../../packages/assistant/src/knowledge/user-context.ts), [fact mutations](../../packages/http/src/sync/write/facts.ts), [triage context assembly](../../packages/assistant/src/triage/workflow-operations.ts), [workflow resolution](../../packages/assistant/src/execution/resolve-workflow.ts), and [brief runner](../../packages/assistant/src/execution/workflows/user-authored-brief.ts).
 
 ## 3. Target ownership and shared interface
 

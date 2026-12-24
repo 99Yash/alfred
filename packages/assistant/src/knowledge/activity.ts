@@ -26,7 +26,10 @@ import {
   type ActivityWindow,
   type UnsettledActivityCoverage,
 } from "@alfred/assistant/connections";
-import { liveObservationHeadJoin, readObservationFamilyHeads } from "./observations";
+import {
+  liveObservationHeadJoin,
+  readObservationFamilyHeads,
+} from "@alfred/assistant/observations";
 
 /**
  * The one local reader of the activity record (ADR-0118 decision 6). It reads the live head of

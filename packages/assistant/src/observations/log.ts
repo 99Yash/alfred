@@ -232,67 +232,86 @@ export async function appendObservationFamilyMember(
 
   for (let attempt = 1; ; attempt++) {
     try {
-      return await db().transaction(async (tx) => {
-        await lockObservationFamily(tx, parsed.userId, parsed.familyKey);
-
-        const [head] = await tx
-          .select({ headObservationId: observationFamilyHeads.headObservationId })
-          .from(observationFamilyHeads)
-          .where(
-            and(
-              eq(observationFamilyHeads.userId, parsed.userId),
-              eq(observationFamilyHeads.familyKey, parsed.familyKey),
-            ),
-          )
-          .limit(1);
-
-        const headScoped = options.dedup === "head";
-
-        const [current] =
-          head && (options.keepHead || headScoped)
-            ? await tx
-                .select()
-                .from(observations)
-                .where(eq(observations.id, head.headObservationId))
-                .limit(1)
-            : [];
-
-        if (current && options.keepHead?.(current)) {
-          return { observation: current, deduped: false, status: "kept_head" as const };
-        }
-
-        const supersedes = head?.headObservationId ?? null;
-
-        if (
-          headScoped &&
-          current &&
-          current.evidenceHash ===
-            headScopedEvidenceHash(parsed.evidenceHash, current.supersedesObservationId)
-        ) {
-          // The head holds this evidence: dedup, and the head stays.
-          return { observation: current, deduped: true, status: "deduped" as const };
-        }
-
-        const result = await insertParsed(
-          {
-            ...parsed,
-            evidenceHash: headScoped
-              ? headScopedEvidenceHash(parsed.evidenceHash, supersedes)
-              : parsed.evidenceHash,
-            supersedesObservationId: supersedes,
-          },
-          tx,
-        );
-
-        return {
-          ...result,
-          status: result.deduped ? ("deduped" as const) : ("inserted" as const),
-        };
-      });
+      return await db().transaction((tx) => appendParsed(parsed, options, tx));
     } catch (err) {
       if (attempt >= OBSERVATION_APPEND_MAX_ATTEMPTS || !isObservationAppendConflict(err)) {
         throw err;
       }
     }
   }
+}
+
+/**
+ * The same append in the caller's transaction, for a row that must commit with other writes. It
+ * does not retry: the family lock orders the writers that use this module, and a chain conflict
+ * aborts the caller's transaction. The family lock stays until that transaction ends, so a caller
+ * that appends to many families must take them in one order.
+ */
+export async function appendObservationFamilyMemberInTx(
+  input: ObservationInsertInput,
+  tx: DbTransaction,
+): Promise<InsertObservationResult> {
+  return appendParsed(observationInsertSchema.parse(input), {}, tx);
+}
+
+async function appendParsed(
+  parsed: ObservationInsert,
+  options: AppendObservationFamilyMemberOptions,
+  tx: DbTransaction,
+): Promise<AppendObservationFamilyMemberResult | KeptHeadResult> {
+  await lockObservationFamily(tx, parsed.userId, parsed.familyKey);
+
+  const [head] = await tx
+    .select({ headObservationId: observationFamilyHeads.headObservationId })
+    .from(observationFamilyHeads)
+    .where(
+      and(
+        eq(observationFamilyHeads.userId, parsed.userId),
+        eq(observationFamilyHeads.familyKey, parsed.familyKey),
+      ),
+    )
+    .limit(1);
+
+  const headScoped = options.dedup === "head";
+
+  const [current] =
+    head && (options.keepHead || headScoped)
+      ? await tx
+          .select()
+          .from(observations)
+          .where(eq(observations.id, head.headObservationId))
+          .limit(1)
+      : [];
+
+  if (current && options.keepHead?.(current)) {
+    return { observation: current, deduped: false, status: "kept_head" as const };
+  }
+
+  const supersedes = head?.headObservationId ?? null;
+
+  if (
+    headScoped &&
+    current &&
+    current.evidenceHash ===
+      headScopedEvidenceHash(parsed.evidenceHash, current.supersedesObservationId)
+  ) {
+    // The head holds this evidence: dedup, and the head stays.
+    return { observation: current, deduped: true, status: "deduped" as const };
+  }
+
+  const result = await insertParsed(
+    {
+      ...parsed,
+      evidenceHash: headScoped
+        ? headScopedEvidenceHash(parsed.evidenceHash, supersedes)
+        : parsed.evidenceHash,
+      supersedesObservationId: supersedes,
+    },
+    tx,
+  );
+
+  return {
+    ...result,
+    status: result.deduped ? ("deduped" as const) : ("inserted" as const),
+  };
 }

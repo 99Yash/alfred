@@ -24,7 +24,7 @@ import { sha256Canonical } from "@alfred/db/hash";
 import { and, eq } from "drizzle-orm";
 import { uniqueViolationConstraint } from "@alfred/db/pg-errors";
 import { parseGoogleCredentialMetadata } from "@alfred/integrations/google";
-import { insertObservation } from "./observations";
+import { insertObservation } from "@alfred/assistant/observations";
 import type { DbTransaction } from "@alfred/db";
 
 type OrgAffiliationStatus = UserOrgAffiliationPayload["status"];

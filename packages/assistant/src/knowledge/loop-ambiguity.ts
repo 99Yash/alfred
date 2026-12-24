@@ -6,7 +6,7 @@ import {
   type ObjectState,
 } from "@alfred/assistant/connections";
 import { factTime, type LoopThing } from "./loop-set";
-import { readObservationFamilyHeads } from "./observations";
+import { readObservationFamilyHeads } from "@alfred/assistant/observations";
 
 /** The ambiguity rule of `verifyLoops` (ADR-0120 decision 5): which things need a live read. */
 

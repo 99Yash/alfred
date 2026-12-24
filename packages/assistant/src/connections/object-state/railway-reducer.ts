@@ -1,7 +1,16 @@
-import { canonicalizeRailwayTargetId, integrationEntry } from "@alfred/contracts";
+import { canonicalizeRailwayTargetId, type FactHandler, integrationEntry } from "@alfred/contracts";
 import { declaredRegistrableDomain, thingKey } from "@alfred/contracts/thing-key";
 import type { ObjectStateEvent, RailwayPullEvent } from "./events";
 import type { ObjectStateDelta } from "./store";
+
+/**
+ * The handler version of each fact of this reducer (ADR-0141 decision 1). Increase the version when
+ * the same input gives a different fact.
+ */
+export const RAILWAY_STATE_REDUCER = {
+  name: "railway-object-state",
+  version: 1,
+} as const satisfies FactHandler;
 
 /**
  * The domain of a Railway key with no URL: the `domain` of the registry entry (ADR-0122 decision 3c,

@@ -2,6 +2,7 @@ import {
   assertNever,
   canonicalizeGithubPullRequestUrl,
   canonicalizeGithubTargetId,
+  type FactHandler,
   integrationEntry,
 } from "@alfred/contracts";
 import { declaredRegistrableDomain, type ThingKey, thingKey } from "@alfred/contracts/thing-key";
@@ -11,6 +12,15 @@ import {
   type ObjectStateEvent,
 } from "./events";
 import type { ObjectStateDelta } from "./store";
+
+/**
+ * The handler version of each fact of this reducer (ADR-0141 decision 1). Increase the version when
+ * the same input gives a different fact.
+ */
+export const GITHUB_STATE_REDUCER = {
+  name: "github-object-state",
+  version: 1,
+} as const satisfies FactHandler;
 
 type GithubFoldEvent = Extract<ObjectStateEvent, { provider: "github" }>;
 

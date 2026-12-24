@@ -1,5 +1,15 @@
+import type { FactHandler } from "@alfred/contracts";
 import type { ApprovedMcpHealthEvent } from "./events";
 import type { ObjectStateDelta } from "./store";
+
+/**
+ * The handler version of each fact of this reducer (ADR-0141 decision 1). Increase the version when
+ * the same input gives a different fact.
+ */
+export const MCP_STATE_REDUCER = {
+  name: "mcp-object-state",
+  version: 1,
+} as const satisfies FactHandler;
 
 /** One object kind for every approved MCP connection. */
 export const MCP_APPROVED_HEALTH_KIND = "connection_health";

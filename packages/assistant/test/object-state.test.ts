@@ -2,13 +2,21 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
-import { closesOpenAsk, type EventTypeForSource, getObjectDef } from "@alfred/contracts";
+import {
+  closesOpenAsk,
+  type DeploymentStatus,
+  type EventTypeForSource,
+  factPayloadSchema,
+  getObjectDef,
+} from "@alfred/contracts";
 import { closeConnections, db } from "@alfred/db";
-import { user } from "@alfred/db/schemas";
-import { eq } from "drizzle-orm";
+import { integrationObjects, observations, user } from "@alfred/db/schemas";
+import { and, eq, sql } from "drizzle-orm";
 
 import {
   approvedMcpHealthExternalId,
+  checkFactReplay,
+  type FACT_REPLAY_VERDICTS,
   MCP_APPROVED_HEALTH_EVENT_TYPE,
   MCP_APPROVED_HEALTH_KIND,
   objectStateStore,
@@ -218,16 +226,63 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
     await closeConnections();
   });
 
-  async function apply(action: string, payload: ReturnType<typeof prPayload>, deliveredAt: Date) {
+  function pullRequestFact(
+    action: string,
+    payload: ReturnType<typeof prPayload>,
+    deliveredAt: Date,
+  ) {
     const event = parseReceiptEvent("github", "pull_request", { ...payload, action });
 
     assert.ok(event, "a pull_request body parses");
-    await objectStateStore.applyEvent({
-      userId,
+
+    return {
       event,
       source: { kind: "integration", slug: "github" },
       account: { kind: "credential", accountId: "gh-test-account" },
+      evidence: {
+        kind: "event_receipt",
+        receiptId: `evr-${payload.pull_request.id}-${deliveredAt.getTime()}`,
+        documentId: "doc-test",
+      },
       deliveredAt: deliveryInstantFromDate(deliveredAt),
+    } as const;
+  }
+
+  async function apply(action: string, payload: ReturnType<typeof prPayload>, deliveredAt: Date) {
+    await objectStateStore.applyEvent({
+      userId,
+      ...pullRequestFact(action, payload, deliveredAt),
+    });
+  }
+
+  const vercelTarget = { repoFullName: "o/r", branch: "main", environment: "production" };
+
+  function foldVercel(
+    projectId: string,
+    status: DeploymentStatus,
+    at: Date,
+    providerEventTime: Date | null = at,
+  ) {
+    return objectStateStore.applyEvent({
+      userId,
+      source: { kind: "integration", slug: "vercel" },
+      account: { kind: "credential", accountId: "vercel-test-account" },
+      evidence: null,
+      deliveredAt: deliveryInstantFromDate(at),
+      event: {
+        provider: "vercel",
+        eventType: VERIFIED_PULL_EVENT_TYPE,
+        payload: {
+          target: vercelTarget,
+          reading: {
+            projectId,
+            status,
+            attemptId: `deploy-${projectId}`,
+            url: null,
+            providerEventTime,
+          },
+        },
+      },
     });
   }
 
@@ -268,33 +323,9 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
   });
 
   test("two Vercel projects keep separate states when a stored reference names both", async () => {
-    const target = { repoFullName: "o/r", branch: "main", environment: "production" };
     const kind = "deployment_target";
 
-    function fold(projectId: string, status: "success" | "failure", at: Date) {
-      return objectStateStore.applyEvent({
-        userId,
-        source: { kind: "integration", slug: "vercel" },
-        account: { kind: "credential", accountId: "vercel-test-account" },
-        deliveredAt: deliveryInstantFromDate(at),
-        event: {
-          provider: "vercel",
-          eventType: VERIFIED_PULL_EVENT_TYPE,
-          payload: {
-            target,
-            reading: {
-              projectId,
-              status,
-              attemptId: `deploy-${projectId}`,
-              url: null,
-              providerEventTime: at,
-            },
-          },
-        },
-      });
-    }
-
-    await fold("project-a", "failure", T1);
+    await foldVercel("project-a", "failure", T1);
     const [first] = await objectStateStore.list(userId, "vercel", { kind });
     assert.ok(first?.thing);
     const identity = { provider: "vercel", kind, externalId: first.externalId };
@@ -308,8 +339,8 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
 
     assert.equal((await resolveTarget())?.objectId, first.objectId);
 
-    await fold("project-b", "success", T2);
-    await fold("project-a", "failure", T3);
+    await foldVercel("project-b", "success", T2);
+    await foldVercel("project-a", "failure", T3);
     const rows = await objectStateStore.list(userId, "vercel", { kind });
     assert.equal(rows.length, 2);
     assert.equal(rows.find((row) => row.objectId === first.objectId)?.nativeState, "failure");
@@ -350,6 +381,7 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
           userId,
           source: { kind: "integration", slug: "github" },
           account: { kind: "mcp_connection", connectionId },
+          evidence: { kind: "mcp_invocation", invocationId: "mcpi-test" },
           deliveredAt: deliveryInstantFromDate(at),
           event: {
             provider: "mcp",
@@ -370,5 +402,280 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
     assert.equal(rows[0]?.externalId, externalId);
     assert.equal(rows[0].thing, null);
     assert.equal(rows[0].stateCategory, "resolved");
+  });
+
+  /** The stored row of one pull request. */
+  async function prRow(number: number) {
+    const [row] = await db()
+      .select()
+      .from(integrationObjects)
+      .where(
+        and(
+          eq(integrationObjects.userId, userId),
+          eq(integrationObjects.kind, "pull_request"),
+          eq(integrationObjects.externalId, String(number)),
+        ),
+      );
+
+    assert.ok(row, `PR ${number} has a row`);
+
+    return row;
+  }
+
+  /** Every fact of one pull request, from the root of its family to the head. */
+  async function prFacts(number: number) {
+    const rows = await db()
+      .select({
+        id: observations.id,
+        supersedes: observations.supersedesObservationId,
+        payload: observations.payload,
+      })
+      .from(observations)
+      .where(
+        and(
+          eq(observations.userId, userId),
+          eq(observations.kind, "fact"),
+          sql`${observations.subjectIdentity} ->> 'value' = ${`github:pull_request:${number}`}`,
+        ),
+      );
+
+    const next = new Map(rows.map((row) => [row.supersedes, row]));
+    const chain: { id: string; payload: ReturnType<typeof factPayloadSchema.parse> }[] = [];
+
+    for (let row = next.get(null); row; row = next.get(row.id)) {
+      chain.push({ id: row.id, payload: factPayloadSchema.parse(row.payload) });
+    }
+
+    assert.equal(chain.length, rows.length, "the facts of one thing are one chain");
+
+    return chain;
+  }
+
+  describe("fact rows (ADR-0141 decision 1)", () => {
+    test("a fold writes one fact with its five provenance fields, and the row names it", async () => {
+      await apply("opened", prPayload(201, SHA_B), T1);
+
+      const facts = await prFacts(201);
+      assert.equal(facts.length, 1);
+      const [fact] = facts;
+      assert.ok(fact);
+      const { source, account, evidence, handler, run, ...statement } = fact.payload;
+
+      assert.deepEqual(source, { kind: "integration", slug: "github" });
+      assert.deepEqual(account, { kind: "credential", accountId: "gh-test-account" });
+      assert.deepEqual(evidence, {
+        kind: "event_receipt",
+        receiptId: `evr-201-${T1.getTime()}`,
+        documentId: "doc-test",
+      });
+      assert.deepEqual(handler, { name: "github-object-state", version: 1 });
+      assert.equal(run.kind, "fold");
+      assert.match(run.id, /^fold_/);
+      assert.equal(statement.via, "push");
+      assert.equal(statement.nativeState, "open");
+      assert.equal(statement.observedAt, "2026-06-01T00:00:00.000000Z");
+      assert.equal((await prRow(201)).stateFactId, fact.id);
+    });
+
+    test("a retried receipt and a repeated statement add no fact", async () => {
+      await apply("opened", prPayload(202, SHA_B), T1);
+      // A new receipt with the same statement: only the time of the row moves.
+      await apply("synchronize", prPayload(202, SHA_B), T2);
+
+      const [opened, ...repeated] = await prFacts(202);
+      assert.ok(opened);
+      assert.deepEqual(repeated, []);
+      const confirmed = await prRow(202);
+      assert.equal(confirmed.stateFactId, opened.id);
+      assert.deepEqual(confirmed.stateDeliveredAt, T2);
+
+      // The retry comes after a newer fact, so the current fact cannot stop it.
+      await apply("closed", prPayload(202, SHA_B), T3);
+      const beforeRetry = await prFacts(202);
+      assert.equal(beforeRetry.length, 2);
+
+      await apply("opened", prPayload(202, SHA_B), T1);
+      await apply("closed", prPayload(202, SHA_B), T3);
+
+      assert.deepEqual(await prFacts(202), beforeRetry);
+      assert.equal((await prRow(202)).stateFactId, beforeRetry[1]?.id);
+    });
+
+    test("a refused older statement is stored, and the state does not change", async () => {
+      await apply("closed", prPayload(203, SHA_B), T2);
+      const closed = await prRow(203);
+
+      await apply("opened", prPayload(203, SHA_B), T1);
+
+      const facts = await prFacts(203);
+      assert.deepEqual(
+        facts.map(({ payload }) => [payload.nativeState, payload.observedAt]),
+        [
+          ["closed", "2026-06-02T00:00:00.000000Z"],
+          ["open", "2026-06-01T00:00:00.000000Z"],
+        ],
+      );
+      assert.equal(closed.nativeState, "closed");
+      assert.equal(closed.stateFactId, facts[0]?.id);
+      assert.deepEqual(await prRow(203), closed);
+    });
+
+    test("a row with no fact gets a migrated fact on the next fold", async () => {
+      await apply("opened", prPayload(204, SHA_B), T1);
+      const written = (await prRow(204)).stateFactId;
+      assert.ok(written);
+      // An older server writes a row and no fact.
+      await db().delete(observations).where(eq(observations.id, written));
+      assert.equal((await prRow(204)).stateFactId, null);
+
+      await apply("closed", prPayload(204, SHA_B), T2);
+
+      const [migrated, closed, ...rest] = await prFacts(204);
+      assert.ok(migrated && closed);
+      assert.deepEqual(rest, []);
+      assert.equal(migrated.payload.via, "migrated");
+      assert.equal(migrated.payload.nativeState, "open");
+      assert.equal(migrated.payload.observedAt, "2026-06-01T00:00:00.000000Z");
+      assert.equal(closed.payload.via, "push");
+      assert.equal((await prRow(204)).stateFactId, closed.id);
+    });
+
+    test("a row that no longer holds its fact gets a migrated fact on the next fold", async () => {
+      await apply("opened", prPayload(205, SHA_B), T1);
+      // An older server moves the state and does not know `state_fact_id`.
+      await db()
+        .update(integrationObjects)
+        .set({ nativeState: "closed", stateCategory: "abandoned", stateDeliveredAt: T2 })
+        .where(eq(integrationObjects.id, (await prRow(205)).id));
+
+      await apply("reopened", prPayload(205, SHA_B), T3);
+
+      const facts = await prFacts(205);
+      assert.deepEqual(
+        facts.map(({ payload }) => [payload.via, payload.nativeState]),
+        [
+          ["push", "open"],
+          ["migrated", "closed"],
+          ["push", "open"],
+        ],
+      );
+      const migrated = facts[1]?.payload;
+      assert.ok(migrated?.via === "migrated");
+      assert.equal(migrated.stateCategory, "abandoned");
+      assert.equal(migrated.observedAt, "2026-06-02T00:00:00.000000Z");
+      // The row does not say these, so the fact does not invent them.
+      assert.deepEqual([migrated.evidence, migrated.handler, migrated.run], [null, null, null]);
+      assert.equal((await prRow(205)).stateFactId, facts[2]?.id);
+    });
+
+    test("a failed transaction leaves no fact", async () => {
+      await apply("opened", prPayload(206, SHA_B), T1);
+      const rowBefore = await prRow(206);
+      const factsBefore = await prFacts(206);
+      let foldsRan = false;
+
+      await assert.rejects(
+        objectStateStore.applyEvents({
+          userId,
+          facts: [
+            pullRequestFact("closed", prPayload(206, SHA_B), T2),
+            pullRequestFact("opened", prPayload(207, SHA_B), T2),
+          ],
+          inTransaction: async (tx) => {
+            const written = await tx
+              .select({ id: observations.id })
+              .from(observations)
+              .where(
+                and(
+                  eq(observations.userId, userId),
+                  sql`${observations.payload} -> 'evidence' ->> 'receiptId' in (${`evr-206-${T2.getTime()}`}, ${`evr-207-${T2.getTime()}`})`,
+                ),
+              );
+
+            foldsRan = written.length === 2;
+            throw new Error("the last write fails");
+          },
+        }),
+        /the last write fails/,
+      );
+
+      assert.equal(foldsRan, true, "both facts were written before the failure");
+      assert.equal(factsBefore.length, 1);
+      assert.deepEqual(await prFacts(206), factsBefore);
+      assert.deepEqual(await prRow(206), rowBefore);
+      assert.deepEqual(await prFacts(207), []);
+    });
+  });
+
+  describe("fact replay (ADR-0122 slice 2)", () => {
+    async function vercelTargetRowId(projectId: string): Promise<string> {
+      const rows = await objectStateStore.list(userId, "vercel", { kind: "deployment_target" });
+      const row = rows.find(({ thing }) => thing?.key.startsWith(`${projectId}#`));
+      assert.ok(row, `${projectId} has a target row`);
+
+      return row.objectId;
+    }
+
+    /** Each scenario makes one row, and returns its id. */
+    const scenarios = {
+      match: async () => {
+        await apply("opened", prPayload(301, SHA_B), T1);
+        await apply("closed", prPayload(301, SHA_B), T2);
+
+        return (await prRow(301)).id;
+      },
+      confirmed_later: async () => {
+        await apply("opened", prPayload(302, SHA_B), T1);
+        await apply("synchronize", prPayload(302, SHA_B), T2);
+
+        return (await prRow(302)).id;
+      },
+      // The first read has no provider time, so the store orders the two by receipt. The replay
+      // orders the second read by its provider time, which is before the first read.
+      event_time_order: async () => {
+        await foldVercel("replay-order", "failure", T2, null);
+        await foldVercel("replay-order", "success", T3, T1);
+
+        return vercelTargetRowId("replay-order");
+      },
+      // The repeated read at T3 has no fact. It is the reason that the row refused the close of T2.
+      confirmation_not_in_facts: async () => {
+        await apply("opened", prPayload(304, SHA_B), T1);
+        await apply("synchronize", prPayload(304, SHA_B), T3);
+        await apply("closed", prPayload(304, SHA_B), T2);
+
+        return (await prRow(304)).id;
+      },
+      needs_migrated_fact: async () => {
+        await apply("opened", prPayload(305, SHA_B), T1);
+        const { id } = await prRow(305);
+        await db()
+          .update(integrationObjects)
+          .set({ stateFactId: null })
+          .where(eq(integrationObjects.id, id));
+
+        return id;
+      },
+      // The category does not agree with the native state that the fact gives.
+      fault: async () => {
+        await apply("opened", prPayload(306, SHA_B), T1);
+        const { id } = await prRow(306);
+        await db()
+          .update(integrationObjects)
+          .set({ stateCategory: "resolved" })
+          .where(eq(integrationObjects.id, id));
+
+        return id;
+      },
+    } satisfies Record<(typeof FACT_REPLAY_VERDICTS)[number], () => Promise<string>>;
+
+    for (const [verdict, seed] of Object.entries(scenarios)) {
+      test(`the replay check gives ${verdict}`, async () => {
+        const objectId = await seed();
+        const results = await checkFactReplay(userId);
+
+        assert.equal(results.find((result) => result.objectId === objectId)?.verdict, verdict);
+      });
+    }
   });
 });

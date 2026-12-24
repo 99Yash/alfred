@@ -29,6 +29,7 @@
     "./tool-runtime/*": "./src/tool-runtime/*.ts",
     "./execution": "./src/execution/index.ts",
     "./execution/*": "./src/execution/*.ts",
+    "./observations": "./src/observations/index.ts",
     "./knowledge": "./src/knowledge/index.ts",
     "./knowledge/internal": "./src/knowledge/internal.ts",
     "./knowledge/affiliation": "./src/knowledge/affiliation.ts",

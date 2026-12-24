@@ -45,6 +45,7 @@ import {
   type McpServerScope,
   type McpTraceContext,
 } from "@alfred/assistant/connections/mcp";
+import type { ApprovedMcpHealthRead } from "@alfred/assistant/connections/verified-pull";
 import {
   findUnresolvedBarrier,
   isReadOnlyMcpToolIdentity,
@@ -1003,7 +1004,7 @@ export class McpExecutionBroker {
   }
 
   /** Run an owner-approved health read. Stored and live descriptors must both say read-only. */
-  async callHealthRead(input: McpHealthReadInput): Promise<McpCallEnvelope | null> {
+  async callHealthRead(input: McpHealthReadInput): Promise<ApprovedMcpHealthRead | null> {
     const span = startMcpTraceSpan({
       name: "runtime.mcp.health_read",
       ...(input.traceId ? { traceId: input.traceId } : {}),
@@ -1146,7 +1147,7 @@ export class McpExecutionBroker {
 
       span.end({ status: "completed", metadata: { riskTier } });
 
-      return envelope;
+      return { invocationId, envelope };
     } catch (error) {
       span.end({ status: "error", level: "ERROR" });
       throw error;

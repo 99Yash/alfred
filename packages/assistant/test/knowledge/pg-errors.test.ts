@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { retryOnObservationChainConflict } from "@alfred/assistant/knowledge";
-import { isObservationAppendConflict } from "../../src/knowledge/observations";
+import { isObservationAppendConflict } from "../../src/observations/log";
 import { isOrgAffiliationObservationAppendConflict } from "../../src/knowledge/affiliation";
 
 function pgError(fields: {

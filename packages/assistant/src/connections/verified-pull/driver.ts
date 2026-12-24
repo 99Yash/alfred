@@ -333,6 +333,8 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
       event: source.mintReceipt(target, reading),
       source: source.source,
       account: opened.account,
+      // Each provider reads its API with no stored receipt (ADR-0141 slice 3).
+      evidence: null,
       deliveredAt: readAt,
     });
 

@@ -24,7 +24,7 @@ import {
 } from "@alfred/assistant/connections";
 import { loopVerifierForKey, type LoopVerifier } from "@alfred/assistant/connections/verified-pull";
 import type { ExtraLoopMail } from "./loops";
-import { liveObservationHeadJoin } from "./observations";
+import { liveObservationHeadJoin } from "@alfred/assistant/observations";
 
 /**
  * The verify set of `verifyLoops` (ADR-0120 decision 4): the mails in the window, the open todos,

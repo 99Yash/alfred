@@ -84,6 +84,9 @@ export {
 } from "./outbound-values";
 
 export {
+  checkFactReplay,
+  FACT_REPLAY_VERDICTS,
+  type FactReplayResult,
   approvedMcpHealthConnectionId,
   approvedMcpHealthExternalId,
   candidateIdentity,

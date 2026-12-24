@@ -13,7 +13,7 @@ import {
   startProjectionRun,
 } from "../../src/knowledge/projection";
 import { dbBackedSkip } from "../support/db-backed";
-import type { InsertObservationResult } from "../../src/knowledge/observations";
+import type { InsertObservationResult } from "../../src/observations/log";
 
 const ID_PREFIX = "test-gmail-kind-fold-";
 
