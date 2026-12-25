@@ -169,6 +169,8 @@ A statement that Alfred concluded, and that the user did not confirm, is usable 
 
 **Idle retirement** (owner, 2026-11-30). A concluded statement that stays unconfirmed, gets no new evidence, and has no recorded use for 90 days retires with the reason `idle`. The history stays. A statement that the user said or confirmed never retires for idleness. Code applies this rule from timestamps.
 
+**When the user asks for a check** (2026-12-25, [harness decision 31](./harness.md#36-the-run-record-and-the-budget)). The request itself is a reason to look deeper. A possible explanation can stay in the answer. To keep it in a Note, the writer must cite the underlying evidence and mark the statement “concluded, not confirmed”. A request to check it gives no confirmation. If the evidence disproves it, correct the answer now. The writers in section 5 record the change under sections 3.2 and 4.2 so the old version remains available to explain a past answer.
+
 ## 4. Evidence and the check
 
 ### 4.1 What a statement cites
@@ -518,11 +520,11 @@ Until a UI exists, a script prints the weekly report and the review sample.
 
 - **What stays open after the Sol boundaries:** a wrong statement that the checker also accepts, an item that Sol dismisses in error, a link that a split by subject cuts, the words of a security remark, and a security notice that triage did not label.
 - **When the nightly pass runs** in relation to the morning briefing, and whether the evening briefing gets a read-only match of the lookouts.
-- **What the user sees of Notes,** and where. The P.S. and chat are the confirm surfaces now. A review section on the memory page is open.
+- **A review section on the memory page.** Chat explains and checks a conclusion on request (section 3.4). Which Notes to show together on the memory page remains open.
 - **The meaning of forgetting:** removal of derived records, exclusion from future reads, or both, and over which records (consolidation.md, open on 2026-11-30).
 - **One attention budget** for remarks, the P.S., asks, and approvals. How it meets the cap of 3 remarks and the cap of 5 asks (ADR-0121) is open.
 - **Sensitive matters,** for example health. The draft of consolidation.md §4.2 keeps a noticed sensitive remark out of the briefing. The owner did not decide it.
-- **A live read that Alfred keeps.** Is the result of a verified pull a received item in `documents`? (stores.md)
+- **Where to keep a live read.** For a claim based on a verified pull, the cited fact must retain the source value and the time of the check. A link that only returns the latest value cannot explain an earlier answer. Whether the full result also belongs in `documents` remains open.
 - **Body retention.** How long `documents.raw` keeps a body. The owner decided to add no expiry for now, and no second store (2026-11-15).
 - **A message outside a turn.** It needs a push surface. Until it exists, remarks go to the briefing and to the next chat.
 - **Parked: self-awareness.** Alfred knows its own code, its changes, and the direction of its improvement. Settle the tension with `docs/plans/runtime-capability-awareness-decision-map.md` first.

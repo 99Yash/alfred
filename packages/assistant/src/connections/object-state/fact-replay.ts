@@ -15,12 +15,19 @@ import {
   isStateFact,
   type FieldDifference,
   heldStateOf,
+  inChainOrder,
   parseStoredFact,
   rowDifferences,
   stateSetBy,
   type StoredFact,
 } from "./facts";
-import { type HeldState, isNewerStatement, leavesFinalState, mergeStatement } from "./fold-rules";
+import {
+  attemptOf,
+  type HeldState,
+  isNewerStatement,
+  leavesFinalState,
+  mergeStatement,
+} from "./fold-rules";
 import { storedRowFamilyKey } from "./row-identity";
 
 /**
@@ -90,20 +97,64 @@ function timedFact(vocabulary: ObjectVocabulary, fact: StoredFact): TimedFact | 
   };
 }
 
-/** The time of decision 8: the event time, else `observedAt`, at microsecond width. */
-function orderTime({ eventTime, observedAt }: HeldState): string {
-  return eventTime ? `${eventTime.toISOString().slice(0, -1)}000Z` : (observedAt ?? "");
+function microsecondText(time: Date): string {
+  return `${time.toISOString().slice(0, -1)}000Z`;
+}
+
+/**
+ * The start of each deployment that the facts name: its creation time, else the first time that
+ * Alfred saw it. A target fact from before `attempt_created` has the creation time as its event
+ * time. The latest one applies, because a migrated row can hold the time of an earlier deployment.
+ */
+function attemptStarts(facts: readonly TimedFact[]): Map<string, string> {
+  const created = new Map<string, string>();
+  const seen = new Map<string, string>();
+
+  for (const { statement } of facts) {
+    const attempt = attemptOf(statement);
+
+    if (!attempt) continue;
+
+    const time = attempt.createdAt ?? statement.eventTime;
+    const { observedAt } = statement;
+
+    if (time) {
+      const text = microsecondText(time);
+
+      if (text > (created.get(attempt.id) ?? "")) created.set(attempt.id, text);
+    }
+
+    if (observedAt !== null && observedAt < (seen.get(attempt.id) ?? "~")) {
+      seen.set(attempt.id, observedAt);
+    }
+  }
+
+  return new Map([...seen, ...created]);
+}
+
+/**
+ * The time of decision 8, at microsecond width: the start of the deployment that the fact names,
+ * else the event time, else `observedAt`.
+ */
+function orderTime(statement: HeldState, starts: ReadonlyMap<string, string>): string {
+  const attempt = attemptOf(statement);
+
+  if (attempt) return starts.get(attempt.id) ?? "";
+
+  return statement.eventTime ? microsecondText(statement.eventTime) : (statement.observedAt ?? "");
 }
 
 function compareText(a: string, b: string): number {
   return a === b ? 0 : a < b ? -1 : 1;
 }
 
-/** Event time, then the newer read, then the receipt sequence: `toSorted` is stable. */
+/** That time, then the newer read, then the receipt sequence: `toSorted` is stable. */
 function inEventTimeOrder(facts: readonly TimedFact[]): TimedFact[] {
+  const starts = attemptStarts(facts);
+
   return facts.toSorted(
     (a, b) =>
-      compareText(orderTime(a.statement), orderTime(b.statement)) ||
+      compareText(orderTime(a.statement, starts), orderTime(b.statement, starts)) ||
       compareText(a.statement.observedAt ?? "", b.statement.observedAt ?? ""),
   );
 }
@@ -147,18 +198,6 @@ function replayByArrival(
   }
 
   return row;
-}
-
-/** The writes of one family, from its root. `null` when the chain is broken. */
-function inChainOrder<T extends { id: string; supersedes: string | null }>(
-  rows: readonly T[],
-): T[] | null {
-  const next = new Map(rows.map((row) => [row.supersedes, row]));
-  const ordered: T[] = [];
-
-  for (let row = next.get(null); row; row = next.get(row.id)) ordered.push(row);
-
-  return ordered.length === rows.length ? ordered : null;
 }
 
 /** Each field in which the row differs from a replay, with the fact that each side names. */

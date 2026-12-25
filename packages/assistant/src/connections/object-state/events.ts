@@ -80,7 +80,8 @@ export interface VerifiedPullReading {
   status: DeploymentStatus;
   /** The dedup key, such as a deployment id. */
   attemptId: string;
-  providerEventTime: Date | null;
+  /** Orders one attempt against another. It does not date `status` (ADR-0141 decision 8). */
+  attemptCreatedAt: Date | null;
   url: string | null;
 }
 

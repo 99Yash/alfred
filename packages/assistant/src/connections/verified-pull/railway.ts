@@ -198,7 +198,7 @@ async function readRailwayDeploymentStatusFromSession(
   return {
     status: latest.status,
     attemptId: latest.deployment.id,
-    providerEventTime: parseProviderInstant(latest.deployment.createdAt),
+    attemptCreatedAt: parseProviderInstant(latest.deployment.createdAt),
     url: latest.deployment.url,
   };
 }

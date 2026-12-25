@@ -73,7 +73,7 @@ async function main(): Promise<void> {
       console.log("parsed status: null (read failed, timed out, or unknown state)");
     } else {
       console.log(
-        `parsed status: status=${parsed.status} deployment=${parsed.attemptId} providerEventTime=${parsed.providerEventTime?.toISOString() ?? "null"} url=${parsed.url ?? "null"}`,
+        `parsed status: status=${parsed.status} deployment=${parsed.attemptId} attemptCreatedAt=${parsed.attemptCreatedAt?.toISOString() ?? "null"} url=${parsed.url ?? "null"}`,
       );
     }
   }

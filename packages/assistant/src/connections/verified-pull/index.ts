@@ -12,7 +12,6 @@ import { vercelVerifiedPullProvider } from "./vercel";
 
 export {
   MAX_VERIFIED_PULL_TARGETS,
-  type VerifiedPullClock,
   type VerifiedPullItem,
   type VerifiedPullOutcome,
   type VerifiedPullProvider,

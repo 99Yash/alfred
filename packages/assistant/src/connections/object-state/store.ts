@@ -96,7 +96,8 @@ export interface ObjectStateDelta {
   closureSource: ClosureSource;
   /**
    * Provider-clock time. It orders the fact against a row that also has a provider time. Against a
-   * row with none, or when absent, the receipt time orders it.
+   * row with none, or when absent, the receipt time orders it. It dates the native state, so a
+   * deployment gives none: its creation time orders attempts (`attemptCreatedAttribute`).
    */
   providerEventTime?: Date | undefined;
   title?: string | undefined;

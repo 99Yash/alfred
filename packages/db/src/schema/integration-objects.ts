@@ -126,8 +126,10 @@ export const integrationObjects = pgTable(
     /** Guards transitions, so a late or repeated webhook cannot move state back. */
     stateDeliveredAt: timestamp("state_delivered_at", { withTimezone: true }),
     /**
-     * Provider time of the held state. Target rows order by this, then `state_delivered_at`.
-     * Null when the delta has no provider time (for example a Vercel dispatch) or for older rows.
+     * Provider time of the held state. CI target rows order by this, then `state_delivered_at`.
+     * Null when the source gives no time for the state, for example a deployment. A deploy target
+     * orders its attempts by `attributes.attempt_created`. A deployment row that no read has
+     * changed since then can still hold a creation time here.
      */
     providerEventAt: timestamp("provider_event_at", { withTimezone: true }),
     /**

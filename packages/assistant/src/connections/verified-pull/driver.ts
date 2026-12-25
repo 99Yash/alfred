@@ -9,6 +9,8 @@ import {
 import type { ThingKey } from "@alfred/contracts/thing-key";
 import { logger } from "@alfred/logging";
 import {
+  type DeployFailure,
+  readDeployHistory,
   deliveryInstantNow,
   objectStateStore,
   type DeliveryInstant,
@@ -33,9 +35,12 @@ type PullReadingOf<E extends VerifiedPullEvent> = E["payload"]["reading"];
 /**
  * One read's result. `absent`: every read succeeded and none held the target. `null`: a fault, or a
  * target this build cannot read. Neither proves a state, but only `absent` counts toward demotion.
+ *
+ * A provider that shares one request between targets sets `requestedAt`, the instant just before
+ * that request, because a reused result is not a new check (ADR-0141 decision 8).
  */
 export type VerifiedPullRead<Reading extends VerifiedPullReading = VerifiedPullReading> =
-  | Reading
+  | (Reading & { requestedAt?: DeliveryInstant })
   | "absent"
   | null;
 
@@ -45,23 +50,17 @@ export interface VerifiedPullTriggerItem {
   snippet?: string | null;
 }
 
-/**
- * An activity time and the clock that produced it. `provider_event`: the provider's own time for
- * the event. `delivered`: the time that Alfred stored the row's state, which is later than the
- * event. Only `provider_event` dates the event itself.
- */
-interface VerifiedPullTime {
-  at: string;
-  clock: "provider_event" | "delivered";
+/** The status of one deploy target that this pull proved, for the briefing. */
+interface VerifiedDeploy {
+  status: DeploymentStatus;
+  /** The newest failure of the target. `null` when Alfred never saw one. */
+  failure: DeployFailure | null;
 }
 
-/** `observed`: no stored time, so the item carries the gather's own clock. */
-export type VerifiedPullClock = VerifiedPullTime["clock"] | "observed";
-
-/** One activity line and the clock behind its `occurredAt`. The clock is not stored. */
+/** One activity line. `deploy` is `null` when no read proved the target. */
 export interface VerifiedPullItem {
   item: IntegrationActivityItem;
-  clock: VerifiedPullClock;
+  deploy: VerifiedDeploy | null;
 }
 
 /**
@@ -85,7 +84,9 @@ export interface VerifiedPullResult<Target, Names> {
   outcome: "applied" | "duplicate" | "stale" | "unverified";
   attemptId: string | null;
   url: string | null;
-  occurredAt: VerifiedPullTime | null;
+  /** The first check that showed this status (ISO). `null` when no read proved the target. */
+  occurredAt: string | null;
+  failure: DeployFailure | null;
 }
 
 /** One provider's half of the verified pull. `Session` is opaque to the driver. */
@@ -151,7 +152,7 @@ export function verifiedPullVerdict<Target, Names>(
 ): VerifiedPullVerdict {
   return {
     ...(result.status ? VERDICT_BY_STATUS[result.status] : UNVERIFIED_VERDICT),
-    occurredAt: result.occurredAt?.at ?? new Date().toISOString(),
+    occurredAt: result.occurredAt ?? new Date().toISOString(),
     ...(result.url && result.url.startsWith("https://") ? { url: result.url } : {}),
   };
 }
@@ -207,7 +208,7 @@ export async function openVerifiedPullSession<E extends VerifiedPullEvent, Targe
     session,
     account: source.accountOf(session),
     async read(target, targetId) {
-      const readAt = deliveryInstantNow();
+      const calledAt = deliveryInstantNow();
 
       const reading = await source.readStatus(session, target).catch((err: unknown) => {
         logger.warn({ err, provider: source.vocabulary, targetId }, "[verified-pull] read failed");
@@ -215,7 +216,9 @@ export async function openVerifiedPullSession<E extends VerifiedPullEvent, Targe
         return null;
       });
 
-      return { reading, readAt };
+      if (reading === null || reading === "absent") return { reading, readAt: calledAt };
+
+      return { reading, readAt: reading.requestedAt ?? calledAt };
     },
   };
 }
@@ -235,6 +238,7 @@ function unverifiedResult<Target, Names>(
     attemptId: null,
     url: null,
     occurredAt: null,
+    failure: null,
   };
 }
 
@@ -300,9 +304,8 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
       outcome: "applied",
       attemptId: reading.attemptId,
       url: reading.url,
-      occurredAt: reading.providerEventTime
-        ? { at: reading.providerEventTime.toISOString(), clock: "provider_event" }
-        : null,
+      occurredAt: null,
+      failure: null,
     };
 
     // The reducer writes one attempt key per folded attempt.
@@ -344,6 +347,15 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
       continue;
     }
 
+    const { stateSince, failure } = await readDeployHistory(userId, source.vocabulary, {
+      thing: identity,
+      kind: stored.kind,
+      externalId: stored.externalId,
+    });
+
+    result.occurredAt = stateSince?.toISOString() ?? null;
+    result.failure = failure;
+
     if (stored.nativeState === reading.status && stored.deploymentId === reading.attemptId) {
       results.push(result);
       continue;
@@ -355,9 +367,6 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
       outcome: "stale",
       attemptId: stored.deploymentId ?? null,
       url: stored.url,
-      occurredAt: stored.stateDeliveredAt
-        ? { at: stored.stateDeliveredAt.toISOString(), clock: "delivered" }
-        : null,
     });
   }
 
@@ -418,7 +427,7 @@ async function gatherVerifiedPull<E extends VerifiedPullEvent, Target, Session, 
     return read(
       results.map((result) => ({
         item: source.toActivityItem(result),
-        clock: result.occurredAt?.clock ?? "observed",
+        deploy: result.status && { status: result.status, failure: result.failure },
       })),
     );
   } catch (err) {

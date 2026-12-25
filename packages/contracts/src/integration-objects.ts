@@ -309,7 +309,7 @@ export function canonicalizeVercelTargetId(input: {
   return `${base}#${environment}`;
 }
 
-const DEPLOYMENT_STATUSES = ["success", "failure", "pending"] as const;
+export const DEPLOYMENT_STATUSES = ["success", "failure", "pending"] as const;
 
 /** A deployment's verdict, from a Vercel dispatch or a verified Railway/Vercel pull. */
 export type DeploymentStatus = (typeof DEPLOYMENT_STATUSES)[number];

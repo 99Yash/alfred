@@ -261,9 +261,9 @@ interface ComposerRead {
  * `fallback` (the default city) is a fact, and the same weather `fallback` is a fact too. The
  * activity record reaches the composer through `alfred.activity.list` (ADR-0118 slice 3), so a gap in
  * the record is a fact. The verified pull is a separate input, `deploy_status`: `alfred.activity.list`
- * never returns its items, and the day shape counts them in `activityVolume`. So a failed pull
- * names the day shape, whose volume can then be too low. A stale item left the list in the gather,
- * and no read returns it, so a `stale` entry stays a log line (`provenanceAudience`).
+ * never returns its items. The day shape counts them in `activityVolume`, and it states each target
+ * that fails or recovered (`deployFacts`). So a failed pull names the day shape, which can then be
+ * incomplete. A `stale` entry stays a log line (`provenanceAudience`).
  */
 const COMPOSER_READS = {
   email: { read: "list_emails_since", hides: "your new email" },
@@ -616,6 +616,48 @@ function ciTargetFacts(dayShape: DayShape | undefined, timezone: IanaTimezone): 
   );
 }
 
+/**
+ * The deploy targets that fail or that recovered, as a seed fact. The composer judges the
+ * importance from how long the failure lasted and what it touches (owner, 2026-12-25).
+ */
+function deployFacts(dayShape: DayShape | undefined, timezone: IanaTimezone): string {
+  const deploys = dayShape?.deploys ?? [];
+
+  if (deploys.length === 0) return "";
+
+  const zone = inZone(timezone);
+  const at = (instant: string) => zone.format(new Date(instant));
+
+  const lines = deploys.map((d) => {
+    // The title holds a branch, a project and a service name, so it is provider text.
+    const title = untrustedText({ source: "integration", field: "deploy_title" }, d.title);
+
+    const created =
+      d.failedDeployCreatedAt === null
+        ? ""
+        : ` That deployment was created at ${at(d.failedDeployCreatedAt)}.`;
+
+    const now =
+      d.recoveredAt !== null
+        ? `It recovered: a check at ${at(d.recoveredAt)} showed a success.`
+        : d.status === "pending"
+          ? `A new build runs now, and no success came yet.`
+          : `It still fails now.`;
+
+    return `- ${title}: first seen as failed at ${at(d.failureFirstSeenAt)}.${created} ${now}`;
+  });
+
+  return (
+    `\n\nThe deploys that fail now, or that recovered in this briefing's window, as the deploy provider reports them now. ` +
+    `Judge each one by its impact on the user: what it serves (production, or only a preview of a branch) and how long it failed. ` +
+    `A deploy that recovered is not worth a mention, unless it failed for long or it hit something that people use. ` +
+    `A deploy that still fails in production is at risk. An old preview that nobody works on is not. ` +
+    `When a deploy is not worth a mention, do not name it, and do not say that you left it out. ` +
+    `The times are those of the checks. The provider does not say when a deploy failed, so never give an exact failure time or an exact length.\n\n` +
+    lines.join("\n")
+  );
+}
+
 /** Re-prompt text for keys the earlier draft wrote no notice for. */
 function connectionNoticeCorrection(missing: readonly string[]): string {
   if (missing.length === 0) return "";
@@ -674,6 +716,7 @@ export function buildBriefingSeed(args: BriefingSeedArgs): BriefingSeed {
           }) +
           dayShapeFacts(args.dayShape) +
           ciTargetFacts(args.dayShape, args.timezone) +
+          deployFacts(args.dayShape, args.timezone) +
           officialWarningFacts({
             officialWarnings: args.officialWarnings,
             provenance: args.provenance ?? [],

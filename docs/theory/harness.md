@@ -51,7 +51,7 @@ The CC BY-NC sources are permitted only while Alfred is not commercial. Items fr
 | A step over the escalation cap runs on Haiku and the record says why | The escalation route reads the month's spend before it chooses the model |
 | A background run calls a high-risk tool only when its revision approved that exact descriptor (decision 23) | Dispatch reads the approval on the revision and compares the descriptor hash before the call |
 
-## 2. Owner decisions, 2026-12-02 to 2026-12-08
+## 2. Owner decisions, 2026-12-02 to 2026-12-25
 
 1. **Workflows and the harness come first.** They go before triage, the journal, and memory in the README order. This lifts core-agent.md's "not now".
 2. **The read-only Context layer is on by default for every run**, including the workflows the owner writes. Fine-grained permission composition comes later. Alfred has one user, so scopes are not a concern now.
@@ -108,6 +108,10 @@ Owner decisions, 2026-12-08:
     - **One repair shape.** The briefing, the alert email, and a workflow name a credential by its slug today. They move to the repair of ADR-0138: the address and the need. The recoveries that are not about a credential (`choose_account`, `grant_resource`, `enable_feature`, `retry`) do not change.
     - **A blocked run does not start again by itself.** The next scheduled run reads the source again, and the run view has a "Run now" button.
     - **An approval is not a repair.** An approval stays an ADR-0132 proposal. How often Alfred can ask the owner for anything is the open attention budget of [memory.md §12](./memory.md#12-not-settled).
+
+Owner direction, 2026-12-25 (principles 4, 5 and 8).
+
+31. **Alfred can offer an explanation and check it again.** When the answer in decision 29 stays unknown, Alfred can still give a useful possibility. It must say what supports the idea, what it inferred and what is missing. On request, it can explain the original conclusion, check it against the sources again and correct it. Section 3.6 gives the rule for every run.
 
 ## 3. The harness
 
@@ -196,6 +200,20 @@ The store is visible in the run's view, and the owner can clear it. It records w
 - **A workflow pauses itself after three failed or capped runs in a row**, and tells the owner in the run's view (and in the briefing until delivery is designed).
 - **The first values:** $0.25 for each background run on Haiku, and $0.75 when the run escalates. The step caps stay. Review the values after two weeks of run records. This settles the shape of core-agent.md section 9; the values stay a trial.
 - **Dry run:** the owner can run a workflow on real data with all effects held. Lindy has this.
+
+**What supports a conclusion** (decision 31). One direct source can answer a routine question if it covers the right item, account and time. A delivery notice can show what the carrier reported. It cannot tell Alfred who took the parcel. Two copies of the same notice give one account of the event. A time match can suggest a link between events. To say one caused the other, look for evidence of the link.
+
+Keep the answer short. If the uncertainty affects what the user should do, check the strongest available source and look for contrary evidence. If no evidence favors one explanation, say what is unknown and what could settle it.
+
+For each conclusion the user sees, keep the references with the result that used them ([memory §4.1](./memory.md#41-what-a-statement-cites)). Keep the source, the item or version, the time it describes when known, and when Alfred checked it. Include a failed or incomplete check if it affected the conclusion. The record must distinguish evidence available then from evidence found later.
+
+| Request | What Alfred does |
+| --- | --- |
+| “Why did you say that?” | Find the original answer and its references. Show the relevant source words or values, their dates, the inference and any gap. If the original evidence is missing, say which part cannot be reconstructed. |
+| “Check again.” | Read the cited items and look for evidence that could change the answer. For current state, check the source that owns it. For a past event, check the history for that time. Distinguish a change since the answer from an error in the answer. If a check fails, give the date of the last successful check and say what remains unknown. |
+| “I collected it myself.” | Apply the user's correction to the claim it concerns ([memory §4.2](./memory.md#42-guarantees-on-a-change)). Correct the answer in this turn. A correction about who took the parcel leaves the carrier's original report intact. |
+
+An earlier answer identifies the claim to check. It cannot support its own claim. A possible explanation alone gives no permission to act, change a provider state, close a loop or lower a security label.
 
 ### 3.7 Escalation
 
@@ -393,6 +411,7 @@ Each new primitive is checked against these workflows:
 | --- | --- | --- | --- |
 | Context layer on by default, the core, the day block | Settled (owner review 2026-12-02; the last three briefings, decision 24) | Not built | Three loops, each with its own context path; an authored workflow gets only its `allowedTools` |
 | Gather: recall and selection | Settled (owner review 2026-12-02) | Partly (reply drafting only) | Four designs, one built |
+| Explain and check a conclusion again | Settled direction (decision 31) | Partly | Chat can read recent briefings. References for each conclusion and its original evidence are still missing across runs. |
 | Recall for Instructions (section 4.1) | Settled (decision 25, 2026-12-07) | Not built | The briefing reads every Instruction in words (`briefings/workflow-operations.ts`). A run reads only the user's words, so "do that for briefings too" loses its "that" (`instructionText` in `knowledge/instructions-in-words.ts`). The `directive` field already holds a reading, but not in the shape of decision 26. The `instructions` table has no embedding and no full-text column. Search today is vector only (`knowledge/chunks.ts`, `knowledge/chat-exchanges.ts`) |
 | Refusals | Settled (ADR-0138, amendment 2026-12-07; decision 30) | Partly | Code Mode returns the refusal and its fix as a value (run-surface.md §4 rule 4). The floor never produces `missing_scope`. The briefing and the alert email group their rows by the repair target (ADR-0138): one credential row per account, one source-wide row beside it, and a `delivery` need whose check reads delivery health. Workflow recovery (`WorkflowRecoveryAction`) still names a credential by its slug. Chat can read recent briefings. Workflow history is still missing. A saved briefing retains repairs from composition. Before delivery, Alfred checks each credential need again. A completed repair loses its button. A failed check keeps the offer. History shows the connection facts at the time of the run. |
 | Run memory | Settled | Not built | No run reads its earlier runs |

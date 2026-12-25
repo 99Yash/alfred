@@ -16,6 +16,8 @@ import { z } from "zod";
 import {
   vercelTargetThing,
   VERIFIED_PULL_EVENT_TYPE,
+  type DeliveryInstant,
+  deliveryInstantNow,
   type VercelPullEvent,
   type VercelPullReading,
 } from "../object-state";
@@ -53,10 +55,15 @@ interface VercelProjectRef {
   linkedRepo: string | null;
 }
 
+/** Targets of one project share one list request, so each reading keeps the start of that request. */
+interface VercelTimedReading extends VercelPullReading {
+  requestedAt: DeliveryInstant;
+}
+
 interface VercelDeploymentReading {
   targetId: string;
   target: VercelTargetIdentity;
-  reading: VercelPullReading;
+  reading: VercelTimedReading;
 }
 
 /** One project's deployment list. */
@@ -178,6 +185,8 @@ function readProjectDeployments(
 
   if (cached) return cached;
 
+  const requestedAt = deliveryInstantNow();
+
   const pending = session.client
     .deployments({
       projectId,
@@ -219,8 +228,9 @@ function readProjectDeployments(
             projectId,
             status,
             attemptId: deployment.uid,
-            providerEventTime: parseProviderInstant(deployment.createdAt),
+            attemptCreatedAt: parseProviderInstant(deployment.createdAt),
             url: url && !url.includes("://") ? `https://${url}` : url,
+            requestedAt,
           },
         });
       }
@@ -228,8 +238,8 @@ function readProjectDeployments(
       // Do not trust server order. No instant sorts last; ties keep server order.
       readings.sort(
         (a, b) =>
-          (b.reading.providerEventTime?.getTime() ?? Number.NEGATIVE_INFINITY) -
-          (a.reading.providerEventTime?.getTime() ?? Number.NEGATIVE_INFINITY),
+          (b.reading.attemptCreatedAt?.getTime() ?? Number.NEGATIVE_INFINITY) -
+          (a.reading.attemptCreatedAt?.getTime() ?? Number.NEGATIVE_INFINITY),
       );
 
       return { readings, unknownStateTargets };
@@ -287,8 +297,8 @@ async function newestTargetReading(
   session: VercelReadSession,
   projectIds: readonly string[],
   targetId: string,
-): Promise<{ latest: VercelPullReading | null; faulted: boolean }> {
-  let latest: VercelPullReading | null = null;
+): Promise<{ latest: VercelTimedReading | null; faulted: boolean }> {
+  let latest: VercelTimedReading | null = null;
   let faulted = false;
 
   for (const projectId of projectIds) {
@@ -300,8 +310,8 @@ async function newestTargetReading(
 
     if (!match) continue;
 
-    const matchTime = match.reading.providerEventTime?.getTime() ?? Number.NEGATIVE_INFINITY;
-    const latestTime = latest?.providerEventTime?.getTime() ?? Number.NEGATIVE_INFINITY;
+    const matchTime = match.reading.attemptCreatedAt?.getTime() ?? Number.NEGATIVE_INFINITY;
+    const latestTime = latest?.attemptCreatedAt?.getTime() ?? Number.NEGATIVE_INFINITY;
 
     if (!latest || matchTime > latestTime) latest = match.reading;
   }
@@ -324,7 +334,7 @@ function projectIdsOf(projects: readonly VercelProjectRef[]): string[] {
 async function readVercelDeploymentStatusFromSession(
   session: VercelReadSession,
   target: VercelPullTarget,
-): Promise<VerifiedPullRead<VercelPullReading>> {
+): Promise<VerifiedPullRead<VercelTimedReading>> {
   const targetId = canonicalizeVercelTargetId(target);
 
   if (!targetId) return null;

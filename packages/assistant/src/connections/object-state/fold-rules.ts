@@ -1,4 +1,9 @@
-import { isAbsorbingState, type JsonObject, type ObjectVocabulary } from "@alfred/contracts";
+import {
+  getStringPath,
+  isAbsorbingState,
+  type JsonObject,
+  type ObjectVocabulary,
+} from "@alfred/contracts";
 import type { DeliveryInstant } from "./delivery-instant";
 
 /**
@@ -20,23 +25,73 @@ export interface HeldState {
   eventTime: Date | null;
 }
 
+/** The deployment that a state is about. `createdAt` is `null` when no read gave its creation time. */
+interface DeploymentAttempt {
+  id: string;
+  createdAt: Date | null;
+}
+
+/**
+ * The attribute that orders the attempts of one target. The id is with the time, because attributes
+ * merge: after a push for another attempt, the id does not match and the time does not apply. After
+ * a push for the same attempt, it still applies.
+ */
+export function attemptCreatedAttribute(id: string, createdAt: Date | null): JsonObject {
+  return createdAt
+    ? { attempt_created: { deployment_id: id, created_at: createdAt.toISOString() } }
+    : {};
+}
+
+/** `null` for a state that names no deployment. */
+export function attemptOf({ attributes }: Pick<HeldState, "attributes">): DeploymentAttempt | null {
+  const id = getStringPath(attributes, "deployment_id");
+
+  if (id === undefined) return null;
+
+  const createdAt = getStringPath(attributes, "attempt_created", "created_at");
+  const named = getStringPath(attributes, "attempt_created", "deployment_id") === id;
+
+  return { id, createdAt: named && createdAt !== undefined ? new Date(createdAt) : null };
+}
+
+/**
+ * The two times that order a statement against the held state. A creation time orders two attempts of
+ * one target (ADR-0141 decision 8). It says nothing about two statements on one attempt, so the
+ * receipt clock orders those. Before `attempt_created`, a target held the creation time as its event
+ * time. Facts from then replay with the rule of then, so the new rule needs a `next` with the
+ * attribute.
+ */
+function orderTimes(held: StatementOrder, next: StatementOrder): [Date | null, Date | null] {
+  const nextAttempt = attemptOf(next);
+
+  if (!nextAttempt?.createdAt) return [held.eventTime, next.eventTime];
+
+  const heldAttempt = attemptOf(held);
+
+  if (heldAttempt?.id === nextAttempt.id) return [null, null];
+
+  return [heldAttempt?.createdAt ?? held.eventTime, nextAttempt.createdAt];
+}
+
+type StatementOrder = Pick<HeldState, "observedAt" | "eventTime" | "attributes">;
+
 /**
  * Recency (#1093, #1200). The provider clock orders two facts only when both carry a provider time,
  * and the receipt clock at microsecond precision breaks a tie. When either side has no provider
  * time, the receipt clock alone orders them, so the guard never compares two clocks. Thus a read
  * with a provider time does not beat a later webhook with none. `>=`, not `>`: of two statements
  * with one time, the later fold wins. A retried fold of one receipt does not get here.
+ * `orderTimes` gives the provider times; for two attempts of one target they are creation times.
  */
-export function isNewerStatement(
-  held: Pick<HeldState, "observedAt" | "eventTime">,
-  next: Pick<HeldState, "observedAt" | "eventTime">,
-): boolean {
+export function isNewerStatement(held: StatementOrder, next: StatementOrder): boolean {
   const receiptIsNewer =
     held.observedAt === null || (next.observedAt !== null && next.observedAt >= held.observedAt);
 
-  if (next.eventTime === null || held.eventTime === null) return receiptIsNewer;
+  const [heldTime, nextTime] = orderTimes(held, next);
 
-  const difference = next.eventTime.getTime() - held.eventTime.getTime();
+  if (nextTime === null || heldTime === null) return receiptIsNewer;
+
+  const difference = nextTime.getTime() - heldTime.getTime();
 
   return difference > 0 || (difference === 0 && receiptIsNewer);
 }
@@ -58,6 +113,11 @@ export function leavesFinalState(
 export function mergeStatement(held: HeldState | null, next: HeldState): HeldState {
   if (!held) return next;
 
+  // `eventTime` stays with the native state that it timed. A fact with no provider time that sets a
+  // new native state clears it, and one that keeps the state keeps it. A statement with the creation
+  // time of its attempt also clears it: an older row holds a creation time there.
+  const keepsEventTime = next.nativeState === held.nativeState && !attemptOf(next)?.createdAt;
+
   return {
     stateCategory: next.stateCategory,
     nativeState: next.nativeState,
@@ -66,8 +126,6 @@ export function mergeStatement(held: HeldState | null, next: HeldState): HeldSta
     repo: next.repo ?? held.repo,
     attributes: { ...held.attributes, ...next.attributes },
     observedAt: next.observedAt,
-    // `eventTime` stays with the native state that it timed. A fact with no provider time that sets
-    // a new native state clears it, and one that keeps the state keeps it.
-    eventTime: next.eventTime ?? (next.nativeState === held.nativeState ? held.eventTime : null),
+    eventTime: next.eventTime ?? (keepsEventTime ? held.eventTime : null),
   };
 }

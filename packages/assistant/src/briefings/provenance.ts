@@ -1,5 +1,7 @@
 import {
   assertNever,
+  DAY_SHAPE_DEPLOYS_MAX,
+  DAY_SHAPE_TITLE_MAX,
   GATHER_PROVENANCE_MAX,
   OFFICIAL_WARNINGS_MAX,
   GATHER_PROVENANCE_TEXT_MAX,
@@ -7,6 +9,7 @@ import {
   INTEGRATIONS,
   isLiveProviderSlug,
   type BlockingGatherProvenance,
+  type DayShapeDeploy,
   type GatherInput,
   type Sourced,
   type StatedProvenance,
@@ -109,8 +112,8 @@ export function provenanceAudience(entry: GatherProvenance): ProvenanceAudience 
     // No surface can set the replaced fact, so it is not a row.
     case "fallback":
       return FACT_AND_LOG;
-    // An old item is not news. Only the verified pull states `stale` (`deploy_status`), and no
-    // composer tool returns its old item. So the entry is a log line.
+    // Only the verified pull states `stale` (`deploy_status`): Alfred saw the same status before the
+    // window. The day shape states a failure that lasts (`failedDeploys`), so the entry is a log line.
     case "stale":
       return LOG_ONLY;
     case "unavailable":
@@ -303,11 +306,10 @@ export function githubMergedProvenance(outcome: GithubMergedReadOutcome): Gather
  * The verified pull's activity lines and their statement. A pull that faulted is `read_failed`,
  * because its empty list does not prove that nothing changed.
  *
- * An item is stale only when its time is the provider's event time and that time is before the
- * window start. Such an item is real but not news: it leaves the list, and its statement goes to
- * the log (ADR-0117 decision 2). A `delivered` or `observed` time is Alfred's clock, not the
- * event's, so it cannot prove that the event is old, and the item stays. An unreadable time stays
- * for the same reason.
+ * The time of an item is the first check that showed its status. An item is stale when that check
+ * was before the window start: Alfred saw the same status earlier, so it is not new activity. It
+ * leaves the list, and its statement goes to the log (ADR-0117 decision 2). The composer still gets
+ * a failure that lasts, as a fact of the day shape (`deployFacts`). An unreadable time stays.
  */
 export function splitVerifiedPullActivity(
   outcomes: readonly VerifiedPullOutcome[],
@@ -323,14 +325,10 @@ export function splitVerifiedPullActivity(
       continue;
     }
 
-    for (const { item, clock } of outcome.items) {
+    for (const { item } of outcome.items) {
       const occurredAt = Date.parse(item.occurredAt);
 
-      if (
-        clock !== "provider_event" ||
-        Number.isNaN(occurredAt) ||
-        occurredAt >= windowStart.getTime()
-      ) {
+      if (Number.isNaN(occurredAt) || occurredAt >= windowStart.getTime()) {
         fresh.push(item);
         continue;
       }
@@ -351,6 +349,36 @@ export function splitVerifiedPullActivity(
       : readFailed("deploy_status", `The live deploy status read failed for ${failed.join(", ")}.`);
 
   return { value: fresh, provenance: [read, ...stale] };
+}
+
+/**
+ * Each deploy target that fails now, or that recovered in the window. The composer judges what is
+ * important from these facts (principle 4), so code drops only a failure that ended before.
+ */
+export function failedDeploys(
+  outcomes: readonly VerifiedPullOutcome[],
+  windowStart: Date,
+): DayShapeDeploy[] {
+  return outcomes
+    .flatMap((outcome) => (outcome.status === "read" ? outcome.items : []))
+    .flatMap(({ item, deploy }): DayShapeDeploy[] => {
+      const failure = deploy?.failure;
+
+      if (!failure || (failure.recoveredAt !== null && failure.recoveredAt < windowStart)) {
+        return [];
+      }
+
+      return [
+        {
+          title: item.title.slice(0, DAY_SHAPE_TITLE_MAX),
+          status: deploy.status,
+          failureFirstSeenAt: failure.firstSeenAt.toISOString(),
+          failedDeployCreatedAt: failure.createdAt?.toISOString() ?? null,
+          recoveredAt: failure.recoveredAt?.toISOString() ?? null,
+        },
+      ];
+    })
+    .slice(0, DAY_SHAPE_DEPLOYS_MAX);
 }
 
 type CoverageFailure = Extract<ActivityCoverage, { state: "unavailable" }>["failure"];

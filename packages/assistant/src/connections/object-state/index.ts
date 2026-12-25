@@ -15,6 +15,8 @@ export {
   listFactReplayUsers,
 } from "./fact-replay";
 
+export { type DeployFailure, readDeployHistory } from "./state-history";
+
 export { candidateIdentity, type CandidateKey, type ClosureReading } from "./adapter";
 
 export { identityProbeFromGatedLinks } from "./identity-containment";

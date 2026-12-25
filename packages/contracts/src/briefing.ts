@@ -6,7 +6,11 @@ import { credentialRepairSchema } from "./app-errors/repair";
 import { readExtentSchema } from "./read-evidence";
 import { attentionBandSchema } from "./attention";
 import { chatConnectNudgesSchema } from "./chat";
-import { LOOP_CLOSING_STATE_CATEGORIES, OBJECT_STATE_CATEGORIES } from "./integration-objects";
+import {
+  DEPLOYMENT_STATUSES,
+  LOOP_CLOSING_STATE_CATEGORIES,
+  OBJECT_STATE_CATEGORIES,
+} from "./integration-objects";
 import { sourceIdentitySchema } from "./source-identity";
 import { triageCategorySchema } from "./triage";
 import { isIntegrationSlug, LIVE_PROVIDER_SLUGS } from "./integrations";
@@ -218,6 +222,27 @@ export const dayShapeCiTargetSchema = z.object({
 
 export type DayShapeCiTarget = z.infer<typeof dayShapeCiTargetSchema>;
 
+/** The most deploy targets that one day shape lists: the maximum of one gather. */
+export const DAY_SHAPE_DEPLOYS_MAX = 10;
+
+/**
+ * A deploy target that fails now, or that recovered in the window. No provider gives the time of a
+ * failure, so the times are those of Alfred's checks (ADR-0141 decision 8).
+ */
+export const dayShapeDeploySchema = z.object({
+  /** The activity line: the provider, the status, and the target with its environment. */
+  title: z.string().min(1).max(DAY_SHAPE_TITLE_MAX),
+  status: z.enum(DEPLOYMENT_STATUSES),
+  /** The first check that showed the failure. */
+  failureFirstSeenAt: z.iso.datetime({ offset: true }),
+  /** The creation time of the first deployment that failed. */
+  failedDeployCreatedAt: z.iso.datetime({ offset: true }).nullable(),
+  /** The first check that showed a success after the failure. */
+  recoveredAt: z.iso.datetime({ offset: true }).nullable(),
+});
+
+export type DayShapeDeploy = z.infer<typeof dayShapeDeploySchema>;
+
 export const dayShapeSchema = z.object({
   activityVolume: dayShapeVolumeSchema,
   /** Work that shipped or resolved, for the evening recap. */
@@ -228,6 +253,8 @@ export const dayShapeSchema = z.object({
   shippedTotal: z.number().int().nonnegative().optional(),
   /** The CI state of each branch whose suites changed in the window. Absent on old rows. */
   ciTargets: z.array(dayShapeCiTargetSchema).max(DAY_SHAPE_CI_TARGETS_MAX).optional(),
+  /** The deploy targets that fail or that recovered in the window. Absent on old rows. */
+  deploys: z.array(dayShapeDeploySchema).max(DAY_SHAPE_DEPLOYS_MAX).optional(),
   /**
    * Priority emails in the `demanding` band. With no activity and no events, zero
    * suppresses the morning briefing (#259). Absent on old rows and without email

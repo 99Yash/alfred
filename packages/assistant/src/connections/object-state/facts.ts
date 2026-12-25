@@ -286,6 +286,18 @@ export function parseStoredFact(row: { id: string; payload: unknown }): StoredFa
   return null;
 }
 
+/** The writes of one family, from its root. `null` when the chain is broken. */
+export function inChainOrder<T extends { id: string; supersedes: string | null }>(
+  rows: readonly T[],
+): T[] | null {
+  const next = new Map(rows.map((row) => [row.supersedes, row]));
+  const ordered: T[] = [];
+
+  for (let row = next.get(null); row; row = next.get(row.id)) ordered.push(row);
+
+  return ordered.length === rows.length ? ordered : null;
+}
+
 /** The fact rows of this store. The replay reads all of them. */
 export function isStateFact() {
   return and(eq(observations.source, "object_state"), eq(observations.kind, "fact"));
