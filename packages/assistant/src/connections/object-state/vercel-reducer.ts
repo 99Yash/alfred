@@ -11,6 +11,7 @@ import {
 } from "@alfred/contracts";
 import { declaredRegistrableDomain, type ThingKey, thingKey } from "@alfred/contracts/thing-key";
 import type { ObjectStateEvent } from "./events";
+import { attemptCreatedAttribute } from "./fold-rules";
 import type { ObjectStateDelta } from "./store";
 
 /**
@@ -19,7 +20,7 @@ import type { ObjectStateDelta } from "./store";
  */
 export const VERCEL_STATE_REDUCER = {
   name: "vercel-object-state",
-  version: 1,
+  version: 2,
 } as const satisfies FactHandler;
 
 type VercelFoldEvent = Extract<ObjectStateEvent, { provider: "vercel" }>;
@@ -177,7 +178,7 @@ function reduceVercelDispatch(payload: DispatchPayload): ObjectStateDelta[] {
 /**
  * Fold a verified pull (#1193) into the same attempt and target identities as the dispatch, so push
  * and pull share one target row. The reading names the project that holds the deployment, as
- * `client_payload.project.id` does. A pull carries the provider time; a dispatch does not.
+ * `client_payload.project.id` does. Only a pull carries the creation time of the deployment.
  * Re-derives the target id: the canonical form is a runtime fact, not a type.
  */
 function reduceVercelPull({ target, reading }: PullPayload): ObjectStateDelta[] {
@@ -187,7 +188,7 @@ function reduceVercelPull({ target, reading }: PullPayload): ObjectStateDelta[] 
   if (!deploymentId) return [];
 
   const { repoFullName, branch, environment } = target;
-  const { url, providerEventTime, projectId } = reading;
+  const { url, attemptCreatedAt, projectId } = reading;
   const attemptThing = deploymentAttemptThing(url, deploymentId, projectId);
   const deltas: ObjectStateDelta[] = [];
 
@@ -199,7 +200,8 @@ function reduceVercelPull({ target, reading }: PullPayload): ObjectStateDelta[] 
       externalId: `deployment:${deploymentId}`,
       nativeState: token,
       closureSource: "verified_pull",
-      ...(providerEventTime ? { providerEventTime } : {}),
+      // No `providerEventTime`: Vercel gives the creation time of the deployment, not the time of
+      // this status. The target keeps it as `attempt_created`, to order its attempts.
       ...(url ? { url } : {}),
       ...(repoFullName ? { repo: repoFullName } : {}),
       attributes: {
@@ -229,11 +231,12 @@ function reduceVercelPull({ target, reading }: PullPayload): ObjectStateDelta[] 
     attributes: {
       deployment_id: deploymentId,
       status: token,
+      provider_status: reading.providerStatus,
       branch,
       environment,
+      ...attemptCreatedAttribute(deploymentId, attemptCreatedAt),
     },
     keys: [{ keyKind: "deployment_target", keyValue: targetId }],
-    ...(providerEventTime ? { providerEventTime } : {}),
   });
 
   return deltas;

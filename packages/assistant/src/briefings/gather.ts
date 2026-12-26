@@ -82,6 +82,7 @@ import {
   logProvenance,
   mergeInputProvenance,
   readFailed,
+  failedDeploys,
   splitVerifiedPullActivity,
   placeProvenance,
   truncatedInput,
@@ -615,7 +616,8 @@ export async function gatherBriefing(args: GatherBriefingArgs): Promise<GatherBr
 
   const { githubMerged } = digest;
 
-  // A verified pull can report a failure from long ago. It is real, but it is not news.
+  // A failure that Alfred saw before the window is not new activity. `failedDeploys` keeps it as a
+  // fact, so the composer can judge how long it lasts.
   const verifiedPull = splitVerifiedPullActivity(digest.verifiedPull, activityWindow.start);
 
   // Only `completed` carries a read; every fault and the miss fall back to the stored rows.
@@ -624,7 +626,9 @@ export async function gatherBriefing(args: GatherBriefingArgs): Promise<GatherBr
   // Runs after the verified pull, so a day whose only activity is a Railway failure is not quiet.
   // The GitHub read counts merges that no webhook delivered. `max`, not a sum: a delivered merge
   // is in both counts.
-  const dayShape = await gatherDayShape({
+  const deploys = failedDeploys(digest.verifiedPull, activityWindow.start);
+
+  const gatheredShape = await gatherDayShape({
     userId: args.userId,
     windowStart: activityWindow.start,
     windowEnd: activityWindow.end,
@@ -632,6 +636,8 @@ export async function gatherBriefing(args: GatherBriefingArgs): Promise<GatherBr
       Math.max(activity.acts, githubMergedRead?.total ?? 0) + verifiedPull.value.length,
     githubMerged: githubMergedRead,
   });
+
+  const dayShape: DayShape = { ...gatheredShape, ...deploys };
 
   // Demand over every open priority item before the presentation cap (ADR-0064; ADR-0135
   // amendment 2026-12-01), so a request that the cap hides still counts. A confidently demoted

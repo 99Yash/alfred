@@ -113,6 +113,7 @@ export {
   type ReconcileCandidates,
   type ReconcileResult,
   type ReconciledObject,
+  readStateChangeTimes,
 } from "./object-state";
 
 export {

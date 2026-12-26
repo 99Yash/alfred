@@ -1,5 +1,8 @@
 import {
   assertNever,
+  DAY_SHAPE_DEPLOY_FAILURES_MAX,
+  DAY_SHAPE_DEPLOYS_MAX,
+  DAY_SHAPE_TITLE_MAX,
   GATHER_PROVENANCE_MAX,
   OFFICIAL_WARNINGS_MAX,
   GATHER_PROVENANCE_TEXT_MAX,
@@ -7,6 +10,8 @@ import {
   INTEGRATIONS,
   isLiveProviderSlug,
   type BlockingGatherProvenance,
+  type DayShape,
+  type DayShapeDeploy,
   type GatherInput,
   type Sourced,
   type StatedProvenance,
@@ -109,8 +114,8 @@ export function provenanceAudience(entry: GatherProvenance): ProvenanceAudience 
     // No surface can set the replaced fact, so it is not a row.
     case "fallback":
       return FACT_AND_LOG;
-    // An old item is not news. Only the verified pull states `stale` (`deploy_status`), and no
-    // composer tool returns its old item. So the entry is a log line.
+    // Only the verified pull states `stale` (`deploy_status`): Alfred saw the same status before the
+    // window. The day shape states a failure that lasts (`failedDeploys`), so the entry is a log line.
     case "stale":
       return LOG_ONLY;
     case "unavailable":
@@ -301,13 +306,13 @@ export function githubMergedProvenance(outcome: GithubMergedReadOutcome): Gather
 
 /**
  * The verified pull's activity lines and their statement. A pull that faulted is `read_failed`,
- * because its empty list does not prove that nothing changed.
+ * because its empty list does not prove that nothing changed. The same applies when the read of one
+ * target faulted.
  *
- * An item is stale only when its time is the provider's event time and that time is before the
- * window start. Such an item is real but not news: it leaves the list, and its statement goes to
- * the log (ADR-0117 decision 2). A `delivered` or `observed` time is Alfred's clock, not the
- * event's, so it cannot prove that the event is old, and the item stays. An unreadable time stays
- * for the same reason.
+ * The time of an item is the first check that showed its status. An item is stale when that check
+ * was before the window start: Alfred saw the same status earlier, so it is not new activity. It
+ * leaves the list, and its statement goes to the log (ADR-0117 decision 2). The composer still gets
+ * a failure that lasts, as a fact of the day shape (`deployFacts`). An unreadable time stays.
  */
 export function splitVerifiedPullActivity(
   outcomes: readonly VerifiedPullOutcome[],
@@ -318,19 +323,20 @@ export function splitVerifiedPullActivity(
   const failed: string[] = [];
 
   for (const outcome of outcomes) {
-    if (outcome.status === "failed") {
+    if (outcome.status === "failed" || outcome.items.some(({ check }) => check === "faulted")) {
       failed.push(INTEGRATIONS[outcome.vocabulary].displayName);
-      continue;
     }
 
-    for (const { item, clock } of outcome.items) {
+    if (outcome.status === "failed") continue;
+
+    for (const entry of outcome.items) {
+      // A target that no check proved is not activity.
+      if (entry.check !== "confirmed") continue;
+
+      const { item } = entry;
       const occurredAt = Date.parse(item.occurredAt);
 
-      if (
-        clock !== "provider_event" ||
-        Number.isNaN(occurredAt) ||
-        occurredAt >= windowStart.getTime()
-      ) {
+      if (Number.isNaN(occurredAt) || occurredAt >= windowStart.getTime()) {
         fresh.push(item);
         continue;
       }
@@ -351,6 +357,68 @@ export function splitVerifiedPullActivity(
       : readFailed("deploy_status", `The live deploy status read failed for ${failed.join(", ")}.`);
 
   return { value: fresh, provenance: [read, ...stale] };
+}
+
+/**
+ * Each deploy target that fails now, or that recovered in the window, with each such failure. The
+ * composer judges what is important from these facts (principle 4), so code drops only a failure
+ * that ended before.
+ */
+export function failedDeploys(
+  outcomes: readonly VerifiedPullOutcome[],
+  windowStart: Date,
+): Pick<DayShape, "deploys" | "deploysTotal"> {
+  const deploys = outcomes.flatMap((outcome): DayShapeDeploy[] => {
+    if (outcome.status === "failed") return [];
+
+    return outcome.items.flatMap((entry): DayShapeDeploy[] => {
+      if (entry.check !== "confirmed") return [];
+
+      const { deploy } = entry;
+
+      const failures = deploy.failures.filter(
+        ({ firstSeenAt, recovery }) =>
+          recovery === null || firstSeenAt >= windowStart || recovery.checkedAt >= windowStart,
+      );
+
+      if (failures.length === 0) return [];
+
+      return [
+        {
+          provider: entry.item.provider,
+          targetKey: deploy.targetKey,
+          name: deploy.name.slice(0, DAY_SHAPE_TITLE_MAX),
+          environment: deploy.environment?.slice(0, DAY_SHAPE_TITLE_MAX) ?? null,
+          status: deploy.status,
+          attemptId: deploy.attemptId,
+          checkedAt: deploy.checkedAt.toISOString(),
+          historyComplete: deploy.complete,
+          failures: failures
+            .slice(-DAY_SHAPE_DEPLOY_FAILURES_MAX)
+            .map(({ firstSeenAt, createdAt, providerStatus, recovery }) => {
+              const fields = {
+                firstSeenAt: firstSeenAt.toISOString(),
+                createdAt: createdAt?.toISOString() ?? null,
+                providerStatus,
+              };
+
+              if (recovery === null) return { ...fields, outcome: "open" };
+
+              return {
+                ...fields,
+                outcome: "recovered",
+                recoveredAt: recovery.afterFailure ? recovery.checkedAt.toISOString() : null,
+              };
+            }),
+          failuresTotal: failures.length,
+        },
+      ];
+    });
+  });
+
+  if (deploys.length === 0) return {};
+
+  return { deploys: deploys.slice(0, DAY_SHAPE_DEPLOYS_MAX), deploysTotal: deploys.length };
 }
 
 type CoverageFailure = Extract<ActivityCoverage, { state: "unavailable" }>["failure"];

@@ -15,12 +15,19 @@ import {
   isStateFact,
   type FieldDifference,
   heldStateOf,
+  inChainOrder,
   parseStoredFact,
   rowDifferences,
   stateSetBy,
   type StoredFact,
 } from "./facts";
-import { type HeldState, isNewerStatement, leavesFinalState, mergeStatement } from "./fold-rules";
+import {
+  attemptOf,
+  type HeldState,
+  isNewerStatement,
+  leavesFinalState,
+  mergeStatement,
+} from "./fold-rules";
 import { storedRowFamilyKey } from "./row-identity";
 
 /**
@@ -90,22 +97,69 @@ function timedFact(vocabulary: ObjectVocabulary, fact: StoredFact): TimedFact | 
   };
 }
 
-/** The time of decision 8: the event time, else `observedAt`, at microsecond width. */
-function orderTime({ eventTime, observedAt }: HeldState): string {
-  return eventTime ? `${eventTime.toISOString().slice(0, -1)}000Z` : (observedAt ?? "");
+function microsecondText(time: Date): string {
+  return `${time.toISOString().slice(0, -1)}000Z`;
+}
+
+/**
+ * The creation time of each deployment that the facts name, where one gives it. A target fact from
+ * before `attempt_created` has the creation time as its event time. The latest one applies, because
+ * a migrated row can hold the time of an earlier deployment.
+ */
+function creationTimes(facts: readonly TimedFact[]): Map<string, string> {
+  const created = new Map<string, string>();
+
+  for (const { statement } of facts) {
+    const attempt = attemptOf(statement);
+    const time = attempt?.createdAt ?? statement.eventTime;
+
+    if (!attempt || !time) continue;
+
+    const text = microsecondText(time);
+
+    if (text > (created.get(attempt.id) ?? "")) created.set(attempt.id, text);
+  }
+
+  return created;
 }
 
 function compareText(a: string, b: string): number {
   return a === b ? 0 : a < b ? -1 : 1;
 }
 
-/** Event time, then the newer read, then the receipt sequence: `toSorted` is stable. */
+/**
+ * The order of decision 8, and it is total. A fact with no deployment has its event time, else
+ * `observedAt`. A deployment that a known later one superseded comes first, by its creation time.
+ * The newest known deployment and each one with no known creation time follow, by `observedAt`: a
+ * comparison of two at a time can give a cycle when one creation time is unknown. The newer read
+ * then breaks a tie, and then the receipt sequence does: `toSorted` is stable.
+ */
 function inEventTimeOrder(facts: readonly TimedFact[]): TimedFact[] {
-  return facts.toSorted(
-    (a, b) =>
-      compareText(orderTime(a.statement), orderTime(b.statement)) ||
-      compareText(a.statement.observedAt ?? "", b.statement.observedAt ?? ""),
-  );
+  const created = creationTimes(facts);
+  const newest = [...created.values()].toSorted(compareText).at(-1) ?? "";
+
+  const keyOf = ({ statement }: TimedFact): [superseded: string, time: string] => {
+    const attempt = attemptOf(statement);
+    const seen = statement.observedAt ?? "";
+
+    if (!attempt) return ["", statement.eventTime ? microsecondText(statement.eventTime) : seen];
+
+    const start = created.get(attempt.id);
+
+    // "~" sorts after each instant.
+    return [start !== undefined && start < newest ? start : "~", seen];
+  };
+
+  return facts.toSorted((a, b) => {
+    const [aStart, aTime] = keyOf(a);
+    const [bStart, bTime] = keyOf(b);
+
+    return (
+      compareText(aStart, bStart) ||
+      compareText(aTime, bTime) ||
+      compareText(a.statement.observedAt ?? "", b.statement.observedAt ?? "")
+    );
+  });
 }
 
 function replayByEventTime(
@@ -147,18 +201,6 @@ function replayByArrival(
   }
 
   return row;
-}
-
-/** The writes of one family, from its root. `null` when the chain is broken. */
-function inChainOrder<T extends { id: string; supersedes: string | null }>(
-  rows: readonly T[],
-): T[] | null {
-  const next = new Map(rows.map((row) => [row.supersedes, row]));
-  const ordered: T[] = [];
-
-  for (let row = next.get(null); row; row = next.get(row.id)) ordered.push(row);
-
-  return ordered.length === rows.length ? ordered : null;
 }
 
 /** Each field in which the row differs from a replay, with the fact that each side names. */

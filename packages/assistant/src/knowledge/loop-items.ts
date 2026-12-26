@@ -14,9 +14,13 @@ import { db } from "@alfred/db";
 import { mcpConnections, mcpServers, type McpServer } from "@alfred/db/schemas";
 import { logger } from "@alfred/logging";
 import { and, eq, inArray } from "drizzle-orm";
-import { approvedMcpHealthConnectionId, type ObjectState } from "@alfred/assistant/connections";
+import {
+  approvedMcpHealthConnectionId,
+  type ObjectState,
+  readStateChangeTimes,
+} from "@alfred/assistant/connections";
 import { mcpServerSource } from "@alfred/assistant/connections/mcp";
-import { factTime, type LoopThing } from "./loop-set";
+import type { LoopThing } from "./loop-set";
 import type { ThingOutcome } from "./loops";
 
 /** The items of `verifyLoops` (ADR-0120 decision 8): one checked `BriefingLoop` for each thing. */
@@ -53,8 +57,16 @@ export async function toLoopItems(args: {
   // Each mail, and for each thing that it points to the closed item or `null`.
   const pointed = new Map<string, (ClosedLoopItem | null)[]>();
 
-  for (const { thing, outcome } of mergeByObject(args.things, args.outcomes)) {
-    const item = checkedItem(userId, thing, outcome, servers);
+  const merged = mergeByObject(args.things, args.outcomes);
+
+  // A check that repeats a state is not a change, so it must not bring an old closure back as news.
+  const changedAt = await readStateChangeTimes(
+    userId,
+    merged.flatMap(({ outcome }) => outcome.state ?? []),
+  );
+
+  for (const { thing, outcome } of merged) {
+    const item = checkedItem({ userId, thing, outcome, servers, changedAt });
     const closing = item?.verdict === "closed" ? item : null;
 
     for (const documentId of thing.documentIds) {
@@ -88,12 +100,15 @@ function closedInWindow(item: ClosedLoopItem, windowStart: Date): boolean {
 }
 
 /** The checked item of one thing, or `null` when it has no source or the contract rejects it. */
-function checkedItem(
-  userId: string,
-  thing: LoopThing,
-  outcome: ThingOutcome,
-  servers: ReadonlyMap<string, McpThingServer>,
-): BriefingLoop | null {
+function checkedItem(args: {
+  userId: string;
+  thing: LoopThing;
+  outcome: ThingOutcome;
+  servers: ReadonlyMap<string, McpThingServer>;
+  /** When each row got its state category, by object id. */
+  changedAt: ReadonlyMap<string, Date>;
+}): BriefingLoop | null {
+  const { userId, thing, outcome, servers, changedAt } = args;
   const { state } = outcome;
   const source = sourceOf(thing, state, servers);
 
@@ -113,7 +128,7 @@ function checkedItem(
     kind: thing.kind,
     stateCategory: state?.stateCategory ?? null,
     nativeState: state?.nativeState ?? null,
-    stateAt: state ? (factTime(state)?.toISOString() ?? null) : null,
+    stateAt: state ? (changedAt.get(state.objectId)?.toISOString() ?? null) : null,
     title: state?.title ? sanitizeErrorMessage(state.title, BRIEFING_LOOP_TITLE_MAX) : null,
     url: httpsUrlOrNull(state?.url ?? thing.keyUrl),
     documentIds: [...thing.documentIds].slice(0, BRIEFING_LOOP_DOCUMENTS_MAX),

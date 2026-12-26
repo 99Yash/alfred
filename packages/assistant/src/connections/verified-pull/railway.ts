@@ -20,6 +20,7 @@ import {
 import { z } from "zod";
 import {
   MAX_VERIFIED_PULL_TARGETS,
+  provesState,
   type VerifiedPullProvider,
   type VerifiedPullRead,
   type VerifiedPullReading,
@@ -119,7 +120,7 @@ async function readRailwayTool<Schema extends z.ZodType>(
   return parsed.success ? parsed.data : null;
 }
 
-/** Any failure, and a read that finds the target `absent`, returns `null`, never a guessed state. */
+/** Any failure, and a read that proves no state, returns `null`, never a guessed state. */
 export async function readRailwayDeploymentStatus(
   userId: string,
   target: RailwayPullTarget,
@@ -128,7 +129,7 @@ export async function readRailwayDeploymentStatus(
     const read = await prepareRailwayRead(userId, undefined);
     const reading = read ? await readRailwayDeploymentStatusFromSession(read, target) : null;
 
-    return reading === "absent" ? null : reading;
+    return provesState(reading) ? reading : null;
   } catch {
     return null;
   }
@@ -147,9 +148,9 @@ export function railwayTargetFromId(targetId: string): RailwayPullTarget | null 
 const RAILWAY_DEPLOYMENT_READ_LIMIT = 10;
 
 /**
- * `absent` when the list was read and held no deployment of the target. A list of deployments with
- * no known status, such as a sleeping service's `SLEEPING` and `REMOVED`, is `null`: the target is
- * there, but this build cannot read it.
+ * `absent` when the list was read and held no deployment of the target. `unreadable` when the newest one
+ * has a status that proves no health, such as `SLEEPING` or `REMOVED`: an older failure is then not
+ * the current state.
  */
 async function readRailwayDeploymentStatusFromSession(
   read: RailwayReadSession,
@@ -170,38 +171,40 @@ async function readRailwayDeploymentStatusFromSession(
 
   if (!parsed) return null;
 
-  // Do not trust server order. Take the newest deployment with a known status;
-  // no instant sorts last, and ties keep server order.
+  // Do not trust server order. Take the newest deployment that is not
+  // `SKIPPED`; no instant sorts last, and ties keep server order.
   const ofTarget = parsed.deployments.filter(
     (deployment) =>
       (deployment.serviceId == null || deployment.serviceId === target.serviceId) &&
       (deployment.environmentId == null || deployment.environmentId === target.environmentId),
   );
 
-  if (ofTarget.length === 0) return "absent";
+  const [latest] = ofTarget
+    .flatMap((deployment) => {
+      const status = collapseRailwayStatus(deployment.status);
+      const timeMs = parseProviderInstant(deployment.createdAt)?.getTime() ?? null;
 
-  const candidates = ofTarget
-    .map((deployment) => ({
-      deployment,
-      status: collapseRailwayStatus(deployment.status),
-      timeMs: parseProviderInstant(deployment.createdAt)?.getTime() ?? null,
-    }))
-    .filter((candidate) => candidate.status !== null)
+      return status === "skipped" ? [] : [{ deployment, status, timeMs }];
+    })
     .toSorted(
       (a, b) => (b.timeMs ?? Number.NEGATIVE_INFINITY) - (a.timeMs ?? Number.NEGATIVE_INFINITY),
     );
 
-  const [latest] = candidates;
+  if (ofTarget.length === 0) return "absent";
 
-  if (!latest?.status) return null;
+  // A list of only `SKIPPED` can hide the deployment that ran, because the list has a limit.
+  if (!latest || latest.status === "unreadable") return "unreadable";
 
   return {
     status: latest.status,
+    providerStatus: latest.deployment.status,
     attemptId: latest.deployment.id,
-    providerEventTime: parseProviderInstant(latest.deployment.createdAt),
+    attemptCreatedAt: parseProviderInstant(latest.deployment.createdAt),
     url: latest.deployment.url,
   };
 }
+
+type RailwayVerdict = DeploymentStatus | "skipped" | "unreadable";
 
 /** Railway deployment statuses this build knows. The schema keeps the wire value a `string`. */
 const RAILWAY_DEPLOYMENT_STATUSES = [
@@ -216,11 +219,16 @@ const RAILWAY_DEPLOYMENT_STATUSES = [
   "WAITING",
   "SLEEPING",
   "REMOVED",
+  "SKIPPED",
 ] as const;
 
 const railwayDeploymentStatusSchema = z.enum(RAILWAY_DEPLOYMENT_STATUSES);
 
-/** `satisfies` forces a verdict for every known status. `null`: the deployment proves no health. */
+/**
+ * `satisfies` forces a verdict for every known status. `skipped`: Railway did not build it, so the
+ * deployment before it still counts. `unreadable`: it replaced the one before it, but it proves no
+ * health.
+ */
 const VERDICT_BY_RAILWAY_STATUS = {
   SUCCESS: "success",
   FAILED: "failure",
@@ -231,18 +239,16 @@ const VERDICT_BY_RAILWAY_STATUS = {
   PENDING: "pending",
   INITIALIZING: "pending",
   WAITING: "pending",
-  SLEEPING: null,
-  REMOVED: null,
-} satisfies Record<(typeof RAILWAY_DEPLOYMENT_STATUSES)[number], DeploymentStatus | null>;
+  SLEEPING: "unreadable",
+  REMOVED: "unreadable",
+  SKIPPED: "skipped",
+} as const satisfies Record<(typeof RAILWAY_DEPLOYMENT_STATUSES)[number], RailwayVerdict>;
 
-/**
- * `null` for a status that proves no health and for an unknown one. The read treats both alike: the
- * target is there, so a list with no readable status is a fault, never `absent`.
- */
-function collapseRailwayStatus(status: string): DeploymentStatus | null {
+/** An unknown status is `unreadable`: the target is there, so it is never `absent`. */
+function collapseRailwayStatus(status: string): RailwayVerdict {
   const known = railwayDeploymentStatusSchema.safeParse(status);
 
-  return known.success ? VERDICT_BY_RAILWAY_STATUS[known.data] : null;
+  return known.success ? VERDICT_BY_RAILWAY_STATUS[known.data] : "unreadable";
 }
 
 function parseProviderInstant(value: string | null): Date | null {
@@ -366,6 +372,13 @@ export async function readRailwayMcpReadiness(
   };
 }
 
+/** Two projects can each have an `api` service, so the name holds the project. */
+function railwayTargetLabel(target: RailwayPullTarget, names: RailwayTargetNames | null) {
+  return names
+    ? { name: `${names.project} / ${names.service}`, environment: names.environment }
+    : { name: canonicalizeRailwayTargetId(target) ?? "unknown target", environment: null };
+}
+
 export const railwayVerifiedPullProvider: VerifiedPullProvider<
   RailwayPullEvent,
   RailwayPullTarget,
@@ -401,10 +414,11 @@ export const railwayVerifiedPullProvider: VerifiedPullProvider<
   readStatus: readRailwayDeploymentStatusFromSession,
   mintReceipt: mintRailwayPullReceipt,
 
+  labelOf: railwayTargetLabel,
+
   toActivityItem(result) {
-    const where = result.names
-      ? `${result.names.service} (${result.names.environment})`
-      : result.targetId || "unknown target";
+    const { name, environment } = railwayTargetLabel(result.target, result.names);
+    const where = environment === null ? name : `${name} (${environment})`;
 
     const { word, ...verdict } = verifiedPullVerdict(result);
 

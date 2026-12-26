@@ -1,6 +1,7 @@
 import { canonicalizeRailwayTargetId, type FactHandler, integrationEntry } from "@alfred/contracts";
 import { declaredRegistrableDomain, thingKey } from "@alfred/contracts/thing-key";
 import type { ObjectStateEvent, RailwayPullEvent } from "./events";
+import { attemptCreatedAttribute } from "./fold-rules";
 import type { ObjectStateDelta } from "./store";
 
 /**
@@ -9,7 +10,7 @@ import type { ObjectStateDelta } from "./store";
  */
 export const RAILWAY_STATE_REDUCER = {
   name: "railway-object-state",
-  version: 1,
+  version: 2,
 } as const satisfies FactHandler;
 
 /**
@@ -45,7 +46,6 @@ export function reduceRailwayEvent({
 
   const { projectId, serviceId, environmentId } = target;
   const targetId = canonicalizeRailwayTargetId({ projectId, serviceId, environmentId });
-  const providerEventTime = reading.providerEventTime;
   const url = reading.url;
 
   // A deployment and a target are keyed by their ids in the scope of the project (ADR-0122
@@ -67,7 +67,7 @@ export function reduceRailwayEvent({
         status: token,
       },
       // No `providerEventTime`: Railway gives only the creation time of the deployment, not the time
-      // of this status. The target uses it to order one attempt against another.
+      // of this status. The target keeps it as `attempt_created`, to order its attempts.
       // No target key, so an attempt row never shadows a target lookup.
       keys: [{ keyKind: "deployment_id", keyValue: deploymentId }],
     });
@@ -84,13 +84,14 @@ export function reduceRailwayEvent({
       attributes: {
         deployment_id: deploymentId,
         status: token,
+        provider_status: reading.providerStatus,
         ...(projectId ? { project_id: projectId } : {}),
         ...(serviceId ? { service_id: serviceId } : {}),
         ...(environmentId ? { environment_id: environmentId } : {}),
+        ...attemptCreatedAttribute(deploymentId, reading.attemptCreatedAt),
       },
       // Self-key only. A deployment id key here would shadow the attempt.
       keys: [{ keyKind: "deployment_target", keyValue: targetId }],
-      ...(providerEventTime ? { providerEventTime } : {}),
     });
   }
 

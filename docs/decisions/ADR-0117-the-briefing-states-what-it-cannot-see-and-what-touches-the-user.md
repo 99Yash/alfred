@@ -69,7 +69,7 @@ The code follows decisions 1 to 3, with these changes. Each change is a fact abo
 - **Weather does not reach the composer as a fact.** Weather does not reach the composer, so its `fallback` and `read_failed` statements stay in the stored gather and the log. Before ADR-0118 slice 3, the activity list also reached the composer only as the count behind `get_day_shape.activityVolume`. Now the activity record reaches it through `list_activity`, and the verified pull through `get_day_shape`.
 - **One calendar read.** The gather stores its calendar read in the workflow state. `list_calendar_events` returns that list, so the list and the calendar statement come from one read. A run from before this field reads the calendar again.
 - **One row per integration.** An input row and a delivery alert for the same integration share a key. The delivery alert takes the row, because the repair link is the same. The delivery row also carries the input entry. So the model that writes the notice gets both facts, and `BROKEN_CONNECTION_GUIDANCE` does not deny the failed read.
-- **The stale rule covers the verified pull only, and only a provider time.** The activity record reads only the acts whose delivery arrived in the window (ADR-0118 slice 3). The verified pull can report an old failure. Each pull item carries the clock of its time: `provider_event`, `delivered`, or `observed`. An item is stale only when its time is a `provider_event` time before the window start. A `delivered` or `observed` time is Alfred's clock, so the item stays in the list.
+- **The stale rule covers the verified pull only, and only a provider time.** *(Changed 2026-12-25: see the amendment of that date. The provider time was the creation time of the deployment, and an item no longer carries a clock.)* The activity record reads only the acts whose delivery arrived in the window (ADR-0118 slice 3). The verified pull can report an old failure. Each pull item carries the clock of its time: `provider_event`, `delivered`, or `observed`. An item is stale only when its time is a `provider_event` time before the window start. A `delivered` or `observed` time is Alfred's clock, so the item stays in the list.
 - **A failed verified pull is not `live`.** A pull that faults returns the `failed` outcome and writes a log line. The `deploy_status` statement is then `read_failed` with `retry`, and it names the provider. A failed read can make `activityVolume` too low. Since ADR-0118 slice 3, the composer gets a fact for it that names `get_day_shape`.
 - **The stored list has a bound.** `GATHER_PROVENANCE_MAX` is 26: 22 before slice 3, and 24 before ADR-0118 slice 3 added `deploy_status`. A gather states at most two entries for each of the eight inputs. Weather can state a failed read and its fallback. `official_warnings` can state a place entry and a failed read. It also stores at most `GATHER_STALE_PROVENANCE_MAX` (10) stale entries. The verified pull reads at most five targets for each of its two providers, so ten is also its maximum. `boundProvenance` clips the list at the producer and logs each drop. So a stored list never fails its parse on length.
 - **The web reads a bad list as absent.** The synced briefing schema (`packages/sync/src/schemas.ts`) reads `provenance` with `.catch(undefined)`. So an unknown or bad entry does not drop the briefing row on the web. The contract schema stays strict on the server write path. The web does not show provenance yet.
@@ -165,3 +165,30 @@ The ADR-0048 content model, the composer's voice rules, and the weather row form
 ## Amendment 2026-11-23 (ADR-0123): the user's confirm is enough for a city
 
 Owner decision. The place reader reads confirmed claims only. A confirmed claim is the user's own claim, or an agent claim that the user confirmed on the memory page. Both count as step 2 of decision 3 ("the confirmed `home_city` and `home_country` facts"), also when the agent concluded the city from a web page. The confirm is the user's own act on that exact value, and it binds to the row version that the user saw. Step 3 stays for a city that Alfred proposes from evidence that the user owns.
+
+## Amendment 2026-12-25: a deploy failure reaches the composer with its history, and the composer judges it
+
+The owner answered how the briefing must show an old failure that Alfred sees for the first time. If the deploy recovered, the failure probably does not matter, unless it lasted long. It depends on the impact. The briefing highlights what is important for the user. This is principle 4: facts go in, and the model judges.
+
+**What was wrong.** The stale rule compared the window start with a `provider_event` time. That time was the creation time of the deployment, and it does not date the failure (ADR-0141 decision 8). Also, the composer never saw the pull. It got only the count in `activityVolume`.
+
+**What changes.**
+
+- **The time of an item is the first check that showed its status.** `readDeployHistories` finds it in the facts of the target. An item is stale when that check was before the window start. A repeated check of one status is not new activity. The item has no clock field.
+- **The day shape states each deploy target that fails now, or that recovered in the window.** Each entry (`dayShapeDeploySchema`) has the target with its project and environment, the last check, and each failure that is open or that ended in the window. A failure has the first check that showed it, the creation time and the provider status of the deployment, and the first check that showed a success. A new build does not end a failure. Only a success ends it.
+- **One read gives the status and the history**, so they never describe two states. The contract refuses a success with an open failure.
+- **Only a check of the provider is evidence.** A GitHub relay is a pointer (ADR-0141 decision 9). It gives no failure time and no recovery.
+- **A recovery can have no time.** A slow read can show a later success before Alfred saw the earlier failure. Then the entry says that the deploy recovered and that no check dates it.
+- **A stored check that is not readable is stated.** The history restarts after it, and the entry says that a failure can be missing or older.
+- **The newest deployment decides.** When its state proves nothing to this build (Vercel `BLOCKED`, Railway `SLEEPING`), an older failure is not the current state, so the target states no deploy. A build that the provider skipped or cancelled does not count.
+- **A failed deployment is not an outage.** The request gives the provider status and tells the composer not to state a loss of service without other evidence.
+- **A target that no check proved is not activity.** When the read of a target faults, `deploy_status` is `read_failed`.
+- **A loop has the time of its change.** `stateAt` is the first fact that showed the state category, so a repeated check does not bring an old closure into the recap.
+- **The composer judges the importance**, from the impact and from how long the failure lasted. Code drops only a failure that ended before the window. The request says that the times are those of the checks, because the provider does not date a failure.
+
+**Limits.**
+
+- A failure that lasts is not new activity, so by itself it does not stop a quiet morning (ADR-0064).
+- The pull does not read a target that a relayed Vercel event already resolved, so the briefing does not state that recovery.
+- An unverified read states no deploy.
+- The history starts at the first fact of the target, which can be a migrated fact. So the first check can be later than the real start of the failure.

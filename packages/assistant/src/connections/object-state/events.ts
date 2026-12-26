@@ -78,9 +78,12 @@ export function approvedMcpHealthConnectionId(externalId: string): string | null
 /** What one read proved. A `null` read mints nothing and never closes a loop (ADR-0048-D). */
 export interface VerifiedPullReading {
   status: DeploymentStatus;
+  /** The status in the word of the provider, for example `CRASHED`. `status` drops this detail. */
+  providerStatus: string;
   /** The dedup key, such as a deployment id. */
   attemptId: string;
-  providerEventTime: Date | null;
+  /** Orders one attempt against another. It does not date `status` (ADR-0141 decision 8). */
+  attemptCreatedAt: Date | null;
   url: string | null;
 }
 
