@@ -408,16 +408,19 @@ describe(
             supersedesObservationId: observations.supersedesObservationId,
           })
           .from(observations)
-          .where(and(eq(observations.userId, userId), eq(observations.familyKey, familyKey)))
-          .orderBy(asc(observations.occurredAt));
+          .where(and(eq(observations.userId, userId), eq(observations.familyKey, familyKey)));
 
-        const [connectedRow, disconnectedRow] = rows;
+        // Both rows have the same `occurredAt`, so no time order separates them.
+        const connectedRow = rows.find((r) => getStringPath(r.payload, "status") === "connected");
+
+        const disconnectedRow = rows.find(
+          (r) => getStringPath(r.payload, "status") === "disconnected",
+        );
 
         assert.equal(rows.length, 2);
         assert.ok(connectedRow);
         assert.ok(disconnectedRow);
-        assert.equal(getStringPath(connectedRow.payload, "status"), "connected");
-        assert.equal(getStringPath(disconnectedRow.payload, "status"), "disconnected");
+        assert.equal(connectedRow.occurredAt.getTime(), T0.getTime());
         assert.equal(disconnectedRow.occurredAt.getTime(), T0.getTime());
       });
     });
