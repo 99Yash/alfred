@@ -1,4 +1,5 @@
 import {
+  integrationFromToolName,
   type IntegrationSlug,
   LIVE_PROVIDERS,
   type IntegrationAvailabilitySnapshot,
@@ -26,7 +27,15 @@ import {
 const CONNECTED_LIST_RULES =
   "Treat this list as authoritative: do not offer or attempt an integration that is not on it. A line marks the calls that wait for the user's approval: each one shows the user an approval card, and that card is the confirmation. Any other call may run at once.";
 
-const CONNECTED_HEADER = `You are connected to these integrations right now — call each tool by its full path (for example integrations.contacts.search), and an MCP server's tools through mcp.call. ${CONNECTED_LIST_RULES}`;
+/**
+ * The owner's rule for each run and each source (2026-12-26; harness.md decision 32): what Alfred
+ * stored starts a check, and the connected source gives the state now. It rides the list of the
+ * connected services, so it needs no list of integrations of its own.
+ */
+const LIVE_STATE_RULE =
+  "A mail, a notification, or a stored event about one of these services says what happened then. It does not show the state now. When the state now would change what you say or do, read it from the service first. Do not read it when the answer would not change. If the read fails, the state now is unknown: give the earlier state only as what the message said at its time, and say that you could not confirm it now.";
+
+const CONNECTED_HEADER = `You are connected to these integrations right now — call each tool by its full path (for example integrations.contacts.search), and an MCP server's tools through mcp.call. ${CONNECTED_LIST_RULES} ${LIVE_STATE_RULE}`;
 
 /**
  * ADR-0124: in a `code_run` run, a read is a host function of the script, not a direct call. The
@@ -34,7 +43,9 @@ const CONNECTED_HEADER = `You are connected to these integrations right now — 
  * and dispatch decides the route of each call (amendment 2026-11-18). The write labels below stay
  * as confirmation hints (ADR-0069).
  */
-const CONNECTED_HEADER_CODE_RUN = `You are connected to these integrations right now. Read from them inside system.code_run, where each read tool is an async function with its own name (for example integrations.contacts.search) and mcp.read reads an MCP server's tool. Some reads are direct calls: a read that waits for the user's approval (only a direct call shows the approval card), a read that returns file content, and an MCP tool whose read effect or output kind Alfred cannot confirm. Each search hit gives its current route and approval, and a refusal names the route. Call a write directly by its full path, and an MCP server's write through mcp.call. ${CONNECTED_LIST_RULES}`;
+const CONNECTED_HEADER_CODE_RUN = `You are connected to these integrations right now. Read from them inside system.code_run, where each read tool is an async function with its own name (for example integrations.contacts.search) and mcp.read reads an MCP server's tool. Some reads are direct calls: a read that waits for the user's approval (only a direct call shows the approval card), a read that returns file content, and an MCP tool whose read effect or output kind Alfred cannot confirm. Each search hit gives its current route and approval, and a refusal names the route. Call a write directly by its full path, and an MCP server's write through mcp.call. ${CONNECTED_LIST_RULES} ${LIVE_STATE_RULE}`;
+
+const CONNECTED_READS_HEADER = `The connected services that this run can read now. ${LIVE_STATE_RULE}`;
 
 const NO_INTEGRATIONS_TEXT =
   "You have no integrations connected right now. If the user asks about their email, calendar, files, or other connected data, tell them they need to connect it first — never pretend to have access you do not.";
@@ -106,6 +117,42 @@ export async function buildConnectedSummaryFromAvailability(
   return [scriptReads ? CONNECTED_HEADER_CODE_RUN : CONNECTED_HEADER, ...lines].join("\n");
 }
 
+/** The MCP connections that a run can call now, in every integration of the user. */
+export async function callableMcpConnections(
+  userId: string,
+): Promise<Pick<OwnedConnection, "id" | "label" | "toolCount">[]> {
+  const scope = await mcpServerIdsAdmittedBy(userId, []);
+  const connections = await listOwnedConnections(userId);
+
+  return connections.filter((connection) => isCallableConnection(connection, scope));
+}
+
+/**
+ * The connected services that a background run can read, for its request. `reads` is what the run
+ * can call, so the text names no write, no approval, and no service that waits for a repair: the
+ * run states a broken connection on its own path. Empty when the run can read no service.
+ */
+export function connectedReadsText(
+  reads: readonly ToolName[],
+  mcpConnections: readonly Pick<OwnedConnection, "id" | "label" | "toolCount">[],
+): string {
+  const lines = LIVE_PROVIDERS.flatMap((entry) => {
+    const own = reads.filter((name) => integrationFromToolName(name) === entry.slug);
+
+    return own.length === 0 ? [] : [`- ${own.join(", ")} — ${entry.summaryBlurb}`];
+  });
+
+  if (reads.includes("mcp.list_tools")) {
+    for (const connection of mcpConnections) {
+      lines.push(
+        `- ${mcpConnectionName(connection)} — ${connection.toolCount} tools; find one with mcp.list_tools scoped to this connectionId, then read it with mcp.read`,
+      );
+    }
+  }
+
+  return lines.length === 0 ? "" : [CONNECTED_READS_HEADER, ...lines].join("\n");
+}
+
 /**
  * ADR-0130 decision 6: the host paths that the run's `system.code_run` index lists. These are the
  * read tools that the run can call, from the same direct view as the summary. The MCP discovery
@@ -154,12 +201,21 @@ export async function callableScriptReads(
 async function hasCallableMcpConnection(userId: string, scope: McpServerScope): Promise<boolean> {
   const connections = await listOwnedConnections(userId);
 
-  return connections.some(
-    (connection) =>
-      mcpScopeAdmits(scope, connection.serverId) &&
-      connection.status !== "auth_required" &&
-      Boolean(connection.toolCount),
+  return connections.some((connection) => isCallableConnection(connection, scope));
+}
+
+type OwnedConnection = Awaited<ReturnType<typeof listOwnedConnections>>[number];
+
+function isCallableConnection(connection: OwnedConnection, scope: McpServerScope): boolean {
+  return (
+    mcpScopeAdmits(scope, connection.serverId) &&
+    connection.status !== "auth_required" &&
+    Boolean(connection.toolCount)
   );
+}
+
+function mcpConnectionName(connection: Pick<OwnedConnection, "id" | "label">): string {
+  return `${JSON.stringify(connection.label)} MCP server (connectionId ${connection.id})`;
 }
 
 /**
@@ -212,7 +268,7 @@ async function mcpConnectionLines(
   for (const connection of await listOwnedConnections(userId)) {
     if (!mcpScopeAdmits(scope, connection.serverId)) continue;
 
-    const name = `${JSON.stringify(connection.label)} MCP server (connectionId ${connection.id})`;
+    const name = mcpConnectionName(connection);
 
     if (connection.status === "auth_required") {
       lines.push(

@@ -727,7 +727,10 @@ export type BriefingSeedArgs = Pick<
   | "standingInstructions"
   | "openAskViolations"
   | "missingConnectionNotices"
->;
+> & {
+  /** The connected services that the run can read (`connectedReadsText`). Empty when none. */
+  readonly connectedReads: string;
+};
 
 /** The composer seed, and what it carried of the standing instructions. */
 export interface BriefingSeed {
@@ -766,6 +769,7 @@ export function buildBriefingSeed(args: BriefingSeedArgs): BriefingSeed {
           }) +
           calendarFacts(args.calendar, args.timezone) +
           weatherFacts(args.weather) +
+          (args.connectedReads === "" ? "" : `\n\n${args.connectedReads}`) +
           brokenConnectionFacts(args.brokenConnections) +
           instructionFacts.text +
           // No list is a gather from before this build. It states nothing, so it adds no fact.
@@ -840,14 +844,17 @@ export async function runBriefingAgent(
     mergeConnectNudges(repairs, [repair]);
   });
 
-  const { seed, standingInstructions } = buildBriefingSeed(args);
+  const { seed, standingInstructions } = buildBriefingSeed({
+    ...args,
+    connectedReads: reads.connectedReads,
+  });
 
   const result = await meteredGenerateText(
     {
       model: route("boss").model(),
       instructions: system,
       messages: seed,
-      tools: { ...bag.tools, ...reads },
+      tools: { ...bag.tools, ...reads.tools },
       // If `dump_briefing` is not reached in this budget, fail rather than burn tokens.
       stopWhen: isStepCount(MAX_STEPS),
       abortSignal: AbortSignal.timeout(AGENT_TIMEOUT_MS),
