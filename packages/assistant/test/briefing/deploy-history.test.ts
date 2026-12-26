@@ -4,12 +4,16 @@ import { after, describe, test } from "node:test";
 
 import type { DayShapeDeploy, DeploymentStatus } from "@alfred/contracts";
 import { closeConnections, db } from "@alfred/db";
-import { user } from "@alfred/db/schemas";
-import { inArray } from "drizzle-orm";
+import { observations, user } from "@alfred/db/schemas";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { deliveryInstantFromDate } from "@alfred/assistant/connections/object-state/test-support";
 import { failedDeploys, splitVerifiedPullActivity } from "../../src/briefings/provenance";
-import type { VercelPullEvent } from "../../src/connections/object-state";
+import {
+  objectStateStore,
+  readStateChangeTimes,
+  type VercelPullEvent,
+} from "../../src/connections/object-state";
 import {
   defineVerifiedPull,
   type VerifiedPullProvider,
@@ -49,15 +53,15 @@ interface Check {
 
 const createdUserIds: string[] = [];
 
-/** Runs each check in order. Gives what the last one puts in the briefing. */
-async function briefingAfter(checks: readonly Check[]) {
+/** A new user with one deploy target. `check` runs one gather. `null`: the read of it failed. */
+async function deployTarget() {
   const userId = `test-deploy-history-${randomUUID()}`;
   createdUserIds.push(userId);
   await db()
     .insert(user)
     .values({ id: userId, name: "Deploy History Test", email: `${userId}@example.test` });
 
-  let current = checks[0];
+  let current: Check | null = null;
 
   const pull = defineVerifiedPull({
     ...vercelVerifiedPullProvider,
@@ -81,18 +85,38 @@ async function briefingAfter(checks: readonly Check[]) {
         : null,
   } satisfies VerifiedPullProvider<VercelPullEvent, VercelPullTarget, object, never>);
 
-  let outcome = await pull.gather({ userId, digestItems: [] });
+  return {
+    userId,
+    check: async (next: Check | null) => {
+      current = next;
+      const outcome = await pull.gather({ userId, digestItems: [] });
+      const activity = splitVerifiedPullActivity([outcome], WINDOW_START);
 
-  for (const check of checks.slice(1)) {
-    current = check;
-    outcome = await pull.gather({ userId, digestItems: [] });
-  }
+      return {
+        newActivity: activity.value.length,
+        /** Whether the briefing can see the deploys. */
+        coverage: activity.provenance[0].state,
+        deploys: failedDeploys([outcome], WINDOW_START).deploys ?? [],
+      };
+    },
+  };
+}
+
+/** Runs each check in order. Gives what the last one puts in the briefing. */
+async function briefingAfter(checks: readonly [Check, ...Check[]]) {
+  const target = await deployTarget();
+  const [first, ...rest] = checks;
+  let seen = await target.check(first);
+
+  for (const check of rest) seen = await target.check(check);
 
   return {
-    newActivity: splitVerifiedPullActivity([outcome], WINDOW_START).value.length,
-    deploys: (failedDeploys([outcome], WINDOW_START).deploys ?? []).map(
-      ({ status, attemptCreatedAt, failures }) => ({ status, attemptCreatedAt, failures }),
-    ),
+    newActivity: seen.newActivity,
+    deploys: seen.deploys.map(({ status, attemptCreatedAt, failures }) => ({
+      status,
+      attemptCreatedAt,
+      failures,
+    })),
   };
 }
 
@@ -206,5 +230,112 @@ describe("deploy history in the briefing (DB-backed)", { skip: SKIP }, () => {
     ]);
 
     assert.deepEqual(seen.deploys, [facts("failure", day(21), day(20), null)]);
+  });
+
+  test("a success that was read before the failure ends it with no time", async () => {
+    const seen = await briefingAfter([
+      { at: day(22), status: "failure", attempt: "a", createdAt: day(19) },
+      // A slow read of a later deployment: its request went out before the check above.
+      { at: day(21), status: "success", attempt: "b", createdAt: day(20) },
+    ]);
+
+    assert.deepEqual(
+      seen.deploys.map(({ status, failures }) => [status, failures]),
+      [
+        [
+          "success",
+          [
+            {
+              firstSeenAt: day(22).toISOString(),
+              createdAt: day(19).toISOString(),
+              providerStatus: "failure",
+              outcome: "recovered",
+              recoveredAt: null,
+            },
+          ],
+        ],
+      ],
+    );
+  });
+
+  test("a new failure does not hide one that recovered in the same window", async () => {
+    const seen = await briefingAfter([
+      { at: day(21), status: "failure", attempt: "a", createdAt: day(20) },
+      { at: day(22), status: "success", attempt: "b", createdAt: day(21) },
+      { at: day(23), status: "failure", attempt: "c", createdAt: day(22) },
+    ]);
+
+    const [recovered] = facts("failure", day(21), day(20), day(22)).failures;
+    const [open] = facts("failure", day(23), day(22), null).failures;
+
+    assert.deepEqual(
+      seen.deploys.map(({ failures }) => failures),
+      [[recovered, open]],
+    );
+  });
+
+  test("a check that is not readable does not join the failures on its two sides", async () => {
+    const target = await deployTarget();
+    const last: Check = { at: day(22), status: "failure", attempt: "c", createdAt: day(21) };
+
+    await target.check({ at: day(16), status: "failure", attempt: "a", createdAt: day(15) });
+    await target.check({ at: day(18), status: "success", attempt: "b", createdAt: day(17) });
+    await target.check(last);
+
+    const broken = await db()
+      .update(observations)
+      .set({ payload: sql`${observations.payload} - 'via'` })
+      .where(
+        and(
+          eq(observations.userId, target.userId),
+          sql`${observations.payload} -> 'object' ->> 'kind' = 'deployment_target'`,
+          sql`${observations.payload} ->> 'nativeState' = 'success'`,
+        ),
+      )
+      .returning({ id: observations.id });
+
+    assert.equal(broken.length, 1);
+
+    const { deploys } = await target.check({ ...last, at: day(23) });
+
+    assert.deepEqual(
+      deploys.map(({ historyComplete, failures }) => ({ historyComplete, failures })),
+      [
+        {
+          historyComplete: false,
+          failures: facts("failure", day(22), day(21), null).failures,
+        },
+      ],
+    );
+  });
+
+  test("a read that failed is not activity, and the briefing does not see the deploys", async () => {
+    const target = await deployTarget();
+
+    await target.check({ at: day(21), status: "failure", attempt: "a", createdAt: day(20) });
+
+    assert.deepEqual(await target.check(null), {
+      newActivity: 0,
+      coverage: "unavailable",
+      deploys: [],
+    });
+  });
+
+  test("a repeated check does not move the time at which the state changed", async () => {
+    const target = await deployTarget();
+
+    await target.check({ at: day(16), status: "failure", attempt: "a", createdAt: day(15) });
+    await target.check({ at: day(18), status: "success", attempt: "b", createdAt: day(17) });
+    await target.check({ at: day(21), status: "success", attempt: "b", createdAt: day(17) });
+
+    const rows = await objectStateStore.list(target.userId, "vercel", {
+      kind: "deployment_target",
+    });
+
+    assert.deepEqual(
+      rows.map(({ stateDeliveredAt }) => stateDeliveredAt),
+      [day(21)],
+    );
+    assert.deepEqual([...(await readStateChangeTimes(target.userId, rows)).values()], [day(18)]);
   });
 });
