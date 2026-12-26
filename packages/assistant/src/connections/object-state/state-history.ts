@@ -39,6 +39,8 @@ export interface DeployHistory {
   /** The state that the last check of the provider showed. */
   status: DeploymentStatus;
   attemptId: string;
+  /** The creation time of this deployment. `null`: no check gave it. */
+  attemptCreatedAt: Date | null;
   url: string | null;
   /** The first check that showed this status of this deployment. */
   since: Date;
@@ -179,6 +181,23 @@ function ownCreationTime(fact: FactPayload): Date | null {
   return fact.via === "read" && fact.eventTime !== null ? new Date(fact.eventTime) : null;
 }
 
+/**
+ * The creation time of each deployment, from any check of it. A check from before `attempt_created`
+ * can give none, and a later check of the same deployment then gives it.
+ */
+function creationTimes(steps: readonly StateStep[]): ReadonlyMap<string, Date> {
+  const times = new Map<string, Date>();
+
+  for (const { fact } of steps) {
+    const id = attemptOf(fact)?.id;
+    const createdAt = ownCreationTime(fact);
+
+    if (id !== undefined && createdAt) times.set(id, createdAt);
+  }
+
+  return times;
+}
+
 function deployHistoryOf(
   { steps, current, complete }: StoredHistory,
   source: SourceIdentity,
@@ -194,12 +213,15 @@ function deployHistoryOf(
 
   if (!isDeploymentStatus(status) || attemptId === undefined) return null;
 
+  const checks = steps.filter(fromProvider);
+  const createdAtOf = creationTimes(checks);
   const failures: DeployFailure[] = [];
   let run: string | null = null;
   let since = current.seenAt;
 
-  for (const { fact, state, seenAt } of steps.filter(fromProvider)) {
-    const next = JSON.stringify([attemptOf(fact)?.id, state.nativeState]);
+  for (const { fact, state, seenAt } of checks) {
+    const checkedId = attemptOf(fact)?.id;
+    const next = JSON.stringify([checkedId, state.nativeState]);
 
     if (next !== run) {
       run = next;
@@ -212,7 +234,8 @@ function deployHistoryOf(
     if (state.nativeState === "failure" && !open) {
       failures.push({
         firstSeenAt: seenAt,
-        createdAt: ownCreationTime(fact),
+        createdAt:
+          checkedId === undefined ? ownCreationTime(fact) : (createdAtOf.get(checkedId) ?? null),
         providerStatus: getStringPath(fact.attributes, "provider_status") ?? null,
         recovery: null,
       });
@@ -224,6 +247,7 @@ function deployHistoryOf(
   return {
     status,
     attemptId,
+    attemptCreatedAt: createdAtOf.get(attemptId) ?? null,
     url: current.fact.url,
     since,
     checkedAt: current.seenAt,

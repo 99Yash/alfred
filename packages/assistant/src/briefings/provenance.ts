@@ -391,6 +391,7 @@ export function failedDeploys(
           environment: deploy.environment?.slice(0, DAY_SHAPE_TITLE_MAX) ?? null,
           status: deploy.status,
           attemptId: deploy.attemptId,
+          attemptCreatedAt: deploy.attemptCreatedAt?.toISOString() ?? null,
           checkedAt: deploy.checkedAt.toISOString(),
           historyComplete: deploy.complete,
           failures: failures

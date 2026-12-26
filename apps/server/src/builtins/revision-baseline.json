@@ -12,8 +12,8 @@
     "contentHash": "sha256:5f068bfe96bfb46248c923a55b13411fe905ac02174fefd5b23e72a943329d2b"
   },
   "evening-recap": {
-    "definitionVersion": 4,
-    "contentHash": "sha256:898d45c74b897b0ec65e63d6ba53119d534004ede7d9fc3854fb7e901a89e460"
+    "definitionVersion": 5,
+    "contentHash": "sha256:6ba0b5631c3b74d263aa84e5308341b68c94b5576ea752b3285ea93b19bc08f7"
   },
   "learn-skill": {
     "definitionVersion": 1,
@@ -24,8 +24,8 @@
     "contentHash": "sha256:8ff641d2086ce4b2f5d3b8f6e904d4ba1f30db85628fc704b92d3eec28b1dfbf"
   },
   "morning-briefing": {
-    "definitionVersion": 4,
-    "contentHash": "sha256:6a54fd6f9626228ed122383695c8c652d9c585b67e6674c4d9933d6a05265de4"
+    "definitionVersion": 5,
+    "contentHash": "sha256:8ff14534b937381e96d6d9d30c1043e5697478a2a900e520ab913241ad1c49e3"
   },
   "reply-drafting": {
     "definitionVersion": 1,
