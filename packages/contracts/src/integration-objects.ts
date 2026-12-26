@@ -377,9 +377,8 @@ export function vercelDeploymentOutcome(
  * a PR to `open`/`merged`/`closed`, CI and deployments to `success`/`failure`/`pending`.
  *
  * Each entry is a vocabulary: the kinds, the key kinds, and the states that one reducer writes. It
- * is keyed by a registry slug, and it is not a source. A Vercel row that a GitHub
- * `repository_dispatch` relayed has the source `github` (ADR-0141 decision 9) and the vocabulary
- * `vercel`.
+ * is keyed by a registry slug, and it is not a source. A Vercel row from before 2026-12-26 can have
+ * the source `github`, because a relayed `repository_dispatch` set its state then.
  */
 export const INTEGRATION_OBJECT_DEFS = {
   github: {
@@ -484,8 +483,8 @@ export const INTEGRATION_OBJECT_DEFS = {
     normalize: normalizeDeploymentStatus,
   },
   /**
-   * Vercel deployments, relayed as GitHub `repository_dispatch` (#1167). GitHub is
-   * only the transport. The payload is Vercel's state. Kind names reuse Railway's.
+   * Vercel deployments. Only a Vercel read sets their state. A GitHub `repository_dispatch` (#1167)
+   * only points at a target to read (ADR-0141 decision 9). Kind names reuse Railway's.
    */
   vercel: {
     // A target and an attempt with no URL key on `vercel.com`. An attempt URL is a preview on
@@ -493,7 +492,7 @@ export const INTEGRATION_OBJECT_DEFS = {
     thingDomains: ["vercel.com", "vercel.app"],
     domains: ["vercel.com"],
     kinds: {
-      // The fallback when a dispatch has no branch or environment. Never closes an ask.
+      // One deployment that a read saw. Never closes an ask.
       deployment_attempt: {
         closesAskOn: [],
         closesAskFrom: "stored_projection",
@@ -509,8 +508,8 @@ export const INTEGRATION_OBJECT_DEFS = {
       // containment (ADR-0109). Restore `["resolved"]` when evidence can name it (#1357).
       deployment_target: {
         closesAskOn: [],
-        // The dispatch carries Vercel's own state, so nothing reorders into a false close.
-        closesAskFrom: "stored_projection",
+        // Only a pull writes this row, so a stored `success` can be older than a later failure.
+        closesAskFrom: "live_confirmation",
         absorbing: [],
         todoIdentity: false,
         stableExternalId: false,

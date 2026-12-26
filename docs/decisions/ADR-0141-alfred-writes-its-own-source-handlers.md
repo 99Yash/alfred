@@ -198,7 +198,7 @@ The class is on the fact: its `SourceIdentity` (decision 1). Code compares the f
 | A custom MCP server, a generated source with no registry slug, or a local file | The user added it | Give evidence only. The model judges it inside the untrusted-text envelope ([untrusted-text.md](../theory/untrusted-text.md)), and code checks the cites. |
 
 - **The key comes from an identifier field.** A fact cites the JSON path in its receipt that holds its key. Code checks that the value at that path is the key. A built-in reducer declares the identifier paths of each receipt kind in code. A generated handler declares them in its descriptor (decision 5), and the activation card shows them (decision 7). Free text is not an identifier field (decision 3). Thus a GitHub issue body that links a Linear issue gives a pointer to the Linear issue, not a fact about it (ADR-0122 decision 2).
-- **A relay is not the owner.** A signature proves who delivered a receipt. It does not prove who wrote each field. Today Vercel deploys arrive as a GitHub `repository_dispatch` (#1167), and any token that can write to the repository can send one. Such a fact has the source `github`, and the Vercel read (#1193) sets the Vercel state.
+- **A relay is not the owner.** A signature proves who delivered a receipt. It does not prove who wrote each field. Today Vercel deploys arrive as a GitHub `repository_dispatch` (#1167), and any token that can write to the repository can send one. Such an event writes no fact, and the Vercel read (#1193) sets the Vercel state (built 2026-12-26, slice 2).
 - **A generated source with a registry slug** writes facts with that slug (decision 2), so it is in the class of a built-in connection.
 - **Only a mail has a domain test**, because a mail has no credential. A connection has no domain test. Thus the choice between `vercel.com` and `vercel.app` has no role in authority. The domain is only a part of the key (ADR-0122 decision 3c).
 - **The old guard needs no list.** A custom server never sets a state, so it never overrides a built-in source. The rule covers each kind, because it reads the class of the writer, not a list of kinds.
@@ -229,7 +229,7 @@ This decision reuses existing surfaces (principle 3). ADR-0118 decision 4 shows 
 | Event or API, with webhooks | A GitHub webhook closes a PR, then a second webhook reopens it, and the two arrive out of order. A new Linear webhook. | Core verifies the signature from the declared scheme. The raw tier stores the delivery. The handler writes facts in event-time order (decision 8). The registration and the version go on one activation card (decision 7). |
 | Event or API, with no webhooks or no signature | A vendor API with a list endpoint only. | A poll program runs at the declared interval and writes a receipt when its output changes. The same handler path turns receipts into facts. |
 | Built-in MCP | The Linear MCP server. | Its facts have the source `linear` and the `mcp_invocation` id as the receipt (decisions 1 and 2). A fact sets the state of the key in an identifier field of its own output (decision 9). |
-| Relayed event | A Vercel deploy that arrives as a GitHub `repository_dispatch`. | The fact has the source `github`. Its key is in `client_payload`, which GitHub does not own, so it is a pointer. The Vercel read sets the state (decision 9). |
+| Relayed event | A Vercel deploy that arrives as a GitHub `repository_dispatch`. | The key is in `client_payload`, which GitHub does not own, so the event is a pointer and writes no fact. The Vercel read sets the state (decision 9). |
 | Custom MCP | A self-hosted tracker that the owner adds. | Its first domain is the domain of its endpoint. Reads of its identifier fields extend it. The domains only route a read. A poll program captures its changes after the owner approves its card. Its facts are evidence only, and the model judges them with cites (decision 9). |
 | Chat | The user says "that PR is merged". | The user's own word can close a loop (decision 9, ADR-0122 decision 3c). |
 | Local file | A file that the user uploads. | Its words are evidence only (decision 9). |
@@ -278,7 +278,7 @@ The owner settled the card for a repair on 2026-12-11 (decision 7). The amendmen
 - **An identifier path can be wrong** (decision 9). A generated handler can declare a field that the source does not own, for example a free-form payload field. The activation card shows the paths, and the owner approves them. A built-in reducer declares its paths in reviewed code.
 - **A built-in identifier field can name a thing of another source.** Code cannot see this without a domain test. The model judges the verdict with cites, and the proof shows the source of each fact.
 - **A custom server can return false words in a valid shape**, or words that try to steer the model. The cite is the stored output of that server, and the model reads it inside the untrusted-text envelope. The user added the server, and the history shows the source of each fact.
-- **The relay writes the Vercel state today.** The current code sets the state of a Vercel deploy from the GitHub `repository_dispatch` (#1167). This stays until slice 2 moves the state to the Vercel read.
+- **A relayed event waits for the next gather.** A failure that starts and ends between two gathers is not seen, and the row of a new deployment exists only after its check. A row that the relay set before 2026-12-26 keeps that state until a check replaces it.
 - **The owner approves what the card shows.** A fact kind that no stored receipt has is not on the card.
 - **A repair with no card can change new facts.** The gate proves that the stored facts do not change. A repair can still give a wrong fact for a receipt kind that is not stored yet. The facts name their handler version (decision 1), so a rollback replaces them.
 - **Rule 3 of outbound-data.md is guidance.** A model can still put a private fact in the search query for an official server.
@@ -324,13 +324,22 @@ Each slice can ship alone. Slice 1 is partly built. The expand step of slice 2 i
      3. The event-time replay uses the order of decision 8. When only this one differs, the cause is that order (`event_time_order`).
    - **A migrated fact accepts the row as it is.** The check cannot prove that an older server wrote it. The report shows each field that differs, and the owner approves `--commit`.
 
+   **The pointer of a relayed event (2026-12-26).** These points are agent decisions about the mechanism (principle 6):
+
+   - The stored receipt of the event is the pointer. There is no second row, because the receipt has the body and the time of the delivery.
+   - A `repository_dispatch` writes no fact. Only the Vercel read writes the Vercel state. Relayed facts from before this change stay, and they replay as before.
+   - The gather reads the receipts of the last 7 days, at most 500, and takes the newest one for each target. It checks each target that no Vercel check covers since that delivery. Thus a new target and a failure on a green target both get a check, and a failed read leaves the pointer open.
+   - The outcome that the relay claims only orders the checks: a claimed failure goes first. It is never a state.
+   - A gather checks at most 25 pointed targets, apart from the 5 of the rotation (ADR-0062). One request reads all targets of a project.
+   - A pointed target that is green and never failed gives no line in the briefing.
+
    These parts remain:
    - The projection: no reader or writer uses the event-time order yet. The store still decides with its own guards.
    - A change of category gives an `activity` row and a `fact` row today. ADR-0122 decision 2 wants one row with two readers. Until the two join, `alfred.activity.list` leaves out the fact rows, so a briefing counts the act one time.
    - The merged pull request search skips a row that is already merged, so that confirmation leaves no fact. A fold would move `state_delivered_at`, and the briefing fallback would list the merge again.
-   - Apply decisions 8 and 9 to deployment reads and relays. The 2026-12-24 production replay found five `event_time_order` differences. The deployment status agreed, but replay lost the later direct confirmation. Keep the target available for a direct check even when only a relay names it. Before changing readers, verify the selected fact, source, account and times as well as the status. A migrated row with no proof of origin cannot establish a new confirmation.
+   - Apply decisions 8 and 9 to deployment reads and relays. The 2026-12-24 production replay found five `event_time_order` differences. The deployment status agreed, but replay lost the later direct confirmation. Before changing readers, verify the selected fact, source, account and times as well as the status. A migrated row with no proof of origin cannot establish a new confirmation.
    - `said`, the words of the source (ADR-0122 decision 3c). A fact holds `nativeState`, the token of the reducer.
-   - The identifier path of the key and its check (decision 9), the pointer of a relayed event, and the Vercel read as the writer of the Vercel state.
+   - The identifier path of the key and its check (decision 9).
    - The fact from the user's own word (Not settled, item 3).
 3. **Receipts for poll output.** Each changed output of a poll program writes a receipt in the raw tier, with the `mcp_invocation` id. Not built.
 4. **Declared signature schemes.** The closed set of schemes in core, with Standard Webhooks as the default, the scheme in the `Proof of origin` field, and a secret reference that the registration code fills. Not built.

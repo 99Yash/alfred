@@ -54,4 +54,4 @@ export { MCP_APPROVED_HEALTH_KEY_KIND, MCP_APPROVED_HEALTH_KIND } from "./mcp-re
 
 export { railwayTargetThing } from "./railway-reducer";
 
-export { vercelTargetThing } from "./vercel-reducer";
+export { vercelPointerOf, vercelTargetThing } from "./vercel-reducer";

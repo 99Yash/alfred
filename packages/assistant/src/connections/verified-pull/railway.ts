@@ -391,6 +391,9 @@ export const railwayVerifiedPullProvider: VerifiedPullProvider<
   targetKind: "deployment_target",
   attemptKeyKind: "deployment_id",
 
+  // Nothing relays a Railway event.
+  readPointers: null,
+
   /** A Railway sender plus a failure word. Only triggers a read. */
   digestSignalsFailure(items) {
     return items.some((item) => {
