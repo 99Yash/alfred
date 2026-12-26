@@ -265,6 +265,8 @@ export const dayShapeDeploySchema = z
     /** The state of the newest deployment that the last check showed. */
     status: z.enum(DEPLOYMENT_STATUSES),
     attemptId: z.string().min(1),
+    /** The creation time of the newest deployment. `null`: no check gave it. Absent on old rows. */
+    attemptCreatedAt: z.iso.datetime({ offset: true }).nullable().optional(),
     checkedAt: z.iso.datetime({ offset: true }),
     /** False when a stored check is not readable: an earlier failure can be missing or older. */
     historyComplete: z.boolean(),

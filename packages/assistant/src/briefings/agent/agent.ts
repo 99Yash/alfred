@@ -654,7 +654,9 @@ function deployFacts(dayShape: DayShape | undefined, timezone: IanaTimezone): st
           : ` with the status ${deployText("deploy_status", f.providerStatus)}`;
 
       const created =
-        f.createdAt === null ? "" : ` That deployment was created at ${at(f.createdAt)}.`;
+        f.createdAt === null || f.createdAt === d.attemptCreatedAt
+          ? ""
+          : ` That deployment was created at ${at(f.createdAt)}.`;
 
       const end =
         f.outcome === "open"
@@ -666,10 +668,15 @@ function deployFacts(dayShape: DayShape | undefined, timezone: IanaTimezone): st
       return `  - First seen as failed at ${at(f.firstSeenAt)}${word}.${created} ${end}`;
     });
 
+    const latestCreated =
+      d.attemptCreatedAt == null
+        ? " No check gave the creation time of the latest deployment."
+        : ` The latest deployment was created at ${at(d.attemptCreatedAt)}.`;
+
     const omitted = d.failuresTotal - d.failures.length;
 
     return [
-      `- ${INTEGRATIONS[d.provider].displayName} deploy ${deployText("deploy_name", d.name)}${environment}. The last check, at ${at(d.checkedAt)}, showed ${DEPLOY_STATUS_TEXT[d.status]}`,
+      `- ${INTEGRATIONS[d.provider].displayName} deploy ${deployText("deploy_name", d.name)}${environment}. The last check, at ${at(d.checkedAt)}, showed ${DEPLOY_STATUS_TEXT[d.status]}${latestCreated}`,
       ...failures,
       ...(omitted > 0 ? [`  - ${omitted} earlier failures in this window are not listed.`] : []),
       ...(d.historyComplete
@@ -686,7 +693,11 @@ function deployFacts(dayShape: DayShape | undefined, timezone: IanaTimezone): st
     `\n\nThe deploys that fail, or that recovered in this briefing's window, from the checks that Alfred made with the deploy provider. ` +
     `Judge each one by its impact on the user: what it serves (production, or only a preview of a branch) and how long it failed. ` +
     `A deploy that recovered is not worth a mention, unless it failed for long or it hit something that people use. ` +
-    `A production deploy that still fails is at risk. An old preview that nobody works on is not. ` +
+    `A production deploy that failed recently is at risk. An old preview that nobody works on is not. ` +
+    `The creation time of the latest deployment gives the age of its state. When it was created weeks or months ago, no one deployed since, so its failure is old and is not news. ` +
+    `An old failure never leads the briefing and never takes the subject. Leave it out, or give it one clause that says when that deployment was created. ` +
+    `The one exception is an open failure with the provider status CRASHED: that deployment ran first, possibly for months, and then stopped. Only for that status, the first check that saw it gives the age, so a crash that a check first saw recently is news. For each other status, the creation time decides, also when the first check is recent. ` +
+    `The first check that saw a failure is when Alfred first looked, not when the failure began. Never say that a deploy fails since that check. ` +
     `When a deploy is not worth a mention, do not name it, and do not say that you left it out. ` +
     `A failed deployment does not prove that the service is down: the deployment before it can still serve. A crashed one ran and then stopped. ` +
     `Say what happened to the deployment. Do not say that users lost the service, unless another input shows it. ` +

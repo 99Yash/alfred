@@ -192,3 +192,13 @@ The owner answered how the briefing must show an old failure that Alfred sees fo
 - The pull does not read a target that a relayed Vercel event already resolved, so the briefing does not state that recovery.
 - An unverified read states no deploy.
 - The history starts at the first fact of the target, which can be a migrated fact. So the first check can be later than the real start of the failure.
+
+## Amendment 2026-12-26: an old deploy failure is not news
+
+Owner decision, after the evening briefing of 2026-12-26. Its subject was "Three production deploys still failing". The newest deployments of the three targets were 7 weeks, 12 weeks and 20 months old. The briefing gave the first check of Alfred as the start of two of the failures.
+
+- **The age of a failure is the age of the newest deployment.** Each entry of the day shape has `attemptCreatedAt`. When that deployment is weeks or months old, no one deployed since. The failure then never leads and never takes the subject.
+- **Any check of a deployment can give its creation time.** A check from before `attempt_created` has none, so the history takes the time from a later check of the same deployment.
+- **The first check is not the start of the failure.** The request tells the composer not to use it as one.
+- **A crash is the one exception.** A deployment with the provider status `CRASHED` ran first, possibly for months, so its creation time does not date the crash. Only for that status, the first check that saw it gives the age.
+- **The composer still judges** (principle 4). The request gives the age and the rule, and code drops no entry for its age.

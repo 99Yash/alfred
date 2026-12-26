@@ -21,7 +21,7 @@ import {
 import { dbBackedSkip } from "../support/db-backed";
 
 /**
- * The deploy facts of a briefing (ADR-0117, amendment 2026-12-25). Each case runs the real driver
+ * The deploy facts of a briefing (ADR-0117, amendments 2026-12-25 and 2026-12-26). Each case runs the real driver
  * and store over scripted provider reads, then selects what the composer gets.
  */
 
@@ -43,7 +43,8 @@ interface Check {
   at: Date;
   status: DeploymentStatus;
   attempt: string;
-  createdAt: Date;
+  /** `null`: the check gave no creation time, like a migrated fact. */
+  createdAt: Date | null;
 }
 
 const createdUserIds: string[] = [];
@@ -89,10 +90,9 @@ async function briefingAfter(checks: readonly Check[]) {
 
   return {
     newActivity: splitVerifiedPullActivity([outcome], WINDOW_START).value.length,
-    deploys: (failedDeploys([outcome], WINDOW_START).deploys ?? []).map(({ status, failures }) => ({
-      status,
-      failures,
-    })),
+    deploys: (failedDeploys([outcome], WINDOW_START).deploys ?? []).map(
+      ({ status, attemptCreatedAt, failures }) => ({ status, attemptCreatedAt, failures }),
+    ),
   };
 }
 
@@ -101,7 +101,8 @@ function facts(
   seen: Date,
   created: Date,
   recovered: Date | null,
-): Pick<DayShapeDeploy, "status" | "failures"> {
+  latestCreated: Date = created,
+): Pick<DayShapeDeploy, "status" | "attemptCreatedAt" | "failures"> {
   const failure = {
     firstSeenAt: seen.toISOString(),
     createdAt: created.toISOString(),
@@ -110,6 +111,7 @@ function facts(
 
   return {
     status,
+    attemptCreatedAt: latestCreated.toISOString(),
     failures: [
       recovered === null
         ? { ...failure, outcome: "open" }
@@ -148,13 +150,25 @@ describe("deploy history in the briefing (DB-backed)", { skip: SKIP }, () => {
     });
   });
 
+  test("a later check of the same deployment gives the creation time that the first one lacks", async () => {
+    const seen = await briefingAfter([
+      { at: day(16), status: "failure", attempt: "a", createdAt: null },
+      { at: day(21), status: "failure", attempt: "a", createdAt: day(1) },
+    ]);
+
+    assert.deepEqual(seen, {
+      newActivity: 0,
+      deploys: [facts("failure", day(16), day(1), null)],
+    });
+  });
+
   test("a new build does not end a failure", async () => {
     const seen = await briefingAfter([
       { at: day(16), status: "failure", attempt: "a", createdAt: day(15) },
       { at: day(21), status: "pending", attempt: "b", createdAt: day(20) },
     ]);
 
-    assert.deepEqual(seen.deploys, [facts("pending", day(16), day(15), null)]);
+    assert.deepEqual(seen.deploys, [facts("pending", day(16), day(15), null, day(20))]);
   });
 
   test("a recovery in the window is stated, and one before the window is not", async () => {
@@ -171,7 +185,7 @@ describe("deploy history in the briefing (DB-backed)", { skip: SKIP }, () => {
       { at: day(21), status: "success", attempt: "b", createdAt: day(17) },
     ]);
 
-    assert.deepEqual(inside.deploys, [facts("success", day(16), day(15), day(21))]);
+    assert.deepEqual(inside.deploys, [facts("success", day(16), day(15), day(21), day(17))]);
     assert.deepEqual(earlier, { newActivity: 0, deploys: [] });
   });
 
