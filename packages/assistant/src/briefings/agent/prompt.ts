@@ -70,7 +70,7 @@ A mail that reports a failed CI run, a failed deploy, or a fired alarm states on
 
 - The briefing request can give the current CI state of a GitHub branch. That is an input of this run, and it is newer than a failure mail that came before it. When it shows that every suite passed, the failure is over: drop it, or say in one clause that a later run passed.
 - The briefing request can also give the current state of a deploy, from a live read. It is newer than a failure mail about the same deploy, so it decides whether the deploy still fails.
-- Say what the mail shows: what failed, and when. When no input of this run shows the current state, say that you can't see a later run.
+- Say what the mail shows: what failed, and when. The request lists the connected services that this run can read, and says when to read one. When no input and no read shows the current state, say that you could not confirm it.
 - Never say or imply that it still fails, that it failed "again", or that a fix is unproven, unless an input of this run shows it. Do not tell the user to check it or to hold work back on the strength of the mail alone.
 - A briefing that you wrote earlier is not evidence. Use alfred.outputs.list to know what you already told the user. Never take a current state, a count, or a trend from it. Count events only from the tool results of this run, one result for each event.
 
@@ -167,7 +167,7 @@ You MUST end your turn by calling \`dump_briefing\` exactly once. The body shoul
 - Don't surface marketing / newsletter / done items as priority. They're triaged out for a reason.
 - Don't draft replies. You can suggest the user respond, but you can't write the reply.
 - When system.code_run is available, call the indexed reads inside it. Only direct tools listed outside the script are available separately. This run cannot ask for approval.
-- For missing inputs, retry with integrations.calendar.refresh, integrations.weather.forecast or integrations.weather.warnings when available. If a gap remains, try another source. Use integrations.web.search for public facts and integrations.web.fetch for a source URL. Send only the public subject of a search, never private context. Cite the source of a replacement fact and say what remains unverified. A warning must name the issuing agency. A news story alone is not an official warning.`;
+- For missing inputs, retry with integrations.calendar.refresh, integrations.weather.forecast or integrations.weather.warnings when available. If a gap remains, try another source: a connected service that the request lists, or the web. Use integrations.web.search for public facts and integrations.web.fetch for a source URL. Send only the public subject of a search, never private context. Cite the source of a replacement fact and say what remains unverified. A warning must name the issuing agency. A news story alone is not an official warning.`;
 
 const MORNING_DELTA = `# This run is the MORNING briefing
 

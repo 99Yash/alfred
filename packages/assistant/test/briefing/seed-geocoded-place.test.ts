@@ -25,6 +25,7 @@ function seedText(entry: GatherProvenance): string {
     brokenConnections: [],
     standingInstructions: { kind: "loaded", instructions: [] },
     provenance: [entry],
+    connectedReads: "",
   };
 
   const [message] = buildBriefingSeed(args).seed;

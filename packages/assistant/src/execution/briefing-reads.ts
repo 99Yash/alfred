@@ -8,7 +8,11 @@ import {
 } from "@alfred/contracts";
 import { readIntegrationAvailability, type ActivityWindow } from "@alfred/assistant/connections";
 import { getWorkflow } from "./registry";
-import { callableScriptReads } from "./connected-summary";
+import {
+  callableMcpConnections,
+  callableScriptReads,
+  connectedReadsText,
+} from "./connected-summary";
 import {
   codeRunIndexPaths,
   executeToolCallRound,
@@ -126,6 +130,12 @@ function briefingLayers(
   );
 }
 
+export interface BriefingReads {
+  readonly tools: ToolSet;
+  /** The connected services that this run can read, for the request. Empty when there is none. */
+  readonly connectedReads: string;
+}
+
 /**
  * The same declarations drive the index and the dispatch cap. The MCP broker stays out of the
  * direct surface: only `mcp.call` may carry a ref, and the run adds it beside `mcp.list_tools`.
@@ -135,7 +145,7 @@ export async function briefingReadTools(
   noteDocumentRead: (id: string) => void,
   /** One typed repair that a read reported, from its dispatch result (ADR-0138). */
   noteRepair?: (repair: ChatConnectNudge) => void,
-): Promise<ToolSet> {
+): Promise<BriefingReads> {
   const workflow = BRIEFING_WORKFLOW_SLUGS[step.slot];
   const revision = getWorkflow(workflow)?.definitionTools;
 
@@ -245,5 +255,8 @@ export async function briefingReadTools(
     tools[toolName] = executable;
   }
 
-  return tools;
+  return {
+    tools,
+    connectedReads: connectedReadsText(reads, await callableMcpConnections(step.userId)),
+  };
 }

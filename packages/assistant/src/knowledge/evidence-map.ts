@@ -196,6 +196,10 @@ const EVIDENCE_MAP = defineEvidenceMap([
   },
 ]);
 
+/** Not a store, so it names no table: the connected services themselves (evidence-map.md §3). */
+const LIVE_SOURCES_LINE =
+  "- Connected services (no table). Reach: the state now, read from the service itself through a read tool of the connected list. Gaps: a read can fail, and then the state now is unknown. Answers: what is live now.";
+
 function formatEntry(entry: StoreEntry): string {
   const tables = entry.tables.map((table) => `\`${getTableName(table)}\``).join(", ");
   const parts = [`- ${entry.store} (${tables}). Reach: ${entry.reach}.`];
@@ -217,4 +221,5 @@ function formatEntry(entry: StoreEntry): string {
 export const EVIDENCE_MAP_GROUNDING = [
   "Where evidence lives. Each line is a store of the user's life: how far back it reaches, what it does not hold, and the questions it answers. Start a gather from this map; do not spend a step to find where evidence is. Cite the record that you read, never this map. A lineage names the ADR that decided it: read the ADR before you state why a store has its shape.",
   ...EVIDENCE_MAP.map(formatEntry),
+  LIVE_SOURCES_LINE,
 ].join("\n");

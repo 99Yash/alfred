@@ -64,6 +64,7 @@ Verified against the code on 2026-11-14. This table is the seed of the map; the 
 | Claims and name links | From first capture | Not built ([memory.md §11](./memory.md#11-theory-state-and-code-state)) | Q-D, Q-E, Q-B |
 | Page snapshots | From cold start | Stored per run, not per claim | Q-B, Q-D |
 | Alfred's own stores: ADRs, `decisions.md`, git history, run records | The life of the repository | Too large to load as text — read through the map, not dumped | Self-awareness |
+| Connected services | The state now, through a read tool of the connected list | A read can fail, and then the state now is unknown | Q-C |
 | Canonical external sources (provider status pages, public registries) | Live, fetched on demand | Not Alfred's own data; a fetch can fail, and the map must say which source answers which provider | Confirming a claim from the outside (Q-A) |
 | GitHub and Google reads | General queries use MCP (ADR-0125, ADR-0126). The briefing can repeat its own Calendar read. | The allowlist check is `allowlistAdmits` (`packages/assistant/src/tool-runtime/internal/registry.ts:396`). `mcp.*` tools pass when a listed integration has a built-in MCP server. A workflow that lists `mcp` itself still fails activation (ADR-0125 item 6) | Q-A, Q-D |
 
