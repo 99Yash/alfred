@@ -174,8 +174,16 @@ The owner answered how the briefing must show an old failure that Alfred sees fo
 
 **What changes.**
 
-- **The time of an item is the first check that showed its status.** `readDeployHistory` finds it in the facts of the target. An item is stale when that check was before the window start. A repeated check of one status is not new activity. The item has no clock field.
-- **The day shape states each deploy target that fails now, or that recovered in the window.** Each entry (`dayShapeDeploySchema`) has the first check that showed the failure, the creation time of the failed deployment, and the first check that showed a success. A new build does not end a failure. Only a success ends it.
+- **The time of an item is the first check that showed its status.** `readDeployHistories` finds it in the facts of the target. An item is stale when that check was before the window start. A repeated check of one status is not new activity. The item has no clock field.
+- **The day shape states each deploy target that fails now, or that recovered in the window.** Each entry (`dayShapeDeploySchema`) has the target with its project and environment, the last check, and each failure that is open or that ended in the window. A failure has the first check that showed it, the creation time and the provider status of the deployment, and the first check that showed a success. A new build does not end a failure. Only a success ends it.
+- **One read gives the status and the history**, so they never describe two states. The contract refuses a success with an open failure.
+- **Only a check of the provider is evidence.** A GitHub relay is a pointer (ADR-0141 decision 9). It gives no failure time and no recovery.
+- **A recovery can have no time.** A slow read can show a later success before Alfred saw the earlier failure. Then the entry says that the deploy recovered and that no check dates it.
+- **A stored check that is not readable is stated.** The history restarts after it, and the entry says that a failure can be missing or older.
+- **The newest deployment decides.** When its state proves nothing to this build (Vercel `BLOCKED`, Railway `SLEEPING`), an older failure is not the current state, so the target states no deploy. A build that the provider skipped or cancelled does not count.
+- **A failed deployment is not an outage.** The request gives the provider status and tells the composer not to state a loss of service without other evidence.
+- **A target that no check proved is not activity.** When the read of a target faults, `deploy_status` is `read_failed`.
+- **A loop has the time of its change.** `stateAt` is the first fact that showed the state category, so a repeated check does not bring an old closure into the recap.
 - **The composer judges the importance**, from the impact and from how long the failure lasted. Code drops only a failure that ended before the window. The request says that the times are those of the checks, because the provider does not date a failure.
 
 **Limits.**

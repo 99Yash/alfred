@@ -15,7 +15,7 @@ export {
   listFactReplayUsers,
 } from "./fact-replay";
 
-export { type DeployFailure, readDeployHistory } from "./state-history";
+export { type DeployHistory, readDeployHistories, readStateChangeTimes } from "./state-history";
 
 export { candidateIdentity, type CandidateKey, type ClosureReading } from "./adapter";
 

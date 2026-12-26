@@ -70,6 +70,7 @@ async function briefingAfter(checks: readonly Check[]) {
         ? {
             projectId: "prj_history",
             status: current.status,
+            providerStatus: current.status,
             attemptId: `${userId}-${current.attempt}`,
             url: null,
             attemptCreatedAt: current.createdAt,
@@ -87,7 +88,10 @@ async function briefingAfter(checks: readonly Check[]) {
 
   return {
     newActivity: splitVerifiedPullActivity([outcome], WINDOW_START).value.length,
-    deploys: failedDeploys([outcome], WINDOW_START).map(({ title: _title, ...facts }) => facts),
+    deploys: (failedDeploys([outcome], WINDOW_START).deploys ?? []).map(({ status, failures }) => ({
+      status,
+      failures,
+    })),
   };
 }
 
@@ -96,12 +100,20 @@ function facts(
   seen: Date,
   created: Date,
   recovered: Date | null,
-): Omit<DayShapeDeploy, "title"> {
+): Pick<DayShapeDeploy, "status" | "failures"> {
+  const failure = {
+    firstSeenAt: seen.toISOString(),
+    createdAt: created.toISOString(),
+    providerStatus: "failure",
+  };
+
   return {
     status,
-    failureFirstSeenAt: seen.toISOString(),
-    failedDeployCreatedAt: created.toISOString(),
-    recoveredAt: recovered?.toISOString() ?? null,
+    failures: [
+      recovered === null
+        ? { ...failure, outcome: "open" }
+        : { ...failure, outcome: "recovered", recoveredAt: recovered.toISOString() },
+    ],
   };
 }
 

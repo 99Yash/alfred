@@ -190,6 +190,10 @@ export const dayOfWeekContributionSchema = z.object({
 
 export type DayOfWeekContribution = z.infer<typeof dayOfWeekContributionSchema>;
 
+export const integrationSlugSchema = z.string().refine(isIntegrationSlug, {
+  message: "Expected a known integration slug",
+});
+
 // ─── Day-shape (ADR-0064 / #230) ──────────────────────────────────────────
 // How busy the day was, from counts, so the composer does not call a busy day "quiet".
 
@@ -222,24 +226,60 @@ export const dayShapeCiTargetSchema = z.object({
 
 export type DayShapeCiTarget = z.infer<typeof dayShapeCiTargetSchema>;
 
-/** The most deploy targets that one day shape lists: the maximum of one gather. */
+/** The most deploy targets that one day shape lists. `deploysTotal` counts all of them. */
 export const DAY_SHAPE_DEPLOYS_MAX = 10;
+
+/** The most failures that one deploy target lists: the newest. `failuresTotal` counts all. */
+export const DAY_SHAPE_DEPLOY_FAILURES_MAX = 5;
+
+const dayShapeDeployFailureFieldsSchema = z.object({
+  /** The first check that showed the failure. */
+  firstSeenAt: z.iso.datetime({ offset: true }),
+  /** The creation time of the first deployment that failed. */
+  createdAt: z.iso.datetime({ offset: true }).nullable(),
+  /** The word of the provider, for example `CRASHED`. */
+  providerStatus: z.string().nullable(),
+});
+
+const dayShapeDeployFailureSchema = z.discriminatedUnion("outcome", [
+  dayShapeDeployFailureFieldsSchema.extend({ outcome: z.literal("open") }),
+  dayShapeDeployFailureFieldsSchema.extend({
+    outcome: z.literal("recovered"),
+    /** The first check that showed a success after it. `null`: the checks do not date it. */
+    recoveredAt: z.iso.datetime({ offset: true }).nullable(),
+  }),
+]);
 
 /**
  * A deploy target that fails now, or that recovered in the window. No provider gives the time of a
- * failure, so the times are those of Alfred's checks (ADR-0141 decision 8).
+ * failure, so the times are those of Alfred's checks (ADR-0141 decision 8). All fields come from
+ * one read of the stored facts.
  */
-export const dayShapeDeploySchema = z.object({
-  /** The activity line: the provider, the status, and the target with its environment. */
-  title: z.string().min(1).max(DAY_SHAPE_TITLE_MAX),
-  status: z.enum(DEPLOYMENT_STATUSES),
-  /** The first check that showed the failure. */
-  failureFirstSeenAt: z.iso.datetime({ offset: true }),
-  /** The creation time of the first deployment that failed. */
-  failedDeployCreatedAt: z.iso.datetime({ offset: true }).nullable(),
-  /** The first check that showed a success after the failure. */
-  recoveredAt: z.iso.datetime({ offset: true }).nullable(),
-});
+export const dayShapeDeploySchema = z
+  .object({
+    provider: integrationSlugSchema,
+    /** The key of the target. Two targets can have one name. */
+    targetKey: z.string().min(1),
+    name: z.string().min(1).max(DAY_SHAPE_TITLE_MAX),
+    environment: z.string().max(DAY_SHAPE_TITLE_MAX).nullable(),
+    /** The state of the newest deployment that the last check showed. */
+    status: z.enum(DEPLOYMENT_STATUSES),
+    attemptId: z.string().min(1),
+    checkedAt: z.iso.datetime({ offset: true }),
+    /** False when a stored check is not readable: an earlier failure can be missing or older. */
+    historyComplete: z.boolean(),
+    /** Oldest first. Only the last one can be open. */
+    failures: z.array(dayShapeDeployFailureSchema).min(1).max(DAY_SHAPE_DEPLOY_FAILURES_MAX),
+    failuresTotal: z.number().int().positive(),
+  })
+  .refine(
+    ({ status, failures }) => {
+      const open = failures.at(-1)?.outcome === "open";
+
+      return status === "success" ? !open : status === "failure" ? open : true;
+    },
+    { error: "the status and the last failure describe two different states", path: ["failures"] },
+  );
 
 export type DayShapeDeploy = z.infer<typeof dayShapeDeploySchema>;
 
@@ -255,6 +295,8 @@ export const dayShapeSchema = z.object({
   ciTargets: z.array(dayShapeCiTargetSchema).max(DAY_SHAPE_CI_TARGETS_MAX).optional(),
   /** The deploy targets that fail or that recovered in the window. Absent on old rows. */
   deploys: z.array(dayShapeDeploySchema).max(DAY_SHAPE_DEPLOYS_MAX).optional(),
+  /** All such targets. `deploys` holds only the first few when this is larger. */
+  deploysTotal: z.number().int().nonnegative().optional(),
   /**
    * Priority emails in the `demanding` band. With no activity and no events, zero
    * suppresses the morning briefing (#259). Absent on old rows and without email
@@ -315,7 +357,7 @@ const briefingLoopFieldsSchema = z.object({
   stateCategory: z.enum(OBJECT_STATE_CATEGORIES).nullable(),
   /** The provider token (`open`, `merged`, `failure`). It shapes phrasing only. */
   nativeState: z.string().max(80).nullable(),
-  /** ISO time of the fact that set the state: the provider time, else the delivery time. */
+  /** ISO time of the change to this state category: the provider time, else the first fact that showed it. */
   stateAt: z.iso.datetime({ offset: true }).nullable(),
   title: z.string().max(BRIEFING_LOOP_TITLE_MAX).nullable(),
   url: z.url({ protocol: /^https$/ }).nullable(),
@@ -360,10 +402,6 @@ export type FullBriefingSection = z.infer<typeof fullBriefingSectionSchema>;
 export type ComposerFullBriefing = BriefingComposerOutput["fullBriefing"];
 
 export type FullBriefing = z.infer<typeof fullBriefingSchema>;
-
-export const integrationSlugSchema = z.string().refine(isIntegrationSlug, {
-  message: "Expected a known integration slug",
-});
 
 export const integrationActivityRollupSchema = z.object({
   eventCount: z.number().int().nonnegative(),

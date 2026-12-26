@@ -1,5 +1,6 @@
 import {
   assertNever,
+  DAY_SHAPE_DEPLOY_FAILURES_MAX,
   DAY_SHAPE_DEPLOYS_MAX,
   DAY_SHAPE_TITLE_MAX,
   GATHER_PROVENANCE_MAX,
@@ -9,6 +10,7 @@ import {
   INTEGRATIONS,
   isLiveProviderSlug,
   type BlockingGatherProvenance,
+  type DayShape,
   type DayShapeDeploy,
   type GatherInput,
   type Sourced,
@@ -304,7 +306,8 @@ export function githubMergedProvenance(outcome: GithubMergedReadOutcome): Gather
 
 /**
  * The verified pull's activity lines and their statement. A pull that faulted is `read_failed`,
- * because its empty list does not prove that nothing changed.
+ * because its empty list does not prove that nothing changed. The same applies when the read of one
+ * target faulted.
  *
  * The time of an item is the first check that showed its status. An item is stale when that check
  * was before the window start: Alfred saw the same status earlier, so it is not new activity. It
@@ -320,12 +323,17 @@ export function splitVerifiedPullActivity(
   const failed: string[] = [];
 
   for (const outcome of outcomes) {
-    if (outcome.status === "failed") {
+    if (outcome.status === "failed" || outcome.items.some(({ check }) => check === "faulted")) {
       failed.push(INTEGRATIONS[outcome.vocabulary].displayName);
-      continue;
     }
 
-    for (const { item } of outcome.items) {
+    if (outcome.status === "failed") continue;
+
+    for (const entry of outcome.items) {
+      // A target that no check proved is not activity.
+      if (entry.check !== "confirmed") continue;
+
+      const { item } = entry;
       const occurredAt = Date.parse(item.occurredAt);
 
       if (Number.isNaN(occurredAt) || occurredAt >= windowStart.getTime()) {
@@ -352,33 +360,65 @@ export function splitVerifiedPullActivity(
 }
 
 /**
- * Each deploy target that fails now, or that recovered in the window. The composer judges what is
- * important from these facts (principle 4), so code drops only a failure that ended before.
+ * Each deploy target that fails now, or that recovered in the window, with each such failure. The
+ * composer judges what is important from these facts (principle 4), so code drops only a failure
+ * that ended before.
  */
 export function failedDeploys(
   outcomes: readonly VerifiedPullOutcome[],
   windowStart: Date,
-): DayShapeDeploy[] {
-  return outcomes
-    .flatMap((outcome) => (outcome.status === "read" ? outcome.items : []))
-    .flatMap(({ item, deploy }): DayShapeDeploy[] => {
-      const failure = deploy?.failure;
+): Pick<DayShape, "deploys" | "deploysTotal"> {
+  const deploys = outcomes.flatMap((outcome): DayShapeDeploy[] => {
+    if (outcome.status === "failed") return [];
 
-      if (!failure || (failure.recoveredAt !== null && failure.recoveredAt < windowStart)) {
-        return [];
-      }
+    return outcome.items.flatMap((entry): DayShapeDeploy[] => {
+      if (entry.check !== "confirmed") return [];
+
+      const { deploy } = entry;
+
+      const failures = deploy.failures.filter(
+        ({ firstSeenAt, recovery }) =>
+          recovery === null || firstSeenAt >= windowStart || recovery.checkedAt >= windowStart,
+      );
+
+      if (failures.length === 0) return [];
 
       return [
         {
-          title: item.title.slice(0, DAY_SHAPE_TITLE_MAX),
+          provider: entry.item.provider,
+          targetKey: deploy.targetKey,
+          name: deploy.name.slice(0, DAY_SHAPE_TITLE_MAX),
+          environment: deploy.environment?.slice(0, DAY_SHAPE_TITLE_MAX) ?? null,
           status: deploy.status,
-          failureFirstSeenAt: failure.firstSeenAt.toISOString(),
-          failedDeployCreatedAt: failure.createdAt?.toISOString() ?? null,
-          recoveredAt: failure.recoveredAt?.toISOString() ?? null,
+          attemptId: deploy.attemptId,
+          checkedAt: deploy.checkedAt.toISOString(),
+          historyComplete: deploy.complete,
+          failures: failures
+            .slice(-DAY_SHAPE_DEPLOY_FAILURES_MAX)
+            .map(({ firstSeenAt, createdAt, providerStatus, recovery }) => {
+              const fields = {
+                firstSeenAt: firstSeenAt.toISOString(),
+                createdAt: createdAt?.toISOString() ?? null,
+                providerStatus,
+              };
+
+              if (recovery === null) return { ...fields, outcome: "open" };
+
+              return {
+                ...fields,
+                outcome: "recovered",
+                recoveredAt: recovery.afterFailure ? recovery.checkedAt.toISOString() : null,
+              };
+            }),
+          failuresTotal: failures.length,
         },
       ];
-    })
-    .slice(0, DAY_SHAPE_DEPLOYS_MAX);
+    });
+  });
+
+  if (deploys.length === 0) return {};
+
+  return { deploys: deploys.slice(0, DAY_SHAPE_DEPLOYS_MAX), deploysTotal: deploys.length };
 }
 
 type CoverageFailure = Extract<ActivityCoverage, { state: "unavailable" }>["failure"];

@@ -231,6 +231,7 @@ function reduceVercelPull({ target, reading }: PullPayload): ObjectStateDelta[] 
     attributes: {
       deployment_id: deploymentId,
       status: token,
+      provider_status: reading.providerStatus,
       branch,
       environment,
       ...attemptCreatedAttribute(deploymentId, attemptCreatedAt),

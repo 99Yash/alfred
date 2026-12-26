@@ -84,6 +84,7 @@ export function reduceRailwayEvent({
       attributes: {
         deployment_id: deploymentId,
         status: token,
+        provider_status: reading.providerStatus,
         ...(projectId ? { project_id: projectId } : {}),
         ...(serviceId ? { service_id: serviceId } : {}),
         ...(environmentId ? { environment_id: environmentId } : {}),

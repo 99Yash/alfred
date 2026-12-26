@@ -637,7 +637,7 @@ export async function gatherBriefing(args: GatherBriefingArgs): Promise<GatherBr
     githubMerged: githubMergedRead,
   });
 
-  const dayShape: DayShape = deploys.length === 0 ? gatheredShape : { ...gatheredShape, deploys };
+  const dayShape: DayShape = { ...gatheredShape, ...deploys };
 
   // Demand over every open priority item before the presentation cap (ADR-0064; ADR-0135
   // amendment 2026-12-01), so a request that the cap hides still counts. A confidently demoted

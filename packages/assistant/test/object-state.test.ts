@@ -307,6 +307,7 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
           reading: {
             projectId,
             status,
+            providerStatus: status,
             attemptId,
             url: null,
             attemptCreatedAt: eventTime,
@@ -751,6 +752,7 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
       const reading = {
         projectId: "confirm",
         status: "failure",
+        providerStatus: "ERROR",
         attemptId: "dpl_confirm",
         url: "https://confirm.vercel.app",
         attemptCreatedAt: T1,
@@ -1041,18 +1043,23 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
 
         return (await prRow(301)).id;
       },
-      // The first read has no creation time, so the store orders the two attempts by receipt. The
-      // replay puts the second attempt at its creation time, which is before the first read.
+      // One creation time is unknown, so the pairs give a cycle: `newer` beats `older` by creation,
+      // `unknown` beats `newer` by check, and `older` beats `unknown` by check. The store compares
+      // only with the held row, and it keeps `newer`. The replay drops `older` first, so `unknown`
+      // wins.
       event_time_order: async () => {
         const projectId = "replay-order";
-        await foldVercel({ projectId, status: "failure", at: T2, eventTime: null });
-        await foldVercel({
-          projectId,
-          status: "success",
-          at: T3,
-          eventTime: T1,
-          attemptId: "older",
-        });
+
+        const fold = (
+          attemptId: string,
+          status: DeploymentStatus,
+          at: Date,
+          created: Date | null,
+        ) => foldVercel({ projectId, attemptId, status, at, eventTime: created });
+
+        await fold("older", "failure", T3, new Date("2026-05-01T00:00:00Z"));
+        await fold("unknown", "failure", T2, null);
+        await fold("newer", "success", T1, new Date("2026-05-02T00:00:00Z"));
 
         return (await vercelTargetRow(projectId)).objectId;
       },

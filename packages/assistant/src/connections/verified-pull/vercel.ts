@@ -23,6 +23,7 @@ import {
 } from "../object-state";
 import {
   MAX_VERIFIED_PULL_TARGETS,
+  provesState,
   type VerifiedPullProvider,
   type VerifiedPullRead,
   verifiedPullVerdict,
@@ -70,8 +71,11 @@ interface VercelDeploymentReading {
 interface VercelProjectDeployments {
   /** Readable deployments, newest first. */
   readings: VercelDeploymentReading[];
-  /** Targets with a deployment in a state outside `VERCEL_DEPLOYMENT_STATES`. A miss on one is a fault. */
-  unknownStateTargets: ReadonlySet<string>;
+  /**
+   * Targets with a deployment in a state outside `VERCEL_DEPLOYMENT_STATES`, and the creation time
+   * of the newest one in ms. `Infinity` when it gives none, because it can then be the newest.
+   */
+  unknownStateTargets: ReadonlyMap<string, number>;
 }
 
 interface VercelReadSession {
@@ -159,7 +163,7 @@ const VERDICT_BY_VERCEL_STATE = {
   DELETED: null,
 } satisfies Record<(typeof VERCEL_DEPLOYMENT_STATES)[number], DeploymentStatus | null>;
 
-/** `"unknown"` for a missing state or one this build does not know: a miss is then a fault. */
+/** `"unknown"` for a missing state or one this build does not know, for example `BLOCKED`. */
 function collapseVercelState(
   state: string | null | undefined,
 ): DeploymentStatus | null | "unknown" {
@@ -195,7 +199,7 @@ function readProjectDeployments(
     })
     .then((deployments) => {
       const readings: VercelDeploymentReading[] = [];
-      const unknownStateTargets = new Set<string>();
+      const unknownStateTargets = new Map<string, number>();
 
       for (const deployment of deployments) {
         const status = collapseVercelState(deployment.state);
@@ -215,7 +219,13 @@ function readProjectDeployments(
         if (!targetId) continue;
 
         if (status === "unknown") {
-          unknownStateTargets.add(targetId);
+          const createdAt =
+            parseProviderInstant(deployment.createdAt)?.getTime() ?? Number.POSITIVE_INFINITY;
+
+          unknownStateTargets.set(
+            targetId,
+            Math.max(createdAt, unknownStateTargets.get(targetId) ?? Number.NEGATIVE_INFINITY),
+          );
           continue;
         }
 
@@ -227,6 +237,8 @@ function readProjectDeployments(
           reading: {
             projectId,
             status,
+            // A state that gives a verdict is in the schema, so it is present.
+            providerStatus: deployment.state ?? status,
             attemptId: deployment.uid,
             attemptCreatedAt: parseProviderInstant(deployment.createdAt),
             url: url && !url.includes("://") ? `https://${url}` : url,
@@ -290,21 +302,27 @@ function lookupRepoProjects(
 
 /**
  * The newest reading across the projects that names the target. The reading names its project.
- * `faulted`: a list faulted, or held a deployment of the target in an unknown state, so a miss
- * proves nothing.
+ * `unreadable`: a deployment in an unknown state is newer, so the older one is not the current
+ * state. `faulted`: a list faulted, so a miss proves nothing.
  */
 async function newestTargetReading(
   session: VercelReadSession,
   projectIds: readonly string[],
   targetId: string,
-): Promise<{ latest: VercelTimedReading | null; faulted: boolean }> {
+): Promise<{ latest: VercelTimedReading | "unreadable" | null; faulted: boolean }> {
   let latest: VercelTimedReading | null = null;
+  let unknownAt = Number.NEGATIVE_INFINITY;
   let faulted = false;
 
   for (const projectId of projectIds) {
     const listed = await readProjectDeployments(session, projectId);
 
-    if (!listed || listed.unknownStateTargets.has(targetId)) faulted = true;
+    if (!listed) faulted = true;
+
+    unknownAt = Math.max(
+      unknownAt,
+      listed?.unknownStateTargets.get(targetId) ?? Number.NEGATIVE_INFINITY,
+    );
 
     const match = listed?.readings.find((item) => item.targetId === targetId);
 
@@ -315,6 +333,10 @@ async function newestTargetReading(
 
     if (!latest || matchTime > latestTime) latest = match.reading;
   }
+
+  const latestTime = latest?.attemptCreatedAt?.getTime() ?? Number.NEGATIVE_INFINITY;
+
+  if (unknownAt > latestTime) return { latest: "unreadable", faulted };
 
   return { latest, faulted };
 }
@@ -373,7 +395,7 @@ async function readVercelDeploymentStatusFromSession(
   return repoProjects === null || all.faulted ? null : "absent";
 }
 
-/** Any failure, and a read that finds the target `absent`, returns `null`, never a guessed state. */
+/** Any failure, and a read that proves no state, returns `null`, never a guessed state. */
 export async function readVercelDeploymentStatus(
   userId: string,
   target: VercelPullTarget,
@@ -382,7 +404,7 @@ export async function readVercelDeploymentStatus(
     const session = await openVercelRead(userId, undefined);
     const reading = session ? await readVercelDeploymentStatusFromSession(session, target) : null;
 
-    return reading === "absent" ? null : reading;
+    return provesState(reading) ? reading : null;
   } catch {
     return null;
   }
@@ -504,6 +526,11 @@ export const vercelVerifiedPullProvider: VerifiedPullProvider<
   resolveNames: async () => new Map<string, never>(),
   readStatus: readVercelDeploymentStatusFromSession,
   mintReceipt: mintVercelPullReceipt,
+
+  labelOf: ({ projectId, repoFullName, branch, environment }) => ({
+    name: `${repoFullName} ${branch} · ${projectId ?? "unknown project"}`,
+    environment,
+  }),
 
   toActivityItem(result) {
     const project = result.target.projectId ?? "unknown project";

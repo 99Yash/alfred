@@ -20,7 +20,7 @@ import {
   type ObjectState,
   type VerifiedPullEvent,
 } from "../object-state";
-import { openVerifiedPullSession, type VerifiedPullProvider } from "./driver";
+import { openVerifiedPullSession, provesState, type VerifiedPullProvider } from "./driver";
 import { railwayVerifiedPullProvider } from "./railway";
 import { vercelVerifiedPullProvider } from "./vercel";
 
@@ -283,8 +283,8 @@ function deploymentTargetVerifier<E extends VerifiedPullEvent, Target, Session, 
 
         const { reading, readAt } = await opened.read(target, id);
 
-        // `absent` and a fault prove nothing, so the thing stays unverified.
-        if (reading === null || reading === "absent") continue;
+        // `absent`, `unreadable` and a fault prove nothing, so the thing stays unverified.
+        if (!provesState(reading)) continue;
 
         reads.set(id, {
           fact: provider.mintReceipt(target, reading),

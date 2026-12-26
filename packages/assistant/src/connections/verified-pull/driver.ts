@@ -1,16 +1,15 @@
-import {
-  isDeploymentStatus,
-  type DeploymentStatus,
-  type IntegrationActivityItem,
-  type ObjectVocabulary,
-  type SourceAccount,
-  type SourceIdentity,
+import type {
+  DeploymentStatus,
+  IntegrationActivityItem,
+  ObjectVocabulary,
+  SourceAccount,
+  SourceIdentity,
 } from "@alfred/contracts";
 import type { ThingKey } from "@alfred/contracts/thing-key";
 import { logger } from "@alfred/logging";
 import {
-  type DeployFailure,
-  readDeployHistory,
+  type DeployHistory,
+  readDeployHistories,
   deliveryInstantNow,
   objectStateStore,
   type DeliveryInstant,
@@ -33,8 +32,10 @@ export type { VerifiedPullReading };
 type PullReadingOf<E extends VerifiedPullEvent> = E["payload"]["reading"];
 
 /**
- * One read's result. `absent`: every read succeeded and none held the target. `null`: a fault, or a
- * target this build cannot read. Neither proves a state, but only `absent` counts toward demotion.
+ * One read's result. `absent`: every read succeeded and none held the target. `unreadable`: the read
+ * succeeded, but the newest deployment has a state that proves nothing to this build, so an older
+ * deployment is not the current state. `null`: a fault. None proves a state, and only `absent`
+ * counts toward demotion.
  *
  * A provider that shares one request between targets sets `requestedAt`, the instant just before
  * that request, because a reused result is not a new check (ADR-0141 decision 8).
@@ -42,7 +43,15 @@ type PullReadingOf<E extends VerifiedPullEvent> = E["payload"]["reading"];
 export type VerifiedPullRead<Reading extends VerifiedPullReading = VerifiedPullReading> =
   | (Reading & { requestedAt?: DeliveryInstant })
   | "absent"
+  | "unreadable"
   | null;
+
+/** True for a read that proved a state. */
+export function provesState<Reading extends VerifiedPullReading>(
+  read: VerifiedPullRead<Reading>,
+): read is Reading & { requestedAt?: DeliveryInstant } {
+  return read !== null && read !== "absent" && read !== "unreadable";
+}
 
 export interface VerifiedPullTriggerItem {
   subject?: string | null;
@@ -50,18 +59,24 @@ export interface VerifiedPullTriggerItem {
   snippet?: string | null;
 }
 
-/** The status of one deploy target that this pull proved, for the briefing. */
-interface VerifiedDeploy {
-  status: DeploymentStatus;
-  /** The newest failure of the target. `null` when Alfred never saw one. */
-  failure: DeployFailure | null;
+/** How a user recognizes a deploy target. `environment` is apart, so a clipped name keeps it. */
+interface DeployTargetLabel {
+  name: string;
+  environment: string | null;
 }
 
-/** One activity line. `deploy` is `null` when no read proved the target. */
-export interface VerifiedPullItem {
-  item: IntegrationActivityItem;
-  deploy: VerifiedDeploy | null;
+/** One deploy target that this pull proved, for the briefing. */
+interface VerifiedDeploy extends DeployTargetLabel, DeployHistory {
+  targetKey: string;
 }
+
+/**
+ * One target of the pull. `confirmed`: a check proved its state. `inconclusive`: the read ran, but
+ * it proves no state. `faulted`: the read failed, so the briefing cannot see the target.
+ */
+export type VerifiedPullItem =
+  | { check: "confirmed"; item: IntegrationActivityItem; deploy: VerifiedDeploy }
+  | { check: "inconclusive" | "faulted" };
 
 /**
  * One pull's result. `read`: the pull ran, and `items` can be empty. `failed`: the pull faulted
@@ -79,14 +94,14 @@ export interface VerifiedPullResult<Target, Names> {
   status: DeploymentStatus | null;
   /**
    * `duplicate`: this attempt already folded, and the row agrees. `stale`: the recency guard refused
-   * the fold, and the fields show the row.
+   * the fold, and the fields show the row. `inconclusive` and `faulted`: no read proved the target.
    */
-  outcome: "applied" | "duplicate" | "stale" | "unverified";
+  outcome: "applied" | "duplicate" | "stale" | "inconclusive" | "faulted";
   attemptId: string | null;
   url: string | null;
   /** The first check that showed this status (ISO). `null` when no read proved the target. */
   occurredAt: string | null;
-  failure: DeployFailure | null;
+  deploy: VerifiedDeploy | null;
 }
 
 /** One provider's half of the verified pull. `Session` is opaque to the driver. */
@@ -121,6 +136,7 @@ export interface VerifiedPullProvider<E extends VerifiedPullEvent, Target, Sessi
   resolveNames(session: Session): Promise<Map<string, Names>>;
   readStatus(session: Session, target: Target): Promise<VerifiedPullRead<PullReadingOf<E>>>;
   mintReceipt(target: Target, reading: PullReadingOf<E>): E;
+  labelOf(target: Target, names: Names | null): DeployTargetLabel;
   toActivityItem(result: VerifiedPullResult<Target, Names>): IntegrationActivityItem;
 }
 
@@ -135,7 +151,7 @@ export interface VerifiedPullVerdict extends Pick<
 const VERDICT_BY_STATUS = {
   success: { word: "succeeded", status: "succeeded", severity: "info" },
   failure: { word: "failed", status: "failed", severity: "warning" },
-  pending: { word: "building", status: "open", severity: "info" },
+  pending: { word: "pending", status: "open", severity: "info" },
 } as const satisfies Record<
   DeploymentStatus,
   Pick<VerifiedPullVerdict, "word" | "status" | "severity">
@@ -216,7 +232,7 @@ export async function openVerifiedPullSession<E extends VerifiedPullEvent, Targe
         return null;
       });
 
-      if (reading === null || reading === "absent") return { reading, readAt: calledAt };
+      if (!provesState(reading)) return { reading, readAt: calledAt };
 
       return { reading, readAt: reading.requestedAt ?? calledAt };
     },
@@ -228,24 +244,25 @@ function unverifiedResult<Target, Names>(
   target: Target,
   targetId: string,
   names: Names | null,
+  outcome: "inconclusive" | "faulted",
 ): VerifiedPullResult<Target, Names> {
   return {
     target,
     targetId,
     names,
     status: null,
-    outcome: "unverified",
+    outcome,
     attemptId: null,
     url: null,
     occurredAt: null,
-    failure: null,
+    deploy: null,
   };
 }
 
 /**
  * Read and fold each target. Every proved read folds, and the store decides what it changes, so the
  * facts keep each confirmation and its source. `duplicate` is only a label on the result. The
- * verdict is re-read from the row, so a stale read that lost never prints.
+ * verdict comes from the stored facts, so a stale read that lost never prints.
  */
 async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session, Names>(
   source: VerifiedPullProvider<E, Target, Session, Names>,
@@ -256,16 +273,22 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
   const opened = await openVerifiedPullSession(source, userId, undefined);
   const capped = targets.slice(0, MAX_VERIFIED_PULL_TARGETS);
 
-  // No session reads nothing, so each target is unverified, as a `null` reading is.
+  // No session reads nothing, so each target is a fault, as a `null` reading is.
   if (opened === null) {
     return capped.map((target) =>
-      unverifiedResult<Target, Names>(target, source.canonicalTargetId(target) ?? "", null),
+      unverifiedResult<Target, Names>(
+        target,
+        source.canonicalTargetId(target) ?? "",
+        null,
+        "faulted",
+      ),
     );
   }
 
   const names = await source.resolveNames(opened.session).catch(() => new Map<string, Names>());
 
   const results: VerifiedPullResult<Target, Names>[] = [];
+  const proved: { result: VerifiedPullResult<Target, Names>; identity: ThingKey }[] = [];
 
   for (const target of capped) {
     const targetId = source.canonicalTargetId(target);
@@ -273,13 +296,13 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
     const identity = source.targetThing(target);
 
     if (!targetId || !identity) {
-      results.push(unverifiedResult<Target, Names>(target, "", null));
+      results.push(unverifiedResult<Target, Names>(target, "", null, "inconclusive"));
       continue;
     }
 
     const { reading, readAt } = await opened.read(target, targetId);
 
-    if (reading !== null) {
+    if (reading !== null && reading !== "unreadable") {
       // A lost count only delays demotion, so it must not drop the gather's lines.
       await objectStateStore
         .recordPullRead(userId, identity, reading === "absent" ? "absent" : "proved")
@@ -291,8 +314,22 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
         });
     }
 
-    if (reading === null || reading === "absent") {
-      results.push(unverifiedResult(target, targetId, names.get(targetId) ?? null));
+    if (!provesState(reading)) {
+      if (reading === "unreadable") {
+        logger.warn(
+          { provider: source.vocabulary, targetId },
+          "[verified-pull] the newest deployment has a state that proves nothing",
+        );
+      }
+
+      results.push(
+        unverifiedResult(
+          target,
+          targetId,
+          names.get(targetId) ?? null,
+          reading === null ? "faulted" : "inconclusive",
+        ),
+      );
       continue;
     }
 
@@ -305,7 +342,7 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
       attemptId: reading.attemptId,
       url: reading.url,
       occurredAt: null,
-      failure: null,
+      deploy: null,
     };
 
     // The reducer writes one attempt key per folded attempt.
@@ -339,35 +376,46 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
       deliveredAt: readAt,
     });
 
-    // The recency guard may refuse a stale read, so trust the row, not the read.
-    const stored = await objectStateStore.getByIdentity(userId, identity);
+    results.push(result);
+    proved.push({ result, identity });
+  }
 
-    if (!stored || stored.kind !== source.targetKind || !isDeploymentStatus(stored.nativeState)) {
-      results.push(unverifiedResult(target, targetId, result.names));
+  // The recency guard may refuse a stale read, so trust the facts of the row, not the read. The
+  // status, its times and the failures come from one read, so they never describe two states.
+  const rows = await objectStateStore.getByIdentities(
+    userId,
+    proved.map(({ identity }) => identity),
+  );
+
+  const histories = await readDeployHistories(userId, source.vocabulary, source.source, [
+    ...rows.values(),
+  ]);
+
+  for (const { result, identity } of proved) {
+    const row = rows.get(identity);
+    const history = row?.kind === source.targetKind ? histories.get(row) : undefined;
+
+    if (!history) {
+      Object.assign(
+        result,
+        unverifiedResult(result.target, result.targetId, result.names, "inconclusive"),
+      );
       continue;
     }
 
-    const { stateSince, failure } = await readDeployHistory(userId, source.vocabulary, {
-      thing: identity,
-      kind: stored.kind,
-      externalId: stored.externalId,
-    });
-
-    result.occurredAt = stateSince?.toISOString() ?? null;
-    result.failure = failure;
-
-    if (stored.nativeState === reading.status && stored.deploymentId === reading.attemptId) {
-      results.push(result);
-      continue;
+    if (history.status !== result.status || history.attemptId !== result.attemptId) {
+      result.outcome = "stale";
     }
 
-    results.push({
-      ...result,
-      status: stored.nativeState,
-      outcome: "stale",
-      attemptId: stored.deploymentId ?? null,
-      url: stored.url,
-    });
+    result.status = history.status;
+    result.attemptId = history.attemptId;
+    result.url = history.url;
+    result.occurredAt = history.since.toISOString();
+    result.deploy = {
+      ...history,
+      ...source.labelOf(result.target, result.names),
+      targetKey: identity.key,
+    };
   }
 
   return results;
@@ -425,10 +473,13 @@ async function gatherVerifiedPull<E extends VerifiedPullEvent, Target, Session, 
     const results = await pullVerifiedTargets(source, args.userId, targets);
 
     return read(
-      results.map((result) => ({
-        item: source.toActivityItem(result),
-        deploy: result.status && { status: result.status, failure: result.failure },
-      })),
+      results.map((result): VerifiedPullItem => {
+        const { deploy, outcome } = result;
+
+        return deploy
+          ? { check: "confirmed", item: source.toActivityItem(result), deploy }
+          : { check: outcome === "faulted" ? "faulted" : "inconclusive" };
+      }),
     );
   } catch (err) {
     logger.warn({ err, provider: source.vocabulary }, "[verified-pull] gather failed");

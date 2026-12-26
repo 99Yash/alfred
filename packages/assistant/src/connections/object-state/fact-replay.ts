@@ -102,61 +102,64 @@ function microsecondText(time: Date): string {
 }
 
 /**
- * The start of each deployment that the facts name: its creation time, else the first time that
- * Alfred saw it. A target fact from before `attempt_created` has the creation time as its event
- * time. The latest one applies, because a migrated row can hold the time of an earlier deployment.
+ * The creation time of each deployment that the facts name, where one gives it. A target fact from
+ * before `attempt_created` has the creation time as its event time. The latest one applies, because
+ * a migrated row can hold the time of an earlier deployment.
  */
-function attemptStarts(facts: readonly TimedFact[]): Map<string, string> {
+function creationTimes(facts: readonly TimedFact[]): Map<string, string> {
   const created = new Map<string, string>();
-  const seen = new Map<string, string>();
 
   for (const { statement } of facts) {
     const attempt = attemptOf(statement);
+    const time = attempt?.createdAt ?? statement.eventTime;
 
-    if (!attempt) continue;
+    if (!attempt || !time) continue;
 
-    const time = attempt.createdAt ?? statement.eventTime;
-    const { observedAt } = statement;
+    const text = microsecondText(time);
 
-    if (time) {
-      const text = microsecondText(time);
-
-      if (text > (created.get(attempt.id) ?? "")) created.set(attempt.id, text);
-    }
-
-    if (observedAt !== null && observedAt < (seen.get(attempt.id) ?? "~")) {
-      seen.set(attempt.id, observedAt);
-    }
+    if (text > (created.get(attempt.id) ?? "")) created.set(attempt.id, text);
   }
 
-  return new Map([...seen, ...created]);
-}
-
-/**
- * The time of decision 8, at microsecond width: the start of the deployment that the fact names,
- * else the event time, else `observedAt`.
- */
-function orderTime(statement: HeldState, starts: ReadonlyMap<string, string>): string {
-  const attempt = attemptOf(statement);
-
-  if (attempt) return starts.get(attempt.id) ?? "";
-
-  return statement.eventTime ? microsecondText(statement.eventTime) : (statement.observedAt ?? "");
+  return created;
 }
 
 function compareText(a: string, b: string): number {
   return a === b ? 0 : a < b ? -1 : 1;
 }
 
-/** That time, then the newer read, then the receipt sequence: `toSorted` is stable. */
+/**
+ * The order of decision 8, and it is total. A fact with no deployment has its event time, else
+ * `observedAt`. A deployment that a known later one superseded comes first, by its creation time.
+ * The newest known deployment and each one with no known creation time follow, by `observedAt`: a
+ * comparison of two at a time can give a cycle when one creation time is unknown. The newer read
+ * then breaks a tie, and then the receipt sequence does: `toSorted` is stable.
+ */
 function inEventTimeOrder(facts: readonly TimedFact[]): TimedFact[] {
-  const starts = attemptStarts(facts);
+  const created = creationTimes(facts);
+  const newest = [...created.values()].toSorted(compareText).at(-1) ?? "";
 
-  return facts.toSorted(
-    (a, b) =>
-      compareText(orderTime(a.statement, starts), orderTime(b.statement, starts)) ||
-      compareText(a.statement.observedAt ?? "", b.statement.observedAt ?? ""),
-  );
+  const keyOf = ({ statement }: TimedFact): [superseded: string, time: string] => {
+    const attempt = attemptOf(statement);
+    const seen = statement.observedAt ?? "";
+
+    if (!attempt) return ["", statement.eventTime ? microsecondText(statement.eventTime) : seen];
+
+    const start = created.get(attempt.id);
+
+    // "~" sorts after each instant.
+    return [start !== undefined && start < newest ? start : "~", seen];
+  };
+
+  return facts.toSorted((a, b) => {
+    const [aStart, aTime] = keyOf(a);
+    const [bStart, bTime] = keyOf(b);
+
+    return (
+      compareText(aStart, bStart) ||
+      compareText(aTime, bTime) ||
+      compareText(a.statement.observedAt ?? "", b.statement.observedAt ?? "")
+    );
+  });
 }
 
 function replayByEventTime(

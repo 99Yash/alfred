@@ -57,9 +57,12 @@ export function attemptOf({ attributes }: Pick<HeldState, "attributes">): Deploy
 /**
  * The two times that order a statement against the held state. A creation time orders two attempts of
  * one target (ADR-0141 decision 8). It says nothing about two statements on one attempt, so the
- * receipt clock orders those. Before `attempt_created`, a target held the creation time as its event
- * time. Facts from then replay with the rule of then, so the new rule needs a `next` with the
- * attribute.
+ * receipt clock orders those.
+ *
+ * Before `attempt_created`, a target held the creation time as its event time. Two statements from
+ * then keep the rule of then, so old facts replay to the state that they gave. When only `next` has
+ * the attribute, the held event time does not apply: `mergeStatement` can keep it from an earlier
+ * deployment, so no one can say which deployment it dates. Then the receipt clock orders the two.
  */
 function orderTimes(held: StatementOrder, next: StatementOrder): [Date | null, Date | null] {
   const nextAttempt = attemptOf(next);
@@ -70,7 +73,7 @@ function orderTimes(held: StatementOrder, next: StatementOrder): [Date | null, D
 
   if (heldAttempt?.id === nextAttempt.id) return [null, null];
 
-  return [heldAttempt?.createdAt ?? held.eventTime, nextAttempt.createdAt];
+  return [heldAttempt?.createdAt ?? null, nextAttempt.createdAt];
 }
 
 type StatementOrder = Pick<HeldState, "observedAt" | "eventTime" | "attributes">;
