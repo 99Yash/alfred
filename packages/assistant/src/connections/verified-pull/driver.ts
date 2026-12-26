@@ -1,9 +1,10 @@
-import type {
-  DeploymentStatus,
-  IntegrationActivityItem,
-  ObjectVocabulary,
-  SourceAccount,
-  SourceIdentity,
+import {
+  canonicalJson,
+  type DeploymentStatus,
+  type IntegrationActivityItem,
+  type ObjectVocabulary,
+  type SourceAccount,
+  type SourceIdentity,
 } from "@alfred/contracts";
 import type { ThingKey } from "@alfred/contracts/thing-key";
 import { logger } from "@alfred/logging";
@@ -104,6 +105,16 @@ export interface VerifiedPullResult<Target, Names> {
   deploy: VerifiedDeploy | null;
 }
 
+/**
+ * A target that a relayed event names (ADR-0141 decision 9). The event is a pointer: it asks for a
+ * check, and it proves no state.
+ */
+export interface VerifiedPullPointer<Target> {
+  target: Target;
+  /** The delivery of the newest event that names the target. */
+  deliveredAt: Date;
+}
+
 /** One provider's half of the verified pull. `Session` is opaque to the driver. */
 export interface VerifiedPullProvider<E extends VerifiedPullEvent, Target, Session, Names> {
   /**
@@ -116,10 +127,15 @@ export interface VerifiedPullProvider<E extends VerifiedPullEvent, Target, Sessi
   targetKind: string;
   attemptKeyKind: string;
   /**
-   * Only triggers a read, never asserts a state. `null` for a provider whose push already folds
-   * every failure, so a mail adds nothing.
+   * Only triggers a read, never asserts a state. `null` for a provider whose relayed events point
+   * at every failure, so a mail adds nothing.
    */
   digestSignalsFailure: ((items: readonly VerifiedPullTriggerItem[]) => boolean) | null;
+  /**
+   * The targets that recent relayed events name, the most urgent first. `null` for a provider with
+   * no relay.
+   */
+  readPointers: ((userId: string) => Promise<VerifiedPullPointer<Target>[]>) | null;
   /** `null` for a row this build did not write. */
   targetFromRow(row: ObjectState): Target | null;
   /** Display and name lookup only. A repository can serve more than one project. */
@@ -182,6 +198,12 @@ export interface VerifiedPull {
 }
 
 export const MAX_VERIFIED_PULL_TARGETS = 5;
+
+/**
+ * Pointed targets that one gather checks, apart from the rotation, so new deployments never take the
+ * slot of a failed row. The rest wait for the next gather.
+ */
+const MAX_POINTED_TARGETS = 25;
 
 /**
  * Absent reads in a row before the rotation skips a row. Old previews fall out of the provider's
@@ -271,11 +293,10 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
 ): Promise<VerifiedPullResult<Target, Names>[]> {
   // The gather has no caller signal yet; each request keeps its own transport timeout.
   const opened = await openVerifiedPullSession(source, userId, undefined);
-  const capped = targets.slice(0, MAX_VERIFIED_PULL_TARGETS);
 
   // No session reads nothing, so each target is a fault, as a `null` reading is.
   if (opened === null) {
-    return capped.map((target) =>
+    return targets.map((target) =>
       unverifiedResult<Target, Names>(
         target,
         source.canonicalTargetId(target) ?? "",
@@ -290,7 +311,7 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
   const results: VerifiedPullResult<Target, Names>[] = [];
   const proved: { result: VerifiedPullResult<Target, Names>; identity: ThingKey }[] = [];
 
-  for (const target of capped) {
+  for (const target of targets) {
     const targetId = source.canonicalTargetId(target);
 
     const identity = source.targetThing(target);
@@ -422,7 +443,45 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
 }
 
 /**
- * Pick targets in pull rotation: failed and active rows, or a bootstrap when there are no rows.
+ * The pointed targets that no check of the provider covers yet, also a target with no row and one
+ * whose row is green. Only a check that started after the event covers it, so a failed read leaves
+ * the pointer open for the next gather.
+ */
+async function uncheckedPointers<E extends VerifiedPullEvent, Target, Session, Names>(
+  source: VerifiedPullProvider<E, Target, Session, Names>,
+  userId: string,
+  skip: ReadonlySet<string>,
+): Promise<Target[]> {
+  const pointers = ((await source.readPointers?.(userId)) ?? []).flatMap((pointer) => {
+    const thing = source.targetThing(pointer.target);
+
+    return thing && !skip.has(thing.key) ? [{ ...pointer, thing }] : [];
+  });
+
+  const rows = await objectStateStore.getByIdentities(
+    userId,
+    pointers.map(({ thing }) => thing),
+  );
+
+  const provider = canonicalJson(source.source);
+
+  return pointers
+    .filter(({ thing, deliveredAt }) => {
+      const row = rows.get(thing);
+
+      return !(
+        row?.stateDeliveredAt &&
+        canonicalJson(row.source) === provider &&
+        row.stateDeliveredAt >= deliveredAt
+      );
+    })
+    .slice(0, MAX_POINTED_TARGETS)
+    .map(({ target }) => target);
+}
+
+/**
+ * Pick targets in pull rotation: failed and active rows, then the targets that a relayed event
+ * points at, or a bootstrap when there are none of these and no rows.
  * A failure mail adds resolved and demoted rows to the pool (#1357). The mail can be about a
  * target the pull last proved green, and a provider with no push has no other signal for it.
  * Never throws (ADR-0048-D). A fault is the `failed` outcome, so the gather can state that it
@@ -455,7 +514,11 @@ async function gatherVerifiedPull<E extends VerifiedPullEvent, Target, Session, 
       new Date(),
     );
 
-    let targets = rowsToTargets(source, candidates);
+    const rotation = rowsToTargets(source, candidates);
+    const keyOf = (target: Target) => source.targetThing(target)?.key ?? "";
+    const pointed = await uncheckedPointers(source, args.userId, new Set(rotation.map(keyOf)));
+
+    let targets = [...rotation, ...pointed];
 
     if (targets.length === 0) {
       const known = await objectStateStore.list(args.userId, source.vocabulary, {
@@ -471,9 +534,20 @@ async function gatherVerifiedPull<E extends VerifiedPullEvent, Target, Session, 
     if (targets.length === 0) return read([]);
 
     const results = await pullVerifiedTargets(source, args.userId, targets);
+    const pointedKeys = new Set(pointed.map(keyOf));
+
+    // A deployment that went well and never failed is not news. Its check is in the store.
+    const reported = results.filter(
+      ({ target, deploy }) =>
+        !(
+          pointedKeys.has(keyOf(target)) &&
+          deploy?.status === "success" &&
+          deploy.failures.length === 0
+        ),
+    );
 
     return read(
-      results.map((result): VerifiedPullItem => {
+      reported.map((result): VerifiedPullItem => {
         const { deploy, outcome } = result;
 
         return deploy

@@ -18,7 +18,8 @@ import { isInboundDomainEvent, type TriggerConsumer } from "@alfred/assistant/tr
  * The object-state fold: one trigger consumer per inbound source (ADR-0047, ADR-0062, ADR-0097).
  * Reads the receipt's body back from its document by receipt id, parses it once into its
  * provider's event, and runs that reducer.
- * Vercel deploys arrive as GitHub `repository_dispatch`, so the GitHub consumer folds them too.
+ * A Vercel deploy that GitHub relays as `repository_dispatch` folds nothing: its stored receipt is a
+ * pointer, and the verified pull reads the state (ADR-0141 decision 9).
  * `propagate`: a fold failure fails `ingress.deliver` and the queue retries. Reducers are
  * idempotent, so a retry cannot regress state. Raw events have no reducer and return early.
  */
@@ -27,8 +28,7 @@ export function objectStateFoldConsumers(): TriggerConsumer[] {
 }
 
 function objectStateFoldConsumer<S extends InboundEventSource>(source: S): TriggerConsumer {
-  // The verified inbound source is the connection that wrote each fact of this consumer, also for a
-  // relayed event: a Vercel `repository_dispatch` arrives through GitHub, so it names `github`.
+  // The verified inbound source is the connection that wrote each fact of this consumer.
   const factSource = sourceIdentitySchema.safeParse({ kind: "integration", slug: source });
 
   return {

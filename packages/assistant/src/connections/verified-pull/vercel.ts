@@ -1,10 +1,14 @@
 import {
   canonicalizeVercelTargetId,
-  INTEGRATION_ACTIVITY_TITLE_MAX,
   type DeploymentStatus,
+  eventTypeName,
+  type InboundEventSource,
+  INTEGRATION_ACTIVITY_TITLE_MAX,
   parseGitBranchRef,
 } from "@alfred/contracts";
 import { parseScopedThingKey, type ThingKey } from "@alfred/contracts/thing-key";
+import { db } from "@alfred/db";
+import { documents, typedEventReceipts } from "@alfred/db/schemas";
 import { activeBearerAccountId } from "@alfred/integrations/shared";
 import {
   vercelClientForUser,
@@ -12,8 +16,12 @@ import {
   type VercelProject,
 } from "@alfred/integrations/vercel";
 import { logger } from "@alfred/logging";
+import { and, desc, eq, gte } from "drizzle-orm";
 import { z } from "zod";
+import { parseGithubEvent } from "../ingress/receipt-schemas";
+import { receiptDocumentJoin } from "../ingestion/receipt-document";
 import {
+  vercelPointerOf,
   vercelTargetThing,
   VERIFIED_PULL_EVENT_TYPE,
   type DeliveryInstant,
@@ -24,14 +32,16 @@ import {
 import {
   MAX_VERIFIED_PULL_TARGETS,
   provesState,
+  type VerifiedPullPointer,
   type VerifiedPullProvider,
   type VerifiedPullRead,
   verifiedPullVerdict,
 } from "./driver";
 
 /**
- * Vercel's half of the verified pull (#1193). The push half is `reduceVercelEvent`;
- * both fold into one target row, keyed by the project, the branch, and the environment.
+ * Vercel's half of the verified pull (#1193). It is the only writer of Vercel state. The GitHub
+ * `repository_dispatch` relay only points at a target to read (ADR-0141 decision 9). A target row is
+ * keyed by the project, the branch, and the environment.
  *
  * Reads go over the curated Vercel grant, not Vercel MCP: its auth server accepts
  * only loopback redirects (`docs/plans/archive/vercel-mcp-retirement.md`). The client reads
@@ -41,7 +51,7 @@ import {
  * A deployment counts only if it names its own repo, branch, and environment.
  */
 
-/** The identity the dispatch and the pull share. The fold input owns the shape. */
+/** The identity the relayed pointer and the pull share. The fold input owns the shape. */
 type VercelTargetIdentity = VercelPullEvent["payload"]["target"];
 
 /**
@@ -441,6 +451,56 @@ export async function discoverVercelTargets(
   }
 }
 
+/** A target with no event for this long is not checked for an older one. */
+const VERCEL_POINTER_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
+
+const VERCEL_POINTER_RECEIPT_LIMIT = 500;
+
+/**
+ * The targets that recent `repository_dispatch` receipts name, from the newest receipt of each: a
+ * claimed failure first, then the newest. The stored receipt is the pointer, so a check that fails
+ * loses nothing.
+ */
+async function readVercelPointers(
+  userId: string,
+): Promise<VerifiedPullPointer<VercelPullTarget>[]> {
+  const receipts = await db()
+    .select({ deliveredAt: typedEventReceipts.deliveredAt, body: documents.raw })
+    .from(typedEventReceipts)
+    .innerJoin(documents, receiptDocumentJoin(typedEventReceipts))
+    .where(
+      and(
+        eq(typedEventReceipts.userId, userId),
+        eq(typedEventReceipts.provider, "github" satisfies InboundEventSource),
+        eq(typedEventReceipts.eventType, eventTypeName("github", "repository_dispatch")),
+        gte(typedEventReceipts.deliveredAt, new Date(Date.now() - VERCEL_POINTER_LOOKBACK_MS)),
+      ),
+    )
+    .orderBy(desc(typedEventReceipts.deliveredAt))
+    .limit(VERCEL_POINTER_RECEIPT_LIMIT);
+
+  const newest = new Map<string, VerifiedPullPointer<VercelPullTarget> & { failed: boolean }>();
+
+  for (const { deliveredAt, body } of receipts) {
+    const event = parseGithubEvent("repository_dispatch", body);
+
+    const pointer =
+      event?.eventType === "repository_dispatch" ? vercelPointerOf(event.payload) : null;
+
+    if (!pointer) continue;
+
+    const { target, claimed } = pointer;
+    const key = vercelTargetThing(target.projectId, target.branch, target.environment)?.key;
+
+    if (key && !newest.has(key)) {
+      newest.set(key, { target, deliveredAt, failed: claimed === "failure" });
+    }
+  }
+
+  // The sort is stable, so each part stays newest first.
+  return [...newest.values()].toSorted((a, b) => Number(b.failed) - Number(a.failed));
+}
+
 /**
  * The only minter of the pull event `reduceVercelEvent` folds. Takes a parsed reading, never text.
  * The project of the event is the project of the reading, which holds the deployment.
@@ -486,11 +546,9 @@ export const vercelVerifiedPullProvider: VerifiedPullProvider<
   targetKind: "deployment_target",
   attemptKeyKind: "deployment_id",
 
-  /**
-   * The `repository_dispatch` push folds every real failure into the target row, which puts the
-   * row in rotation, so a failure mail would read nothing new (#1357).
-   */
+  /** The relayed `repository_dispatch` points at every failure, so a mail adds nothing (#1357). */
   digestSignalsFailure: null,
+  readPointers: readVercelPointers,
 
   /**
    * Segments cannot hold `#`, so a three-part split is exact. The id is lowercased,

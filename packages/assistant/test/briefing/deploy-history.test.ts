@@ -62,6 +62,7 @@ async function briefingAfter(checks: readonly Check[]) {
     ...vercelVerifiedPullProvider,
     // A failure mail keeps a target that recovered in the pull (#1357).
     digestSignalsFailure: () => true,
+    readPointers: null,
     discoverTargets: async () => [TARGET],
     openSession: async () => ({}),
     accountOf: () => ({ kind: "credential", accountId: "vercel-test-account" }),

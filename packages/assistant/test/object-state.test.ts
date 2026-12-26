@@ -748,7 +748,7 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
       );
     });
 
-    test("a direct read that confirms a relayed state is stored with its own source", async () => {
+    test("a relayed event sets no state, and the direct read that it starts does", async () => {
       const reading = {
         projectId: "confirm",
         status: "failure",
@@ -758,7 +758,7 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
         attemptCreatedAt: T1,
       } as const;
 
-      const event = parseReceiptEvent("github", "repository_dispatch", {
+      const relayed = parseReceiptEvent("github", "repository_dispatch", {
         action: "vercel.deployment.error",
         client_payload: {
           id: reading.attemptId,
@@ -770,21 +770,15 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
         repository: { full_name: vercelTarget.repoFullName },
       });
 
-      assert.ok(event);
-      await objectStateStore.applyEvent({
-        userId,
-        event,
-        source: { kind: "integration", slug: "github" },
-        account: { kind: "credential", accountId: "gh-test-account" },
-        evidence: { kind: "event_receipt", receiptId: "evr-confirm", documentId: "doc-test" },
-        deliveredAt: deliveryInstantFromDate(T2),
-      });
-      const { objectId } = await vercelTargetRow("confirm");
+      assert.equal(relayed, null);
 
       const outcomes: string[] = [];
 
       await defineVerifiedPull({
         ...vercelVerifiedPullProvider,
+        readPointers: async () => [
+          { target: { ...vercelTarget, projectId: reading.projectId }, deliveredAt: T2 },
+        ],
         openSession: async () => ({}),
         accountOf: () => ({ kind: "credential", accountId: "vercel-test-account" }),
         readStatus: async (_session, target) =>
@@ -807,7 +801,9 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
         digestItems: [],
       });
 
-      assert.deepEqual(outcomes, ["duplicate"]);
+      assert.deepEqual(outcomes, ["applied"]);
+
+      const { objectId } = await vercelTargetRow("confirm");
 
       const [row] = await db()
         .select()

@@ -131,11 +131,6 @@ export type ObjectStateEvent =
     }
   | {
       provider: "vercel";
-      eventType: "repository_dispatch";
-      payload: GithubPayload<"repository_dispatch">;
-    }
-  | {
-      provider: "vercel";
       eventType: typeof VERIFIED_PULL_EVENT_TYPE;
       payload: {
         target: { repoFullName: string; branch: string; environment: string };
@@ -233,9 +228,9 @@ function githubReceiptEvent(
     case "pull_request":
     case "check_suite":
       return { provider: "github", ...event };
-    // GitHub only transports Vercel's dispatch (#1167).
+    // A relayed event is a pointer, so it sets no state (ADR-0141 decision 9). The verified pull
+    // reads the pointer from the stored receipt (`readVercelPointers`).
     case "repository_dispatch":
-      return { provider: "vercel", ...event };
     case "push":
     case "issues":
     case "pull_request_review":
