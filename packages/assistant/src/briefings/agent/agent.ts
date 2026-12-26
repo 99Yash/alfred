@@ -751,7 +751,9 @@ export function buildBriefingSeed(args: BriefingSeedArgs): BriefingSeed {
         role: "user",
         content:
           `Compose the ${args.slot} briefing for ${args.recipientFirstName ?? "the user"}. ` +
-          `Start by reading alfred.outputs.list({ kind: "briefing" }), then list_emails_since and list_loops. ` +
+          `Start with three reads in one step: your recent briefings, list_emails_since, and list_loops. ` +
+          `Read your recent briefings with alfred.outputs.list({ kind: "briefing" }). ` +
+          `When this run has system.code_run, each read with a name that starts with alfred., integrations., or mcp. is a function inside its script, in every step: a direct call to one fails. ` +
           BRIEFING_EVIDENCE_TASK +
           ` Apply the three honest loop-state tiers, then end with dump_briefing.` +
           currentTimeFact({
