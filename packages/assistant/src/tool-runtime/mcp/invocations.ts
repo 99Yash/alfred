@@ -296,6 +296,121 @@ export async function readCurrentMcpServerTool(
   };
 }
 
+/** The stored facts of one tool in the current catalog of an owned connection. */
+interface CurrentMcpToolRow {
+  connection: OwnedMcpConnectionRef;
+  endpointUrl: string;
+  remoteName: string;
+  descriptorHash: string;
+  readOnly: boolean;
+  servedByReadEndpoint: boolean;
+  /** A review exists under any descriptor hash. */
+  reviewed: boolean;
+  /** The review for this exact descriptor. */
+  policy: McpToolPolicyRow | undefined;
+}
+
+/** The one rule from stored facts to an identity, for one tool and for a whole catalog. */
+function resolvedMcpToolIdentity(row: CurrentMcpToolRow): ResolvedMcpToolIdentity {
+  const { policy, reviewed } = row;
+
+  const tool: BuiltInToolRef = {
+    endpointUrl: row.endpointUrl,
+    remoteName: row.remoteName,
+    descriptorHash: row.descriptorHash,
+    readOnlyResource: builtInReadOnlyResourceTool(row.endpointUrl, row.servedByReadEndpoint),
+  };
+
+  const codeOwned = codeOwnsReadClass(tool);
+
+  return {
+    status: "resolved",
+    connection: row.connection,
+    descriptorHash: row.descriptorHash,
+    policy,
+    reviewed,
+    codePolicy: reviewed ? undefined : builtInToolPolicy(tool),
+    // Key on the endpoint, not `canonical_resource`: a moved endpoint loses the downgrade
+    // (ADR-0094). A read-endpoint tool counts only by the route that its revision records.
+    readOnlyResource: tool.readOnlyResource,
+    readOnly: row.readOnly,
+    // Code owns the class and the output of a read that it confirms. Else the owner's review of
+    // this exact descriptor sets them, and an empty field stays empty (ADR-0130 amendment (a)).
+    output: codeOwned ? builtInOutputKind(tool) : (policy?.outputKind ?? undefined),
+    readClass: codeOwned ? builtInReadClass(tool) : (policy?.readClass ?? undefined),
+    // A built-in follows its provider's rule. A user-added server keeps the `mcp` rule.
+    policyIntegration: integrationOfMcpEndpoint(row.endpointUrl) ?? "mcp",
+  };
+}
+
+/**
+ * The identity of each tool in the current catalog of one owned connection. Two queries for the
+ * whole catalog, so a caller that needs every route does not query for each tool. Empty when the
+ * user does not own the connection, or when it has no published catalog.
+ */
+export async function resolveCurrentMcpToolIdentities(
+  input: { userId: string; connectionId: string },
+  runner: DbRunner = db(),
+): Promise<ReadonlyMap<string, ResolvedMcpToolIdentity>> {
+  const [catalog] = await runner
+    .select({
+      connection: {
+        id: mcpConnections.id,
+        currentCatalogRevisionId: mcpConnections.currentCatalogRevisionId,
+      },
+      endpointUrl: mcpServers.endpointUrl,
+      hashes: mcpCatalogRevisions.descriptorHashes,
+      readOnlyHints: mcpCatalogRevisions.readOnlyHints,
+      readEndpointTools: mcpCatalogRevisions.readEndpointTools,
+    })
+    .from(mcpConnections)
+    .innerJoin(
+      mcpServers,
+      and(eq(mcpServers.id, mcpConnections.serverId), eq(mcpServers.userId, input.userId)),
+    )
+    .innerJoin(
+      mcpCatalogRevisions,
+      eq(mcpCatalogRevisions.id, mcpConnections.currentCatalogRevisionId),
+    )
+    .where(and(eq(mcpConnections.id, input.connectionId), eq(mcpConnections.userId, input.userId)))
+    .limit(1);
+
+  if (!catalog) return new Map();
+
+  const reviews = Map.groupBy(
+    await runner
+      .select()
+      .from(mcpToolPolicy)
+      .where(
+        and(
+          eq(mcpToolPolicy.userId, input.userId),
+          eq(mcpToolPolicy.connectionId, input.connectionId),
+        ),
+      ),
+    (review) => review.remoteName,
+  );
+
+  return new Map(
+    Object.entries(catalog.hashes).map(([remoteName, descriptorHash]) => {
+      const own = reviews.get(remoteName) ?? [];
+
+      return [
+        remoteName,
+        resolvedMcpToolIdentity({
+          connection: catalog.connection,
+          endpointUrl: catalog.endpointUrl,
+          remoteName,
+          descriptorHash,
+          readOnly: catalog.readOnlyHints[remoteName] === true,
+          servedByReadEndpoint: catalog.readEndpointTools[remoteName] === true,
+          reviewed: own.length > 0,
+          policy: own.find((review) => review.descriptorHash === descriptorHash),
+        }),
+      ];
+    }),
+  );
+}
+
 /**
  * Resolve one selected MCP tool's identity in one query (runs on every `mcp.call`).
  * Stale revision, missing descriptor, or foreign connection gives `unresolved`.
@@ -370,39 +485,16 @@ export async function resolveMcpToolIdentity(
     return { status: "unresolved", reason: "descriptor_missing", connection: row.connection };
   }
 
-  const reviewed = row.reviewed === true;
-  const policy = row.policy ?? undefined;
-
-  const tool: BuiltInToolRef = {
+  return resolvedMcpToolIdentity({
+    connection: row.connection,
     endpointUrl: row.endpointUrl,
     remoteName: input.remoteName,
     descriptorHash: row.descriptorHash,
-    readOnlyResource: builtInReadOnlyResourceTool(
-      row.endpointUrl,
-      row.servedByReadEndpoint === true,
-    ),
-  };
-
-  const codeOwned = codeOwnsReadClass(tool);
-
-  return {
-    status: "resolved",
-    connection: row.connection,
-    descriptorHash: row.descriptorHash,
-    policy,
-    reviewed,
-    codePolicy: reviewed ? undefined : builtInToolPolicy(tool),
-    // Key on the endpoint, not `canonical_resource`: a moved endpoint loses the downgrade
-    // (ADR-0094). A read-endpoint tool counts only by the route that its revision records.
-    readOnlyResource: tool.readOnlyResource,
     readOnly: row.readOnly === true,
-    // Code owns the class and the output of a read that it confirms. Else the owner's review of
-    // this exact descriptor sets them, and an empty field stays empty (ADR-0130 amendment (a)).
-    output: codeOwned ? builtInOutputKind(tool) : (policy?.outputKind ?? undefined),
-    readClass: codeOwned ? builtInReadClass(tool) : (policy?.readClass ?? undefined),
-    // A built-in follows its provider's rule. A user-added server keeps the `mcp` rule.
-    policyIntegration: integrationOfMcpEndpoint(row.endpointUrl) ?? "mcp",
-  };
+    servedByReadEndpoint: row.servedByReadEndpoint === true,
+    reviewed: row.reviewed === true,
+    policy: row.policy ?? undefined,
+  });
 }
 
 /** Why an owner review cannot bind. Assignable to every review store's result union. */

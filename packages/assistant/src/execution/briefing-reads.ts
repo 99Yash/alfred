@@ -9,9 +9,9 @@ import {
 import { readIntegrationAvailability, type ActivityWindow } from "@alfred/assistant/connections";
 import { getWorkflow } from "./registry";
 import {
-  callableMcpConnections,
   callableScriptReads,
   connectedReadsText,
+  readableMcpConnections,
 } from "./connected-summary";
 import {
   codeRunIndexPaths,
@@ -257,6 +257,9 @@ export async function briefingReadTools(
 
   return {
     tools,
-    connectedReads: connectedReadsText(reads, await callableMcpConnections(step.userId)),
+    connectedReads: connectedReadsText(
+      reads,
+      await readableMcpConnections(step.userId, runContext),
+    ),
   };
 }

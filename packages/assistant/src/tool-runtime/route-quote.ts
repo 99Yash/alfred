@@ -17,7 +17,11 @@ import type {
   ToolRouteQuote,
 } from "@alfred/contracts";
 import { resolvePolicyMode } from "@alfred/assistant/action-policies";
-import { resolveMcpCallRouteFacts } from "@alfred/assistant/tool-runtime/mcp";
+import {
+  resolveCurrentMcpRouteFacts,
+  resolveMcpCallRouteFacts,
+  type McpCallRouteFacts,
+} from "@alfred/assistant/tool-runtime/mcp";
 import { callRequiresApproval, toolRequiresApproval } from "./approval-rule";
 import { stagingStore } from "./internal/dispatch/staging-store";
 import { getTool, type RegisteredTool, type ToolStagingPolicy } from "./internal/registry";
@@ -135,13 +139,34 @@ export async function quoteMcpToolRoute(
   run: RouteQuoteRun,
   tool: { connectionId: string; remoteName: string; catalogRevision: string },
 ): Promise<{ quote: ToolRouteQuote; riskTier: ToolRiskTier }> {
-  const { riskTier, facts, policyTarget, descriptorConfirmed } = await resolveMcpCallRouteFacts({
+  const facts = await resolveMcpCallRouteFacts({
     userId: run.userId,
     connectionId: tool.connectionId,
     remoteName: tool.remoteName,
     catalogRevision: tool.catalogRevision,
   });
 
+  return { quote: await quoteMcpRouteFacts(run, facts), riskTier: facts.riskTier };
+}
+
+/**
+ * How many tools of one connection a script of this run can read now. It uses the quote that a
+ * discovery hit gets, so a count of zero means that `mcp.read` refuses each tool.
+ */
+export async function countMcpScriptReads(
+  run: RouteQuoteRun,
+  connectionId: string,
+): Promise<number> {
+  const tools = await resolveCurrentMcpRouteFacts({ userId: run.userId, connectionId });
+  const quotes = await Promise.all(tools.map((facts) => quoteMcpRouteFacts(run, facts)));
+
+  return quotes.filter(({ route }) => route === "script").length;
+}
+
+async function quoteMcpRouteFacts(
+  run: RouteQuoteRun,
+  { riskTier, facts, policyTarget, descriptorConfirmed }: McpCallRouteFacts,
+): Promise<ToolRouteQuote> {
   const approval = await requiresApproval(run, {
     staging: getTool(MCP_CALL_TOOL)?.staging ?? "staged",
     policyMode: await resolvePolicyMode(run.userId, MCP_CALL_TOOL, policyTarget),
@@ -150,7 +175,7 @@ export async function quoteMcpToolRoute(
     fullAutonomyKeepsCard: !descriptorConfirmed,
   });
 
-  return { quote: quote(run, facts, approval), riskTier };
+  return quote(run, facts, approval);
 }
 
 /**

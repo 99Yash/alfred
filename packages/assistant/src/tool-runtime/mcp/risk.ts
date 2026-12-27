@@ -11,6 +11,7 @@ import { NOT_A_CONFIRMED_READ, type ReadFacts } from "../read-route";
 import {
   isReadOnlyMcpToolIdentity,
   mcpReadFacts,
+  resolveCurrentMcpToolIdentities,
   resolveMcpToolIdentity,
   type McpToolIdentityResolution,
   type ResolveMcpToolIdentityInput,
@@ -65,12 +66,24 @@ function policyTargetOf(
 export async function resolveMcpCallRouteFacts(
   input: ResolveMcpToolIdentityInput,
 ): Promise<McpCallRouteFacts> {
-  const identity = await resolveMcpToolIdentity(input);
+  return routeFactsOf(await resolveMcpToolIdentity(input), input.remoteName);
+}
 
+/** The route facts of each tool in the current catalog of one owned connection. */
+export async function resolveCurrentMcpRouteFacts(input: {
+  userId: string;
+  connectionId: string;
+}): Promise<McpCallRouteFacts[]> {
+  const identities = await resolveCurrentMcpToolIdentities(input);
+
+  return [...identities].map(([remoteName, identity]) => routeFactsOf(identity, remoteName));
+}
+
+function routeFactsOf(identity: McpToolIdentityResolution, remoteName: string): McpCallRouteFacts {
   return {
     riskTier: effectiveMcpRiskTier(identity),
     facts: mcpReadFacts(identity),
-    policyTarget: policyTargetOf(identity, input.remoteName) ?? { integration: "mcp" },
+    policyTarget: policyTargetOf(identity, remoteName) ?? { integration: "mcp" },
     descriptorConfirmed: mcpDescriptorConfirmed(identity),
   };
 }

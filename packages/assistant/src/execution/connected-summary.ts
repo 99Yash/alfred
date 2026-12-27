@@ -18,6 +18,7 @@ import {
   isDeclaredScriptRead,
   toolAlwaysWaitsForApproval,
 } from "@alfred/assistant/tool-runtime/approval-rule";
+import { countMcpScriptReads, routeQuoteRun } from "@alfred/assistant/tool-runtime/route-quote";
 
 /**
  * One line per connected integration for the system prompt (ADR-0053). Grounding only;
@@ -117,14 +118,36 @@ export async function buildConnectedSummaryFromAvailability(
   return [scriptReads ? CONNECTED_HEADER_CODE_RUN : CONNECTED_HEADER, ...lines].join("\n");
 }
 
-/** The MCP connections that a run can call now, in every integration of the user. */
-export async function callableMcpConnections(
-  userId: string,
-): Promise<Pick<OwnedConnection, "id" | "label" | "toolCount">[]> {
-  const scope = await mcpServerIdsAdmittedBy(userId, []);
-  const connections = await listOwnedConnections(userId);
+/** An MCP connection with at least one tool that a script of the run can read. */
+export interface ReadableMcpConnection extends Pick<OwnedConnection, "id" | "label"> {
+  readonly readableTools: number;
+}
 
-  return connections.filter((connection) => isCallableConnection(connection, scope));
+/**
+ * The MCP connections that a background run can read now, in every integration of the user. A
+ * connected server is not enough: `mcp.read` refuses a tool with no confirmed read class, and a
+ * background run has nobody to approve a card. So a server with no readable tool is not here.
+ */
+export async function readableMcpConnections(
+  userId: string,
+  context: ToolRunContext,
+): Promise<ReadableMcpConnection[]> {
+  const scope = await mcpServerIdsAdmittedBy(userId, []);
+  const run = routeQuoteRun({ userId, context, approvalThreadId: undefined });
+
+  const connections = (await listOwnedConnections(userId)).filter((connection) =>
+    isCallableConnection(connection, scope),
+  );
+
+  const counted = await Promise.all(
+    connections.map(async ({ id, label }) => ({
+      id,
+      label,
+      readableTools: await countMcpScriptReads(run, id),
+    })),
+  );
+
+  return counted.filter(({ readableTools }) => readableTools > 0);
 }
 
 /**
@@ -134,7 +157,7 @@ export async function callableMcpConnections(
  */
 export function connectedReadsText(
   reads: readonly ToolName[],
-  mcpConnections: readonly Pick<OwnedConnection, "id" | "label" | "toolCount">[],
+  mcpConnections: readonly ReadableMcpConnection[],
 ): string {
   const lines = LIVE_PROVIDERS.flatMap((entry) => {
     const own = reads.filter((name) => integrationFromToolName(name) === entry.slug);
@@ -145,7 +168,7 @@ export function connectedReadsText(
   if (reads.includes("mcp.list_tools")) {
     for (const connection of mcpConnections) {
       lines.push(
-        `- ${mcpConnectionName(connection)} — ${connection.toolCount} tools; find one with mcp.list_tools scoped to this connectionId, then read it with mcp.read`,
+        `- ${mcpConnectionName(connection)} — this run can read ${connection.readableTools} of its tools; find one with mcp.list_tools scoped to this connectionId, then read it with mcp.read`,
       );
     }
   }
