@@ -110,6 +110,5 @@ export const BUILT_IN_READ_TOOL_PINS = {
     get_release_details: "sha256:f6b71bff6dd3ed244c7f0140841cb7f14137e7e8dfd58029ae281db1e98e34ec",
     get_uptime_monitor_details:
       "sha256:0c043cd4067fb98d8cd98c13e3450e595d3d0f7120504ed76e7e324e50f262dd",
-    search_issues: "sha256:b74ecbcd60468ad0dd09178acebca803615377a5c3bd9b4f99f93a5011f0c8f9",
   },
 } as const satisfies BuiltInReadToolPins;

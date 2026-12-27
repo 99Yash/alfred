@@ -85,18 +85,25 @@ export const BUILT_IN_SECRET_READS: ReadonlyMap<BuiltInProvider, readonly string
  * under any descriptor. Such a read has no class even with a pin, so it asks under `gated`, and
  * the drift tool never pins it. Linear's `extract_images` fetches the image URLs in the Markdown
  * that the caller supplies, and its `get_attachment` fetches a file.
+ * Sentry's `search_issues` can send a query that Sentry rejects to an external model, which
+ * suggests a fix. The public source shows this path when the server has a model provider, and it has
+ * a provider setting for the hosted server. The live setting is not confirmed, so the tool stays out.
  */
 export const BUILT_IN_EGRESS_READS: ReadonlyMap<BuiltInProvider, readonly string[]> = new Map<
   BuiltInProvider,
   readonly string[]
->([["linear", ["extract_images", "get_attachment"]]]);
+>([
+  ["linear", ["extract_images", "get_attachment"]],
+  ["sentry", ["search_issues"]],
+]);
 
 /**
  * The only reads that code may pin on a built-in with a wide read-write catalog. Such a server
  * marks reads that return secrets as read-only (Railway's `list-variables` and
  * `get-bucket-credentials`), and it adds tools often. So a tool that is not here is never pinned,
  * and a new tool waits for a review of its name. The names give the state of the owner's services:
- * no variable values, credentials, raw logs, file content, or transcripts.
+ * no variable values, credentials, raw logs, file content, or transcripts. The list limits code
+ * pins only: an owner review of an exact descriptor can still confirm another read (ADR-0130 (a)).
  */
 const BUILT_IN_REVIEWED_READS: ReadonlyMap<BuiltInProvider, readonly string[]> = new Map<
   BuiltInProvider,
@@ -134,7 +141,6 @@ const BUILT_IN_REVIEWED_READS: ReadonlyMap<BuiltInProvider, readonly string[]> =
       "get_monitor_details",
       "get_release_details",
       "get_uptime_monitor_details",
-      "search_issues",
     ],
   ],
 ]);
@@ -152,8 +158,9 @@ export function builtInReadToolPinsOf(
  * Whether code may pin one tool of a built-in, under any descriptor (ADR-0136 decision 5). The
  * gate and the drift tool both ask this, so a new restriction reaches both. A name in
  * `BUILT_IN_SECRET_READS` or `BUILT_IN_EGRESS_READS` is never pinned. A built-in with an entry in
- * `BUILT_IN_REVIEWED_READS` pins only the names there. A built-in with a read endpoint pins only a tool that its revision routes to that endpoint (Linear, ADR-0130 decision
- * 9): a read that has no card and no owner review always lands on the read-only resource.
+ * `BUILT_IN_REVIEWED_READS` pins only the names there. A built-in with a read endpoint pins only a
+ * tool that its revision routes to that endpoint (Linear, ADR-0130 decision 9): a read that has no
+ * card and no owner review always lands on the read-only resource.
  */
 export function builtInPinnable(tool: Omit<BuiltInToolRef, "descriptorHash">): boolean {
   const provider = builtInProviderForEndpoint(tool.endpointUrl);

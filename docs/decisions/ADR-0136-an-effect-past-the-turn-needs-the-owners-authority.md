@@ -3,7 +3,7 @@ status: accepted
 ---
 # ADR-0136 — An effect that outlives the turn or carries data out needs the owner's authority
 
-**Status.** Accepted. Decision 3 built (#1892). Decision 5 partly built: an unpinned built-in read has no class (#1886); the pins and the egress field are not built. The others are not built. Owner decision, 2026-12-01. Amendment 2026-12-05: the owner approves a workflow's high-risk tools on its activation card. Amendment 2026-12-06: how the registry declares decision 3, and which tools it covers. The owner accepted the agent's recommendation on each of the five `Decide:` issues of the 2026-11-22 security audit: #1888, #1893, #1892, #1885, and #1886. The owner asked for a robust build, not a fast one.
+**Status.** Accepted. Decision 3 built (#1892). Decision 5 partly built: an unpinned built-in read has no class (#1886), and some built-in servers have pins (the current list is in amendment 2026-12-27); the egress field is not built. The others are not built. Owner decision, 2026-12-01. Amendment 2026-12-05: the owner approves a workflow's high-risk tools on its activation card. Amendment 2026-12-06: how the registry declares decision 3, and which tools it covers. The owner accepted the agent's recommendation on each of the five `Decide:` issues of the 2026-11-22 security audit: #1888, #1893, #1892, #1885, and #1886. The owner asked for a robust build, not a fast one.
 
 Amends: [ADR-0017](./ADR-0017-skills-workflows-skills-are-markdown-workflows.md) (who may change a live skill body), [ADR-0040](./ADR-0040-m13-phase-4-brief-only-execution-ping-pong.md) decision 5 (`system.*` is autonomous), [ADR-0069](./ADR-0069-high-risktier-tools-always-confirm-a-hard.md) amendment 2026-10-24 (Full Autonomy), [ADR-0076](./ADR-0076-system-fetch-url-is-an-autonomous-arbitrary-url.md) alternative (c) (a fetch cap), [ADR-0096](./ADR-0096-a-read-only-mcp-surface-downgrades-structurally.md) (built-in read classes), and [ADR-0130](./ADR-0130-chat-reads-ask-only-for-secrets-with-one-size-rule-and-discovery-in-the-sandbox.md) decisions 1, 2, and 3 and amendment (a). Uses: [ADR-0132](./ADR-0132-a-follow-up-is-a-proposal-that-carries-its-action.md) (a proposal carries its action).
 
@@ -54,7 +54,7 @@ Limit: the cap reduces the bandwidth of the channel. It does not close it.
 
 ### 5. A read that sends its arguments to a third party is an egress read (#1886)
 
-- **A built-in read tool gets its class from a code pin, not from the integration default.** A descriptor with no pin has no class and asks. Today only Google and GitHub have pins (`connections/mcp/built-in-tool-pins.ts`). The build adds pins for the read tools of each other built-in server (Linear, Notion, Sentry, ClickUp, Railway, Polylane), and does not pin a tool that fetches a URL from its arguments, such as Linear `extract_images` and `get_attachment`.
+- **A built-in read tool gets its class from a code pin, not from the integration default.** A descriptor with no pin has no class and asks. On 2026-12-01, only Google and GitHub had pins (`connections/mcp/built-in-tool-pins.ts`). Amendment 2026-12-27 gives the current list. The build adds pins for the read tools of each other built-in server (Linear, Notion, Sentry, ClickUp, Railway, Polylane), and does not pin a tool that fetches a URL from its arguments, such as Linear `extract_images` and `get_attachment`.
 - **The owner's review form for a server that the owner added gets an egress field.** It states "the arguments go to <host>". An egress read asks under `gated`, in the same way as a `secret` read.
 - **The premise of ADR-0130 decision 3 is corrected.** Writes are not the only path out. An egress read is another path.
 
@@ -72,7 +72,7 @@ Limit: the cap reduces the bandwidth of the channel. It does not close it.
    - A Linear pin binds the read route. `builtInPinnable` is the one rule for the gate and the drift tool. It refuses a name in `BUILT_IN_SECRET_READS` or `BUILT_IN_EGRESS_READS`, and for Linear a tool that the revision does not route to `/mcp/readonly`.
    - The drift tool keeps the Linear pins when the read side dropped. It reports the fault and does not mark the pins gone, because an outage is not a removal (ADR-0130 amendment (h), decision 2).
    - The trade-off of the first connect: the default goes before the Linear pins land. When the owner first connects Linear, each Linear read under `gated` shows a card until a deploy carries the pins from that catalog. This change accepts these cards. The other order would need a stored Linear catalog, and production has no Linear connection.
-   - Not built: the Linear pins (the drift tool writes them from the first stored Linear catalog), the pins of the other built-in servers (Notion, Polylane), and the egress field on the owner's review.
+   - Not built: the Linear pins (the drift tool writes them from the first stored Linear catalog), the pins of the other built-in servers with none (amendment 2026-12-27 lists them), and the egress field on the owner's review.
 3. Decision 4 (the counter on the run).
 4. Decision 1 (pending skill revisions and the accept step on the skills page).
 5. Decision 2 (effect groups, the revision capability list, the migration proposals, and the proposal after third-party content). It is the largest. Decision 3 does not use its effect group (amendment 2026-12-06).
@@ -120,7 +120,21 @@ Owner decisions, 2026-12-06, at the build of decision 3 (#1892). They replace th
 
 Owner decision, after the briefings of 2026-12-26 and 2026-12-27. The briefing named Railway and Sentry as services that it could read, but no tool of the two servers had a pin.
 
-- **Code pins 13 Railway reads and 12 Sentry reads.** They give the state of the owner's services: deployments, domains, monitors, the bill, support threads, issues, releases and check-ins.
+- **Code pins 13 Railway reads and 11 Sentry reads.** They give the state of the owner's services: deployments, domains, monitors, the bill, support threads, issues, releases and check-ins.
 - **`BUILT_IN_REVIEWED_READS` names them, and `builtInPinnable` refuses any other tool of these servers.** The two catalogs are read-write. Railway marks `list-variables` and `get-bucket-credentials` as read-only, and both return secrets. So the drift tool cannot pin a tool that nobody reviewed.
-- **Variable values, credentials, raw logs, file content and transcripts stay out.** Such a read asks in chat, and a background run cannot make it.
+- **The list limits code pins only.** Code does not confirm a read of variable values, credentials, raw logs, file content or transcripts. With no other authority, such a read asks in chat, and a background run cannot make it. The owner keeps the power of ADR-0130 amendment (a): a review of the exact descriptor as a `low`, `ordinary`, `structured` read lets a background run make that read.
+- **An owner review wins over a pin for the tier and the effect, but not for the class and the output.** Code owns the class and the output of a pinned descriptor (ADR-0130 amendment (a)). A `high` review of a pinned read makes it ask. A `low` read review that marks the same descriptor `secret` or `binary` does not.
+- **Sentry `search_issues` has no pin. It is in `BUILT_IN_EGRESS_READS`.** When Sentry rejects a query, the public source of the server can send that query to an external model, which suggests a fix. This occurs only when the server has a model provider. The source has a provider setting for the hosted server, but we could not confirm its live value. The tool can leave the list when Sentry's hosting terms exclude this path, or when the owner accepts it.
+- **A read-only hint does not show where the arguments go.** The hint and the descriptor hash describe the tool, not the other recipients of its arguments. The public Sentry source shows no model call in the 11 pinned reads. We found no public source for the hosted Railway server, so this check was not possible there.
 - **A changed descriptor still ends its pin** (decision 5). In the three months before this change, each pinned Railway read changed at most two times.
+
+The current pin coverage of the built-in servers, 2026-12-27:
+
+| Server | Code pins |
+| --- | --- |
+| Gmail, Calendar, Drive, Docs, Sheets, Slides | Yes |
+| GitHub | Yes |
+| Railway | 13 reads |
+| Sentry | 11 reads |
+| Linear | None. The drift tool writes them from the first stored catalog. |
+| Notion, Polylane, ClickUp | None |
