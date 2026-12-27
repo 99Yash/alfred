@@ -91,6 +91,54 @@ export const BUILT_IN_EGRESS_READS: ReadonlyMap<BuiltInProvider, readonly string
   readonly string[]
 >([["linear", ["extract_images", "get_attachment"]]]);
 
+/**
+ * The only reads that code may pin on a built-in with a wide read-write catalog. Such a server
+ * marks reads that return secrets as read-only (Railway's `list-variables` and
+ * `get-bucket-credentials`), and it adds tools often. So a tool that is not here is never pinned,
+ * and a new tool waits for a review of its name. The names give the state of the owner's services:
+ * no variable values, credentials, raw logs, file content, or transcripts.
+ */
+const BUILT_IN_REVIEWED_READS: ReadonlyMap<BuiltInProvider, readonly string[]> = new Map<
+  BuiltInProvider,
+  readonly string[]
+>([
+  [
+    "railway",
+    [
+      "describe-environment",
+      "domain-status",
+      "environment-status",
+      "get-bill",
+      "get-deployment-diagnosis",
+      "get-support-thread",
+      "list-deployments",
+      "list-domains",
+      "list-monitors",
+      "list-projects",
+      "list-services",
+      "list-support-threads",
+      "list-workspaces",
+    ],
+  ],
+  [
+    "sentry",
+    [
+      "find_alert_rules",
+      "find_monitors",
+      "find_organizations",
+      "find_projects",
+      "find_releases",
+      "find_uptime_monitors",
+      "get_issue_activity",
+      "get_issue_details",
+      "get_monitor_details",
+      "get_release_details",
+      "get_uptime_monitor_details",
+      "search_issues",
+    ],
+  ],
+]);
+
 /** The read pins of one built-in, or `undefined` when it has none. */
 export function builtInReadToolPinsOf(
   provider: BuiltInProvider,
@@ -103,8 +151,8 @@ export function builtInReadToolPinsOf(
 /**
  * Whether code may pin one tool of a built-in, under any descriptor (ADR-0136 decision 5). The
  * gate and the drift tool both ask this, so a new restriction reaches both. A name in
- * `BUILT_IN_SECRET_READS` or `BUILT_IN_EGRESS_READS` is never pinned. A built-in with a read
- * endpoint pins only a tool that its revision routes to that endpoint (Linear, ADR-0130 decision
+ * `BUILT_IN_SECRET_READS` or `BUILT_IN_EGRESS_READS` is never pinned. A built-in with an entry in
+ * `BUILT_IN_REVIEWED_READS` pins only the names there. A built-in with a read endpoint pins only a tool that its revision routes to that endpoint (Linear, ADR-0130 decision
  * 9): a read that has no card and no owner review always lands on the read-only resource.
  */
 export function builtInPinnable(tool: Omit<BuiltInToolRef, "descriptorHash">): boolean {
@@ -115,6 +163,10 @@ export function builtInPinnable(tool: Omit<BuiltInToolRef, "descriptorHash">): b
   if (BUILT_IN_SECRET_READS.get(provider)?.includes(tool.remoteName)) return false;
 
   if (BUILT_IN_EGRESS_READS.get(provider)?.includes(tool.remoteName)) return false;
+
+  const reviewed = BUILT_IN_REVIEWED_READS.get(provider);
+
+  if (reviewed !== undefined && !reviewed.includes(tool.remoteName)) return false;
 
   return !builtInHasReadEndpoint(tool.endpointUrl) || tool.readOnlyResource;
 }

@@ -72,7 +72,7 @@ Limit: the cap reduces the bandwidth of the channel. It does not close it.
    - A Linear pin binds the read route. `builtInPinnable` is the one rule for the gate and the drift tool. It refuses a name in `BUILT_IN_SECRET_READS` or `BUILT_IN_EGRESS_READS`, and for Linear a tool that the revision does not route to `/mcp/readonly`.
    - The drift tool keeps the Linear pins when the read side dropped. It reports the fault and does not mark the pins gone, because an outage is not a removal (ADR-0130 amendment (h), decision 2).
    - The trade-off of the first connect: the default goes before the Linear pins land. When the owner first connects Linear, each Linear read under `gated` shows a card until a deploy carries the pins from that catalog. This change accepts these cards. The other order would need a stored Linear catalog, and production has no Linear connection.
-   - Not built: the Linear pins (the drift tool writes them from the first stored Linear catalog), the pins of the other built-in servers, and the egress field on the owner's review.
+   - Not built: the Linear pins (the drift tool writes them from the first stored Linear catalog), the pins of the other built-in servers (Notion, Polylane), and the egress field on the owner's review.
 3. Decision 4 (the counter on the run).
 4. Decision 1 (pending skill revisions and the accept step on the skills page).
 5. Decision 2 (effect groups, the revision capability list, the migration proposals, and the proposal after third-party content). It is the largest. Decision 3 does not use its effect group (amendment 2026-12-06).
@@ -115,3 +115,12 @@ Owner decisions, 2026-12-06, at the build of decision 3 (#1892). They replace th
 - **#1892 option 3 (Full Autonomy waives the activation card):** it lets a choice for one thread create lasting autonomy.
 - **#1885 options 2 and 3 (rules by source or host):** they break the common "open the link in this mail" flow.
 - **"Keep the current behavior" on each issue:** the Pro tier and skill loading make each residual larger.
+
+## Amendment 2026-12-27: Railway and Sentry pin a reviewed list of reads
+
+Owner decision, after the briefings of 2026-12-26 and 2026-12-27. The briefing named Railway and Sentry as services that it could read, but no tool of the two servers had a pin.
+
+- **Code pins 13 Railway reads and 12 Sentry reads.** They give the state of the owner's services: deployments, domains, monitors, the bill, support threads, issues, releases and check-ins.
+- **`BUILT_IN_REVIEWED_READS` names them, and `builtInPinnable` refuses any other tool of these servers.** The two catalogs are read-write. Railway marks `list-variables` and `get-bucket-credentials` as read-only, and both return secrets. So the drift tool cannot pin a tool that nobody reviewed.
+- **Variable values, credentials, raw logs, file content and transcripts stay out.** Such a read asks in chat, and a background run cannot make it.
+- **A changed descriptor still ends its pin** (decision 5). In the three months before this change, each pinned Railway read changed at most two times.

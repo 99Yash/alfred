@@ -1,12 +1,13 @@
 /**
  * Lists the drift between the code-owned read pins (`connections/mcp/built-in-tool-pins.ts`)
  * and the built-in MCP catalogs (ADR-0096 amendment, 2026-11-13). The Google Workspace catalogs
- * are read live. The GitHub and Linear catalogs are the user's stored current revision, the one
- * that the gate compares (ADR-0130 decision 1). `builtInPinnable` decides which tools count, so
+ * are read live. The GitHub, Linear, Railway and Sentry catalogs are the user's stored current
+ * revision, the one that the gate compares (ADR-0130 decision 1). `builtInPinnable` decides which tools count, so
  * the drift tool and the gate share one rule (ADR-0136 decision 5): for Linear, only the tools that
  * the revision routes to its read endpoint. A read whose descriptor drifted waits for approval
- * again until its pin changes. Linear keeps its pins as they are when the user has no Linear
- * connection, or when its read side dropped (ADR-0130 decision 9): an outage is not a removal.
+ * again until its pin changes. Linear, Railway and Sentry keep their pins as they are when the user
+ * has no connection, or when the read side dropped (ADR-0130 decision 9): an outage is not a
+ * removal.
  *
  * Run: pnpm --filter @alfred/assistant mcp:policy-drift [--user <userId>] [--write]
  * `--write` rewrites the pins from the tools that assert `readOnlyHint`. Review the diff before
@@ -19,7 +20,6 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
   GITHUB_MCP_ENDPOINT_HREF,
-  LINEAR_MCP_ENDPOINT_HREF,
   builtInEndpointHref,
   builtInPinnable,
   builtInReadOnlyResourceTool,
@@ -217,9 +217,20 @@ if (github.status !== "listed") {
 
 catalogs.push({ provider: "github", reads: github.reads });
 
-const linear = await readStoredReads(userId, LINEAR_MCP_ENDPOINT_HREF);
+/** The built-ins whose connection is optional: with no catalog to read, their pins stay. */
+const OPTIONAL_PROVIDERS = ["linear", "railway", "sentry"] as const satisfies BuiltInProvider[];
 
-if (linear.status === "listed") catalogs.push({ provider: "linear", reads: linear.reads });
+const unlisted: {
+  provider: BuiltInProvider;
+  stored: Exclude<StoredReads, { status: "listed" }>;
+}[] = [];
+
+for (const provider of OPTIONAL_PROVIDERS) {
+  const stored = await readStoredReads(userId, builtInEndpointHref(provider));
+
+  if (stored.status === "listed") catalogs.push({ provider, reads: stored.reads });
+  else unlisted.push({ provider, stored });
+}
 
 const live = new Map<BuiltInProvider, Record<string, string>>();
 
@@ -240,16 +251,19 @@ for (const catalog of catalogs) {
   }
 }
 
-// With no Linear catalog to read, the Linear pins stay as they are: `--write` must not drop them.
-// A dropped read side is a finding, because the drift tool cannot check the Linear pins.
-if (linear.status !== "listed") {
-  if (linear.status === "none")
-    console.log("Linear: no stored catalog, so its pins stay as they are.");
-  else findings.push(`unchecked linear: the read side dropped (${linear.fault}), so its pins stay`);
+// With no catalog to read, the pins stay as they are: `--write` must not drop them. A dropped read
+// side is a finding, because the drift tool cannot check the pins.
+for (const { provider, stored } of unlisted) {
+  if (stored.status === "none")
+    console.log(`${provider}: no stored catalog, so its pins stay as they are.`);
+  else
+    findings.push(
+      `unchecked ${provider}: the read side dropped (${stored.fault}), so its pins stay`,
+    );
 
-  const keptLinearPins = builtInReadToolPinsOf("linear");
+  const kept = builtInReadToolPinsOf(provider);
 
-  if (keptLinearPins !== undefined) live.set("linear", { ...keptLinearPins });
+  if (kept !== undefined) live.set(provider, { ...kept });
 }
 
 console.log(

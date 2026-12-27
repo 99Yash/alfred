@@ -79,4 +79,37 @@ export const BUILT_IN_READ_TOOL_PINS = {
     search_users: "sha256:32e56d38be758ea45bc5328ef16ff36136b419688b03551c7c3102f2b0ec4c65",
     ui_get: "sha256:f5339ecbba11bffd733ddd58b15d53186369c0e3b59476b191ebdf3668dece1b",
   },
+  railway: {
+    "describe-environment":
+      "sha256:868e024bd14464692ca815bffbd76cc95501cfda887db979e446f32abe109f5b",
+    "domain-status": "sha256:a3be871cf8957ebeeb6ed0206a114ac42a38471faf3ac658d6cb1aa746ed489a",
+    "environment-status": "sha256:a0f190462569bcbdf7b1919e96caf7bd8aa225c40514cf30c127b546f8946e3d",
+    "get-bill": "sha256:47b1997f5156cbcef87a03783569440bf3c9a5490b69e5d11fdc26ac5f27ab2d",
+    "get-deployment-diagnosis":
+      "sha256:abd4a6325c9dd5643abcbe47853d4a765350fa45b2c9fbc8793f009f3d612dd8",
+    "get-support-thread": "sha256:65ecba589008a320bccdcc4b725f3444146263d4fae663a349ea379a16ee515f",
+    "list-deployments": "sha256:af950500558177e2df95dc0739f4b8e2df9b4a496f9b67a7655e4faa560ad14b",
+    "list-domains": "sha256:aaa7a0531cd90026b2cff38da63ff5636906b8be3b42e3b9b47ffdff193a0981",
+    "list-monitors": "sha256:7d590306ee055f36a046c93d60ca4b3e668c934e1eb361ca51e9a3a3cefc4a54",
+    "list-projects": "sha256:d518dea31fb15b78ec99509c8d413f336f437971cb070bdea980b5616d9ed0d7",
+    "list-services": "sha256:622346197d4143283f7f5d728c23856d5ffa5958d682b58d6daec5d01c739eae",
+    "list-support-threads":
+      "sha256:008d34bfad679492ccd9df4377e2a28cbf6ca32b2d59162ebd61d5cc1b63fc46",
+    "list-workspaces": "sha256:9bdb4c224b6fee75a25d23860b6ae02c5e4780d2e4ee7a3b4cd91e110d59604b",
+  },
+  sentry: {
+    find_alert_rules: "sha256:722f5d16cf15d27f491c71d25c13b39dcc6d0accd063c03e777c7b304b85fb18",
+    find_monitors: "sha256:aa5db1fd317c1993b6c1857265d847ff7cd8ffc68d3d9d5d31981045de2c910f",
+    find_organizations: "sha256:4ffbfebfe44050e3828efc9ae58900dfd969a5b04acf394ff07235b8967e31ed",
+    find_projects: "sha256:ca2a1127aadf81693e8f479bf26f86f214ef0542dbf3f191b48d0e857a798410",
+    find_releases: "sha256:49c68535891e100f8efb236a87c374db856b6256b1b0d56386ad507bbbf3e843",
+    find_uptime_monitors: "sha256:529699fac41f84c708824dc75ac823575c162e6d95f26638923bffd7d3683bba",
+    get_issue_activity: "sha256:d321e8d5f8deb29f94419cc1ae2f536190278703966e600b029878e335b17e04",
+    get_issue_details: "sha256:28317fdf98859887f0f03b8309f975463672febc13e194049ff25f0fed7e839b",
+    get_monitor_details: "sha256:ddedf36c92bfc9dbde64f5f7d689463317f609b75454c047ca68ccf9e88ec2e1",
+    get_release_details: "sha256:f6b71bff6dd3ed244c7f0140841cb7f14137e7e8dfd58029ae281db1e98e34ec",
+    get_uptime_monitor_details:
+      "sha256:0c043cd4067fb98d8cd98c13e3450e595d3d0f7120504ed76e7e324e50f262dd",
+    search_issues: "sha256:b74ecbcd60468ad0dd09178acebca803615377a5c3bd9b4f99f93a5011f0c8f9",
+  },
 } as const satisfies BuiltInReadToolPins;
