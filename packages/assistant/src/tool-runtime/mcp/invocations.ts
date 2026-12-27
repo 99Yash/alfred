@@ -40,7 +40,7 @@ import {
   type McpConnectionRemovalGate,
 } from "@alfred/assistant/connections/mcp";
 import { NOT_A_CONFIRMED_READ, type ReadFacts } from "../read-route";
-import { and, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 // --- Per-tool policy ---
@@ -127,14 +127,14 @@ function descriptorHashOf(remoteName: string) {
 }
 
 /** Only a literal `true` counts as a read-only claim. */
-function readOnlyHintOf(remoteName: string) {
+function readOnlyHintOf(remoteName: string | SQL<string>) {
   return sql<boolean>`coalesce(
     ${mcpCatalogRevisions.readOnlyHints} -> ${remoteName} = 'true'::jsonb, false
   )`;
 }
 
 /** The revision records that the built-in's read-only endpoint serves this tool (ADR-0130 decision 9). */
-function servedByReadEndpointOf(remoteName: string) {
+function servedByReadEndpointOf(remoteName: string | SQL<string>) {
   return sql<boolean>`coalesce(
     ${mcpCatalogRevisions.readEndpointTools} -> ${remoteName} = 'true'::jsonb, false
   )`;
@@ -343,25 +343,53 @@ function resolvedMcpToolIdentity(row: CurrentMcpToolRow): ResolvedMcpToolIdentit
   };
 }
 
+/** One tool of a current catalog, with its identity. */
+export interface CurrentMcpTool {
+  remoteName: string;
+  identity: ResolvedMcpToolIdentity;
+}
+
 /**
- * The identity of each tool in the current catalog of one owned connection. Two queries for the
- * whole catalog, so a caller that needs every route does not query for each tool. Empty when the
- * user does not own the connection, or when it has no published catalog.
+ * The identity of each tool in the current catalogs of the given connections that the user owns.
+ * One statement for all of them, so each catalog and its reviews come from one snapshot, and a
+ * caller that needs every route does not query for each connection or tool. The joins on one tool
+ * are the joins of {@link resolveMcpToolIdentity}. A connection with no published catalog, or one
+ * that the user does not own, gives no row.
  */
 export async function resolveCurrentMcpToolIdentities(
-  input: { userId: string; connectionId: string },
+  input: { userId: string; connectionIds: readonly string[] },
   runner: DbRunner = db(),
-): Promise<ReadonlyMap<string, ResolvedMcpToolIdentity>> {
-  const [catalog] = await runner
+): Promise<CurrentMcpTool[]> {
+  if (input.connectionIds.length === 0) return [];
+
+  const remoteName = sql<string>`catalog_tool.remote_name`;
+  const descriptorHash = sql<string>`catalog_tool.descriptor_hash`;
+  const anyReviewedPolicy = alias(mcpToolPolicy, "any_reviewed_policy");
+
+  const rows = await runner
     .select({
       connection: {
         id: mcpConnections.id,
         currentCatalogRevisionId: mcpConnections.currentCatalogRevisionId,
       },
       endpointUrl: mcpServers.endpointUrl,
-      hashes: mcpCatalogRevisions.descriptorHashes,
-      readOnlyHints: mcpCatalogRevisions.readOnlyHints,
-      readEndpointTools: mcpCatalogRevisions.readEndpointTools,
+      remoteName,
+      descriptorHash,
+      readOnly: readOnlyHintOf(remoteName),
+      servedByReadEndpoint: servedByReadEndpointOf(remoteName),
+      reviewed: exists(
+        runner
+          .select({ reviewed: sql`1` })
+          .from(anyReviewedPolicy)
+          .where(
+            and(
+              eq(anyReviewedPolicy.userId, input.userId),
+              eq(anyReviewedPolicy.connectionId, mcpConnections.id),
+              eq(anyReviewedPolicy.remoteName, remoteName),
+            ),
+          ),
+      ),
+      policy: mcpToolPolicy,
     })
     .from(mcpConnections)
     .innerJoin(
@@ -372,43 +400,32 @@ export async function resolveCurrentMcpToolIdentities(
       mcpCatalogRevisions,
       eq(mcpCatalogRevisions.id, mcpConnections.currentCatalogRevisionId),
     )
-    .where(and(eq(mcpConnections.id, input.connectionId), eq(mcpConnections.userId, input.userId)))
-    .limit(1);
-
-  if (!catalog) return new Map();
-
-  const reviews = Map.groupBy(
-    await runner
-      .select()
-      .from(mcpToolPolicy)
-      .where(
-        and(
-          eq(mcpToolPolicy.userId, input.userId),
-          eq(mcpToolPolicy.connectionId, input.connectionId),
-        ),
+    // One row for each tool of the catalog.
+    .innerJoin(
+      sql`jsonb_each_text(${mcpCatalogRevisions.descriptorHashes}) as catalog_tool(remote_name, descriptor_hash)`,
+      sql`true`,
+    )
+    .leftJoin(
+      mcpToolPolicy,
+      and(
+        eq(mcpToolPolicy.userId, input.userId),
+        eq(mcpToolPolicy.connectionId, mcpConnections.id),
+        eq(mcpToolPolicy.remoteName, remoteName),
+        eq(mcpToolPolicy.descriptorHash, descriptorHash),
       ),
-    (review) => review.remoteName,
-  );
+    )
+    .where(
+      and(inArray(mcpConnections.id, input.connectionIds), eq(mcpConnections.userId, input.userId)),
+    );
 
-  return new Map(
-    Object.entries(catalog.hashes).map(([remoteName, descriptorHash]) => {
-      const own = reviews.get(remoteName) ?? [];
-
-      return [
-        remoteName,
-        resolvedMcpToolIdentity({
-          connection: catalog.connection,
-          endpointUrl: catalog.endpointUrl,
-          remoteName,
-          descriptorHash,
-          readOnly: catalog.readOnlyHints[remoteName] === true,
-          servedByReadEndpoint: catalog.readEndpointTools[remoteName] === true,
-          reviewed: own.length > 0,
-          policy: own.find((review) => review.descriptorHash === descriptorHash),
-        }),
-      ];
+  return rows.map((row) => ({
+    remoteName: row.remoteName,
+    identity: resolvedMcpToolIdentity({
+      ...row,
+      reviewed: row.reviewed === true,
+      policy: row.policy ?? undefined,
     }),
-  );
+  }));
 }
 
 /**

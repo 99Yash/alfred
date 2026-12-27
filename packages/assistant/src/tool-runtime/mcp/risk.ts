@@ -69,14 +69,17 @@ export async function resolveMcpCallRouteFacts(
   return routeFactsOf(await resolveMcpToolIdentity(input), input.remoteName);
 }
 
-/** The route facts of each tool in the current catalog of one owned connection. */
+/** The route facts of each tool in the current catalogs of the owned connections, from one read. */
 export async function resolveCurrentMcpRouteFacts(input: {
   userId: string;
-  connectionId: string;
-}): Promise<McpCallRouteFacts[]> {
-  const identities = await resolveCurrentMcpToolIdentities(input);
+  connectionIds: readonly string[];
+}): Promise<{ connectionId: string; facts: McpCallRouteFacts }[]> {
+  const tools = await resolveCurrentMcpToolIdentities(input);
 
-  return [...identities].map(([remoteName, identity]) => routeFactsOf(identity, remoteName));
+  return tools.map(({ remoteName, identity }) => ({
+    connectionId: identity.connection.id,
+    facts: routeFactsOf(identity, remoteName),
+  }));
 }
 
 function routeFactsOf(identity: McpToolIdentityResolution, remoteName: string): McpCallRouteFacts {

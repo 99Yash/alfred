@@ -259,7 +259,8 @@ export async function briefingReadTools(
     tools,
     connectedReads: connectedReadsText(
       reads,
-      await readableMcpConnections(step.userId, runContext),
+      // Without the MCP broker, the run can read no server, so there is nothing to look up.
+      reads.includes(MCP_LIST_TOOL) ? await readableMcpConnections(step.userId, runContext) : [],
     ),
   };
 }

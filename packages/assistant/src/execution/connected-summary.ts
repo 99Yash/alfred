@@ -11,6 +11,7 @@ import {
   listOwnedConnections,
   mcpScopeAdmits,
   mcpServerIdsAdmittedBy,
+  readMcpConnectionAlerts,
   type McpServerScope,
 } from "@alfred/assistant/connections/mcp";
 import { availableToolNamesByIntegration, codeRunIndexPaths } from "@alfred/assistant/tool-runtime";
@@ -126,7 +127,10 @@ export interface ReadableMcpConnection extends Pick<OwnedConnection, "id" | "lab
 /**
  * The MCP connections that a background run can read now, in every integration of the user. A
  * connected server is not enough: `mcp.read` refuses a tool with no confirmed read class, and a
- * background run has nobody to approve a card. So a server with no readable tool is not here.
+ * background run has nobody to approve a card. So a server with no readable tool is not here. A
+ * connection whose stored credential does not open is not here also: its row can still say
+ * `ready`, but the read fails until the owner repairs it. A `failed` row stays, because a later
+ * read can open it again.
  */
 export async function readableMcpConnections(
   userId: string,
@@ -135,19 +139,29 @@ export async function readableMcpConnections(
   const scope = await mcpServerIdsAdmittedBy(userId, []);
   const run = routeQuoteRun({ userId, context, approvalThreadId: undefined });
 
-  const connections = (await listOwnedConnections(userId)).filter((connection) =>
-    isCallableConnection(connection, scope),
+  const [owned, alerts] = await Promise.all([
+    listOwnedConnections(userId),
+    readMcpConnectionAlerts(userId),
+  ]);
+
+  const unopenable = new Set(
+    alerts.filter((alert) => alert.credentialUnopenable).map((alert) => alert.connectionId),
   );
 
-  const counted = await Promise.all(
-    connections.map(async ({ id, label }) => ({
-      id,
-      label,
-      readableTools: await countMcpScriptReads(run, id),
-    })),
+  const connections = owned.filter(
+    (connection) => isCallableConnection(connection, scope) && !unopenable.has(connection.id),
   );
 
-  return counted.filter(({ readableTools }) => readableTools > 0);
+  const counts = await countMcpScriptReads(
+    run,
+    connections.map(({ id }) => id),
+  );
+
+  return connections.flatMap(({ id, label }) => {
+    const readableTools = counts.get(id);
+
+    return readableTools === undefined ? [] : [{ id, label, readableTools }];
+  });
 }
 
 /**

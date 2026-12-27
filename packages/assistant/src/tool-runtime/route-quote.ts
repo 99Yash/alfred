@@ -150,17 +150,29 @@ export async function quoteMcpToolRoute(
 }
 
 /**
- * How many tools of one connection a script of this run can read now. It uses the quote that a
- * discovery hit gets, so a count of zero means that `mcp.read` refuses each tool.
+ * How many tools of each connection a script of this run can read now. It uses the quote that a
+ * discovery hit gets, so a connection that is not in the map is one where `mcp.read` refuses each
+ * tool.
  */
 export async function countMcpScriptReads(
   run: RouteQuoteRun,
-  connectionId: string,
-): Promise<number> {
-  const tools = await resolveCurrentMcpRouteFacts({ userId: run.userId, connectionId });
-  const quotes = await Promise.all(tools.map((facts) => quoteMcpRouteFacts(run, facts)));
+  connectionIds: readonly string[],
+): Promise<ReadonlyMap<string, number>> {
+  const tools = await resolveCurrentMcpRouteFacts({ userId: run.userId, connectionIds });
+  const counts = new Map<string, number>();
 
-  return quotes.filter(({ route }) => route === "script").length;
+  const quoted = await Promise.all(
+    tools.map(async ({ connectionId, facts }) => ({
+      connectionId,
+      quote: await quoteMcpRouteFacts(run, facts),
+    })),
+  );
+
+  for (const { connectionId, quote } of quoted) {
+    if (quote.route === "script") counts.set(connectionId, (counts.get(connectionId) ?? 0) + 1);
+  }
+
+  return counts;
 }
 
 async function quoteMcpRouteFacts(
