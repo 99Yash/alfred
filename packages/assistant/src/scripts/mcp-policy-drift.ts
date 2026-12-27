@@ -1,25 +1,26 @@
 /**
  * Lists the drift between the code-owned read pins (`connections/mcp/built-in-tool-pins.ts`)
  * and the built-in MCP catalogs (ADR-0096 amendment, 2026-11-13). The Google Workspace catalogs
- * are read live. The GitHub and Linear catalogs are the user's stored current revision, the one
- * that the gate compares (ADR-0130 decision 1). `builtInPinnable` decides which tools count, so
- * the drift tool and the gate share one rule (ADR-0136 decision 5): for Linear, only the tools that
- * the revision routes to its read endpoint. A read whose descriptor drifted waits for approval
- * again until its pin changes. Linear keeps its pins as they are when the user has no Linear
- * connection, or when its read side dropped (ADR-0130 decision 9): an outage is not a removal.
+ * are read live. Each other catalog is the user's stored current revision, the one that the gate
+ * compares (ADR-0130 decision 1). `builtInPinnable` decides which tools count, so the drift tool
+ * and the gate share one rule (ADR-0136 decision 5): for Linear, only the tools that the revision
+ * routes to its read endpoint. A read whose descriptor drifted waits for approval again until its
+ * pin changes. A stored built-in keeps its pins as they are when the user has no connection, when a
+ * connection has no current catalog, or when the read side dropped (ADR-0130 decision 9): an outage
+ * is not a removal. The last two are `unchecked` findings.
  *
  * Run: pnpm --filter @alfred/assistant mcp:policy-drift [--user <userId>] [--write]
  * `--write` rewrites the pins from the tools that assert `readOnlyHint`. Review the diff before
  * you commit: each pin approves one exact descriptor as an `ordinary` read.
- * Exit 1 when a pin drifted, a pin has no live read, or a live read has no pin.
+ * Exit 1 when a pin drifted, a pin has no live read, a live read has no pin, or a connection has no
+ * catalog to check.
  */
 import { execFileSync } from "node:child_process";
 import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
-  GITHUB_MCP_ENDPOINT_HREF,
-  LINEAR_MCP_ENDPOINT_HREF,
+  builtInBorrowsGoogleCredential,
   builtInEndpointHref,
   builtInPinnable,
   builtInReadOnlyResourceTool,
@@ -28,6 +29,7 @@ import {
   readLiveGoogleWorkspaceCatalogs,
   type BuiltInProvider,
 } from "@alfred/assistant/connections/mcp";
+import { BUILT_IN_MCP_PROVIDERS } from "@alfred/contracts";
 import { db } from "@alfred/db";
 import {
   integrationCredentials,
@@ -35,7 +37,7 @@ import {
   mcpConnections,
   mcpServers,
 } from "@alfred/db/schemas";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull, ne, or } from "drizzle-orm";
 
 const PINS_FILE = fileURLToPath(
   new URL("../connections/mcp/built-in-tool-pins.ts", import.meta.url),
@@ -98,13 +100,20 @@ ${blocks.join("\n")}
 
 /**
  * One built-in catalog as the drift tool reads it. `none`: the user has no connection to it.
- * `read_side_dropped`: the current catalog has no read side (ADR-0130 decision 9), so it cannot
- * show which reads exist. `listed`: the pinnable reads, name to descriptor hash.
+ * `no_catalog`: a connection exists, but none has a current revision, for example after a failed
+ * start. `read_side_dropped`: the current catalog has no read side (ADR-0130 decision 9), so it
+ * cannot show which reads exist. `listed`: the pinnable reads, name to descriptor hash.
+ * `withoutCatalog` counts the other connections, which have no current revision.
  */
 type StoredReads =
   | { readonly status: "none" }
+  | { readonly status: "no_catalog" }
   | { readonly status: "read_side_dropped"; readonly fault: string }
-  | { readonly status: "listed"; readonly reads: Record<string, string> };
+  | {
+      readonly status: "listed";
+      readonly reads: Record<string, string>;
+      readonly withoutCatalog: number;
+    };
 
 /** The reads that code may pin, by `builtInPinnable` and the published `readOnlyHint`. */
 function pinnableReads(
@@ -134,15 +143,18 @@ function pinnableReads(
 /**
  * The user's stored catalog of one built-in: the current revision of each connection to its
  * endpoint. A read-only endpoint lists only reads, but the hint still decides. Two connections at
- * different revisions are a fault, because the pins must match one catalog.
+ * different revisions are a fault, because the pins must match one catalog. A `disconnected` row
+ * with no revision is no connection: a built-in row starts so, before the owner authorizes it.
  */
 async function readStoredReads(userId: string, endpointUrl: string): Promise<StoredReads> {
-  const rows = await db()
+  const connections = await db()
     .select({
-      revisionHash: mcpCatalogRevisions.revisionHash,
-      hashes: mcpCatalogRevisions.descriptorHashes,
-      hints: mcpCatalogRevisions.readOnlyHints,
-      readEndpointTools: mcpCatalogRevisions.readEndpointTools,
+      catalog: {
+        revisionHash: mcpCatalogRevisions.revisionHash,
+        hashes: mcpCatalogRevisions.descriptorHashes,
+        hints: mcpCatalogRevisions.readOnlyHints,
+        readEndpointTools: mcpCatalogRevisions.readEndpointTools,
+      },
       readEndpointFault: mcpConnections.readEndpointFault,
     })
     .from(mcpConnections)
@@ -150,18 +162,30 @@ async function readStoredReads(userId: string, endpointUrl: string): Promise<Sto
       mcpServers,
       and(eq(mcpServers.id, mcpConnections.serverId), eq(mcpServers.userId, userId)),
     )
-    .innerJoin(
+    .leftJoin(
       mcpCatalogRevisions,
       and(
         eq(mcpCatalogRevisions.id, mcpConnections.currentCatalogRevisionId),
         eq(mcpCatalogRevisions.connectionId, mcpConnections.id),
       ),
     )
-    .where(and(eq(mcpConnections.userId, userId), eq(mcpServers.endpointUrl, endpointUrl)));
+    .where(
+      and(
+        eq(mcpConnections.userId, userId),
+        eq(mcpServers.endpointUrl, endpointUrl),
+        or(ne(mcpConnections.status, "disconnected"), isNotNull(mcpCatalogRevisions.id)),
+      ),
+    );
+
+  if (connections.length === 0) return { status: "none" };
+
+  const rows = connections.flatMap(({ catalog, readEndpointFault }) =>
+    catalog === null ? [] : [{ ...catalog, readEndpointFault }],
+  );
 
   const [row] = rows;
 
-  if (!row) return { status: "none" };
+  if (!row) return { status: "no_catalog" };
 
   if (rows.some((other) => other.revisionHash !== row.revisionHash)) {
     throw new Error(
@@ -176,6 +200,7 @@ async function readStoredReads(userId: string, endpointUrl: string): Promise<Sto
 
   return {
     status: "listed",
+    withoutCatalog: connections.length - rows.length,
     reads: pinnableReads(
       endpointUrl,
       Object.entries(row.hashes).map(([name, hash]) => ({
@@ -205,25 +230,53 @@ const catalogs: { provider: BuiltInProvider; reads: Record<string, string> }[] =
   ),
 }));
 
-const github = await readStoredReads(userId, GITHUB_MCP_ENDPOINT_HREF);
-
-if (github.status !== "listed") {
-  throw new Error(
-    github.status === "none"
-      ? "No stored GitHub catalog: connect GitHub first"
-      : `GitHub has a read-side fault: ${github.fault}`,
-  );
-}
-
-catalogs.push({ provider: "github", reads: github.reads });
-
-const linear = await readStoredReads(userId, LINEAR_MCP_ENDPOINT_HREF);
-
-if (linear.status === "listed") catalogs.push({ provider: "linear", reads: linear.reads });
-
-const live = new Map<BuiltInProvider, Record<string, string>>();
+/**
+ * The built-ins that the drift tool checks against a stored catalog: each one with pins, so
+ * `--write` can drop none, and Linear, whose first pins come from its first stored catalog. The
+ * Google Workspace built-ins are read live above.
+ */
+const storedProviders = BUILT_IN_MCP_PROVIDERS.filter(
+  (provider) =>
+    !builtInBorrowsGoogleCredential(builtInEndpointHref(provider)) &&
+    (provider === "linear" || builtInReadToolPinsOf(provider) !== undefined),
+).toSorted();
 
 const findings: string[] = [];
+
+/** The pins of the built-ins with no catalog to read. `--write` must not drop them. */
+const kept = new Map<BuiltInProvider, Record<string, string>>();
+
+for (const provider of storedProviders) {
+  const stored = await readStoredReads(userId, builtInEndpointHref(provider));
+
+  if (stored.status === "listed") {
+    catalogs.push({ provider, reads: stored.reads });
+
+    if (stored.withoutCatalog > 0) {
+      findings.push(
+        `unchecked ${provider}: ${stored.withoutCatalog} other connection(s) with no current catalog`,
+      );
+    }
+
+    continue;
+  }
+
+  if (stored.status === "none") {
+    console.log(`${provider}: no connection, so its pins stay as they are.`);
+  } else if (stored.status === "no_catalog") {
+    findings.push(`unchecked ${provider}: the connection has no current catalog, so its pins stay`);
+  } else {
+    findings.push(
+      `unchecked ${provider}: the read side dropped (${stored.fault}), so its pins stay`,
+    );
+  }
+
+  const pins = builtInReadToolPinsOf(provider);
+
+  if (pins !== undefined) kept.set(provider, { ...pins });
+}
+
+const live = new Map<BuiltInProvider, Record<string, string>>();
 
 for (const catalog of catalogs) {
   const { provider, reads } = catalog;
@@ -240,28 +293,23 @@ for (const catalog of catalogs) {
   }
 }
 
-// With no Linear catalog to read, the Linear pins stay as they are: `--write` must not drop them.
-// A dropped read side is a finding, because the drift tool cannot check the Linear pins.
-if (linear.status !== "listed") {
-  if (linear.status === "none")
-    console.log("Linear: no stored catalog, so its pins stay as they are.");
-  else findings.push(`unchecked linear: the read side dropped (${linear.fault}), so its pins stay`);
-
-  const keptLinearPins = builtInReadToolPinsOf("linear");
-
-  if (keptLinearPins !== undefined) live.set("linear", { ...keptLinearPins });
+/** The number of reads in a set of catalogs. */
+function countReads(reads: ReadonlyMap<BuiltInProvider, Record<string, string>>): number {
+  return [...reads.values()].reduce((n, r) => n + Object.keys(r).length, 0);
 }
 
-console.log(
-  `Live read tools: ${[...live.values()].reduce((n, r) => n + Object.keys(r).length, 0)}`,
-);
+console.log(`Checked read tools: ${countReads(live)}`);
 
-console.log(findings.length === 0 ? "No drift." : findings.join("\n"));
+if (kept.size > 0) {
+  console.log(`Kept pins, not checked: ${countReads(kept)} (${[...kept.keys()].join(", ")})`);
+}
+
+console.log(findings.length === 0 ? "No drift in the checked catalogs." : findings.join("\n"));
 
 if (values.write) {
   // The formatter parses the candidate first, so a bad render never replaces the pins file.
   try {
-    writeFileSync(NEXT_PINS_FILE, renderPins(live));
+    writeFileSync(NEXT_PINS_FILE, renderPins(new Map([...live, ...kept])));
     execFileSync("pnpm", ["exec", "oxfmt", NEXT_PINS_FILE], { stdio: "inherit" });
     renameSync(NEXT_PINS_FILE, PINS_FILE);
   } finally {
