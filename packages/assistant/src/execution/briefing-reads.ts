@@ -9,9 +9,9 @@ import {
 import { readIntegrationAvailability, type ActivityWindow } from "@alfred/assistant/connections";
 import { getWorkflow } from "./registry";
 import {
-  callableMcpConnections,
   callableScriptReads,
   connectedReadsText,
+  readableMcpConnections,
 } from "./connected-summary";
 import {
   codeRunIndexPaths,
@@ -257,6 +257,10 @@ export async function briefingReadTools(
 
   return {
     tools,
-    connectedReads: connectedReadsText(reads, await callableMcpConnections(step.userId)),
+    connectedReads: connectedReadsText(
+      reads,
+      // Without the MCP broker, the run can read no server, so there is nothing to look up.
+      reads.includes(MCP_LIST_TOOL) ? await readableMcpConnections(step.userId, runContext) : [],
+    ),
   };
 }

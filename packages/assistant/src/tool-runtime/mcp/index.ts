@@ -51,6 +51,7 @@ export {
   MCP_CALL_RISK_FLOOR,
   resolveMcpCallProposalFacts,
   resolveMcpCallRouteFacts,
+  resolveCurrentMcpRouteFacts,
   type McpCallProposalFacts,
   type McpCallRouteFacts,
 } from "./risk";
