@@ -1,49 +1,83 @@
-import type { JsonObject } from "@alfred/contracts";
-import { db } from "@alfred/db";
+import type { JsonObject, SkillRevisionReview } from "@alfred/contracts";
+import { db, type DbTransaction } from "@alfred/db";
 import { skillRevisions, skillRuns, skills } from "@alfred/db/schemas";
-import { and, eq, notInArray, sql } from "drizzle-orm";
+import { and, eq, notInArray, or, sql } from "drizzle-orm";
 import { emitReplicachePokes } from "@alfred/assistant/triggers";
 
 /**
- * Append a `skill_revisions` row and move `skills.current_revision_id`, in one transaction.
- * `distilled` (from `learn-skill`) flips a `draft` skill to `active` on the first revision.
- * `documented` (from `skill-documentation`) leaves `status` alone. `manual` is an editor save.
+ * Store one skill body from a model as a proposal (ADR-0136 decision 1). This module never writes
+ * `skills.current_revision_id`: only the owner's accept in `./review` does. `distilled` comes from
+ * `learn-skill`, and `documented` from `skill-documentation`.
  */
-export interface CommitRevisionArgs {
+export type ProposeRevisionArgs = {
   userId: string;
   skillId: string;
-  kind: "distilled" | "documented" | "manual";
   body: string;
   metadata?: JsonObject;
-  /** Required for distilled and documented; null for manual. */
-  createdByRunId?: string | null;
-  /** Also overwrites `skills.name`. */
-  newName?: string;
-}
+  createdByRunId: string;
+} & (
+  | {
+      kind: "distilled";
+      /** An accept also overwrites `skills.name`. */
+      proposedName: string;
+    }
+  | {
+      kind: "documented";
+      /** The live revision that the run read and extended. */
+      baseRevisionId: string;
+    }
+);
 
-export interface CommitRevisionResult {
+export interface ProposeRevisionResult {
   revisionId: string;
-  skillStatus: string;
+  /** `superseded` when the owner has nothing to decide. A retry reads the stored value. */
+  review: SkillRevisionReview;
 }
 
-export async function commitSkillRevision(args: CommitRevisionArgs): Promise<CommitRevisionResult> {
+export async function proposeSkillRevision(
+  args: ProposeRevisionArgs,
+): Promise<ProposeRevisionResult> {
   const result = await db().transaction(async (tx) => {
+    // The lock orders two proposals, and a proposal against an accept.
     const [skill] = await tx
-      .select({ id: skills.id, status: skills.status })
+      .select({ currentRevisionId: skills.currentRevisionId })
       .from(skills)
       .where(and(eq(skills.id, args.skillId), eq(skills.userId, args.userId)))
-      .limit(1);
+      .limit(1)
+      .for("update");
 
     if (!skill) {
       throw new Error(`[skill-revisions] skill not found or not owned by user: ${args.skillId}`);
     }
 
-    const createdByRunId = args.createdByRunId ?? null;
+    // Idempotent on (skillId, createdByRunId). The lock makes this read safe, and
+    // `skill_revisions_run_idx` backs it.
+    const [existing] = await tx
+      .select({ id: skillRevisions.id, review: skillRevisions.review })
+      .from(skillRevisions)
+      .where(
+        and(
+          eq(skillRevisions.skillId, args.skillId),
+          eq(skillRevisions.createdByRunId, args.createdByRunId),
+        ),
+      )
+      .limit(1);
 
-    // Idempotent on (skillId, createdByRunId) via `skill_revisions_run_idx`. A retry finds the
-    // row and skips the pointer update, which would double-bump `row_version`.
-    // Manual edits have a null run id and always append.
-    // The `where` must restate the partial index predicate, or ON CONFLICT cannot use it.
+    if (existing) return { revisionId: existing.id, review: existing.review, created: false };
+
+    const review = await reviewOfNewProposal(tx, args, skill.currentRevisionId);
+
+    if (review === "pending") {
+      await tx
+        .update(skillRevisions)
+        .set({
+          review: "superseded",
+          decidedAt: new Date(),
+          rowVersion: sql`${skillRevisions.rowVersion} + 1`,
+        })
+        .where(and(eq(skillRevisions.skillId, args.skillId), eq(skillRevisions.review, "pending")));
+    }
+
     const [revision] = await tx
       .insert(skillRevisions)
       .values({
@@ -51,65 +85,70 @@ export async function commitSkillRevision(args: CommitRevisionArgs): Promise<Com
         userId: args.userId,
         kind: args.kind,
         body: args.body,
+        review,
+        baseRevisionId: args.kind === "documented" ? args.baseRevisionId : skill.currentRevisionId,
+        proposedName: args.kind === "distilled" ? args.proposedName : null,
+        decidedAt: review === "pending" ? null : new Date(),
         metadata: args.metadata ?? {},
-        createdByRunId,
-      })
-      .onConflictDoNothing({
-        target: [skillRevisions.skillId, skillRevisions.createdByRunId],
-        where: sql`${skillRevisions.createdByRunId} IS NOT NULL`,
+        createdByRunId: args.createdByRunId,
       })
       .returning({ id: skillRevisions.id });
 
-    if (!revision) {
-      // Only a revision with a run id can conflict, so a manual one always returns a row.
-      if (createdByRunId === null) {
-        throw new Error("[skill-revisions] manual revision insert returned no row");
-      }
+    if (!revision) throw new Error("[skill-revisions] revision insert returned no row");
 
-      // This run already committed on a prior attempt; do not touch the skill row again.
-      const [existing] = await tx
-        .select({ id: skillRevisions.id })
-        .from(skillRevisions)
-        .where(
-          and(
-            eq(skillRevisions.skillId, args.skillId),
-            eq(skillRevisions.createdByRunId, createdByRunId),
-          ),
-        )
-        .limit(1);
-
-      if (!existing) {
-        throw new Error(
-          `[skill-revisions] revision insert conflicted but no row found for run ${createdByRunId}`,
-        );
-      }
-
-      return { revisionId: existing.id, skillStatus: skill.status, created: false };
-    }
-
-    // Only the first distilled revision changes status.
-    const flippingFromDraft = args.kind === "distilled" && skill.status === "draft";
-
-    const updatePatch = {
-      currentRevisionId: revision.id,
-      rowVersion: sql`${skills.rowVersion} + 1`,
-      ...(args.newName ? { name: args.newName } : {}),
-      ...(flippingFromDraft ? { status: "active" as const } : {}),
-    };
-
-    await tx.update(skills).set(updatePatch).where(eq(skills.id, args.skillId));
-
-    return {
-      revisionId: revision.id,
-      skillStatus: flippingFromDraft ? "active" : skill.status,
-      created: true,
-    };
+    return { revisionId: revision.id, review, created: true };
   });
 
   // No poke on a retry that found the existing revision.
   if (result.created) emitReplicachePokes([args.userId], args.skillId);
 
-  return { revisionId: result.revisionId, skillStatus: result.skillStatus };
+  return { revisionId: result.revisionId, review: result.review };
+}
+
+/** The body without empty lines and line-end spaces, which are not a change to ask the owner about. */
+const visibleLines = (body: string) =>
+  body
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .filter((line) => line !== "")
+    .join("\n");
+
+/**
+ * A distilled body answers the owner's own Learn click, so it always goes to the owner.
+ * A documented body is background work. It does not go to the owner when the live body moved after
+ * the run read it, when it changes nothing, or when a newer Learn body waits for a decision.
+ */
+async function reviewOfNewProposal(
+  tx: DbTransaction,
+  args: ProposeRevisionArgs,
+  currentRevisionId: string | null,
+): Promise<"pending" | "superseded"> {
+  if (args.kind === "distilled") return "pending";
+
+  if (args.baseRevisionId !== currentRevisionId) return "superseded";
+
+  const rows = await tx
+    .select({
+      id: skillRevisions.id,
+      kind: skillRevisions.kind,
+      review: skillRevisions.review,
+      body: skillRevisions.body,
+    })
+    .from(skillRevisions)
+    .where(
+      and(
+        eq(skillRevisions.skillId, args.skillId),
+        or(eq(skillRevisions.id, currentRevisionId), eq(skillRevisions.review, "pending")),
+      ),
+    );
+
+  const nothingToDecide = rows.some((row) =>
+    row.id === currentRevisionId
+      ? visibleLines(row.body) === visibleLines(args.body)
+      : row.kind === "distilled",
+  );
+
+  return nothingToDecide ? "superseded" : "pending";
 }
 
 /** `kind` is `learn` for `learn-skill` and `document` for `skill-documentation`. */

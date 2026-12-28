@@ -2,9 +2,9 @@ import { assertNever, Errors } from "@alfred/contracts";
 import { Elysia, t } from "elysia";
 import { authMacro } from "./middleware/auth";
 import { requireOnboarded } from "./middleware/onboarding";
-import { createSkill, relearnSkill } from "@alfred/assistant/skills";
+import { createSkill, decideSkillRevision, relearnSkill } from "@alfred/assistant/skills";
 
-/** Create or relearn a skill. The client never writes skills directly; it gets rows by pull. */
+/** Create or relearn a skill, and decide a proposed body. The client never writes skills directly; it gets rows by pull. */
 export const skillsRoutes = new Elysia({ prefix: "/api/skills", normalize: "typebox" })
   .use(authMacro)
   .use(requireOnboarded)
@@ -47,6 +47,34 @@ export const skillsRoutes = new Elysia({ prefix: "/api/skills", normalize: "type
           body: t.Object({
             prompt: t.String({ minLength: 1, maxLength: 8_000 }),
           }),
+        },
+      )
+      .post(
+        "/:id/revisions/:revisionId/decision",
+        async ({ params, body, user }) => {
+          const outcome = await decideSkillRevision({
+            userId: user.id,
+            skillId: params.id,
+            revisionId: params.revisionId,
+            decision: body.decision,
+          });
+
+          switch (outcome.kind) {
+            case "not_found":
+              throw Errors.NotFoundError("Skill revision not found");
+            case "stale":
+              throw Errors.ConflictError("The skill changed after this update was written");
+            case "not_pending":
+              throw Errors.ConflictError("This update is already closed");
+            case "decided":
+              return { review: outcome.review };
+            default:
+              return assertNever(outcome, "skill revision decision outcome");
+          }
+        },
+        {
+          params: t.Object({ id: t.String(), revisionId: t.String() }),
+          body: t.Object({ decision: t.Union([t.Literal("accept"), t.Literal("reject")]) }),
         },
       ),
   );

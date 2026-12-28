@@ -8,22 +8,39 @@ import { useCallback } from "react";
 import type { ReadTransaction } from "replicache";
 import { useReplicacheSubscription } from "~/lib/replicache/use-replicache-subscription";
 
+interface SkillListItem {
+  skill: SyncedSkill;
+  /** A proposed body waits for the owner. */
+  needsReview: boolean;
+}
+
 export interface SkillsState {
-  skills: SyncedSkill[];
+  skills: SkillListItem[];
   loading: boolean;
   error: string | null;
   initialPullPending: boolean;
   retry: () => void;
 }
 
-const scanSkills = (tx: ReadTransaction) => SYNC_MODEL.skill.scan(tx);
+const isProposal = (revision: SyncedSkillRevision) => revision.review === "pending";
 
-const recentlyUpdatedFirst = (skills: SyncedSkill[]) =>
-  skills.toSorted((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt));
+const scanSkillList = async (tx: ReadTransaction) =>
+  Promise.all([SYNC_MODEL.skill.scan(tx), SYNC_MODEL.skillrev.scan(tx)]);
+
+const recentlyUpdatedFirst = ([skills, revisions]: [
+  SyncedSkill[],
+  SyncedSkillRevision[],
+]): SkillListItem[] => {
+  const proposed = new Set(revisions.filter(isProposal).map((revision) => revision.skillId));
+
+  return skills
+    .toSorted((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt))
+    .map((skill) => ({ skill, needsReview: proposed.has(skill.id) }));
+};
 
 export function useSkills(): SkillsState {
   const { data, loading, error, initialPullPending, retry } = useReplicacheSubscription(
-    scanSkills,
+    scanSkillList,
     recentlyUpdatedFirst,
   );
 
@@ -32,7 +49,10 @@ export function useSkills(): SkillsState {
 
 interface SkillDetail {
   skill: SyncedSkill | null;
+  /** The live body. */
   revision: SyncedSkillRevision | null;
+  /** The body that waits for the owner. The server holds at most one for each skill. */
+  proposal: SyncedSkillRevision | null;
   runs: SyncedSkillRun[];
 }
 
@@ -60,6 +80,9 @@ export function useSkillDetail(slug: string): SkillDetailState {
       return {
         skill,
         revision: revisions.find((revision) => revision.id === skill?.currentRevisionId) ?? null,
+        proposal:
+          revisions.find((revision) => revision.skillId === skill?.id && isProposal(revision)) ??
+          null,
         runs: skillRuns
           .filter((run) => run.skillId === skill?.id)
           .toSorted((a, b) => b.startedAt.localeCompare(a.startedAt)),
@@ -77,6 +100,7 @@ export function useSkillDetail(slug: string): SkillDetailState {
   return {
     skill: data?.skill ?? null,
     revision: data?.revision ?? null,
+    proposal: data?.proposal ?? null,
     runs: data?.runs ?? [],
     loading,
     error,

@@ -10,14 +10,17 @@ import { cn } from "~/lib/utils";
 import { EmptyMemoryCard } from "./empty-memory-card";
 import { Kbd } from "./kbd";
 import { MemoryCard } from "./memory-card";
+import { ProposedUpdate } from "./proposed-update";
 
 export function LearnTab({
   skill,
   revision,
+  proposal,
   runs,
 }: {
   skill: SyncedSkill;
   revision: SyncedSkillRevision | null;
+  proposal: SyncedSkillRevision | null;
   runs: SyncedSkillRun[];
 }) {
   const [prompt, setPrompt] = useState("");
@@ -116,19 +119,25 @@ export function LearnTab({
         </div>
       ) : null}
 
-      <section className="space-y-3">
-        <div className="flex items-baseline gap-2 px-1">
-          <h2 className="text-[15px] font-medium text-app-fg-4">Memory update</h2>
-          {revision ? (
-            <RelativeTime
-              iso={revision.createdAt}
-              prefix="Updated"
-              className="text-[11px] text-app-fg-2 tabular-nums"
-            />
-          ) : null}
-        </div>
-        {revision ? <MemoryCard body={revision.body} /> : <EmptyMemoryCard />}
-      </section>
+      {proposal ? (
+        <ProposedUpdate skill={skill} live={revision} proposal={proposal} key={proposal.id} />
+      ) : null}
+
+      {revision || !proposal ? (
+        <section className="space-y-3">
+          <div className="flex items-baseline gap-2 px-1">
+            <h2 className="text-[15px] font-medium text-app-fg-4">Memory</h2>
+            {revision ? (
+              <RelativeTime
+                iso={revision.createdAt}
+                prefix="Updated"
+                className="text-[11px] text-app-fg-2 tabular-nums"
+              />
+            ) : null}
+          </div>
+          {revision ? <MemoryCard body={revision.body} /> : <EmptyMemoryCard />}
+        </section>
+      ) : null}
     </div>
   );
 }

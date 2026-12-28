@@ -1,9 +1,7 @@
-import { assertNever, toMessage } from "@alfred/contracts";
+import { assertNever } from "@alfred/contracts";
 import { z } from "zod";
-import { isUniqueViolation } from "@alfred/db/pg-errors";
-import { publishedBuiltinRevisionId, startRun, type Workflow } from "@alfred/assistant/execution";
-import { SKILL_DOCUMENTATION_WORKFLOW_SLUG } from "./skill-documentation-workflow-input";
-import { commitSkillRevision, finalizeSkillRun, recordSkillRun } from "./revisions";
+import type { Workflow } from "@alfred/assistant/execution";
+import { proposeSkillRevision, finalizeSkillRun, recordSkillRun } from "./revisions";
 import { collectSkillLearnContext, type SkillLearnContext } from "./context";
 import {
   distillResultSchema,
@@ -20,11 +18,11 @@ import {
 
 /**
  * `learn-skill`: sync phase 1 of Learn (ADR-0017).
- * Steps: gather context; one cheap-tier distill call; in one transaction, write a
- * `distilled` revision, activate the skill, and rename it. Then enqueue `skill-documentation`.
+ * Steps: gather context; one cheap-tier distill call; propose a `distilled` revision. The owner's
+ * accept makes it live, renames the skill, and starts `skill-documentation` (`./review`).
  * It proposes no claims: a claim cites evidence in the raw record (ADR-0123).
  * `concurrencyKey` blocks concurrent Learn clicks per skill. Retries are safe: revisions are
- * idempotent. A crash re-bills one cheap call. The body commits on success.
+ * idempotent. A crash re-bills one cheap call.
  */
 
 // Composed from the owner schemas, so the distill and mention limits apply to stored state.
@@ -166,12 +164,12 @@ export const learnSkillWorkflow: Workflow<
         const { distill } = ctx.state;
         const mentions: ParsedMention[] = distill.mentions;
 
-        const commit = await commitSkillRevision({
+        const proposal = await proposeSkillRevision({
           userId: ctx.userId,
           skillId: ctx.state.skillId,
           kind: "distilled",
           body: distill.body,
-          newName: distill.suggestedName,
+          proposedName: distill.suggestedName,
           createdByRunId: ctx.runId,
           metadata: {
             mentions,
@@ -183,71 +181,19 @@ export const learnSkillWorkflow: Workflow<
         await finalizeSkillRun({
           agentRunId: ctx.runId,
           status: "completed",
-          producedRevisionId: commit.revisionId,
+          producedRevisionId: proposal.revisionId,
         });
 
-        // Fire-and-forget: a failed enqueue must not undo the commit. A 23505 means a doc
-        // run is already going; it will re-read the latest revision.
-        let docRunId: string | null = null;
-        let docEnqueueStatus: "enqueued" | "deduplicated" | "failed" = "enqueued";
-
-        try {
-          const created = await startRun({
-            userId: ctx.userId,
-            workflowSlug: SKILL_DOCUMENTATION_WORKFLOW_SLUG,
-            input: {
-              skillId: ctx.state.skillId,
-              triggeringLearnRunId: ctx.runId,
-            },
-            metadata: {
-              triggeringLearnRunId: ctx.runId,
-            },
-            // eventId is the parent run id, so History can find each doc run.
-            trigger: {
-              kind: "event",
-              source: "learn-skill",
-              type: "completed",
-              eventId: `learn-skill:${ctx.runId}`,
-            },
-            workflowRevisionId: await publishedBuiltinRevisionId({
-              userId: ctx.userId,
-              workflowSlug: SKILL_DOCUMENTATION_WORKFLOW_SLUG,
-            }),
-            occurrence: {
-              kind: "event",
-              workflowId: SKILL_DOCUMENTATION_WORKFLOW_SLUG,
-              provider: "learn-skill",
-              eventId: `learn-skill:${ctx.runId}`,
-            },
-          });
-
-          docRunId = created.runId;
-        } catch (err) {
-          if (isUniqueViolation(err)) {
-            docEnqueueStatus = "deduplicated";
-            await ctx.log(
-              `persist: skill-documentation already in flight for skill=${ctx.state.skillId}; the running doc will pick up the latest revision`,
-            );
-          } else {
-            docEnqueueStatus = "failed";
-            await ctx.log(`persist: failed to enqueue skill-documentation: ${toMessage(err)}`);
-          }
-        }
-
-        await ctx.log(
-          `persist: revisionId=${commit.revisionId} status=${commit.skillStatus} doc=${docEnqueueStatus}${docRunId ? `:${docRunId}` : ""}`,
-        );
+        await ctx.log(`persist: revisionId=${proposal.revisionId} review=${proposal.review}`);
 
         return {
           kind: "done",
           state: ctx.state,
           output: {
             skillId: ctx.state.skillId,
-            revisionId: commit.revisionId,
-            skillStatus: commit.skillStatus,
+            revisionId: proposal.revisionId,
+            review: proposal.review,
             mentionCount: mentions.length,
-            documentationRunId: docRunId,
-            documentationEnqueueStatus: docEnqueueStatus,
           },
         };
       },

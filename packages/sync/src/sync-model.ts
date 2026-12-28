@@ -40,8 +40,10 @@ import {
  * `alfred.record.find` card. An older tab drops the field and shows the code line.
  * 7 (2026-12-11, ADR-0137 decision 8): the demo `note` entity and its `noteCreate` mutator go.
  * A client abandons its cached `note/` rows, and an old tab reloads.
+ * 8 (2026-12-28, ADR-0136 decision 1): a skill revision has `review`, `baseRevisionId`, and
+ * `proposedName`. A cached row from before has no `review`, so the client must sync again.
  */
-export const REPLICACHE_SCHEMA_VERSION = "7";
+export const REPLICACHE_SCHEMA_VERSION = "8";
 
 /**
  * One synced entity: its key prefix, its schema, and its key builders.

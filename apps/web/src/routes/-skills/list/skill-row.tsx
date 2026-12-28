@@ -5,7 +5,15 @@ import { AppPill } from "~/components/ui/v2";
 import { RelativeTime } from "~/components/relative-time";
 import { cn } from "~/lib/utils";
 
-export function SkillRow({ skill, index }: { skill: SyncedSkill; index: number }) {
+export function SkillRow({
+  skill,
+  needsReview,
+  index,
+}: {
+  skill: SyncedSkill;
+  needsReview: boolean;
+  index: number;
+}) {
   return (
     <Link
       to="/skills/$slug"
@@ -43,6 +51,11 @@ export function SkillRow({ skill, index }: { skill: SyncedSkill; index: number }
             {skill.description ?? "Ready to learn."}
           </p>
         </div>
+        {needsReview ? (
+          <AppPill tone="amber" className="shrink-0">
+            Review
+          </AppPill>
+        ) : null}
         <div className="hidden shrink-0 flex-col items-end gap-1.5 sm:flex">
           {skill.status === "active" ? (
             <AppPill tone="green">Active</AppPill>

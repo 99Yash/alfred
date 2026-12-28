@@ -17,7 +17,7 @@ const TABS = [
 
 export function SkillDetailPage() {
   const { slug } = useParams({ from: "/skills/$slug" });
-  const { skill, revision, runs, loading, error, retry } = useSkillDetail(slug);
+  const { skill, revision, proposal, runs, loading, error, retry } = useSkillDetail(slug);
   const [tab, setTab] = useState<DetailTab>("learn");
 
   if (loading) {
@@ -122,7 +122,13 @@ export function SkillDetailPage() {
       />
 
       {tab === "learn" ? (
-        <LearnTab skill={skill} revision={revision} runs={runs} key={skill.id} />
+        <LearnTab
+          skill={skill}
+          revision={revision}
+          proposal={proposal}
+          runs={runs}
+          key={skill.id}
+        />
       ) : (
         <HistoryTab runs={runs} />
       )}

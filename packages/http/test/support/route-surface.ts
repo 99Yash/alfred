@@ -77,6 +77,7 @@ const ROUTE_SURFACE = [
   "DELETE /api/shares/:sharedThreadId",
   "POST /api/skills/",
   "POST /api/skills/:id/relearn",
+  "POST /api/skills/:id/revisions/:revisionId/decision",
   "GET /api/workflows/:id/runs",
   "POST /api/workflows/:id/recovery",
   "GET /health",

@@ -52,7 +52,7 @@ type _AssertTasksResolveResolves = _TasksResolve["resolveTodosForGmailSource"];
 
 type _SkillRevisions = typeof import("@alfred/assistant/skills/revisions");
 
-type _AssertSkillRevisionsResolves = _SkillRevisions["commitSkillRevision"];
+type _AssertSkillRevisionsResolves = _SkillRevisions["proposeSkillRevision"];
 
 type _BriefingsRead = typeof import("@alfred/assistant/briefings/read");
 

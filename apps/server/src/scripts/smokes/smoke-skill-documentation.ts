@@ -1,6 +1,6 @@
 /**
- * Smoke test for skill-documentation: learn-skill enqueues it, it writes a
- * `documented` revision that becomes current, and it sends a `skill_documented` email.
+ * Smoke test for skill-documentation: the owner's accept of a Learn body
+ * starts it, it proposes a `documented` revision that is not live, and it sends a `skill_documented` email.
  *
  *   $ pnpm --filter server tsx --env-file=.env src/scripts/smokes/smoke-skill-documentation.ts
  *
@@ -13,6 +13,7 @@
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import {
+  decideSkillRevision,
   LEARN_SKILL_WORKFLOW_SLUG,
   learnSkillConcurrencyKey,
   SKILL_DOCUMENTATION_WORKFLOW_SLUG,
@@ -20,7 +21,6 @@ import {
 } from "@alfred/assistant/skills";
 import { startRun, agentQueue } from "@alfred/assistant/execution";
 import { warmPool } from "@alfred/db";
-import { toRecord } from "@alfred/contracts";
 import { db } from "@alfred/db";
 import {
   agentRuns,
@@ -86,8 +86,6 @@ async function pollRun(runId: string, label: string, timeoutMs: number) {
 /** The fields of the learn-skill workflow output that this smoke reads. */
 const learnOutputSchema = z.object({
   revisionId: z.string(),
-  documentationRunId: z.string().nullable(),
-  documentationEnqueueStatus: z.enum(["enqueued", "deduplicated", "failed"]),
 });
 
 /** The fields of the skill-documentation workflow output that this smoke reads. */
@@ -185,16 +183,32 @@ async function main() {
 
   const learnOut = learnOutputSchema.parse(learnRun.output);
 
-  console.log(
-    `[smoke-skill-doc] learn output: v1Rev=${learnOut.revisionId} ` +
-      `docStatus=${learnOut.documentationEnqueueStatus} docRun=${learnOut.documentationRunId ?? "null"}`,
-  );
-  assert(
-    learnOut.documentationEnqueueStatus === "enqueued" && learnOut.documentationRunId,
-    "expected learn-skill to enqueue a doc run",
-  );
   const v1RevisionId = learnOut.revisionId;
-  const docRunId = learnOut.documentationRunId;
+
+  const accepted = await decideSkillRevision({
+    userId: u.id,
+    skillId,
+    revisionId: v1RevisionId,
+    decision: "accept",
+  });
+
+  assert(accepted.kind === "decided", `accept outcome=${accepted.kind}`);
+
+  const [docRunRow] = await db()
+    .select({ id: agentRuns.id })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.userId, u.id),
+        eq(agentRuns.workflowSlug, SKILL_DOCUMENTATION_WORKFLOW_SLUG),
+        eq(agentRuns.concurrencyKey, skillDocumentationConcurrencyKey(skillId)),
+        runIsNotTerminal(agentRuns.status),
+      ),
+    )
+    .limit(1);
+
+  assert(docRunRow, "expected the accept to start a doc run");
+  const docRunId = docRunRow.id;
 
   const docRun = await pollRun(docRunId, "skill-documentation", DOC_TIMEOUT_MS);
   assert(
@@ -216,8 +230,8 @@ async function main() {
   const [postSkill] = await db().select().from(skills).where(eq(skills.id, skillId));
   assert(postSkill, "skill row missing after doc");
   assert(
-    postSkill.currentRevisionId === docOut.revisionId,
-    `current_revision_id should be v2 (${docOut.revisionId}), got ${postSkill.currentRevisionId}`,
+    postSkill.currentRevisionId === v1RevisionId,
+    `current_revision_id should stay v1 (${v1RevisionId}), got ${postSkill.currentRevisionId}`,
   );
 
   const [v2] = await db()
@@ -227,8 +241,8 @@ async function main() {
 
   assert(v2, "v2 skill_revisions row missing");
   assert(v2.kind === "documented", `expected v2 kind=documented, got ${v2.kind}`);
-  const v2Meta = toRecord(v2.metadata);
-  assert(v2Meta.previousRevisionId === v1RevisionId, "v2 metadata previousRevisionId mismatch");
+  assert(v2.review === "pending", `expected v2 review=pending, got ${v2.review}`);
+  assert(v2.baseRevisionId === v1RevisionId, "v2 baseRevisionId mismatch");
   console.log(`[smoke-skill-doc] v2 body preview:\n${v2.body.slice(0, 600)}\n...`);
 
   const [docSkillRun] = await db()
