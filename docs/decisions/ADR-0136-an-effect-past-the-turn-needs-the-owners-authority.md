@@ -3,7 +3,7 @@ status: accepted
 ---
 # ADR-0136 — An effect that outlives the turn or carries data out needs the owner's authority
 
-**Status.** Accepted. Decision 3 built (#1892). Decision 5 partly built: an unpinned built-in read has no class (#1886), and some built-in servers have pins (the current list is in amendment 2026-12-27); the egress field is not built. Decision 2 partly built (#1893, amendment 2026-12-28): the effect groups, and the limit on the sub-agents of a workflow. Decisions 1 and 4 are not built. Owner decision, 2026-12-01. Amendment 2026-12-05: the owner approves a workflow's high-risk tools on its activation card. Amendment 2026-12-06: how the registry declares decision 3, and which tools it covers. Amendment 2026-12-28: how the code holds decision 2, and what waits. The owner accepted the agent's recommendation on each of the five `Decide:` issues of the 2026-11-22 security audit: #1888, #1893, #1892, #1885, and #1886. The owner asked for a robust build, not a fast one.
+**Status.** Accepted. Decision 3 built (#1892). Decision 4 built (#1885), with a cap that is not measured yet. Decision 5 partly built: an unpinned built-in read has no class (#1886), and some built-in servers have pins (the current list is in amendment 2026-12-27); the egress field is not built. Decision 2 partly built (#1893, amendment 2026-12-28): the effect groups, and the limit on the sub-agents of a workflow. Decision 1 is not built. Owner decision, 2026-12-01. Amendment 2026-12-05: the owner approves a workflow's high-risk tools on its activation card. Amendment 2026-12-06: how the registry declares decision 3, and which tools it covers. Amendment 2026-12-28: how the code holds decision 2, and what waits. The owner accepted the agent's recommendation on each of the five `Decide:` issues of the 2026-11-22 security audit: #1888, #1893, #1892, #1885, and #1886. The owner asked for a robust build, not a fast one.
 
 Amends: [ADR-0017](./ADR-0017-skills-workflows-skills-are-markdown-workflows.md) (who may change a live skill body), [ADR-0040](./ADR-0040-m13-phase-4-brief-only-execution-ping-pong.md) decision 5 (`system.*` is autonomous), [ADR-0069](./ADR-0069-high-risktier-tools-always-confirm-a-hard.md) amendment 2026-10-24 (Full Autonomy), [ADR-0076](./ADR-0076-system-fetch-url-is-an-autonomous-arbitrary-url.md) alternative (c) (a fetch cap), [ADR-0096](./ADR-0096-a-read-only-mcp-surface-downgrades-structurally.md) (built-in read classes), and [ADR-0130](./ADR-0130-chat-reads-ask-only-for-secrets-with-one-size-rule-and-discovery-in-the-sandbox.md) decisions 1, 2, and 3 and amendment (a). Uses: [ADR-0132](./ADR-0132-a-follow-up-is-a-proposal-that-carries-its-action.md) (a proposal carries its action).
 
@@ -73,7 +73,11 @@ Limit: the cap reduces the bandwidth of the channel. It does not close it.
    - The drift tool keeps the Linear pins when the read side dropped. It reports the fault and does not mark the pins gone, because an outage is not a removal (ADR-0130 amendment (h), decision 2).
    - The trade-off of the first connect: the default goes before the Linear pins land. When the owner first connects Linear, each Linear read under `gated` shows a card until a deploy carries the pins from that catalog. This change accepts these cards. The other order would need a stored Linear catalog, and production has no Linear connection.
    - Not built: the Linear pins (the drift tool writes them from the first stored Linear catalog), the pins of the other built-in servers with none (amendment 2026-12-27 lists them), and the egress field on the owner's review.
-3. Decision 4 (the counter on the run).
+3. Decision 4 (the counter on the run). Built (#1885).
+   - An admitted fetch marks its own staging row, so a restart or another worker reads the same count. The parallel reads of one script take their slots one at a time.
+   - A chat turn is one run, so the budget starts again on each turn.
+   - A workflow run and its sub-agents share one cap. A sub-agent of a chat turn has its own cap, because research needs more pages (owner, 2026-12-28). The repeat rule stays on each run, because a sub-agent cannot see a page that another run read.
+   - The cap is 24. It is a first value, because the counts of real research runs do not exist yet.
 4. Decision 1 (pending skill revisions and the accept step on the skills page).
 5. Decision 2 (effect groups, the revision capability list, the migration proposals, and the proposal after third-party content). It is the largest. Decision 3 does not use its effect group (amendment 2026-12-06).
    - Built (#1893): the effect groups, and the outward limit on the sub-agents of a workflow (amendment 2026-12-28).
@@ -83,7 +87,7 @@ Each slice states its worst error and its eval or gate before it builds (princip
 
 ## Not settled
 
-- **The value of the fetch cap.** It waits on fetch counts from real research runs.
+- **The value of the fetch cap.** The code uses 24 as a first value. The settled value waits on fetch counts from real research runs.
 - **The theory page for skills.** Decision 1 is the first rule of it. The rest (which skills load in a run, the built-in set, the outside registries) waits on the theory work for the Pro tier.
 
 ## Amendment 2026-12-05: the owner approves a workflow's high-risk tools on its activation card

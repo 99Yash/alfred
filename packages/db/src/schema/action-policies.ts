@@ -81,6 +81,8 @@ export const actionStagings = pgTable(
     requestHash: text("request_hash").notNull(),
     // Equals `effect_key` when the provider dedupes writes.
     providerKey: text("provider_key"),
+    // The handle of the object that a call made at its provider. `integrations.web.fetch` makes no
+    // object, so it keeps its mark of the run's fetch budget here (ADR-0136 decision 4).
     providerRef: text("provider_ref"),
     decidedInput: jsonb("decided_input").$type<JsonValue>(),
     decidedAt: timestamp("decided_at", { withTimezone: true }),

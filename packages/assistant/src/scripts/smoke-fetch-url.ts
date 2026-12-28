@@ -10,10 +10,7 @@
  * FIRECRAWL_API_KEY is set (#509, #510).
  */
 
-import { getPath, getStringPath } from "@alfred/contracts";
-import { DEFAULT_USER_TIMEZONE } from "@alfred/assistant/time";
-import { registerBuiltinTools } from "@alfred/assistant/tool-runtime/builtin-tools";
-import { toolExecuteContext } from "@alfred/assistant/tool-runtime/context";
+import { runFetchUrl } from "@alfred/assistant/tool-runtime/test-support";
 
 interface Case {
   label: string;
@@ -65,48 +62,30 @@ const CASES: Case[] = [
 ];
 
 async function main(): Promise<void> {
-  const registry = registerBuiltinTools();
-  const tool = registry.get("integrations.web.fetch");
-
-  if (!tool) throw new Error("integrations.web.fetch did not register");
-
-  const context = toolExecuteContext({
-    runId: "smoke-run",
-    scratchpadRunId: "smoke-run",
-    stepId: "smoke-step",
-    toolCallId: "smoke-call",
-    userId: "smoke-user",
-    caller: "boss",
-    runContext: { caller: "boss", interaction: "background" },
-    activeTools: [],
-    timezone: DEFAULT_USER_TIMEZONE,
-  });
-
   let failures = 0;
 
   for (const c of CASES) {
-    const binding = tool.bind({ url: c.url });
+    // The read itself, not the tool: the tool takes a budget slot on a staging row (#1885).
+    const result = await runFetchUrl({ url: c.url });
 
-    if (!binding.success) throw binding.error;
-
-    const { output: result } = await binding.call.execute(context);
-    const ok = getPath(result, "ok") === true;
-    const reason = getStringPath(result, "reason");
-    const text = getStringPath(result, "text");
-    const got = ok ? "ok" : reason === "blocked_host" ? "blocked" : `error:${reason}`;
+    const got = result.ok
+      ? "ok"
+      : result.reason === "blocked_host"
+        ? "blocked"
+        : `error:${result.reason}`;
 
     const pass =
       c.expect === "blocked"
         ? got === "blocked"
         : c.expect === "empty_content"
           ? got === "error:empty_content"
-          : got === "ok" && (!c.contains || text?.includes(c.contains) === true);
+          : result.ok && (!c.contains || result.text.includes(c.contains));
 
     if (!pass) failures++;
 
-    const detail = ok
-      ? `title=${JSON.stringify(getStringPath(result, "title"))} chars=${String(getPath(result, "chars"))} ct=${getStringPath(result, "contentType")}`
-      : `reason=${reason} msg=${JSON.stringify(getStringPath(result, "message"))}`;
+    const detail = result.ok
+      ? `title=${JSON.stringify(result.title)} chars=${result.chars} ct=${result.contentType}`
+      : `reason=${result.reason} msg=${JSON.stringify(result.message)}`;
 
     console.log(`${pass ? "✓" : "✗"} [${c.label}] expect=${c.expect} got=${got} — ${detail}`);
   }

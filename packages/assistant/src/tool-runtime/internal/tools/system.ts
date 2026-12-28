@@ -70,7 +70,7 @@ import { inZone } from "@alfred/assistant/time";
 import { logger } from "@alfred/logging";
 import { redactCredentialUrl, runFetchUrl, type FetchUrlResult } from "./fetch-url";
 import { urlAppearsInPriorContext } from "@alfred/assistant/tool-runtime/url-provenance";
-import { checkRunFetch, recordRunFetch } from "@alfred/assistant/tool-runtime/fetch-budget";
+import { claimRunFetch } from "@alfred/assistant/tool-runtime/fetch-budget";
 import {
   fetchUrlEvidence,
   listInstructionsEvidence,
@@ -829,9 +829,21 @@ export const systemTools: readonly RegisteredTool[] = [
         ? null
         : { kind: "text", message: FETCH_URL_NOT_IN_PRIOR_CONTEXT },
     execute: async (input, ctx): Promise<FetchUrlResult> => {
+      // Dispatch always stages this tool. With no row, the run cannot count the fetch.
+      if (ctx.stagingId === undefined) {
+        throw new Error("[tools] integrations.web.fetch ran without a staging row");
+      }
+
       // One budget for the run (harness.md decision 28): a cap, and no repeat. Direct calls and
       // the nested reads of a script dispatch this tool, so both meet the same check.
-      const budget = checkRunFetch(ctx.runId, input.url);
+      const budget = await claimRunFetch({
+        userId: ctx.userId,
+        runId: ctx.runId,
+        parentRunId: ctx.scratchpadRunId,
+        chatThreadId: ctx.approvalThreadId,
+        stagingId: ctx.stagingId,
+        url: input.url,
+      });
 
       if (!budget.ok) {
         return {
@@ -841,8 +853,6 @@ export const systemTools: readonly RegisteredTool[] = [
           message: budget.message,
         };
       }
-
-      recordRunFetch(ctx.runId, input.url);
 
       // The caller's signal cancels the read with its run (#286); without one, the fetch keeps
       // its own deadline.
