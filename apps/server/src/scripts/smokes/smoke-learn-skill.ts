@@ -1,6 +1,6 @@
 /**
- * Smoke test for the learn-skill workflow: a draft skill becomes `active` with a
- * new revision and a completed `skill_runs` row. The run proposes no claims (ADR-0123).
+ * Smoke test for the learn-skill workflow: a draft skill gets a pending revision and
+ * a completed `skill_runs` row, and the owner's accept makes the skill `active` (ADR-0136). The run proposes no claims (ADR-0123).
  *
  *   $ pnpm --filter server tsx --env-file=.env src/scripts/smokes/smoke-learn-skill.ts
  *
@@ -11,7 +11,7 @@
  */
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { LEARN_SKILL_WORKFLOW_SLUG } from "@alfred/assistant/skills";
+import { decideSkillRevision, LEARN_SKILL_WORKFLOW_SLUG } from "@alfred/assistant/skills";
 import { startRun, agentQueue } from "@alfred/assistant/execution";
 import { warmPool } from "@alfred/db";
 import { db } from "@alfred/db";
@@ -76,7 +76,7 @@ async function pollRun(runId: string, label: string) {
 const learnSkillOutputSchema = z.object({
   skillId: z.string(),
   revisionId: z.string(),
-  skillStatus: z.string(),
+  review: z.string(),
   mentionCount: z.number(),
 });
 
@@ -169,11 +169,26 @@ async function main() {
   const out = learnSkillOutputSchema.parse(run.output);
 
   console.log(
-    `[smoke-learn-skill] output: revisionId=${out.revisionId} status=${out.skillStatus} ` +
+    `[smoke-learn-skill] output: revisionId=${out.revisionId} review=${out.review} ` +
       `mentions=${out.mentionCount}`,
   );
   assert(out.revisionId, "expected output.revisionId");
   assert(out.skillId === skillId, "output.skillId mismatch");
+
+  assert(out.review === "pending", `expected review=pending, got ${out.review}`);
+
+  const [waiting] = await db().select().from(skills).where(eq(skills.id, skillId));
+  assert(waiting?.currentRevisionId === null, "a proposal must not move current_revision_id");
+
+  // The accept starts a real documentation run, which sends the review email.
+  const accepted = await decideSkillRevision({
+    userId: u.id,
+    skillId,
+    revisionId: out.revisionId,
+    decision: "accept",
+  });
+
+  assert(accepted.kind === "decided", `accept outcome=${accepted.kind}`);
 
   const [postSkill] = await db().select().from(skills).where(eq(skills.id, skillId));
   assert(postSkill, "skill row missing after run");
@@ -186,7 +201,7 @@ async function main() {
     postSkill.currentRevisionId === out.revisionId,
     `current_revision_id mismatch: ${postSkill.currentRevisionId} vs ${out.revisionId}`,
   );
-  assert(postSkill.name !== "Untitled skill", "expected name to be auto-updated by distill");
+  assert(postSkill.name !== "Untitled skill", "expected the accept to set the proposed name");
 
   const [rev] = await db()
     .select()

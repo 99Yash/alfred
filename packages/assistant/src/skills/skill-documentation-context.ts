@@ -6,8 +6,8 @@ import { and, desc, eq } from "drizzle-orm";
 import { recallMemory, type RecallMemoryHit } from "@alfred/assistant/knowledge";
 
 /**
- * Context for the doc-compose step: the skill and its v1 body, the user, confirmed
- * facts, and corpus and memory hits. Both searches use the v1 body as the query:
+ * Context for the doc-compose step: the skill and its live body, the user, confirmed
+ * facts, and corpus and memory hits. Both searches use the live body as the query:
  * distill already cleaned up the user's intent. Small limits, because the compose is boss-tier.
  */
 export interface SkillDocumentationContext {
@@ -17,7 +17,7 @@ export interface SkillDocumentationContext {
     id: string;
     slug: string;
     name: string;
-    /** The v1 (distilled) revision. */
+    /** The live revision. The owner accepted it. */
     currentRevisionId: string;
     currentBody: string;
   };
@@ -62,7 +62,7 @@ export async function collectSkillDocumentationContext(args: {
 
   if (!skillRow.currentRevisionId) {
     throw new Error(
-      `[skill-doc] skill ${skillId} has no current revision — learn-skill must complete first`,
+      `[skill-doc] skill ${skillId} has no live revision: the owner must accept a Learn body first`,
     );
   }
 

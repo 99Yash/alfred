@@ -8,7 +8,7 @@ import { eq, inArray } from "drizzle-orm";
 
 import { subscribeUserPokes } from "@alfred/assistant/realtime";
 import {
-  commitSkillRevision,
+  proposeSkillRevision,
   finalizeSkillRun,
   recordSkillRun,
 } from "@alfred/assistant/skills/revisions";
@@ -51,24 +51,26 @@ describe("skill Replicache freshness (DB-backed)", { skip: SKIP }, () => {
     }
   });
 
-  test("revision commit pokes once after the idempotent write", async () => {
+  test("revision proposal pokes once after the idempotent write", async () => {
     const { userId, skillId } = await seedSkill();
     const pokes: string[] = [];
     const unsubscribe = subscribeUserPokes(userId, (poke) => pokes.push(poke.assetId));
     const runId = `run_${randomUUID()}`;
 
-    const first = await commitSkillRevision({
+    const first = await proposeSkillRevision({
       userId,
       skillId,
       kind: "distilled",
+      proposedName: "learned",
       body: "# Learned",
       createdByRunId: runId,
     });
 
-    const retry = await commitSkillRevision({
+    const retry = await proposeSkillRevision({
       userId,
       skillId,
       kind: "distilled",
+      proposedName: "learned",
       body: "# Learned",
       createdByRunId: runId,
     });
@@ -105,10 +107,11 @@ describe("skill-revisions persistence error prefix (DB-backed)", { skip: SKIP_DB
   // Two phases call `skill-revisions`, so its errors name the module, not one phase.
   test("skill-not-found throw names the module owner, not a consumer phase", async () => {
     await assert.rejects(
-      commitSkillRevision({
+      proposeSkillRevision({
         userId: `test-skill-fresh-${randomUUID()}`,
         skillId: randomUUID(),
         kind: "documented",
+        baseRevisionId: "skr_none",
         body: "# never committed",
         createdByRunId: `run_${randomUUID()}`,
       }),

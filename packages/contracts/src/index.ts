@@ -30,6 +30,8 @@ export * from "./document-pages";
 
 export * from "./document-ask";
 
+export * from "./skill-revision";
+
 export * from "./gmail-document-metadata";
 
 export * from "./gmail-ingestion-state";

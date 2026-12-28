@@ -27,7 +27,8 @@ A DB CHECK on a status column enforces membership only. No CHECK in this repo en
 | `agent_steps.status`                         | explicit | `packages/assistant/src/execution/executor.ts`                         |
 | Run lease and cancel fence                   | implicit | `packages/assistant/src/execution/executor.ts`                         |
 | `skill_runs.status`                          | explicit | `packages/assistant/src/skills/revisions.ts`                           |
-| `skills.status`                              | explicit | `packages/assistant/src/skills/revisions.ts`                           |
+| `skills.status`                              | explicit | `packages/assistant/src/skills/review.ts`                              |
+| `skill_revisions.review`                     | explicit | `packages/assistant/src/skills/revisions.ts`, `packages/assistant/src/skills/review.ts` |
 | Workflow last run copy                       | implicit | `packages/assistant/src/execution/run-outcome.ts`                      |
 | `action_stagings.status` and `outcome`       | explicit | `packages/assistant/src/execution/staged-action.ts`                    |
 | `chat_messages.status`                       | explicit | `packages/assistant/src/chat/chat-turn-closure.ts`                     |
@@ -142,13 +143,27 @@ A lease holder does not abort its step body on a reclaim. Only commits and `with
 | none        | running           | `recordSkillRun`                                                | conflict on the agent run id does nothing         | `packages/assistant/src/skills/revisions.ts`           |
 | running     | completed         | learn persist step body, before the run commits                 | CAS on status not terminal                        | `packages/assistant/src/skills/learn-skill.ts`         |
 | running     | failed, cancelled | workflow terminal closure after the commit (`finalizeSkillRun`) | same CAS; `driveClosure` logs and swallows errors | `packages/assistant/src/execution/terminal-closure.ts` |
-| skill draft | skill active      | first distilled revision                                        | transaction; revision conflict skips the pointer  | `packages/assistant/src/skills/revisions.ts`           |
+| skill draft | skill active      | the owner accepts a body (`decideSkillRevision`)                | transaction; lock on the skill row                | `packages/assistant/src/skills/review.ts`              |
 
 Invariants:
 
 - DB-enforced: one `skill_runs` row per agent run.
 - Code-enforced: the terminal CAS stops a second terminal write.
 - Assumed only: the copy equals the agent run status when terminal. It can drift (SM-20).
+
+### `skill_revisions.review`
+
+A body from a model starts as `pending`, and only an accept moves `skills.current_revision_id` (ADR-0136 decision 1). Every other value is terminal.
+
+| From    | To         | Trigger                                                                                              | Guard                                                   |
+| ------- | ---------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| none    | pending    | `proposeSkillRevision`                                                                               | lock on the skill row; one row for each run             |
+| none    | superseded | a documented body with an old base, no change, or a Learn body that waits                            | same transaction                                        |
+| pending | superseded | a newer proposal                                                                                     | same transaction                                        |
+| pending | accepted   | `decideSkillRevision` with `accept`                                                                  | lock on the skill row; the base revision is still live  |
+| pending | rejected   | `decideSkillRevision` with `reject`                                                                  | lock on the skill row                                   |
+
+- DB-enforced: at most one pending revision for each skill (`skill_revisions_pending_idx`).
 
 ### Workflow last run copy (implicit)
 

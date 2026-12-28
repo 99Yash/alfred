@@ -5,7 +5,7 @@ import { renderSkillDocumentationEmail } from "@alfred/mailer";
 import type { SkillDocumentationContext } from "./skill-documentation-context";
 
 /**
- * "Skill documented" email. A delivery receipt, not the body: it names the sources and
+ * "Review the change" email. It asks for the owner's decision and does not hold the full body: it names the sources and
  * previews the first ~600 chars. Deterministic, because a second LLM call adds cost and nothing else.
  */
 
@@ -13,7 +13,7 @@ const PREVIEW_CHAR_BUDGET = 600;
 
 export interface SkillDocumentationEmailArgs {
   context: SkillDocumentationContext;
-  /** The documented (v2) body. */
+  /** The proposed body. */
   documentedBody: string;
   /** Defaults to `CORS_ORIGIN`. */
   alfredUrl?: string;
@@ -23,7 +23,7 @@ export async function composeSkillDocumentationEmail(
   args: SkillDocumentationEmailArgs,
 ): Promise<ComposedEmail> {
   const greetingName = firstName(args.context.user.name);
-  const subject = `Skill documented: ${args.context.skill.name}`;
+  const subject = `Review the change to ${args.context.skill.name}`;
 
   const provenance = buildProvenanceLine(args.context);
   const preview = previewBody(args.documentedBody);
@@ -115,10 +115,12 @@ function renderText({ greetingName, provenance, preview, skillUrl }: RenderArgs)
     "",
     provenance,
     "",
-    `What's covered:`,
+    `The skill does not change until you accept.`,
+    "",
+    `Proposed text:`,
     "",
     preview,
     "",
-    `Review or edit: ${skillUrl}`,
+    `Review the change: ${skillUrl}`,
   ].join("\n");
 }

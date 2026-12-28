@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Workflow } from "@alfred/assistant/execution";
 import { send } from "@alfred/assistant/delivery";
-import { commitSkillRevision, finalizeSkillRun, recordSkillRun } from "./revisions";
+import { proposeSkillRevision, finalizeSkillRun, recordSkillRun } from "./revisions";
 import { composeSkillDocumentation, SKILL_COMPOSE_PROMPTS } from "./compose";
 import {
   collectSkillDocumentationContext,
@@ -16,12 +16,11 @@ import {
 import { assertNever } from "@alfred/contracts";
 
 /**
- * `skill-documentation`: async phase 2 of Learn (ADR-0017), enqueued by `learn-skill`.
- * Steps: gather the v1 body plus facts, documents, and memory hits; one boss-tier call
- * rewrites the body with that evidence; write a `documented` revision; notify once.
- * The per-skill dedup index makes a second Learn click fail with 23505; the running doc
- * re-reads the latest v1. A crash inside compose re-bills the call, which is acceptable.
- * There is no approval gate. A reject cancels the run, but a sent email stays sent.
+ * `skill-documentation`: async phase 2 of Learn (ADR-0017), started when the owner accepts a
+ * `learn-skill` body. Steps: gather the live body plus facts, documents, and memory hits; one boss-tier call
+ * rewrites the body with that evidence; propose a `documented` revision; ask the owner once by
+ * email to review it (ADR-0136 decision 1). A crash inside compose re-bills the call, which is
+ * acceptable.
  */
 
 const skillDocumentationContextSchema = z.object({
@@ -87,7 +86,7 @@ export const skillDocumentationWorkflow: Workflow<
     };
   },
 
-  // One doc run per skill; the survivor re-reads the latest v1.
+  // One doc run per skill.
   concurrencyKey: ({ input }) => skillDocumentationConcurrencyKey(input.skillId),
 
   // Each branch records its own status, so a cancel is not recorded as a failure.
@@ -175,15 +174,15 @@ export const skillDocumentationWorkflow: Workflow<
 
         const { context } = ctx.state;
 
-        const commit = await commitSkillRevision({
+        const proposal = await proposeSkillRevision({
           userId: ctx.userId,
           skillId: ctx.state.skillId,
           kind: "documented",
           body: ctx.state.documented.body,
+          baseRevisionId: context.skill.currentRevisionId,
           createdByRunId: ctx.runId,
           metadata: {
             generatedAt: new Date().toISOString(),
-            previousRevisionId: context.skill.currentRevisionId,
             sourceCounts: context.sourceCounts,
             documentHitCount: context.documentHits.length,
             memoryHitCount: context.memoryHits.length,
@@ -200,12 +199,33 @@ export const skillDocumentationWorkflow: Workflow<
         });
 
         await ctx.log(
-          `persist-revision: revisionId=${commit.revisionId} previousId=${context.skill.currentRevisionId}`,
+          `persist-revision: revisionId=${proposal.revisionId} baseId=${context.skill.currentRevisionId} review=${proposal.review}`,
         );
+
+        // The owner has nothing to decide, so no email.
+        if (proposal.review !== "pending") {
+          await finalizeSkillRun({
+            agentRunId: ctx.runId,
+            status: "completed",
+            producedRevisionId: proposal.revisionId,
+          });
+
+          return {
+            kind: "done",
+            state: { ...ctx.state, revisionId: proposal.revisionId },
+            output: {
+              skillId: ctx.state.skillId,
+              revisionId: proposal.revisionId,
+              review: proposal.review,
+              documentHitCount: context.documentHits.length,
+              memoryHitCount: context.memoryHits.length,
+            },
+          };
+        }
 
         return {
           kind: "next",
-          state: { ...ctx.state, revisionId: commit.revisionId },
+          state: { ...ctx.state, revisionId: proposal.revisionId },
           nextStep: "notify",
         };
       },

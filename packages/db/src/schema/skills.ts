@@ -1,6 +1,8 @@
+import { SKILL_REVISION_REVIEWS, type SkillRevisionReview } from "@alfred/contracts";
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -9,13 +11,13 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { createId, lifecycle_dates } from "../helpers";
+import { createId, inList, lifecycle_dates } from "../helpers";
 import { user } from "./auth";
 
 /**
  * A markdown body the agent mounts into its prompt (ADR-0017).
- * `learn-skill` writes v1; `skill-documentation` writes v2 from deeper search.
- * Each writes a `skill_revisions` row.
+ * `learn-skill` proposes v1; `skill-documentation` proposes v2 from deeper search.
+ * Each writes a pending `skill_revisions` row, and the owner decides it (ADR-0136 decision 1).
  */
 export const skills = pgTable(
   "skills",
@@ -29,7 +31,7 @@ export const skills = pgTable(
     slug: text("slug").notNull(),
     name: text("name").notNull(),
     description: text("description"),
-    /** Null until the first Learn run commits a body. */
+    /** Null until the owner accepts the first body. */
     currentRevisionId: text("current_revision_id"),
     status: text("status").notNull().default("draft"),
     isBuiltin: boolean("is_builtin").notNull().default(false),
@@ -58,6 +60,16 @@ export const skillRevisions = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     kind: text("kind").notNull(),
     body: text("body").notNull(),
+    /**
+     * The owner's decision. A proposal states `pending`. The default is for a server from before
+     * this column: it moves the live pointer with its insert, so its row is already live.
+     */
+    review: text("review").$type<SkillRevisionReview>().notNull().default("accepted"),
+    /** The live revision that this body replaces. An accept fails if another one is live. */
+    baseRevisionId: text("base_revision_id"),
+    /** The skill name that an accept also sets. */
+    proposedName: text("proposed_name"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
     /** Run notes (mentions, timestamps, token counts). The shape depends on `kind`. */
     metadata: jsonb("metadata")
       .notNull()
@@ -75,6 +87,11 @@ export const skillRevisions = pgTable(
     uniqueIndex("skill_revisions_run_idx")
       .on(t.skillId, t.createdByRunId)
       .where(sql`${t.createdByRunId} IS NOT NULL`),
+    // The owner decides one proposal at a time for each skill.
+    uniqueIndex("skill_revisions_pending_idx")
+      .on(t.skillId)
+      .where(sql`${t.review} = 'pending'`),
+    check("skill_revisions_review_valid", sql`${t.review} IN (${inList(SKILL_REVISION_REVIEWS)})`),
   ],
 );
 

@@ -3,7 +3,7 @@ import { render } from "@react-email/render";
 import * as React from "react";
 import { bodyStyles, EmailShell } from "./_shell";
 
-/** Sent when a skill-doc run completes. Previews the start of the documented body; the caller trims it. */
+/** Sent when a skill-doc run proposes a body. Previews the start of it; the caller trims it. */
 
 export interface SkillDocumentationEmailProps {
   /** Falls back to "there". */
@@ -41,12 +41,13 @@ export const SkillDocumentationEmail = ({
       createdAt={createdAt}
       timezone={timezone}
       ctaUrl={skillUrl}
-      ctaLabel="Review or edit"
+      ctaLabel="Review the change"
     >
       <p style={bodyStyles.paragraph}>Hi {greetingName},</p>
       <p style={bodyStyles.paragraph}>{provenance}</p>
+      <p style={bodyStyles.paragraph}>The skill does not change until you accept.</p>
       <p style={{ ...bodyStyles.paragraph, margin: "0 0 8px 0" }}>
-        <strong style={bodyStyles.strong}>What&apos;s covered:</strong>
+        <strong style={bodyStyles.strong}>Proposed text:</strong>
       </p>
       {/* The preview is markdown, so render it. */}
       <div

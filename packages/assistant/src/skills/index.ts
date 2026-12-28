@@ -31,13 +31,18 @@ export type {
   RelearnSkillOutcome,
 } from "./authoring";
 
+// The owner's decision on a proposed body
+export { decideSkillRevision } from "./review";
+
+export type { DecideRevisionArgs, DecideRevisionOutcome } from "./review";
+
 // Revisions (shared)
-export { commitSkillRevision, finalizeSkillRun, recordSkillRun } from "./revisions";
+export { proposeSkillRevision, finalizeSkillRun, recordSkillRun } from "./revisions";
 
 export type {
-  CommitRevisionArgs,
-  CommitRevisionResult,
   FinalizeSkillRunArgs,
+  ProposeRevisionArgs,
+  ProposeRevisionResult,
   RecordSkillRunArgs,
 } from "./revisions";
 

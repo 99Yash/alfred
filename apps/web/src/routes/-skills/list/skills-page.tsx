@@ -94,9 +94,9 @@ export function SkillsPage() {
           ) : null}
           {!loading && hasCachedSkills ? (
             <ul className="flex flex-col gap-2">
-              {skills.map((skill, index) => (
+              {skills.map(({ skill, needsReview }, index) => (
                 <li key={skill.id}>
-                  <SkillRow skill={skill} index={index} />
+                  <SkillRow skill={skill} needsReview={needsReview} index={index} />
                 </li>
               ))}
             </ul>
