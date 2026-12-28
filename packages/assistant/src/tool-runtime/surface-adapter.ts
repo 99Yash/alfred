@@ -66,6 +66,7 @@ const toolsRuntimeAdapter: ToolRuntimeAdapter = {
       readPath: input.context.readPath ?? "direct",
       // The date, slot and window affect execution only. Never cache a surface per instant.
       briefing: input.context.briefing ? "present" : "absent",
+      outwardTools: input.context.outwardTools?.toSorted().join(" ") ?? "any",
     } satisfies Record<keyof ToolRunContext, string>;
 
     const codeRunIndex = input.codeRunIndex ?? null;

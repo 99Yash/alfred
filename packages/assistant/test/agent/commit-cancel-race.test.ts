@@ -17,6 +17,9 @@ import {
 } from "@alfred/assistant/execution/registry";
 import { cancelRun, rejectLateCancelledRunStagings } from "@alfred/assistant/execution/service";
 import { spawnSubAgent } from "@alfred/assistant/execution/sub-agents";
+import { userAuthoredBriefWorkflow } from "@alfred/assistant/execution/workflows/user-authored-brief";
+import { outwardToolsForSubAgent } from "@alfred/assistant/tool-runtime";
+import { registerBuiltinTools } from "@alfred/assistant/tool-runtime/builtin-tools";
 import type { StepResult, Workflow } from "@alfred/assistant/execution";
 import { dbBackedSkip } from "../support/db-backed";
 
@@ -304,6 +307,9 @@ describe("mid-flight cancel race (#530, DB-backed)", { skip: SKIP }, () => {
     if (!getWorkflow(CANCEL_THROW_SLUG)) registerRecipe(cancelThenThrowWorkflow);
 
     if (!getWorkflow(CANCEL_CLOSURE_SLUG)) registerRecipe(cancelClosureWorkflow);
+
+    if (!getWorkflow(userAuthoredBriefWorkflow.slug)) registerRecipe(userAuthoredBriefWorkflow);
+    registerBuiltinTools();
   });
   beforeEach(() => {
     terminalCalls.length = 0;
@@ -760,6 +766,40 @@ describe("mid-flight cancel race (#530, DB-backed)", { skip: SKIP }, () => {
       .where(sql`${agentRuns.metadata}->'subAgent'->>'parentRunId' = ${runId}`);
 
     assert.deepEqual(children, [], "no child row was written");
+  });
+
+  test("a spawned child keeps the outward tools of its parent's revision (#1893)", async () => {
+    const { userId, runId } = await seedRun({
+      workflowSlug: CANCEL_CLOSURE_SLUG,
+      status: "running",
+      attempt: 1,
+    });
+
+    const outwardTools = outwardToolsForSubAgent([
+      "alfred.run.agents.spawn",
+      "alfred.todos.dismiss",
+    ]);
+
+    const spawned = await spawnSubAgent({
+      parentRunId: runId,
+      userId,
+      parentToolCallId: "call_outward",
+      subId: "outward",
+      brief: "clear the done todos",
+      allowedIntegrations: [],
+      outwardTools,
+    });
+
+    const [child] = await db()
+      .select({ state: agentRuns.state })
+      .from(agentRuns)
+      .where(eq(agentRuns.id, spawned.childRunId));
+
+    // A worker that resumes the child after a restart parses this saved state.
+    const resumed = userAuthoredBriefWorkflow.stateSchema?.parse(child.state);
+
+    assert.ok(outwardTools.includes("alfred.todos.dismiss"));
+    assert.deepEqual(resumed?.outwardTools, outwardTools);
   });
 
   test("cancelling an already-terminal run does not re-close the turn", async () => {
