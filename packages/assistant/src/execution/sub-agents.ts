@@ -67,6 +67,7 @@ export async function spawnSubAgent(args: SpawnSubAgentRequest): Promise<{
 
       const metadata = {
         allowedIntegrations: args.allowedIntegrations,
+        ...(args.outwardTools ? { outwardTools: args.outwardTools } : {}),
         subAgent: {
           kind: "sub_agent",
           parentRunId: args.parentRunId,

@@ -79,7 +79,12 @@ import {
   webSearchEvidence,
 } from "./system-read-evidence";
 import { historyTools } from "./history";
-import { liveTool, NO_TOOL_EFFECTS, type RegisteredTool } from "@alfred/assistant/tool-runtime";
+import {
+  liveTool,
+  outwardToolsForSubAgent,
+  NO_TOOL_EFFECTS,
+  type RegisteredTool,
+} from "@alfred/assistant/tool-runtime";
 import {
   resolveExactToolLoad,
   searchAvailableTools,
@@ -405,6 +410,7 @@ export const systemTools: readonly RegisteredTool[] = [
         subId: input.subId,
         brief: input.brief,
         allowedIntegrations: requestedAllowed.length > 0 ? requestedAllowed : [...workflowAllowed],
+        outwardTools: ctx.allowedTools ? outwardToolsForSubAgent(ctx.allowedTools) : undefined,
         // Only a chat parent has one. The child streams its trail into that turn.
         chat: ctx.chat,
       });

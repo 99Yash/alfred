@@ -8,7 +8,7 @@ import { activateTool, migrateActiveTools } from "@alfred/assistant/execution/to
 import { chatTurnWorkflow } from "@alfred/assistant/chat/chat-turn";
 import { userAuthoredBriefWorkflow } from "@alfred/assistant/execution/workflows/user-authored-brief";
 import { dispatchToolCall } from "../../../src/tool-runtime/internal/dispatch";
-import { liveTool } from "@alfred/assistant/tool-runtime";
+import { liveTool, outwardToolsForSubAgent } from "@alfred/assistant/tool-runtime";
 import { resetToolFixtures } from "@alfred/assistant/tool-runtime/test-support";
 import { FIRST_STEP } from "../../support/first-step";
 import { _setDispatchTraceSinksForTests } from "../../../src/tool-runtime/internal/dispatch/pipeline";
@@ -284,6 +284,79 @@ const baseDispatch = {
   timezone: parseIanaTimezone("UTC"),
   ...FIRST_STEP,
 };
+
+describe("the outward tools of a workflow's sub-agent (ADR-0136 decision 2)", () => {
+  const dismissInput = {
+    ...baseDispatch,
+    caller: { subId: "cleanup" },
+    toolName: "alfred.todos.dismiss",
+    input: {},
+    activeTools: ["alfred.todos.dismiss" as const],
+  };
+
+  const subAgent = { caller: "sub_agent", interaction: "background" } as const;
+
+  test("a child cannot dismiss a todo that its parent's revision does not list", async () => {
+    let executions = 0;
+    registerTool(dismissTodoTool(() => executions++));
+
+    const result = await dispatchToolCall({
+      ...dismissInput,
+      runContext: {
+        ...subAgent,
+        outwardTools: outwardToolsForSubAgent(["alfred.run.agents.spawn"]),
+      },
+    });
+
+    assert.equal(result.kind, "not_allowed");
+    assert.equal(executions, 0);
+  });
+
+  test("a child can use an outward tool that its parent's revision lists", async () => {
+    let executions = 0;
+    registerTool(dismissTodoTool(() => executions++));
+
+    const result = await dispatchToolCall({
+      ...dismissInput,
+      runContext: {
+        ...subAgent,
+        outwardTools: outwardToolsForSubAgent(["alfred.run.agents.spawn", "alfred.todos.dismiss"]),
+      },
+    });
+
+    assert.equal(result.kind, "executed");
+    assert.equal(executions, 1);
+  });
+
+  test("a child with no list, from a chat or an older server, has no limit", async () => {
+    let executions = 0;
+    registerTool(dismissTodoTool(() => executions++));
+
+    const result = await dispatchToolCall({ ...dismissInput, runContext: subAgent });
+
+    assert.equal(result.kind, "executed");
+    assert.equal(executions, 1);
+  });
+});
+
+function dismissTodoTool(onExecute: () => void) {
+  return liveTool({
+    integration: "system",
+    name: "alfred.todos.dismiss",
+    riskTier: "no_risk",
+    replay: "safe",
+    lifetime: "thread",
+    description: "test todo dismiss",
+    // No staging row, so the test needs no database.
+    staging: "fast_path",
+    inputSchema: z.object({}).strict(),
+    execute: async () => {
+      onExecute();
+
+      return { ok: true };
+    },
+  });
+}
 
 function scratchReadTool(onExecute: () => void) {
   return liveTool({

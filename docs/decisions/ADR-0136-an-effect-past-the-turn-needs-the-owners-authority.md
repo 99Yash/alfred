@@ -3,7 +3,7 @@ status: accepted
 ---
 # ADR-0136 — An effect that outlives the turn or carries data out needs the owner's authority
 
-**Status.** Accepted. Decision 3 built (#1892). Decision 4 built (#1885), with a cap that is not measured yet. Decision 5 partly built: an unpinned built-in read has no class (#1886), and some built-in servers have pins (the current list is in amendment 2026-12-27); the egress field is not built. The others are not built. Owner decision, 2026-12-01. Amendment 2026-12-05: the owner approves a workflow's high-risk tools on its activation card. Amendment 2026-12-06: how the registry declares decision 3, and which tools it covers. The owner accepted the agent's recommendation on each of the five `Decide:` issues of the 2026-11-22 security audit: #1888, #1893, #1892, #1885, and #1886. The owner asked for a robust build, not a fast one.
+**Status.** Accepted. Decision 3 built (#1892). Decision 4 built (#1885), with a cap that is not measured yet. Decision 5 partly built: an unpinned built-in read has no class (#1886), and some built-in servers have pins (the current list is in amendment 2026-12-27); the egress field is not built. Decision 2 partly built (#1893, amendment 2026-12-28): the effect groups, and the limit on the sub-agents of a workflow. Decision 1 is not built. Owner decision, 2026-12-01. Amendment 2026-12-05: the owner approves a workflow's high-risk tools on its activation card. Amendment 2026-12-06: how the registry declares decision 3, and which tools it covers. Amendment 2026-12-28: how the code holds decision 2, and what waits. The owner accepted the agent's recommendation on each of the five `Decide:` issues of the 2026-11-22 security audit: #1888, #1893, #1892, #1885, and #1886. The owner asked for a robust build, not a fast one.
 
 Amends: [ADR-0017](./ADR-0017-skills-workflows-skills-are-markdown-workflows.md) (who may change a live skill body), [ADR-0040](./ADR-0040-m13-phase-4-brief-only-execution-ping-pong.md) decision 5 (`system.*` is autonomous), [ADR-0069](./ADR-0069-high-risktier-tools-always-confirm-a-hard.md) amendment 2026-10-24 (Full Autonomy), [ADR-0076](./ADR-0076-system-fetch-url-is-an-autonomous-arbitrary-url.md) alternative (c) (a fetch cap), [ADR-0096](./ADR-0096-a-read-only-mcp-surface-downgrades-structurally.md) (built-in read classes), and [ADR-0130](./ADR-0130-chat-reads-ask-only-for-secrets-with-one-size-rule-and-discovery-in-the-sandbox.md) decisions 1, 2, and 3 and amendment (a). Uses: [ADR-0132](./ADR-0132-a-follow-up-is-a-proposal-that-carries-its-action.md) (a proposal carries its action).
 
@@ -80,6 +80,8 @@ Limit: the cap reduces the bandwidth of the channel. It does not close it.
    - The cap is 24. It is a first value, because the counts of real research runs do not exist yet.
 4. Decision 1 (pending skill revisions and the accept step on the skills page).
 5. Decision 2 (effect groups, the revision capability list, the migration proposals, and the proposal after third-party content). It is the largest. Decision 3 does not use its effect group (amendment 2026-12-06).
+   - Built (#1893): the effect groups, and the outward limit on the sub-agents of a workflow (amendment 2026-12-28).
+   - Not built: the proposal after third-party content and the migration proposals (both need ADR-0132, #1853), and the approval of high-risk descriptors on the revision.
 
 Each slice states its worst error and its eval or gate before it builds (principle 1, [ADR-0133](./ADR-0133-evals-carry-the-product-direction-langfuse.md)).
 
@@ -142,3 +144,15 @@ The current pin coverage of the built-in servers, 2026-12-27:
 | Sentry | 11 reads |
 | Linear | None. The drift tool writes them from the first stored catalog. |
 | Notion, Polylane, ClickUp | None |
+
+## Amendment 2026-12-28: a sub-agent of a workflow holds only the outward tools of its revision
+
+How the code holds decision 2 (#1893). The rule does not change.
+
+- **`SYSTEM_TOOL_EFFECT_GROUPS` gives each `system` tool its group** (`tool-runtime/internal/registry.ts`). It uses `satisfies`, so a new `system` tool does not compile without a group. The run's own output (artifacts) is `internal`, because every run holds it ([harness.md](../theory/harness.md) section 3.1).
+- **A workflow run already had the limit.** Dispatch refuses each tool that is not in the `allowedTools` of its approved revision, also a `system` tool. The activation card shows the same list. So the revision needs no second list.
+- **The sub-agent of a workflow did not have it.** It carried only the integration allowlist, which skips `system` tools. So a workflow that listed only `alfred.run.agents.spawn` could write a todo through its child. Now the child gets the outward tools that the revision of its parent lists. For any other outward tool, the tool does not exist in the child, and dispatch refuses the call with `not_allowed` and a reason.
+- **The child always holds `integrations.web.search` and `integrations.web.fetch`.** [harness.md](../theory/harness.md) decision 28 puts them in every run, and it is later than decision 2. A revision has no way yet to say that it removed one.
+- **The sub-agent of a chat turn has no limit from here.** A chat has no revision, and its outward tools are in its core.
+- **A new authored revision does not get the web tools by default yet** (owner, 2026-12-28). It gets them only when the authoring step lists them. The default of decision 28 waits for the proposals of [ADR-0132](./ADR-0132-a-follow-up-is-a-proposal-that-carries-its-action.md) (#1853), because it adds an outbound path to each workflow. The same change lets a revision name the web tools that it removed.
+- **A sub-agent will hold only the exact integration tools of its parent's revision** (owner, 2026-12-28). Not built. Today it gets each tool of its allowed integrations.

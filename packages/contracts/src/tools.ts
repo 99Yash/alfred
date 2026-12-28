@@ -44,6 +44,13 @@ export interface ToolRunContext {
     readonly slot: BriefingSlot;
     readonly activityWindow: { readonly start: Date; readonly end: Date };
   };
+  /**
+   * The outward `system` tools that this run holds (ADR-0136 decision 2). Set for the sub-agent of
+   * a workflow run, which has no revision of its own: without it, the child can write a todo that
+   * the parent's revision does not list. Absent: no limit from here. A chat turn and its
+   * sub-agents have none, and a workflow run itself is held by its revision's `allowedTools`.
+   */
+  outwardTools?: readonly ToolName[] | undefined;
 }
 
 export type ToolReadPath = "code_run" | "code_run_host";
