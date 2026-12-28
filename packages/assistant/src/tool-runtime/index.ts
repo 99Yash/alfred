@@ -54,6 +54,7 @@ export {
 export {
   chatTurnAddressSchema,
   liveTool,
+  outwardToolsForSubAgent,
   readResult,
   ReadResult,
   registerTool,
@@ -307,6 +308,8 @@ type ActivateWorkflowToolInput = z.infer<typeof activateWorkflowInput>;
 export type SpawnSubAgentRequest = Omit<SpawnSubAgentInput, "allowedIntegrations"> & {
   /** The child's cap. Internal slugs (`system`, `mcp`) carry over from the parent. */
   allowedIntegrations: readonly IntegrationSlug[];
+  /** See `ToolRunContext.outwardTools`. Absent for a chat parent, which has no revision. */
+  outwardTools?: readonly ToolName[] | undefined;
   parentRunId: string;
   userId: string;
   parentToolCallId: string;

@@ -20,6 +20,7 @@ import {
   isIntegrationSlug,
   currentToolName,
   savedToolEntryList,
+  savedToolNameList,
   storedWorkflowRevisionDefinitionSchema,
   workflowRequiredCapabilitySchema,
   type InboundEventSource,
@@ -80,6 +81,12 @@ import { logger } from "@alfred/logging";
 // Sub-agents run on this workflow, so the slugs are one value.
 export const USER_AUTHORED_BRIEF_WORKFLOW_SLUG = SUB_AGENT_WORKFLOW_SLUG;
 
+/**
+ * `ToolRunContext.outwardTools` of a sub-agent, saved in its metadata and its state. Absent on the
+ * child of a chat turn, and on a child that an older server spawned: neither has a limit.
+ */
+const subAgentOutwardToolsSchema = savedToolNameList(100).optional();
+
 const briefRunStateSchema = z
   .object({
     ...toolSurfaceStateFields,
@@ -90,6 +97,7 @@ const briefRunStateSchema = z
     timezone: ianaTimezoneSchema.optional(),
     // Undefined only on legacy sub-agent runs.
     allowedTools: z.array(z.string()).optional(),
+    outwardTools: subAgentOutwardToolsSchema,
     // A saved state can name a removed tool (ADR-0130 amendment (i)). The list max is the revision's.
     requiredCapabilities: savedToolEntryList(workflowRequiredCapabilitySchema, 50).optional(),
     pendingToolCalls: z.array(pendingToolCallSchema),
@@ -161,7 +169,11 @@ function briefToolRunIdentity(
     ? {
         ...run,
         caller: { subId: state.subAgent.subId },
-        runContext: { caller: "sub_agent", interaction: "background" },
+        runContext: {
+          caller: "sub_agent",
+          interaction: "background",
+          ...(state.outwardTools ? { outwardTools: state.outwardTools } : {}),
+        },
       }
     : {
         ...run,
@@ -690,8 +702,8 @@ const compactTranscriptStep: Step<BriefRunState> = {
 
 /**
  * The authoring constraints are derived from the revision contract, so a new authoring constraint
- * also binds execution. Every key is optional: sub-agent runs carry only `allowedIntegrations` and
- * `subAgent`, and legacy runs carry none. A malformed `subAgent` refuses the run.
+ * also binds execution. Every key is optional: sub-agent runs carry only `allowedIntegrations`,
+ * `outwardTools`, and `subAgent`, and legacy runs carry none. A malformed `subAgent` refuses the run.
  */
 const briefRunMetadataSchema = storedWorkflowRevisionDefinitionSchema
   .pick({
@@ -700,7 +712,10 @@ const briefRunMetadataSchema = storedWorkflowRevisionDefinitionSchema
     requiredCapabilities: true,
   })
   .partial()
-  .extend({ subAgent: subAgentMetadataSchema.optional() });
+  .extend({
+    outwardTools: subAgentOutwardToolsSchema,
+    subAgent: subAgentMetadataSchema.optional(),
+  });
 
 type BriefRunMetadata = z.output<typeof briefRunMetadataSchema>;
 
@@ -722,7 +737,7 @@ export const userAuthoredBriefWorkflow: Workflow<BriefRunState, string, BriefRun
   metadataSchema: briefRunMetadataSchema,
   initialState(input) {
     if (!input.brief) throw new Error("user-authored brief workflow requires a brief");
-    const { allowedTools, requiredCapabilities, subAgent } = input.metadata;
+    const { allowedTools, outwardTools, requiredCapabilities, subAgent } = input.metadata;
     const allowedIntegrations = input.metadata.allowedIntegrations ?? [];
 
     const eventSeed =
@@ -745,6 +760,7 @@ export const userAuthoredBriefWorkflow: Workflow<BriefRunState, string, BriefRun
       preloadApplied: allowedTools !== undefined,
       allowedIntegrations: [...allowedIntegrations],
       ...(allowedTools ? { allowedTools } : {}),
+      ...(outwardTools ? { outwardTools } : {}),
       ...(requiredCapabilities ? { requiredCapabilities } : {}),
       pendingToolCalls: [],
       foldedChildRunIds: [],

@@ -50,6 +50,7 @@ import {
   isSupportedPassthroughSlug,
   isRetiredToolName,
   isToolRiskTier,
+  keyGuard,
   readEvidenceSchema,
   historyToolNameList,
   scriptSourcesSchema,
@@ -144,6 +145,84 @@ export type ToolReplay = "safe" | "unsafe";
  * in the owner's own words has no card.
  */
 export type ToolLifetime = "thread" | "lasting";
+
+/**
+ * Where the effect of a `system` tool goes (ADR-0136 decision 2).
+ * - `"internal"`: Alfred's own time, scratch, tool search, reads of its own stores, and the run's
+ *   own output (harness.md section 3.1).
+ * - `"outward"`: an outbound request, or a lasting change to the owner's state. A background run
+ *   holds it only when its revision lists it.
+ * Not {@link ToolLifetime}: a page fetch and a todo write are `outward`, and their effects end
+ * with the thread.
+ */
+export type ToolEffectGroup = "internal" | "outward";
+
+/** `satisfies`: a new `system` tool fails to compile until it has a group here. */
+const SYSTEM_TOOL_EFFECT_GROUPS = {
+  "system.search_tools": "internal",
+  "system.load_tool": "internal",
+  "system.read_user_context": "internal",
+  "system.code_run": "internal",
+  "alfred.run.now": "internal",
+  "alfred.run.ask": "internal",
+  "alfred.run.result": "internal",
+  "alfred.run.scratch.read": "internal",
+  "alfred.run.scratch.write": "internal",
+  "alfred.run.scratch.promote": "internal",
+  // The child holds no outward tool that the revision of its parent does not give it.
+  "alfred.run.agents.spawn": "internal",
+  "alfred.record.find": "internal",
+  "alfred.record.get": "internal",
+  "alfred.outputs.list": "internal",
+  "alfred.activity.list": "internal",
+  "alfred.artifacts.create": "internal",
+  "alfred.artifacts.append": "internal",
+  "alfred.artifacts.update": "internal",
+  "alfred.todos.list": "internal",
+  "alfred.todos.suggest": "outward",
+  "alfred.todos.dismiss": "outward",
+  "alfred.instructions.list": "internal",
+  "alfred.instructions.save": "outward",
+  "alfred.instructions.edit": "outward",
+  "alfred.instructions.retire": "outward",
+  "alfred.workflows.draft": "outward",
+  "alfred.workflows.recheck": "outward",
+  "alfred.workflows.activate": "outward",
+  "integrations.web.search": "outward",
+  "integrations.web.fetch": "outward",
+  "integrations.weather.forecast": "outward",
+  "integrations.weather.warnings": "outward",
+} as const satisfies Record<ToolNameOf<"system">, ToolEffectGroup>;
+
+const isSystemTool = keyGuard(SYSTEM_TOOL_EFFECT_GROUPS);
+
+/** The group of a `system` tool, else `undefined`: the integration allowlist holds any other tool. */
+function effectGroupOf(name: ToolName): ToolEffectGroup | undefined {
+  return isSystemTool(name) ? SYSTEM_TOOL_EFFECT_GROUPS[name] : undefined;
+}
+
+/**
+ * The outward tools that every run holds by default (harness.md decision 28). A revision has no
+ * way yet to say that it removed one, so an absent name is not a removal.
+ */
+const DEFAULT_OUTWARD_TOOLS: readonly ToolName[] = [
+  "integrations.web.search",
+  "integrations.web.fetch",
+];
+
+/**
+ * The outward tools that a workflow run passes to its sub-agent: the ones that the approved
+ * revision lists, and the defaults. The tools of `allowedTools` in other groups do not pass here,
+ * because the child gets them from its run context and its integration allowlist.
+ */
+export function outwardToolsForSubAgent(allowedTools: readonly ToolName[]): ToolName[] {
+  return [
+    ...new Set([
+      ...allowedTools.filter((name) => effectGroupOf(name) === "outward"),
+      ...DEFAULT_OUTWARD_TOOLS,
+    ]),
+  ];
+}
 
 /** One live chat turn: its thread, and the assistant message the turn streams into (ADR-0073). */
 export const chatTurnAddressSchema = z
@@ -798,6 +877,18 @@ export function evaluateToolRunContext(
 
   if (tool.availability?.requiresBriefing && !context.briefing) {
     return { available: false, code: "not_allowed", reason: "Requires a briefing window." };
+  }
+
+  if (
+    context.outwardTools !== undefined &&
+    effectGroupOf(tool.name) === "outward" &&
+    !context.outwardTools.includes(tool.name)
+  ) {
+    return {
+      available: false,
+      code: "not_allowed",
+      reason: `The workflow revision of this run does not list '${tool.name}'. Continue without it, and say in your result what you could not do.`,
+    };
   }
 
   return evaluateReadPath(tool, context);
