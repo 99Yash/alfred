@@ -8,6 +8,9 @@ import { _setIntegrationAvailabilityReaderForTests } from "./internal/dispatch/i
 
 export { _setIntegrationAvailabilityReaderForTests } from "./internal/dispatch/index";
 
+/** The page read of `integrations.web.fetch`, with no staging row and no run budget. For the live smoke. */
+export { runFetchUrl } from "./internal/tools/fetch-url";
+
 /** Reset the registry and the runtime cache for a test. */
 export function resetToolFixtures(): void {
   clearToolRegistryForTests();
