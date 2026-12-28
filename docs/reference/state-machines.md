@@ -158,7 +158,7 @@ A body from a model starts as `pending`, and only an accept moves `skills.curren
 | From    | To         | Trigger                                                                                              | Guard                                                   |
 | ------- | ---------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
 | none    | pending    | `proposeSkillRevision`                                                                               | lock on the skill row; one row for each run             |
-| none    | superseded | a documented body with an old base, no change, or a Learn body that waits                            | same transaction                                        |
+| none    | superseded | a documented body with an old base, no change except empty lines and line-end spaces, or a Learn body that waits                            | same transaction                                        |
 | pending | superseded | a newer proposal                                                                                     | same transaction                                        |
 | pending | accepted   | `decideSkillRevision` with `accept`                                                                  | lock on the skill row; the base revision is still live  |
 | pending | rejected   | `decideSkillRevision` with `reject`                                                                  | lock on the skill row                                   |

@@ -105,6 +105,14 @@ export async function proposeSkillRevision(
   return { revisionId: result.revisionId, review: result.review };
 }
 
+/** The body without empty lines and line-end spaces, which are not a change to ask the owner about. */
+const visibleLines = (body: string) =>
+  body
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .filter((line) => line !== "")
+    .join("\n");
+
 /**
  * A distilled body answers the owner's own Learn click, so it always goes to the owner.
  * A documented body is background work. It does not go to the owner when the live body moved after
@@ -135,7 +143,9 @@ async function reviewOfNewProposal(
     );
 
   const nothingToDecide = rows.some((row) =>
-    row.id === currentRevisionId ? row.body === args.body : row.kind === "distilled",
+    row.id === currentRevisionId
+      ? visibleLines(row.body) === visibleLines(args.body)
+      : row.kind === "distilled",
   );
 
   return nothingToDecide ? "superseded" : "pending";
