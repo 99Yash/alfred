@@ -914,6 +914,17 @@ export const TOOL_LABELS = {
     done: "Read a web page",
     title: "read a web page",
   },
+  "alfred.notes.find": {
+    running: "Searching what I know",
+    done: "Searched what I know",
+    title: "search Notes",
+  },
+  "alfred.notes.get": { running: "Reading a Note", done: "Read a Note", title: "read a Note" },
+  "alfred.notes.list": {
+    running: "Reviewing what I know",
+    done: "Reviewed what I know",
+    title: "review Notes",
+  },
   "alfred.outputs.list": {
     running: "Reading past briefings",
     done: "Read past briefings",
@@ -1055,6 +1066,9 @@ export const TOOL_CATEGORIES = {
   "integrations.weather.warnings": "source",
   "integrations.web.search": "source",
   "integrations.web.fetch": "source",
+  "alfred.notes.find": "source",
+  "alfred.notes.get": "source",
+  "alfred.notes.list": "source",
   "alfred.outputs.list": "source",
   "alfred.activity.list": "source",
   "alfred.record.find": "source",

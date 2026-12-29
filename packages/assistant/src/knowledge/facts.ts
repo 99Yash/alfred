@@ -43,6 +43,7 @@ import {
   isUninformativeRelationshipFact,
   validateFactValueForKey,
 } from "./fact-policy";
+import { planClaimNotes, writeClaimNotes } from "./claim-notes";
 import { valueSignature } from "./signature";
 import { logger } from "@alfred/logging";
 
@@ -324,6 +325,35 @@ async function inFactTransaction<T>(
   return result;
 }
 
+/**
+ * {@link inFactTransaction} for a write of the memory page. The Notes follow the claims in the same
+ * transaction, so no prompt holds a value that the user corrected (memory.md section 5). A claim
+ * that cannot move stays out of the Notes, and it never fails the write of the user.
+ */
+async function inPageTransaction(
+  exec: DbTransaction | "own",
+  userId: string,
+  body: (tx: DbTransaction) => Promise<FactRow | null>,
+): Promise<FactRow | null> {
+  return inFactTransaction(exec, userId, async (tx) => {
+    const row = await body(tx);
+
+    if (!row) return null;
+    const plan = await planClaimNotes(tx, userId);
+    await writeClaimNotes(tx, plan, claimProducer({ pipeline: "memory-page" }));
+
+    const blocked = plan.claims.flatMap(({ claim, disposition }) =>
+      disposition.kind === "blocked" ? [{ factId: claim.id, reason: disposition.reason }] : [],
+    );
+
+    if (blocked.length > 0) {
+      logger.warn({ userId, blocked }, "[memory.facts] a claim did not move to a Note");
+    }
+
+    return row;
+  });
+}
+
 // --- propose ---
 
 /**
@@ -463,7 +493,7 @@ export async function createFact(args: CreateFactArgs & FactExec): Promise<FactR
   const { key } = canonicalKeyOf(parsed.key);
   const sig = valueSignature(parsed.value);
 
-  return inFactTransaction(args.exec, parsed.userId, async (tx) => {
+  return inPageTransaction(args.exec, parsed.userId, async (tx) => {
     await lockFactKey(tx, parsed.userId, key);
     const active = await activeFactsForKey(tx, parsed.userId, key);
     const same = sameValueHolders(active, sig, "user");
@@ -516,7 +546,7 @@ export async function confirmFact({
   seenRowVersion,
   exec,
 }: { factId: string; userId: string; seenRowVersion: number } & FactExec): Promise<FactRow | null> {
-  return inFactTransaction(exec, userId, async (tx) => {
+  return inPageTransaction(exec, userId, async (tx) => {
     const readProposed = async (): Promise<UserFact | undefined> => {
       const [row] = await tx
         .select()
@@ -596,7 +626,7 @@ export async function confirmFact({
 export async function rejectFact(args: RejectFactArgs & FactExec): Promise<FactRow | null> {
   const parsed = rejectFactArgsSchema.parse(args);
 
-  return inFactTransaction(args.exec, parsed.userId, async (tx) => {
+  return inPageTransaction(args.exec, parsed.userId, async (tx) => {
     const [old] = await tx
       .select()
       .from(userFacts)
@@ -639,7 +669,7 @@ export async function rejectFact(args: RejectFactArgs & FactExec): Promise<FactR
 export async function editFact(args: EditFactArgs & FactExec): Promise<FactRow | null> {
   const parsed = editFactArgsSchema.parse(args);
 
-  return inFactTransaction(args.exec, parsed.userId, async (tx) => {
+  return inPageTransaction(args.exec, parsed.userId, async (tx) => {
     const [old] = await tx
       .select()
       .from(userFacts)

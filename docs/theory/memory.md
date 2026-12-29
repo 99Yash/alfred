@@ -250,6 +250,8 @@ A statement that the user said is the authority for its own time, not forever. "
 
 **Two writers only, and neither one blocks a reply.** The extraction cron, mail capture at ingest, and the old chat capture all go (section 9). No other run writes a Note. A background run under the harness keeps what it read in the record, and the nightly pass can read it there.
 
+**One exception until the writers exist** (owner, 2026-12-29). A write of the memory page also writes the next version of the Note, in the same transaction (`knowledge/claim-notes.ts`). So a correction wins at once (section 4.2), and no prompt holds a value that the user corrected. The page and the seed script use one rule to turn a claim into a statement. A claim that cannot move stays in `user_facts`, and it never fails the write of the user. The exception ends when the page reads Notes.
+
 ### 5.1 The thread worker
 
 - **When.** After a chat thread is quiet for a short time, for example 2 minutes. The exact value is a default that can change. It also runs for each changed thread before the nightly pass.
@@ -507,12 +509,12 @@ Until a UI exists, a script prints the weekly report and the review sample.
 
 | Part | Theory | Code | The gap today |
 | --- | --- | --- | --- |
-| Notes: subjects, header, cited statements with stable ids, versions | Settled | Partly (2026-12-29) | Migration 0208 drops the demo table, and migration 0209 adds `notes` with one row for each version (`packages/db/src/schema/notes.ts`). The full header is on each version. A statement that no longer holds stays in each later version. `noteHeaderSchema` and `noteStatementsSchema` parse a version, and the CHECKs stop a row with a bad shape. The class of a statement or a matter has no field. No writer and no reader exist. `seed-notes-committed.ts` writes the first Notes. The lookout, the use count, and the check that a version keeps each id come with their writers and readers. `user_facts` still holds claim rows. |
+| Notes: subjects, header, cited statements with stable ids, versions | Settled | Partly (2026-12-29) | Migration 0208 drops the demo table, and migration 0209 adds `notes` with one row for each version (`packages/db/src/schema/notes.ts`). The full header is on each version. A statement that no longer holds stays in each later version. `noteHeaderSchema` and `noteStatementsSchema` parse a version, and the CHECKs stop a row with a bad shape. The class of a statement or a matter has no field. `seed-notes-committed.ts` writes the first Notes, and each write of the memory page keeps them current (section 5). `alfred.notes.find`, `get`, and `list` read them (`knowledge/note-reads.ts`). The thread worker and the nightly pass do not exist. The lookout, the use count, and the check that a version keeps each id come with them. `user_facts` still holds claim rows. |
 | Instructions in their own table | Settled | Built (2026-12-05) | Migration 0190 copied the rows with their ids. Migration 0191 deleted the `user_facts` copies, and a CHECK keeps the key out of `user_facts`. Every reader goes through `knowledge/standing-instructions.ts` and `knowledge/instructions-in-words.ts`. The memory page shows one entry for each Instruction, in the user's words and with its mailbox. Its forget retires every row of that Instruction. Edit stays in chat. |
 | The evidence rule for a chat thread | Settled | Not built | The ADR-0130 amendment check finds an Instruction's words in a user turn. No check reads a thread for a statement. |
 | The thread worker | Settled | Not built | The old chat extractor runs when its flag is on, and it discards its output (`chat/chat-memory-capture.ts`). The flag is off in prod. |
 | The nightly pass | Settled (GPT-6.2 Sol at `high`) | Not built | Code Mode (ADR-0124) is built. The pass is not built, and no issue tracks it. A probe reached Sol through the gateway on 2026-12-03. |
-| The default context: the user Note and the ranked list | Settled | Not built | `read_user_context` returns `feature.*` flags as preferences (`knowledge/user-context.ts`). |
+| The default context: the user Note and the ranked list | Settled | Partly (2026-12-29) | The user Note is in the prompt of chat, a workflow, a sub-agent, and the briefing. Chat and a workflow pin it for the run. The ranked list and the use log are not built. `read_user_context` stays until each of its parts has a replacement (run-surface.md decision 27). It returns `feature.*` flags as preferences (`knowledge/user-context.ts`). |
 | The name lookup | Settled | Not built | Object state reads exact ids only. `selfIdentityGrounding` gives Alfred's hosts and repository (#1926). |
 | Past chats and their recall | Settled | Built | Recall has no similarity floor (`chat/turn-context.ts`). Evals set it. |
 | The link index | Settled (2026-12-07) | Partly (2026-12-29) | Migration 0209 adds `links`. Each end is a domain and a key. A null domain is the scope of the user: `self`, or `words:` and the words of the user. The source is one Note statement or one fact. The table is empty, because no writer gives a link. The checks on the source in section 6.2 come with that writer. ADR-0127 drops the empty `entity_edges`. |
@@ -542,7 +544,7 @@ The joined order of work, with the harness and the run surface, is in [harness.m
 1. This page and ADR-0137.
 2. The `instructions` table. Move the standing instructions, and give every reader one door to them. Built on 2026-12-05.
 3. The `notes` table, after the demo table and the `/notes` page go. Seed the first Notes from the rows that the user said or confirmed. The `links` table (section 6.2) comes with it, because its rows cite Note statements or provider facts. The tables and the seed script were built on 2026-12-29.
-4. The readers: the user Note in the cached prompt, the ranked list, the name lookup, and Code Mode search over Notes.
+4. The readers: the user Note in the cached prompt, the ranked list, the name lookup, and Code Mode search over Notes. The user Note and the search were built on 2026-12-29.
 5. The thread worker on Haiku 5.5, with the cited-write eval as its gate.
 6. The nightly pass on GPT-6.2 Sol, with the boundaries of section 5.2, the back-test, the omission cases, and the A56 fixture as gates.
 7. Remarks, lookouts, and the P.S. in the briefing and the next chat.

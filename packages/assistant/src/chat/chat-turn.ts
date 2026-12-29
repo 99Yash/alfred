@@ -19,7 +19,7 @@ import { logger } from "@alfred/logging";
 import { buildThreadArtifactsContext } from "@alfred/assistant/artifacts";
 import { readIntegrationAvailability } from "@alfred/assistant/connections";
 import { selfIdentityGrounding, settings } from "@alfred/assistant/settings";
-import { EVIDENCE_MAP_GROUNDING } from "@alfred/assistant/knowledge";
+import { EVIDENCE_MAP_GROUNDING, readUserNoteGrounding } from "@alfred/assistant/knowledge";
 import {
   artifactStreamMode,
   toolExecutionLane,
@@ -408,10 +408,17 @@ const chatTurnStep: Step<ChatRunState> = {
 
       if (state.selfIdentity === undefined) {
         // An older checkpoint already pinned a prompt without this block; adding it fails the hash.
-        // The evidence map is pinned with the identity, so a redeploy that changes it keeps the pin.
+        // The evidence map and the user Note are pinned with the identity, so a redeploy or a change
+        // of the Note keeps the pin.
         state.selfIdentity =
           state.systemPromptHash === undefined
-            ? `${selfIdentityGrounding()}\n\n${EVIDENCE_MAP_GROUNDING}`
+            ? [
+                selfIdentityGrounding(),
+                EVIDENCE_MAP_GROUNDING,
+                await readUserNoteGrounding(ctx.userId),
+              ]
+                .filter(Boolean)
+                .join("\n\n")
             : "";
       }
 

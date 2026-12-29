@@ -7,6 +7,7 @@ import {
   userEditEvidenceSchema,
   type UserEditAction,
 } from "./memory";
+import { MATTER_STATUSES } from "./note-kinds";
 import { parseStoredThingKey, type ThingKey } from "./thing-key";
 
 /**
@@ -15,6 +16,8 @@ import { parseStoredThingKey, type ThingKey } from "./thing-key";
  * Import it as `@alfred/contracts/notes`: the key parser reads the Public Suffix List, so the root
  * entry does not export this file.
  */
+
+export { MATTER_STATUSES, NOTE_SUBJECTS, type MatterStatus, type NoteSubject } from "./note-kinds";
 
 // ---------------------------------------------------------------------------
 // Patterns
@@ -242,14 +245,6 @@ export const noteStatementsSchema = z
 // ---------------------------------------------------------------------------
 // The header
 // ---------------------------------------------------------------------------
-
-export const NOTE_SUBJECTS = ["user", "thing", "matter"] as const;
-
-export type NoteSubject = (typeof NOTE_SUBJECTS)[number];
-
-export const MATTER_STATUSES = ["open", "closed"] as const;
-
-export type MatterStatus = (typeof MATTER_STATUSES)[number];
 
 /** `asked`: the user asked Alfred to watch it. `noticed`: Alfred saw it. */
 export const MATTER_ORIGINS = ["asked", "noticed"] as const;

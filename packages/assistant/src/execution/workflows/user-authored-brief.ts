@@ -51,6 +51,7 @@ import { scratchpad } from "../scratchpad/index";
 import { readIntegrationAvailability, readReceiptDocument } from "@alfred/assistant/connections";
 import { formatDateGrounding } from "../grounding";
 import { composeAgentInstructions } from "@alfred/ai/voice";
+import { historyReaders } from "@alfred/assistant/tool-runtime/history-reads";
 import { selfIdentityGrounding, settings } from "@alfred/assistant/settings";
 import {
   foldToolSurfaceState,
@@ -343,7 +344,13 @@ const bossTurnStep: Step<BriefRunState> = {
     state.connectedSummary ??= await tools.connectedSummary();
 
     if (state.selfIdentity === undefined) {
-      state.selfIdentity = selfIdentityGrounding();
+      // The user Note is pinned with the identity, so a change of it cannot change the prompt.
+      state.selfIdentity = [
+        selfIdentityGrounding(),
+        await historyReaders.read().userNoteGrounding(ctx.userId),
+      ]
+        .filter(Boolean)
+        .join("\n\n");
     }
 
     if (!landing) await tools.preload(state, modelInput);

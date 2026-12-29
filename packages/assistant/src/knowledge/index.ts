@@ -87,12 +87,15 @@ export {
 
 export { findUserWordsInThread, readUserTurnOfRun, userApprovedStaging } from "./claim-evidence";
 
-// The checks of a Note writer on its sources (ADR-0137).
+// The claims that the user said or confirmed, as Notes (ADR-0137). The seed script calls it.
 export {
-  readSourceOwnedSignatures,
-  resolveCitedSource,
-  type CitedSourceProblem,
-} from "./note-sources";
+  planClaimNotes,
+  writeClaimNotes,
+  type ClaimNotesPlan,
+  type DisposedClaim,
+} from "./claim-notes";
+
+export { findNotes, getNote, listNotes, readUserNoteGrounding } from "./note-reads";
 
 // recall (chunks) + the cold-start write door.
 export {

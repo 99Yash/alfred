@@ -7,6 +7,7 @@
  * The JSON schema the model sees is still `{type:"integer"}`.
  */
 
+import { MATTER_STATUSES, NOTE_SUBJECTS, type MatterStatus, type NoteSubject } from "./note-kinds";
 import { z } from "zod";
 import {
   activateWorkflowInputSchema,
@@ -849,6 +850,92 @@ export const PRIOR_BRIEFINGS_DEFAULT_LIMIT = 5;
 
 export const PRIOR_BRIEFINGS_MAX_LIMIT = 10;
 
+const NOTES_DEFAULT_LIMIT = 10;
+
+const NOTES_MAX_LIMIT = 30;
+
+const notesLimitSchema = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(NOTES_MAX_LIMIT)
+  .default(NOTES_DEFAULT_LIMIT);
+
+export const listNotesInputSchema = z.object({
+  kind: z.enum(NOTE_SUBJECTS).optional().describe("Omit it to read every kind."),
+  matterStatus: z
+    .enum(MATTER_STATUSES)
+    .optional()
+    .describe("Only matters have a status, so this gives matters only."),
+  limit: notesLimitSchema,
+});
+
+export type ListNotesInput = z.infer<typeof listNotesInputSchema>;
+
+export const findNotesInputSchema = z.object({
+  query: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .describe("Names or words. A Note with any of them matches."),
+  limit: notesLimitSchema,
+});
+
+export type FindNotesInput = z.infer<typeof findNotesInputSchema>;
+
+export const getNoteInputSchema = z.object({
+  ref: z.string().trim().min(1).describe("The `ref` of a Note, from a list or a search."),
+});
+
+/**
+ * Who stands behind a statement, in the words that the model reads. `unconfirmed` is weak evidence:
+ * Alfred concluded it, and the user did not confirm it (memory.md section 3.4).
+ */
+export type NoteMark = "said_by_user" | "confirmed_by_user" | "unconfirmed";
+
+/**
+ * A Note in a list or a search: the statements that hold, with no citations. The index of each
+ * Code Mode chat prints this type two times, so it stays small.
+ */
+export interface NoteOutput {
+  ref: string;
+  source: "notes";
+  author: "alfred";
+  /** When this version was written. */
+  happenedAt: string;
+  kind: NoteSubject;
+  title: string;
+  /** The user's own names for it. */
+  names: string[];
+  /** The keys of a thing. */
+  keys: string[];
+  matterStatus: MatterStatus | null;
+  statements: Array<{ text: string; mark: NoteMark }>;
+}
+
+/** One Note in full. A `rejected` statement is what the user said is not true. */
+export interface NoteDetailOutput extends Omit<NoteOutput, "statements"> {
+  /** The user's own words for a matter. */
+  matterWords: string | null;
+  statements: Array<{
+    id: string;
+    text: string;
+    mark: NoteMark;
+    status: "active" | "superseded" | "retired" | "rejected";
+    supersededBy?: string;
+    /** Null is unknown. */
+    trueFrom: string | null;
+    trueUntil: string | null;
+    /** The items that support it. An edit on the memory page has a time and no id. */
+    citations: Array<{ kind: string; id?: string; quote?: string; at?: string }>;
+  }>;
+}
+
+export interface GetNoteResult {
+  note: NoteDetailOutput | null;
+}
+
 export const listOutputsInputSchema = z.object({
   kind: z.literal("briefing"),
   limit: z.coerce
@@ -1454,6 +1541,9 @@ export const TOOL_INPUT_SCHEMAS = {
   "integrations.calendar.refresh": briefingRefreshInput,
   "integrations.weather.forecast": briefingRefreshInput,
   "integrations.weather.warnings": briefingRefreshInput,
+  "alfred.notes.find": findNotesInputSchema,
+  "alfred.notes.get": getNoteInputSchema,
+  "alfred.notes.list": listNotesInputSchema,
   "alfred.outputs.list": listOutputsInputSchema,
   "alfred.activity.list": listActivityInputSchema,
   "alfred.record.find": recordFindInput,
