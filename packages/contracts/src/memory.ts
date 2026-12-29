@@ -27,13 +27,13 @@ export const USER_EDIT_ACTIONS = ["create", "edit", "confirm"] as const;
 
 export type UserEditAction = (typeof USER_EDIT_ACTIONS)[number];
 
-const chatMessageEvidenceSchema = z.object({
+export const chatMessageEvidenceSchema = z.object({
   kind: z.literal("chat_message"),
   /** A `chat_messages.id` of a user turn. */
   id: z.string().min(1),
 });
 
-const userEditEvidenceSchema = z.object({
+export const userEditEvidenceSchema = z.object({
   kind: z.literal("user_edit"),
   surface: z.literal("memory_page"),
   action: z.enum(USER_EDIT_ACTIONS),
@@ -51,13 +51,13 @@ const toolApprovalEvidenceSchema = z.object({
   stagingId: z.string().min(1),
 });
 
-const documentEvidenceSchema = z.object({
+export const documentEvidenceSchema = z.object({
   kind: z.literal("document"),
   /** A `documents.id`. */
   id: z.string().min(1),
 });
 
-const observationEvidenceSchema = z.object({
+export const observationEvidenceSchema = z.object({
   kind: z.literal("observation"),
   /** An `observations.id`. */
   id: z.string().min(1),

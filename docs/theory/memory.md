@@ -503,7 +503,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 
 | Part | Theory | Code | The gap today |
 | --- | --- | --- | --- |
-| Notes: subjects, header, cited statements with stable ids, versions | Settled | Not built | `user_facts` holds claim rows with `author`, `evidence`, and `producer` (migration 0184). No Note store exists. The demo `notes` table holds nothing, and no code reads it since 2026-12-11. The next migration drops it. |
+| Notes: subjects, header, cited statements with stable ids, versions | Settled | Partly (2026-12-29) | Migration 0208 drops the demo table, and migration 0209 adds `notes` with one row for each version (`packages/db/src/schema/notes.ts`). The full header is on each version. A statement that no longer holds stays in each later version. No writer and no reader exist. `seed-notes-committed.ts` writes the first Notes. The lookout, the use count, and the check that a version keeps each id come with their writers and readers. `user_facts` still holds claim rows. |
 | Instructions in their own table | Settled | Built (2026-12-05) | Migration 0190 copied the rows with their ids. Migration 0191 deleted the `user_facts` copies, and a CHECK keeps the key out of `user_facts`. Every reader goes through `knowledge/standing-instructions.ts` and `knowledge/instructions-in-words.ts`. The memory page shows one entry for each Instruction, in the user's words and with its mailbox. Its forget retires every row of that Instruction. Edit stays in chat. |
 | The evidence rule for a chat thread | Settled | Not built | The ADR-0130 amendment check finds an Instruction's words in a user turn. No check reads a thread for a statement. |
 | The thread worker | Settled | Not built | The old chat extractor runs when its flag is on, and it discards its output (`chat/chat-memory-capture.ts`). The flag is off in prod. |
@@ -511,7 +511,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 | The default context: the user Note and the ranked list | Settled | Not built | `read_user_context` returns `feature.*` flags as preferences (`knowledge/user-context.ts`). |
 | The name lookup | Settled | Not built | Object state reads exact ids only. `selfIdentityGrounding` gives Alfred's hosts and repository (#1926). |
 | Past chats and their recall | Settled | Built | Recall has no similarity floor (`chat/turn-context.ts`). Evals set it. |
-| The link index | Settled (2026-12-07) | Not built | No `links` table. ADR-0127 drops the empty `entity_edges`. No writer gives a link today. |
+| The link index | Settled (2026-12-07) | Partly (2026-12-29) | Migration 0209 adds `links`. Each end is a domain and a key. A null domain is the scope of the user: `self`, or `words:` and the words of the user. The source is one Note statement or one fact. The table is empty, because no writer gives a link. ADR-0127 drops the empty `entity_edges`. |
 | Remarks, lookouts, and the P.S. | Settled | Not built | Chat cannot read briefings today. |
 | The deletes | Settled | Not built | ADR-0127 is not built. `entity_profiles` had about 296,000 rows on 2026-12-03. |
 | The use log, the review script, the back-test | Settled | Not built | |
@@ -537,7 +537,7 @@ The joined order of work, with the harness and the run surface, is in [harness.m
 
 1. This page and ADR-0137.
 2. The `instructions` table. Move the standing instructions, and give every reader one door to them. Built on 2026-12-05.
-3. The `notes` table, after the demo table and the `/notes` page go. Seed the first Notes from the rows that the user said or confirmed. The `links` table (section 6.2) comes with it, because its rows cite Note statements.
+3. The `notes` table, after the demo table and the `/notes` page go. Seed the first Notes from the rows that the user said or confirmed. The `links` table (section 6.2) comes with it, because its rows cite Note statements. The tables and the seed script were built on 2026-12-29.
 4. The readers: the user Note in the cached prompt, the ranked list, the name lookup, and Code Mode search over Notes.
 5. The thread worker on Haiku 5.5, with the cited-write eval as its gate.
 6. The nightly pass on GPT-6.2 Sol, with the boundaries of section 5.2, the back-test, the omission cases, and the A56 fixture as gates.
