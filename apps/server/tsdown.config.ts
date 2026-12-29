@@ -13,6 +13,7 @@ const bundle = {
     "./src/instrument.ts",
     "./src/scripts/ops/trigger-cold-start-committed.ts",
     "./src/scripts/ops/replay-object-facts-committed.ts",
+    "./src/scripts/ops/seed-notes-committed.ts",
     "./src/scripts/dry-runs/dry-run-triage-recategorize-committed.ts",
     "./src/scripts/dry-runs/dry-run-reply-reeval-reconcile.ts",
     "./src/scripts/probes/probe-chat-ttft.ts",

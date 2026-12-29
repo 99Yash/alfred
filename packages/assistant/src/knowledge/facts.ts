@@ -212,6 +212,18 @@ async function lockFactKey(tx: DbTransaction, userId: string, key: string): Prom
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${userId}:${key}`}, 0))`);
 }
 
+/**
+ * Stop each fact write until `tx` ends, and wait for the writes that run now. A reader that moves
+ * the claims to a different store reads after this call, so it sees each earlier write.
+ *
+ * It is one table lock, not a lock on each row. An edit updates several rows in its own order, so
+ * row locks can deadlock with it. An edit also inserts the new claim in a new row, and a row lock on
+ * the old one does not show it. Take this lock before any row lock on `user_facts`.
+ */
+export async function holdFactWrites(tx: DbTransaction): Promise<void> {
+  await tx.execute(sql`lock table ${userFacts} in share mode`);
+}
+
 /** The canonical key. An unknown key stays as is. */
 function canonicalKeyOf(rawKey: string) {
   const canon = canonicalizeFactKey(rawKey);

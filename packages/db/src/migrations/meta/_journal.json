@@ -1457,6 +1457,20 @@
       "when": 1798468849095,
       "tag": "0207_skill_revision_review",
       "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1798521731802,
+      "tag": "0208_drop_demo_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 209,
+      "version": "7",
+      "when": 1798526648930,
+      "tag": "0209_notes_and_links",
+      "breakpoints": true
     }
   ]
 }

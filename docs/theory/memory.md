@@ -150,7 +150,7 @@ Rejected: the position of a statement in its version (no link to the next versio
 6. **Hold the leading reading and the material alternatives** (owner, 2026-11-29). A matter can prefer the most probable reading and not wait for a question. General knowledge can shape an expected course. It is never proof of a condition, a return, or a closure.
 7. **Recurrence is not preference** (owner, 2026-11-29). Repeated flights or stays can show a pattern. A pattern is not a preference, an intention, or a move.
 8. **A missing source is a coverage fact** (owner, 2026-11-29). Alfred uses the connected evidence first. It never invents a missing observation.
-9. **Classes are an open list with a wildcard** (owner, 2026-11-30). The classes are places, people, work, possessions, weekly shape, and future dates, plus `other`. An `other` statement carries a kind name that the model writes, for example `other: subscriptions`. A class labels a statement or a matter for counting, routing, and eval. It never blocks one. Code counts the `other` kinds, and the owner promotes frequent kinds into named classes after some months of use.
+9. **Classes are an open list with a wildcard** (owner, 2026-11-30). The classes are places, people, work, possessions, weekly shape, and future dates, plus `other`. An `other` statement carries a kind name that the model writes, for example `other: subscriptions`. A class labels a statement or a matter for counting, routing, and eval. It never blocks one. Code counts the `other` kinds, and the owner promotes frequent kinds into named classes after some months of use. The class has no storage yet (2026-12-29). Its field comes with the writers (section 13, steps 5 and 6). A missing class never blocks capture.
 
 ### 3.4 The use rule for a concluded statement
 
@@ -186,7 +186,7 @@ Code checks what it can check. The model judges the rest:
 | Check | Owner |
 | --- | --- |
 | The cited item exists and belongs to the user. | Code |
-| For "the user said it", the cited item is a user message. | Code |
+| For "the user said it", the cited item is a user message, or the user's own edit that gives new text. A confirmation alone is not the user's words. | Code |
 | The quote of a chat citation occurs in the cited message. Each number and date in a `user_said` statement occurs in its quotes. | Code |
 | The cited item is older than the Note version that cites it. | Code |
 | The thread, read whole, supports the statement. | Model |
@@ -351,6 +351,10 @@ links(from_key, to_key, kind, valid_from, valid_to, source)
 
 - **It is a projection.** Code can delete it and build it again from its sources. It is never evidence (section 3.3 rule 4). A reader that needs the evidence follows `source`.
 - **It has two sources.** A Note statement gives a link as a structured part of the statement: two keys and a kind. The row cites the stable id of the statement (section 3.2). A provider fact gives a link such as "this PR belongs to this repository" (ADR-0122 decision 2). The row cites the fact.
+- **The link writer checks each source** (2026-12-29). No link writer exists yet. The table proves only that a cited fact exists and that a statement id has the correct shape. Before a reader relies on the table, the writer must do these checks:
+  - It finds the source under the user of the link. For a statement, it finds the statement in the cited Note.
+  - It takes only an `object_state` fact from a provider. Ordinary activity is never the source of a link.
+  - It builds the two ends, the kind, and the valid time again from the source. It does not take them from its caller.
 - **`kind` is an open list with a wildcard** (section 3.3 rule 9): `works_at`, `reports_to`, `member_of`, `family`, or `other: landlord`.
 - **The history stays.** When a statement is superseded or retired, its row gets a `valid_to`. The new statement gets a new row. "Who was my manager in March?" is a query on valid time (rule 5).
 - **Two times, as in section 6.4.** `valid_from` and `valid_to` say when the link was true. The record time is the `created_at` of the `lifecycle_dates` helper (owner, 2026-12-07). A rebuild resets `created_at`, so the received time of the source stays the authority for "what is new".
@@ -503,7 +507,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 
 | Part | Theory | Code | The gap today |
 | --- | --- | --- | --- |
-| Notes: subjects, header, cited statements with stable ids, versions | Settled | Not built | `user_facts` holds claim rows with `author`, `evidence`, and `producer` (migration 0184). No Note store exists. The demo `notes` table holds nothing, and no code reads it since 2026-12-11. The next migration drops it. |
+| Notes: subjects, header, cited statements with stable ids, versions | Settled | Partly (2026-12-29) | Migration 0208 drops the demo table, and migration 0209 adds `notes` with one row for each version (`packages/db/src/schema/notes.ts`). The full header is on each version. A statement that no longer holds stays in each later version. `noteHeaderSchema` and `noteStatementsSchema` parse a version, and the CHECKs stop a row with a bad shape. The class of a statement or a matter has no field. No writer and no reader exist. `seed-notes-committed.ts` writes the first Notes. The lookout, the use count, and the check that a version keeps each id come with their writers and readers. `user_facts` still holds claim rows. |
 | Instructions in their own table | Settled | Built (2026-12-05) | Migration 0190 copied the rows with their ids. Migration 0191 deleted the `user_facts` copies, and a CHECK keeps the key out of `user_facts`. Every reader goes through `knowledge/standing-instructions.ts` and `knowledge/instructions-in-words.ts`. The memory page shows one entry for each Instruction, in the user's words and with its mailbox. Its forget retires every row of that Instruction. Edit stays in chat. |
 | The evidence rule for a chat thread | Settled | Not built | The ADR-0130 amendment check finds an Instruction's words in a user turn. No check reads a thread for a statement. |
 | The thread worker | Settled | Not built | The old chat extractor runs when its flag is on, and it discards its output (`chat/chat-memory-capture.ts`). The flag is off in prod. |
@@ -511,7 +515,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 | The default context: the user Note and the ranked list | Settled | Not built | `read_user_context` returns `feature.*` flags as preferences (`knowledge/user-context.ts`). |
 | The name lookup | Settled | Not built | Object state reads exact ids only. `selfIdentityGrounding` gives Alfred's hosts and repository (#1926). |
 | Past chats and their recall | Settled | Built | Recall has no similarity floor (`chat/turn-context.ts`). Evals set it. |
-| The link index | Settled (2026-12-07) | Not built | No `links` table. ADR-0127 drops the empty `entity_edges`. No writer gives a link today. |
+| The link index | Settled (2026-12-07) | Partly (2026-12-29) | Migration 0209 adds `links`. Each end is a domain and a key. A null domain is the scope of the user: `self`, or `words:` and the words of the user. The source is one Note statement or one fact. The table is empty, because no writer gives a link. The checks on the source in section 6.2 come with that writer. ADR-0127 drops the empty `entity_edges`. |
 | Remarks, lookouts, and the P.S. | Settled | Not built | Chat cannot read briefings today. |
 | The deletes | Settled | Not built | ADR-0127 is not built. `entity_profiles` had about 296,000 rows on 2026-12-03. |
 | The use log, the review script, the back-test | Settled | Not built | |
@@ -537,7 +541,7 @@ The joined order of work, with the harness and the run surface, is in [harness.m
 
 1. This page and ADR-0137.
 2. The `instructions` table. Move the standing instructions, and give every reader one door to them. Built on 2026-12-05.
-3. The `notes` table, after the demo table and the `/notes` page go. Seed the first Notes from the rows that the user said or confirmed. The `links` table (section 6.2) comes with it, because its rows cite Note statements.
+3. The `notes` table, after the demo table and the `/notes` page go. Seed the first Notes from the rows that the user said or confirmed. The `links` table (section 6.2) comes with it, because its rows cite Note statements or provider facts. The tables and the seed script were built on 2026-12-29.
 4. The readers: the user Note in the cached prompt, the ranked list, the name lookup, and Code Mode search over Notes.
 5. The thread worker on Haiku 5.5, with the cited-write eval as its gate.
 6. The nightly pass on GPT-6.2 Sol, with the boundaries of section 5.2, the back-test, the omission cases, and the A56 fixture as gates.

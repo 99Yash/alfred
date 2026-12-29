@@ -76,6 +76,7 @@ export {
   confirmFact,
   rejectFact,
   editFact,
+  holdFactWrites,
   type FactRow,
   type ProposeFactArgs,
   FACT_STATUSES,
@@ -85,6 +86,13 @@ export {
 } from "./facts";
 
 export { findUserWordsInThread, readUserTurnOfRun, userApprovedStaging } from "./claim-evidence";
+
+// The checks of a Note writer on its sources (ADR-0137).
+export {
+  readSourceOwnedSignatures,
+  resolveCitedSource,
+  type CitedSourceProblem,
+} from "./note-sources";
 
 // recall (chunks) + the cold-start write door.
 export {
