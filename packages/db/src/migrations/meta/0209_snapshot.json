@@ -1,5 +1,5 @@
 {
-  "id": "6c172d51-24bd-4ca4-9c19-7d14015b9a08",
+  "id": "7065400d-fb0c-424c-943c-277ca3810ad4",
   "prevId": "a51e4a8e-1274-468d-9b2d-ed0d4aeb201f",
   "version": "7",
   "dialect": "postgresql",
@@ -9716,19 +9716,23 @@
       "checkConstraints": {
         "links_kind_valid": {
           "name": "links_kind_valid",
-          "value": "(\"links\".\"kind\" IN ('family', 'member_of', 'reports_to', 'works_at') OR \"links\".\"kind\" ~ '^other: .*[^[:space:]]')"
+          "value": "(\"links\".\"kind\" IN ('family', 'member_of', 'reports_to', 'works_at') OR \"links\".\"kind\" ~ '^other: [\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]*[^\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')"
         },
         "links_from_shape": {
           "name": "links_from_shape",
-          "value": "CASE WHEN \"links\".\"from_domain\" IS NULL THEN \"links\".\"from_key\" = 'self' OR \"links\".\"from_key\" ~ '^words:.*[^[:space:]]' ELSE \"links\".\"from_domain\" <> '' AND \"links\".\"from_key\" <> '' END"
+          "value": "CASE WHEN \"links\".\"from_domain\" IS NULL THEN \"links\".\"from_key\" = 'self' OR \"links\".\"from_key\" ~ '^words:[\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]*[^\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]' ELSE \"links\".\"from_domain\" <> '' AND \"links\".\"from_key\" <> '' END"
         },
         "links_to_shape": {
           "name": "links_to_shape",
-          "value": "CASE WHEN \"links\".\"to_domain\" IS NULL THEN \"links\".\"to_key\" = 'self' OR \"links\".\"to_key\" ~ '^words:.*[^[:space:]]' ELSE \"links\".\"to_domain\" <> '' AND \"links\".\"to_key\" <> '' END"
+          "value": "CASE WHEN \"links\".\"to_domain\" IS NULL THEN \"links\".\"to_key\" = 'self' OR \"links\".\"to_key\" ~ '^words:[\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]*[^\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]' ELSE \"links\".\"to_domain\" <> '' AND \"links\".\"to_key\" <> '' END"
         },
         "links_one_source": {
           "name": "links_one_source",
           "value": "(\"links\".\"note_id\" IS NULL) = (\"links\".\"statement_id\" IS NULL) AND num_nonnulls(\"links\".\"statement_id\", \"links\".\"fact_id\") = 1"
+        },
+        "links_statement_shape": {
+          "name": "links_statement_shape",
+          "value": "\"links\".\"statement_id\" IS NULL OR (\"links\".\"note_id\" <> '' AND \"links\".\"statement_id\" ~ '^st_[0-9a-z]{12}$')"
         },
         "links_valid_window": {
           "name": "links_valid_window",
@@ -9951,29 +9955,37 @@
           "name": "notes_subject_valid",
           "value": "\"notes\".\"subject\" IN ('matter', 'thing', 'user')"
         },
+        "notes_title_shape": {
+          "name": "notes_title_shape",
+          "value": "\"notes\".\"title\" ~ '^[\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]*[^\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]'"
+        },
         "notes_names_shape": {
           "name": "notes_names_shape",
-          "value": "jsonb_typeof(\"notes\".\"names\") = 'array'"
+          "value": "jsonb_path_exists(\"notes\".\"names\", 'strict $ ? (@.type() == \"array\" && !exists(@[*] ? (!exists(@ ? (@ like_regex \"^[\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]*[^\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]\")))))')"
+        },
+        "notes_thing_keys_shape": {
+          "name": "notes_thing_keys_shape",
+          "value": "jsonb_path_exists(\"notes\".\"thing_keys\", 'strict $ ? (@.type() == \"array\" && !exists(@[*] ? (!exists(@ ? (((@.domain.type() == \"string\" && @.domain != \"\") && (@.key.type() == \"string\" && @.key != \"\")) || (@.domain == null && @.key like_regex \"^words:[\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]*[^\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]\"))))))')"
         },
         "notes_thing_header": {
           "name": "notes_thing_header",
-          "value": "jsonb_typeof(\"notes\".\"thing_keys\") = 'array' AND (\"notes\".\"subject\" = 'thing') = (jsonb_array_length(\"notes\".\"thing_keys\") > 0) AND (\"notes\".\"thing_kind\" IS NULL OR (\"notes\".\"subject\" = 'thing' AND (\"notes\".\"thing_kind\" IN ('group', 'organization', 'person', 'place', 'product') OR \"notes\".\"thing_kind\" ~ '^other: .*[^[:space:]]')))"
+          "value": "CASE WHEN \"notes\".\"subject\" = 'thing' THEN \"notes\".\"thing_keys\" <> '[]'::jsonb AND CASE WHEN \"notes\".\"thing_kind\" IS NULL THEN jsonb_path_exists(\"notes\".\"thing_keys\", '$[*].domain ? (@ != null)') ELSE (\"notes\".\"thing_kind\" IN ('group', 'organization', 'person', 'place', 'product') OR \"notes\".\"thing_kind\" ~ '^other: [\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]*[^\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]') END ELSE \"notes\".\"thing_keys\" = '[]'::jsonb AND \"notes\".\"thing_kind\" IS NULL END"
         },
         "notes_matter_header": {
           "name": "notes_matter_header",
-          "value": "CASE WHEN \"notes\".\"subject\" = 'matter' THEN \"notes\".\"matter_status\" IS NOT NULL AND \"notes\".\"matter_status\" IN ('closed', 'open') AND \"notes\".\"matter_origin\" IS NOT NULL AND \"notes\".\"matter_origin\" IN ('asked', 'noticed') ELSE num_nonnulls(\"notes\".\"matter_status\", \"notes\".\"matter_origin\", \"notes\".\"matter_words\") = 0 END"
+          "value": "CASE WHEN \"notes\".\"subject\" = 'matter' THEN \"notes\".\"matter_status\" IS NOT NULL AND \"notes\".\"matter_status\" IN ('closed', 'open') AND \"notes\".\"matter_origin\" IS NOT NULL AND \"notes\".\"matter_origin\" IN ('asked', 'noticed') AND (\"notes\".\"matter_words\" IS NULL OR \"notes\".\"matter_words\" ~ '^[\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]*[^\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]') ELSE num_nonnulls(\"notes\".\"matter_status\", \"notes\".\"matter_origin\", \"notes\".\"matter_words\") = 0 END"
         },
         "notes_statements_shape": {
           "name": "notes_statements_shape",
-          "value": "jsonb_typeof(\"notes\".\"statements\") = 'array' AND jsonb_array_length(\"notes\".\"statements\") > 0 AND NOT jsonb_path_exists(\"notes\".\"statements\", '$[*] ? (!exists(@.id ? (@ starts with \"st_\")) || !exists(@.mark ? (@ == \"concluded\" || @ == \"confirmed\" || @ == \"user_said\")) || !exists(@.state.status ? (@ == \"active\" || @ == \"rejected\" || @ == \"retired\" || @ == \"superseded\")) || !exists(@.citations[*]))')"
+          "value": "\"notes\".\"statements\" <> '[]'::jsonb AND jsonb_path_exists(\"notes\".\"statements\", 'strict $ ? (@.type() == \"array\" && !exists(@[*] ? (!exists(@ ? (@.id like_regex \"^st_[0-9a-z]{12}$\" && (@.mark == \"concluded\" || @.mark == \"confirmed\" || @.mark == \"user_said\") && (@.state.status == \"active\" || @.state.status == \"rejected\" || @.state.status == \"retired\" || @.state.status == \"superseded\"))))))')"
         },
-        "notes_citation_kinds": {
-          "name": "notes_citation_kinds",
-          "value": "NOT jsonb_path_exists(\"notes\".\"statements\", '$[*] ? (exists(@.citations[*] ? (!exists(@.kind ? (@ == \"chat_message\" || @ == \"document\" || @ == \"observation\" || @ == \"user_edit\")))))')"
+        "notes_citations_shape": {
+          "name": "notes_citations_shape",
+          "value": "jsonb_path_exists(\"notes\".\"statements\", 'strict $ ? (@.type() == \"array\" && !exists(@[*] ? (!exists(@ ? (@.citations.size() > 0 && (@.citations.type() == \"array\" && !exists(@.citations[*] ? (!exists(@ ? ((@.kind == \"chat_message\" && (@.id.type() == \"string\" && @.id != \"\") && (@.quote.type() == \"string\" && @.quote != \"\")) || (@.kind == \"document\" && (@.id.type() == \"string\" && @.id != \"\")) || (@.kind == \"observation\" && (@.id.type() == \"string\" && @.id != \"\")) || (@.kind == \"user_edit\" && (@.surface.type() == \"string\" && @.surface != \"\") && (@.action == \"confirm\" || @.action == \"create\" || @.action == \"edit\") && (@.at.type() == \"string\" && @.at != \"\"))))))))))))')"
         },
         "notes_user_mark_cites_user": {
           "name": "notes_user_mark_cites_user",
-          "value": "NOT jsonb_path_exists(\"notes\".\"statements\", '$[*] ? (@.mark != \"concluded\" && !exists(@.citations[*] ? (@.kind == \"chat_message\" || @.kind == \"user_edit\")))')"
+          "value": "jsonb_path_exists(\"notes\".\"statements\", 'strict $ ? (@.type() == \"array\" && !exists(@[*] ? (!exists(@ ? (@.mark == \"concluded\" || (@.mark == \"confirmed\" && exists(@.citations[*] ? (@.kind == \"chat_message\" || @.kind == \"user_edit\"))) || (@.mark == \"user_said\" && exists(@.citations[*] ? (@.kind == \"chat_message\" || (@.kind == \"user_edit\" && (@.action == \"create\" || @.action == \"edit\"))))))))))')"
         },
         "notes_producer_shape": {
           "name": "notes_producer_shape",
