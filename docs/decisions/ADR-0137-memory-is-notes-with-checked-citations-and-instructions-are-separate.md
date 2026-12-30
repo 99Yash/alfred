@@ -97,3 +97,13 @@ Owner decisions, 2026-12-30. Decision 6 names two writers and does not say how a
 - "Not true" is a separate act: a rejection.
 
 Detail: [memory.md §5](../theory/memory.md#5-the-writers) for the page and the sync, and [memory.md §4.2](../theory/memory.md#42-guarantees-on-a-change) for the two acts. The open parts of "forget" are in [memory.md §12](../theory/memory.md#12-not-settled).
+
+## Amendment 2026-12-30: a run gets the front of the user Note
+
+Owner decision, 2026-12-30. Decision 5 puts the user Note in the cached prompt and gives it no limit.
+
+- A version keeps every statement. The prompt gets the front: the statements that fit in a fixed size, and one line that counts the statements that are not shown.
+- A statement that the user said can leave the front with no notice.
+- The user can pin a statement to the front. The pin comes with the move of the memory page.
+
+Detail: [memory.md §6.1](../theory/memory.md#61-the-default-context).

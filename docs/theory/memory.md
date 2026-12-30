@@ -132,7 +132,7 @@ A statement is in words, with no fixed field for its shape. A shift-work week is
 2. A writer gives a disposition for each statement of the version that it read: kept, reworded, superseded by a new statement, retired with a reason, or rejected. Code refuses a version that drops an id with no disposition. This is also boundary 3 of the nightly pass (section 5.2).
 3. A rewording keeps the id and the mark. A changed value is a new statement with a new id and a link to the statement that it supersedes. The new statement gets its own mark, so a confirmation never moves to a new value.
 4. Code refuses a change to a number or a date under the same id of a statement that the user said or confirmed. This uses the same check as the quote anchor (section 4.1).
-5. The Note stays the unit of storage: one row for each version. The statements are structured parts of the version, not rows of their own.
+5. The Note stays the unit of storage: one row for each version. The statements are structured parts of the version, not rows of their own. A later search table can hold one row for each statement (section 6.1). It is a projection that code can build again, so this rule stays.
 
 Example. Version 3 of the Acme billing Note holds `st_7f2`: "Priya took over billing from Sam on 5 Jan [mail]", concluded. The user says in chat "it's the 12th". Version 4 keeps `st_7f2` as superseded and adds `st_9a1`: "The handoff date is 12 Jan [chat message]", the user said it, superseding `st_7f2`. A briefing that showed version 3 points to `st_7f2`, so a later reply to it still finds its statement.
 
@@ -328,10 +328,31 @@ An **Instruction** is a rule from the user to Alfred, about what to do or not do
 
 ### 6.1 The default context
 
-- **The user Note** goes in the cached part of the prompt. It changes about one time each day, so the cache breaks about one time each day.
+- **The front of the user Note** goes in the cached part of the prompt. It changes about one time each day, so the cache breaks about one time each day.
 - **A ranked list of Notes** goes in one time, at the first message of a thread, like the time note. A thread keeps the list that it started with. Each line holds the title, the names, and the status of one Note. A token cap sets the length of the list.
 - **No full index of Notes.** It grows with the Notes, so it does not scale. Code Mode search covers the rest.
 - **State is not in the default.** Todos, loops, and activity are Code Mode reads that the model makes when it needs them.
+
+**The front of a Note** (owner, 2026-12-30). A version keeps every statement. A run gets the front: the statements that fit in a fixed size, and one line that counts the statements that are not shown.
+
+- **The limit** is 12,000 characters of statement lines in the prompt, about 3,000 tokens. It is an estimate to review with use.
+- **The order for a place:** what the user said or confirmed, then the unconfirmed statements. In each group, the newest comes first. The order never reads the count of uses. That count breaks the cache, and it keeps the shown statements on top.
+- **The count line** gives the number of current statements that are not shown, and how many of them the user said or confirmed. It tells the model that an absent statement is not an unknown one.
+- **A statement that the user said can leave the front with no notice** (owner, 2026-12-30). It stays in the Note and in the search. It is not superseded, so the notice of section 4.2 does not apply.
+- **The user can pin a statement to the front** (owner, 2026-12-30). The pin comes with the memory page (section 13, step 4).
+- **The other readers have a limit too.** A list or a search gives 8 statements of each Note, and the statements that match come first. A full read gives 50 statements on each page. Each read gives the total.
+
+*Built 2026-12-30:* the limit, the order above, the count line, and the pages. *Not built:* a front that a writer selects. It is a list of statement ids in a nullable column of `notes`, and not a field in a statement, because the parser of an older build drops an unknown field. When a selected front exists:
+
+- An ended statement leaves it, and a successor takes the place of the statement that it supersedes.
+- The order above becomes the fallback.
+- Code refuses a front that is too large from a model. A write of the user never fails: its statement goes in, and the last one leaves.
+
+**The search has no index now.** A table with one row for each statement comes when the 95th percentile of the search time is more than 200 ms, or when a search by meaning starts.
+
+**The main risk** is a word search that misses a hidden statement: "book dinner" does not find "peanut allergy". The pin is the first protection.
+
+Rejected: a rolling summary (it loses the ids and the marks), a search with no front (the run does not know what it missed), and deltas between versions (they reduce the storage and not the prompt, and an older build cannot read them).
 
 **The first ranking formula.** The list changes as use changes. The formula reads only columns on the Note:
 
@@ -534,7 +555,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 
 | Part | Theory | Code | The gap today |
 | --- | --- | --- | --- |
-| Notes: subjects, header, cited statements with stable ids, one row for each version | Settled, except the size and the growth (section 12) | Partly (2026-12-29) | Migration 0208 drops the demo table, and migration 0209 adds `notes` with one row for each version (`packages/db/src/schema/notes.ts`). The full header is on each version. A statement that no longer holds stays in each later version. `noteHeaderSchema` and `noteStatementsSchema` parse a version, and the CHECKs stop a row with a bad shape. The class of a statement or a matter has no field. `seed-notes-committed.ts` writes the first Notes, and each write of the memory page keeps them current (section 5). `alfred.notes.find`, `get`, and `list` read them (`knowledge/note-reads.ts`). One rule selects the statements that hold for the list, the search, and the prompt: active, and not past the end. The thread worker and the nightly pass do not exist. The lookout, the use count, and the check that a version keeps each id come with them. `user_facts` still holds claim rows. |
+| Notes: subjects, header, cited statements with stable ids, one row for each version | Settled, except the pin (section 12) | Partly (2026-12-29) | Migration 0208 drops the demo table, and migration 0209 adds `notes` with one row for each version (`packages/db/src/schema/notes.ts`). The full header is on each version. A statement that no longer holds stays in each later version. `noteHeaderSchema` and `noteStatementsSchema` parse a version, and the CHECKs stop a row with a bad shape. The class of a statement or a matter has no field. `seed-notes-committed.ts` writes the first Notes, and each write of the memory page keeps them current (section 5). `alfred.notes.find`, `get`, and `list` read them (`knowledge/note-reads.ts`). One rule selects the statements that hold for the list, the search, and the prompt: active, and not past the end. Each reader has a limit and gives the total (section 6.1). The front that a writer selects does not exist. The thread worker and the nightly pass do not exist. The lookout, the use count, and the check that a version keeps each id come with them. `user_facts` still holds claim rows. |
 | Instructions in their own table | Settled | Built (2026-12-05) | Migration 0190 copied the rows with their ids. Migration 0191 deleted the `user_facts` copies, and a CHECK keeps the key out of `user_facts`. Every reader goes through `knowledge/standing-instructions.ts` and `knowledge/instructions-in-words.ts`. The memory page shows one entry for each Instruction, in the user's words and with its mailbox. Its forget retires every row of that Instruction. Edit stays in chat. |
 | The evidence rule for a chat thread | Settled | Not built | The ADR-0130 amendment check finds an Instruction's words in a user turn. No check reads a thread for a statement. |
 | The thread worker | Settled | Not built | The old chat extractor runs when its flag is on, and it discards its output (`chat/chat-memory-capture.ts`). The flag is off in prod. |
@@ -552,7 +573,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 - **What stays open after the Sol boundaries:** a wrong statement that the checker also accepts, an item that Sol dismisses in error, a link that a split by subject cuts, the words of a security remark, and a security notice that triage did not label.
 - **When the nightly pass runs** in relation to the morning briefing, and whether the evening briefing gets a read-only match of the lookouts.
 - **A review section on the memory page.** Chat explains and checks a conclusion on request (section 3.4). Which Notes to show together on the memory page remains open.
-- **The size and the growth of a Note** (open on 2026-12-30): the size limit of a Note, its search index, and how its versions grow. The statement ids and one row for each version are settled (section 3.2).
+- **The pin of a statement:** where it is stored, and what occurs when the pinned statements do not fit in the front (section 6.1).
 - **The reach of "forget" outside a statement.** Section 4.2 settles it for a statement in a Note. These parts are open:
   - the derived records, the embeddings, and the chat history that hold the same value;
   - a full matter Note;
@@ -575,7 +596,7 @@ The joined order of work, with the harness and the run surface, is in [harness.m
 2. The `instructions` table. Move the standing instructions, and give every reader one door to them. Built on 2026-12-05.
 3. The `notes` table, after the demo table and the `/notes` page go. Seed the first Notes from the rows that the user said or confirmed. The `links` table (section 6.2) comes with it, because its rows cite Note statements or provider facts. The tables and the seed script were built on 2026-12-29.
 4. The readers: the user Note in the cached prompt, the ranked list, the name lookup, and Code Mode search over Notes. The user Note and the search were built on 2026-12-29. `alfred.record.find` still reads `memory_chunks`, so that read is open.
-   - **Next, before step 5: the memory page reads and writes Notes** (owner, 2026-12-30). The user then sees and corrects what the model reads, and the sync from `user_facts` (section 5) ends. Settle the size and the growth of a Note first (section 12).
+   - **Next, before step 5: the memory page reads and writes Notes** (owner, 2026-12-30). The user then sees and corrects what the model reads, and the sync from `user_facts` (section 5) ends. The size of a Note is settled (section 6.1). The pin comes with the page.
 5. The thread worker on Haiku 5.5, with the cited-write eval as its gate.
 6. The nightly pass on GPT-6.2 Sol, with the boundaries of section 5.2, the back-test, the omission cases, and the A56 fixture as gates.
 7. Remarks, lookouts, and the P.S. in the briefing and the next chat.

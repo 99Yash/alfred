@@ -2,9 +2,10 @@ import type {
   ActivityList,
   BriefingOutput,
   FindNotesInput,
+  GetNoteInput,
+  GetNoteResult,
   IanaTimezone,
   ListNotesInput,
-  NoteDetailOutput,
   NotePage,
 } from "@alfred/contracts";
 import type { ActivityWindow } from "@alfred/assistant/connections";
@@ -26,8 +27,8 @@ export interface HistoryReads {
   ): Promise<ActivityList>;
   listNotes(userId: string, timezone: IanaTimezone, input: ListNotesInput): Promise<NotePage>;
   findNotes(userId: string, timezone: IanaTimezone, input: FindNotesInput): Promise<NotePage>;
-  /** Null for an id that is not a Note of the user, and for a Note with nothing to give. */
-  getNote(userId: string, timezone: IanaTimezone, noteId: string): Promise<NoteDetailOutput | null>;
+  /** `not_found` for an id that is not a Note of the user, and for a Note with nothing to give. */
+  getNote(userId: string, timezone: IanaTimezone, input: GetNoteInput): Promise<GetNoteResult>;
   /** The user Note as a prompt block with the days of the zone, or an empty string. */
   userNoteGrounding(userId: string, timezone: IanaTimezone): Promise<string>;
 }

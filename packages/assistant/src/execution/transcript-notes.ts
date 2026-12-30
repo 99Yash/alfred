@@ -51,7 +51,7 @@ interface UserNoteUpdate {
 const userNoteChange = (current: string): string =>
   [
     `<${USER_NOTE_CHANGE_TAG}>`,
-    "The user Note changed during this run. This version replaces each earlier one, also the one in your instructions. A statement that is not here no longer holds.",
+    "The user Note changed during this run. This version replaces each earlier one, also the one in your instructions. A statement that is not here no longer holds, unless the last line says that some statements are not shown.",
     current || "No statement holds now.",
     `</${USER_NOTE_CHANGE_TAG}>`,
   ].join("\n");

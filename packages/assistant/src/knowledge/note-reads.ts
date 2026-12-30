@@ -1,13 +1,17 @@
 import { untrustedText } from "@alfred/ai";
-import type {
-  FindNotesInput,
-  IanaTimezone,
-  ListNotesInput,
-  NoteCitationOutput,
-  NoteDetailOutput,
-  NoteMark,
-  NoteOutput,
-  NotePage,
+import {
+  NOTE_HIT_STATEMENTS,
+  NOTE_PAGE_STATEMENTS,
+  type FindNotesInput,
+  type GetNoteInput,
+  type GetNoteResult,
+  type IanaTimezone,
+  type ListNotesInput,
+  type NoteCitationOutput,
+  type NoteDetailOutput,
+  type NoteMark,
+  type NoteOutput,
+  type NotePage,
 } from "@alfred/contracts";
 import { FORGOTTEN_REASON, noteStatementSchema, type NoteStatement } from "@alfred/contracts/notes";
 import { formatDay, inZone, type ZoneClock } from "@alfred/assistant/time";
@@ -65,20 +69,29 @@ const givenStatements = (statements: AnyPgColumn): SQL =>
     )`,
   );
 
+const HOLDS = sql`${IS_ACTIVE}
+  and (one.value ->> 'trueUntil' is null or (one.value ->> 'trueUntil')::timestamptz > now())`;
+
 /**
  * The statements that hold, in their order: active, and not past the end. It is the one rule for
  * the list, the search, and the prompt, so a match and the text that a reader sees agree. A
  * statement that starts in the future stays in, and its reader gives the start.
  */
-const heldStatements = (statements: AnyPgColumn): SQL =>
-  statementsWhere(
-    statements,
-    sql`${IS_ACTIVE}
-      and (one.value ->> 'trueUntil' is null or (one.value ->> 'trueUntil')::timestamptz > now())`,
-  );
+const heldStatements = (statements: AnyPgColumn): SQL => statementsWhere(statements, HOLDS);
 
 /** The statements that a reader selects. They can be a part of a version, or none. */
 const readStatementsSchema = z.array(noteStatementSchema);
+
+const isFromUser = ({ mark }: NoteStatement): boolean => mark !== "concluded";
+
+/**
+ * The statements in the order that a reader with a limit takes them: the lowest rank first, and in
+ * one rank the newest first. A writer adds a statement at the end, so the place gives the age.
+ */
+const inRank = (
+  statements: readonly NoteStatement[],
+  rank: (statement: NoteStatement) => number,
+): NoteStatement[] => statements.toReversed().toSorted((a, b) => rank(a) - rank(b));
 
 /**
  * An instant in the zone of the user, with the weekday (memory.md section 6.4):
@@ -90,7 +103,10 @@ function localInstant(zone: ZoneClock, instant: Date | string): string {
   return `${localDate} ${localTime} ${utcOffset} (${weekday})`;
 }
 
-const noteHead = (row: NoteRow, zone: ZoneClock): Omit<NoteOutput, "statements" | "keys"> => ({
+const noteHead = (
+  row: NoteRow,
+  zone: ZoneClock,
+): Omit<NoteOutput, "statements" | "statementsTotal" | "keys"> => ({
   ref: row.noteId,
   source: "notes",
   author: "alfred",
@@ -102,16 +118,31 @@ const noteHead = (row: NoteRow, zone: ZoneClock): Omit<NoteOutput, "statements" 
   matterStatus: row.matterStatus,
 });
 
-const noteOutput = (row: NoteRow, held: unknown, zone: ZoneClock): NoteOutput => ({
-  ...noteHead(row, zone),
-  keys: row.thingKeys.map((key) => key.key),
-  statements: readStatementsSchema.parse(held).map(({ text, mark, trueFrom, trueUntil }) => ({
-    text,
-    mark: MARKS[mark],
-    ...(trueFrom === null ? {} : { trueFrom: localInstant(zone, trueFrom) }),
-    ...(trueUntil === null ? {} : { trueUntil: localInstant(zone, trueUntil) }),
-  })),
-});
+/** A Note with its first statements. A statement in `matched` comes before each other one. */
+function noteOutput(
+  row: NoteRow,
+  stored: { held: unknown; matched: unknown },
+  zone: ZoneClock,
+): NoteOutput {
+  const held = readStatementsSchema.parse(stored.held);
+  const matched = new Set(readStatementsSchema.parse(stored.matched).map(({ id }) => id));
+  const rank = (one: NoteStatement) => (matched.has(one.id) ? 0 : 2) + (isFromUser(one) ? 0 : 1);
+
+  return {
+    ...noteHead(row, zone),
+    keys: row.thingKeys.map((key) => key.key),
+    statementsTotal: held.length,
+    statements: inRank(held, rank)
+      .slice(0, NOTE_HIT_STATEMENTS)
+      .map(({ id, text, mark, trueFrom, trueUntil }) => ({
+        id,
+        text,
+        mark: MARKS[mark],
+        ...(trueFrom === null ? {} : { trueFrom: localInstant(zone, trueFrom) }),
+        ...(trueUntil === null ? {} : { trueUntil: localInstant(zone, trueUntil) }),
+      })),
+  };
+}
 
 /** The current Notes of the user. A Note with no statement to give is not one of them. */
 const currentNotesOf = (userId: string): SQL | undefined =>
@@ -137,6 +168,8 @@ async function readNotePage(
   order: {
     filter: (note: typeof notes | typeof noteCursor) => SQL | undefined;
     ranks: (note: SearchedColumns) => SQL[];
+    /** The condition on the text of a statement that puts it first in its Note. */
+    first: (text: SQL) => SQL;
   },
 ): Promise<NotePage> {
   const cursorRow = and(
@@ -162,7 +195,14 @@ async function readNotePage(
     sql.join([...order.ranks(note), note.createdAt, note.id], sql`, `);
 
   const rows = await db()
-    .select({ ...getTableColumns(notes), held: heldStatements(notes.statements) })
+    .select({
+      ...getTableColumns(notes),
+      held: heldStatements(notes.statements),
+      matched: statementsWhere(
+        notes.statements,
+        sql`${HOLDS} and ${order.first(sql`(one.value ->> 'text')`)}`,
+      ),
+    })
     .from(notes)
     .where(
       and(
@@ -180,7 +220,9 @@ async function readNotePage(
 
   return {
     status: "listed",
-    items: kept.map(({ held, ...row }) => noteOutput(row, held, inZone(timezone))),
+    items: kept.map(({ held, matched, ...row }) =>
+      noteOutput(row, { held, matched }, inZone(timezone)),
+    ),
     next: rows.length > limit ? (kept.at(-1)?.id ?? null) : null,
   };
 }
@@ -198,6 +240,7 @@ export async function listNotes(
         matterStatus ? eq(note.matterStatus, matterStatus) : undefined,
       ),
     ranks: () => [],
+    first: () => sql`false`,
   });
 }
 
@@ -215,33 +258,52 @@ function citationOutput(
 }
 
 /**
- * One Note in full, with the statements that no longer hold. Null for an id that is not the user's,
- * and for a Note with no statement to give.
+ * One page of a Note in full, with the statements that no longer hold. An id that is not the user's
+ * and a Note with no statement to give read the same. The active statements come first. The cursor
+ * names the version. A read of an older version could give a statement that the user told Alfred to
+ * forget, so a cursor of an older version is unknown.
  */
 export async function getNote(
   userId: string,
   timezone: IanaTimezone,
-  noteId: string,
-): Promise<NoteDetailOutput | null> {
+  { ref, cursor }: GetNoteInput,
+): Promise<GetNoteResult> {
   const [row] = await db()
     .select({ ...getTableColumns(notes), given: givenStatements(notes.statements) })
     .from(notes)
-    .where(and(currentNotesOf(userId), eq(notes.noteId, noteId)));
+    .where(and(currentNotesOf(userId), eq(notes.noteId, ref)));
 
-  if (!row) return null;
-  const statements = readStatementsSchema.parse(row.given);
+  if (!row) return { status: "not_found" };
+  const [version, offset] = cursor?.split(".") ?? [row.id, "0"];
+  const start = Number(offset);
+
+  const statements = inRank(readStatementsSchema.parse(row.given), ({ state }) =>
+    state.status === "active" ? 0 : 1,
+  );
+
+  if (version !== row.id || start >= statements.length) {
+    return {
+      status: "unknown_cursor",
+      message:
+        "The cursor is not from this Note, or the Note changed after the previous page. Omit the cursor to read the first page again.",
+    };
+  }
+
+  const end = start + NOTE_PAGE_STATEMENTS;
   const givenIds = new Set(statements.map(({ id }) => id));
   const zone = inZone(timezone);
   const instantOrNull = (at: string | null) => (at === null ? null : localInstant(zone, at));
 
-  return {
+  const note: NoteDetailOutput = {
     ...noteHead(row, zone),
     keys: row.thingKeys,
     thingKind: row.thingKind,
     matterOrigin: row.matterOrigin,
     matterWords: row.matterWords,
-    statements: statements.map(
-      ({ id, text, mark, state, trueFrom, trueUntil, citations, link }) => ({
+    statementsTotal: statements.length,
+    statements: statements
+      .slice(start, end)
+      .map(({ id, text, mark, state, trueFrom, trueUntil, citations, link }) => ({
         id,
         text,
         mark: MARKS[mark],
@@ -257,8 +319,13 @@ export async function getNote(
         trueUntil: instantOrNull(trueUntil),
         citations: citations.map((citation) => citationOutput(citation, zone)),
         ...(link ? { link } : {}),
-      }),
-    ),
+      })),
+  };
+
+  return {
+    status: "found",
+    note,
+    next: end < statements.length ? `${row.id}.${end}` : null,
   };
 }
 
@@ -284,32 +351,41 @@ const NOT_SPLIT = {
 } as const satisfies Record<(typeof DICTIONARIES)[number], string>;
 
 /**
+ * The words of a text. Postgres reads an address as one word, so the text also goes in with the
+ * address split at `@`, and split at each mark: "priya@acme.com", "acme.com", "acme", and "priya"
+ * match.
+ */
+const wordsOf = (dictionary: (typeof DICTIONARIES)[number], text: SQL): SQL =>
+  sql`to_tsvector(${sql.raw(`'${dictionary}'`)}, ${text} || ' ' || translate(${text}, '@', ' ') || ' ' || translate(regexp_replace(${text}, ${NOT_SPLIT[dictionary]}, ' ', 'g'), '@._+/-', '      '))`;
+
+/**
+ * The text of a statement without the fixed words of a relationship, because they are the same for
+ * each person.
+ */
+const searchedText = (text: SQL): SQL =>
+  sql`replace(replace(${text}, ${RELATIONSHIP_LABEL}, ''), ', since ', ', ')`;
+
+/**
  * The words of a Note that a dictionary reads: all of them for `english`, and the names for
- * `simple`. The title of a thing is a name. The title of a different subject is a phrase. Postgres
- * reads an address as one word, so the text also goes in with the address split at `@`, and split at
- * each mark: "priya@acme.com", "acme.com", "acme", and "priya" match. The fixed words of a
- * relationship statement stay out, because they are the same for each person.
+ * `simple`. The title of a thing is a name. The title of a different subject is a phrase.
  */
 function noteWords(dictionary: (typeof DICTIONARIES)[number], note: SearchedColumns): SQL {
-  const vector = (text: SQL) =>
-    sql`to_tsvector(${sql.raw(`'${dictionary}'`)}, ${text} || ' ' || translate(${text}, '@', ' ') || ' ' || translate(regexp_replace(${text}, ${NOT_SPLIT[dictionary]}, ' ', 'g'), '@._+/-', '      '))`;
-
   const names = sql`(select string_agg(name, ' ') from jsonb_array_elements_text(${note.names}) as name),
     (select string_agg(one.value ->> 'key', ' ') from jsonb_array_elements(${note.thingKeys}) as one)`;
 
   if (dictionary === "simple") {
-    return vector(
+    return wordsOf(
+      dictionary,
       sql`concat_ws(' ', case when ${note.subject} = 'thing' then ${note.title} end, ${names})`,
     );
   }
 
   const head = sql`concat_ws(' ', ${note.title}, ${note.matterWords}, ${names})`;
 
-  const body = sql`coalesce((select replace(replace(
-      string_agg(said.value ->> 'text', ' '), ${RELATIONSHIP_LABEL}, ''), ', since ', ', ')
+  const body = sql`coalesce((select ${searchedText(sql`string_agg(said.value ->> 'text', ' ')`)}
     from jsonb_array_elements(${heldStatements(note.statements)}) as said), '')`;
 
-  return sql`(setweight(${vector(head)}, 'A') || ${vector(body)})`;
+  return sql`(setweight(${wordsOf(dictionary, head)}, 'A') || ${wordsOf(dictionary, body)})`;
 }
 
 /** The query, where any word can match. With no word it is null, and null matches no row. */
@@ -338,7 +414,38 @@ export async function findNotes(
       DICTIONARIES.map(
         (one) => sql`coalesce(ts_rank(${noteWords(one, note)}, ${anyWordOf(one, query)}), 0)`,
       ),
+    first: (text) =>
+      sql`coalesce(${wordsOf("english", searchedText(text))} @@ ${anyWordOf("english", query)}, false)`,
   });
+}
+
+/**
+ * The most characters of the statement lines in the prompt, about 3,000 tokens (owner, 2026-12-30;
+ * memory.md section 6.1). It is an estimate to review with use.
+ */
+const USER_NOTE_MAX_CHARS = 12_000;
+
+/**
+ * The front of the user Note: the lines that fit in the prompt, in the order of the Note. What the
+ * user said or confirmed goes in first, and then the newest. A line that does not fit does not stop
+ * a shorter one after it. The Note keeps each statement that stays out.
+ */
+function frontOf(held: readonly NoteStatement[], lineOf: (statement: NoteStatement) => string) {
+  const lines = new Map<NoteStatement["id"], string>();
+  let room = USER_NOTE_MAX_CHARS;
+
+  for (const one of inRank(held, (statement) => (isFromUser(statement) ? 0 : 1))) {
+    const line = lineOf(one);
+
+    if (line.length > room) continue;
+    room -= line.length;
+    lines.set(one.id, line);
+  }
+
+  return {
+    lines: held.flatMap(({ id }) => lines.get(id) ?? []),
+    hidden: held.filter(({ id }) => !lines.has(id)),
+  };
 }
 
 /**
@@ -346,7 +453,8 @@ export async function findNotes(
  * it with the prompt. The mark and the dates are outside the element, so the words of a statement
  * cannot give them. The words go in an element: the row does not prove that the user typed them
  * (docs/theory/untrusted-text.md section 4), so the prompt also needs `UNTRUSTED_TEXT_RULE`. The
- * days are in the zone of the user. The block names no tool, because a run can lack it.
+ * days are in the zone of the user. The block names no tool, because a run can lack it. When the
+ * Note is too large, the last line counts the statements that are not shown.
  */
 export async function readUserNoteGrounding(
   userId: string,
@@ -360,7 +468,7 @@ export async function readUserNoteGrounding(
   const now = new Date();
   const day = (instant: string) => formatDay(inZone(timezone).day(new Date(instant)), "long");
 
-  const lines = readStatementsSchema.parse(row?.held ?? []).map((one) => {
+  const lineOf = (one: NoteStatement): string => {
     const facts = [
       MARKS[one.mark],
       ...(one.trueFrom === null
@@ -372,12 +480,20 @@ export async function readUserNoteGrounding(
     ];
 
     return `- (${facts.join("; ")}) ${untrustedText({ source: "model", field: "note statement" }, one.text)}`;
-  });
+  };
 
-  return lines.length === 0
+  const held = readStatementsSchema.parse(row?.held ?? []);
+  const { lines, hidden } = frontOf(held, lineOf);
+
+  return held.length === 0
     ? ""
     : [
         "The user Note: what Alfred knows about the user that no connected service owns. The mark before each statement says who stands behind it. `unconfirmed` is a conclusion of Alfred, so it is weak evidence. When the user says something different, the user is right.",
         ...lines,
+        ...(hidden.length === 0
+          ? []
+          : [
+              `This is part of the user Note. Current statements that are not shown: ${hidden.length}. The user said or confirmed ${hidden.filter(isFromUser).length} of them. Do not conclude that something is unknown because it is absent here.`,
+            ]),
       ].join("\n");
 }

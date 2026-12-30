@@ -63,10 +63,10 @@ function itemsOf(page: NotePage) {
 async function userNote(userId: string) {
   const [note] = itemsOf(await listNotes(userId, TIMEZONE, { kind: "user", limit: 10 }));
   assert.ok(note);
-  const detail = await getNote(userId, TIMEZONE, note.ref);
-  assert.ok(detail);
+  const read = await getNote(userId, TIMEZONE, { ref: note.ref });
+  assert.ok(read.status === "found");
 
-  return detail;
+  return read.note;
 }
 
 /** The current user Note as the table holds it. A reader leaves out a forgotten statement. */
@@ -114,10 +114,10 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
     await editFact({ factId: old.id, userId, newValue: "Newco", exec: "own" });
 
     const { statements } = await userNote(userId);
-    const [before, now] = statements;
+    const [now, before] = statements;
     assert.deepEqual(
       statements.map((one) => one.status),
-      ["superseded", "active"],
+      ["active", "superseded"],
     );
     assert.equal(before?.supersededBy, now?.id);
 
@@ -151,7 +151,9 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
     );
 
     assert.equal(await readUserNoteGrounding(userId, TIMEZONE), "");
-    assert.equal(await getNote(userId, TIMEZONE, note.noteId), null);
+    assert.deepEqual(await getNote(userId, TIMEZONE, { ref: note.noteId }), {
+      status: "not_found",
+    });
     assert.deepEqual(itemsOf(await listNotes(userId, TIMEZONE, { kind: "user", limit: 10 })), []);
     assert.deepEqual(
       itemsOf(await findNotes(userId, TIMEZONE, { query: "Wrongco", limit: 10 })),
@@ -417,7 +419,7 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
 
     assert.ok(note);
 
-    assert.equal(await getNote(other, TIMEZONE, note.ref), null);
+    assert.deepEqual(await getNote(other, TIMEZONE, { ref: note.ref }), { status: "not_found" });
     assert.deepEqual(
       itemsOf(await findNotes(other, TIMEZONE, { query: "priya@acme.com", limit: 10 })),
       [],

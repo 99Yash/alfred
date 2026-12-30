@@ -77,7 +77,7 @@ export const historyTools: readonly RegisteredTool[] = [
     ...noteTool,
     name: "alfred.notes.find",
     description:
-      "Search the Notes: what Alfred knows about the user, people, things, and matters that no connected service owns. Best match first, one page at a time. An unconfirmed statement is weak evidence. No match proves nothing.",
+      "Search the Notes: what Alfred knows about the user, people, things, and matters that no connected service owns. Best match first, one page at a time. An unconfirmed statement is weak evidence. No match proves nothing. When `statementsTotal` is more than the statements given, `alfred.notes.get` reads the rest.",
     inputSchema: findNotesInputSchema,
     execute: async (input, ctx): Promise<NotePage> =>
       historyReaders.read().findNotes(ctx.userId, ctx.timezone, input),
@@ -87,18 +87,30 @@ export const historyTools: readonly RegisteredTool[] = [
     ...noteTool,
     name: "alfred.notes.get",
     description:
-      "Read one Note in full by its ref: the citations and dates of each statement, and the statements that were replaced or that the user rejected. Check the citations before you rely on a statement.",
+      "Read one Note in full by its ref, one page of statements at a time, the active ones first: the citations and dates of each statement, and the statements that were replaced or that the user rejected. Check the citations before you rely on a statement.",
     inputSchema: getNoteInputSchema,
-    execute: async ({ ref }, ctx): Promise<GetNoteResult> => ({
-      note: await historyReaders.read().getNote(ctx.userId, ctx.timezone, ref),
-    }),
-    readEvidence: (output) => noteEvidence(output.note ? [output.note] : [], "body"),
+    execute: async (input, ctx): Promise<GetNoteResult> =>
+      historyReaders.read().getNote(ctx.userId, ctx.timezone, input),
+    readEvidence: (output) =>
+      output.status === "found"
+        ? noteEvidence(
+            [output.note],
+            "body",
+            output.note.statements.length < output.note.statementsTotal
+              ? {
+                  morePages: true,
+                  returned: output.note.statements.length,
+                  total: output.note.statementsTotal,
+                }
+              : undefined,
+          )
+        : itemEvidence([]),
   }),
   liveTool({
     ...noteTool,
     name: "alfred.notes.list",
     description:
-      "List the Notes, the last changed first, one page at a time, by kind or by the status of a matter.",
+      "List the Notes, the last changed first, one page at a time, by kind or by the status of a matter. When `statementsTotal` is more than the statements given, `alfred.notes.get` reads the rest.",
     inputSchema: listNotesInputSchema,
     execute: async (input, ctx): Promise<NotePage> =>
       historyReaders.read().listNotes(ctx.userId, ctx.timezone, input),

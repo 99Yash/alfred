@@ -119,7 +119,7 @@ Which run gets which path follows [harness.md §3.1](./harness.md#31-context-rea
 | Tool today | Path | Why the name changes |
 | --- | --- | --- |
 | `system.search_context`, `system.corpus_search`, `system.read_chat_history` | `record.find`, and `record.get` for a fetch by id | Decisions 9, 23, and 24 |
-| `system.read_user_context` | None. The user Note is in the cached prompt, and `notes.get` reads more | memory.md §13 step 4. It goes one part at a time (decision 27) |
+| `system.read_user_context` | None. The front of the user Note is in the cached prompt, and `notes.get` reads the rest | memory.md §13 step 4. It goes one part at a time (decision 27) |
 | `system.list_instructions`, `edit_instruction` | `instructions.list`, `instructions.edit` | |
 | `system.remember` | `instructions.save` | It stores only an Instruction. A fact that the user states goes into a Note |
 | `system.forget_instruction` | `instructions.retire` | It retires the row. For a statement in a Note, memory.md §4.2 gives the meaning of "forget", and §12 lists the open parts |

@@ -860,6 +860,12 @@ const NOTES_MAX_LIMIT = 30;
  */
 const NOTES_QUERY_MAX_CHARS = 500;
 
+/** The most statements of one Note in a list or a search. The full read gives the rest. */
+export const NOTE_HIT_STATEMENTS = 8;
+
+/** The most statements on one page of a full read. */
+export const NOTE_PAGE_STATEMENTS = 50;
+
 const notesPageShape = {
   limit: z.coerce.number().int().min(1).max(NOTES_MAX_LIMIT).default(NOTES_DEFAULT_LIMIT),
   /** The id of a Note version, which `createId("notev")` makes. */
@@ -895,7 +901,15 @@ export type FindNotesInput = z.infer<typeof findNotesInputSchema>;
 
 export const getNoteInputSchema = z.object({
   ref: z.string().trim().min(1).describe("The `ref` of a Note, from a list or a search."),
+  /** The id of the Note version, then the count of the statements on the pages before. */
+  cursor: z
+    .string()
+    .regex(/^notev_[0-9a-z]{12}\.\d{1,6}$/, { error: "not a cursor of a Note" })
+    .optional()
+    .describe("The `next` of the previous page. Send it with the same `ref`."),
 });
+
+export type GetNoteInput = z.infer<typeof getNoteInputSchema>;
 
 /**
  * Who stands behind a statement, in the words that the model reads. `unconfirmed` is weak evidence:
@@ -922,8 +936,19 @@ export interface NoteOutput {
   /** The keys of a thing, with no domain. The full read gives the domain. */
   keys: string[];
   matterStatus: MatterStatus | null;
-  /** A start in the future means that the statement is not true yet. No date means unknown. */
-  statements: Array<{ text: string; mark: NoteMark; trueFrom?: string; trueUntil?: string }>;
+  /** All the statements that `statements` is a part of. */
+  statementsTotal: number;
+  /**
+   * In a search, the statements that match come first. Then what the user said or confirmed, and the
+   * newest. A start in the future means that the statement is not true yet. No date means unknown.
+   */
+  statements: Array<{
+    id: string;
+    text: string;
+    mark: NoteMark;
+    trueFrom?: string;
+    trueUntil?: string;
+  }>;
 }
 
 /**
@@ -952,7 +977,7 @@ export interface NoteCitationOutput {
 
 /**
  * One Note in full, but not a statement that the user told Alfred to forget. A `rejected` statement
- * is what the user said is not true.
+ * is what the user said is not true. The active statements come first, and then the newest.
  */
 export interface NoteDetailOutput extends Omit<NoteOutput, "statements" | "keys"> {
   keys: NoteKeyOutput[];
@@ -980,9 +1005,14 @@ export interface NoteDetailOutput extends Omit<NoteOutput, "statements" | "keys"
   }>;
 }
 
-export interface GetNoteResult {
-  note: NoteDetailOutput | null;
-}
+/**
+ * One page of the statements of a Note. `next` is the cursor of the next page, or null on the last
+ * page. A Note that changed between two pages has its own status, so no page mixes two versions.
+ */
+export type GetNoteResult =
+  | { status: "found"; note: NoteDetailOutput; next: string | null }
+  | { status: "not_found" }
+  | { status: "unknown_cursor"; message: string };
 
 export const listOutputsInputSchema = z.object({
   kind: z.literal("briefing"),
