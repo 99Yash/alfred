@@ -56,7 +56,7 @@ Memory uses five words. Each word names one layer. A reader finds each kind of d
 | --- | --- | --- | --- |
 | **Record** | What came in, as it came. One copy. | Ingest, chat | Mail (`documents.raw`), chat threads and messages, webhook deliveries, stored page snapshots |
 | **State** | What code derives from the record. Code can delete and rebuild it. | Folds | The activity record (`observations`), the state of things (`integration_objects`), the people store (ADR-0127), the search index (`chunks`, `chat_exchanges`) |
-| **Note** | What Alfred knows that no source owns. | The thread worker and the nightly pass (section 5) | "Yash is disputing a ₹4,200 charge with Acme [cite]" |
+| **Note** | What Alfred knows that no source owns. | The writers of section 5 | "Yash is disputing a ₹4,200 charge with Acme [cite]" |
 | **Instruction** | A rule from the user to Alfred, in the user's words. | The user, through chat or a page | "Stop telling me about Ben Book" |
 | **Matter** | A kind of Note: something that goes on in the user's life, short or long. | As for a Note | "The new phone: the A56 arrived on the 13th [cite]" |
 
@@ -242,6 +242,13 @@ A statement that the user said is the authority for its own time, not forever. "
 
 **A rejection is a statement.** When the user says "that is not true", the Note keeps "you said X is not true [cite]". Alfred proposes X again only on material new evidence or a new user request (owner, 2026-11-30). A model-judged need does not count.
 
+**"Forget" and "not true" are two acts** (owner, 2026-12-30). "Forget" stops all use of a value. It does not say that the value is false. "Not true" is the rejection above.
+
+- A forgotten statement retires with the reason `forgotten` and the time of the act. The version keeps the words, because Alfred never erases the history.
+- No Note reader gives a forgotten statement. A Note with only forgotten statements does not appear.
+- `rejected_inferences` still stops a new proposal of the same value (built).
+- The memory page has no "not true" control for a confirmed statement yet. The control comes when the page moves to Notes (section 13, step 4).
+
 **A bad producer.** When a producer version is found bad, the next nightly pass checks all statements from that version.
 
 **Why the cap.** A model that finds half of memory wrong is more likely to be wrong itself. The owner's start is the authority for a larger change.
@@ -250,7 +257,23 @@ A statement that the user said is the authority for its own time, not forever. "
 
 **Two writers only, and neither one blocks a reply.** The extraction cron, mail capture at ingest, and the old chat capture all go (section 9). No other run writes a Note. A background run under the harness keeps what it read in the record, and the nightly pass can read it there.
 
-**One exception until the writers exist** (owner, 2026-12-29). A write of the memory page also writes the next version of the Note, in the same transaction (`knowledge/claim-notes.ts`). So a correction wins at once (section 4.2). A run that starts after the commit reads the corrected value. A chat or a workflow that already pinned its prompt keeps the pin, and it gets the changed Note as a `[system]` note before its next model call (owner, 2026-12-30). A Note in that form also never lets a run fetch an address. A briefing that already started gets no changed Note, so a correction reaches the next one. The page and the seed script use one rule to turn a claim into a statement. The statement carries the id of its claim (`claimId`) until `user_facts` goes, so an act on a claim finds its statement by id, not by its words. A rejection carries its own citation: the act of the user and its time. The citations of the statement still support the old words. A rejected proposal never had a statement, so the rejection adds one with the status `rejected`. A rejected proposal from web pages only has no source that a Note can cite, so it stays in `rejected_inferences` until a Note can cite a page. A Note cannot cite a web page until the record holds a snapshot of it (section 4.1). So the statement of a confirmed web claim cites the confirmation only, and the row of the claim keeps the page. A claim that cannot move stays in `user_facts`, and it never fails the write of the user. The exception ends when the page reads and writes Notes, which comes before the thread worker (section 13).
+**The memory page is a direct writer for the acts of the user** (owner, 2026-12-30). "Two writers only" is about the writers that conclude from evidence. The page concludes nothing. It writes an act of the user at once, and it stays when the two writers exist.
+
+**Until the page moves to Notes, code syncs them from `user_facts`** (owner, 2026-12-29). A write of the memory page also writes the next version of the Note, in the same transaction (`knowledge/claim-notes.ts`). So a correction wins at once (section 4.2). The sync ends when the page reads and writes Notes itself. That comes before the thread worker (owner, 2026-12-30; section 13, step 4).
+
+A chat or a workflow keeps the user Note that its prompt pinned. It gets a changed Note as a `[system]` note before its next model call (owner, 2026-12-30).
+
+The built behavior of the sync (2026-12-30):
+
+- A run that starts after the commit reads the corrected value.
+- A `[system]` note with a changed Note never lets a run fetch an address.
+- A briefing that already started gets no changed Note. The correction reaches the next briefing.
+- The page and the seed script use one rule to turn a claim into a statement.
+- The statement carries the id of its claim (`claimId`) until `user_facts` goes. So an act on a claim finds its statement by id, not by its words.
+- The "forget" button on a confirmed claim retires its statement (section 4.2).
+- A rejection of a proposed claim leaves no statement, because the proposal never had one. `rejected_inferences` keeps the rejection. A statement for each rejection (section 4.2) stays the target for the writers.
+- A Note cannot cite a web page until the record holds a snapshot of it (section 4.1). So the statement of a confirmed web claim cites the confirmation only. The row of the claim keeps the page.
+- A claim that cannot move stays in `user_facts`. It never fails the write of the user.
 
 ### 5.1 The thread worker
 
@@ -441,7 +464,7 @@ Rejected: references only on the briefing and on chat messages (the daily cap, t
 - **Yes.** The statement gets the mark "concluded, confirmed by the user", and it cites the new item and the reply. The remark is an Alfred output, so it is never a citation (section 3.3, rule 4). The reply binds to it as context. The worker ends or rewrites the lookout.
 - **No.** The Note records that the link is wrong. Alfred does not make that link again.
 - **No, to a remark on a security notice.** This is an alarm, not only a wrong link. In the same turn, chat says plainly that another person may have access, and it helps the user secure the account (owner, 2026-11-14). Neither answer changes the triage label.
-- **"Forget that".** Alfred removes the statement or the matter from what runs read. The exact meaning of forgetting is open (section 12).
+- **"Forget that".** Alfred retires the statement, and no run reads it from a Note (section 4.2). The meaning for a full matter is open (section 12).
 
 **A hand-off to the loops.** A recall can find the key of a thing, for example the URL of a ticket in a mail. Then a loop verifies it from its own source (ADR-0122 decision 3c). A Note joins by meaning when no key exists. A loop joins by key, with a stronger proof.
 
@@ -456,6 +479,7 @@ Rejected: references only on the briefing and on chat messages (the daily cap, t
 | Which candidate a request fits, and when to ask | Model |
 | Each citation exists, belongs to the user, and is older than the version | Code |
 | No statement cites a Note or an Alfred output | Code |
+| No Note reader gives a forgotten statement (section 4.2) | Code |
 | A Note never copies a fact that a source owns | Model; the weekly review checks it |
 | The change cap, the rules for statements that the user said, and the revert notice | Code |
 | At most 3 remarks each day, asked lookouts first; the lookout lives | Code |
@@ -487,6 +511,7 @@ Rejected: references only on the briefing and on chat messages (the daily cap, t
 - Rows that the user said or confirmed become statements in the first Notes. Their evidence becomes the citations.
 - The unreviewed proposals go, with no migration. The nightly pass can find again from the record anything in them that is true.
 - **The deletes come last.** The new tables and readers ship first. The old tables go when nothing reads them.
+- **The page snapshots come before the delete of `user_facts`** (a dependency, found 2026-12-30). Until the record holds a snapshot, only the claim row keeps the web page of a confirmed claim (section 5).
 
 ## 10. How we know that it works
 
@@ -509,7 +534,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 
 | Part | Theory | Code | The gap today |
 | --- | --- | --- | --- |
-| Notes: subjects, header, cited statements with stable ids, versions | Settled | Partly (2026-12-29) | Migration 0208 drops the demo table, and migration 0209 adds `notes` with one row for each version (`packages/db/src/schema/notes.ts`). The full header is on each version. A statement that no longer holds stays in each later version. `noteHeaderSchema` and `noteStatementsSchema` parse a version, and the CHECKs stop a row with a bad shape. The class of a statement or a matter has no field. `seed-notes-committed.ts` writes the first Notes, and each write of the memory page keeps them current (section 5). `alfred.notes.find`, `get`, and `list` read them (`knowledge/note-reads.ts`). One rule selects the statements that hold for the list, the search, and the prompt: active, and not past the end. The thread worker and the nightly pass do not exist. The lookout, the use count, and the check that a version keeps each id come with them. `user_facts` still holds claim rows. |
+| Notes: subjects, header, cited statements with stable ids, one row for each version | Settled, except the size and the growth (section 12) | Partly (2026-12-29) | Migration 0208 drops the demo table, and migration 0209 adds `notes` with one row for each version (`packages/db/src/schema/notes.ts`). The full header is on each version. A statement that no longer holds stays in each later version. `noteHeaderSchema` and `noteStatementsSchema` parse a version, and the CHECKs stop a row with a bad shape. The class of a statement or a matter has no field. `seed-notes-committed.ts` writes the first Notes, and each write of the memory page keeps them current (section 5). `alfred.notes.find`, `get`, and `list` read them (`knowledge/note-reads.ts`). One rule selects the statements that hold for the list, the search, and the prompt: active, and not past the end. The thread worker and the nightly pass do not exist. The lookout, the use count, and the check that a version keeps each id come with them. `user_facts` still holds claim rows. |
 | Instructions in their own table | Settled | Built (2026-12-05) | Migration 0190 copied the rows with their ids. Migration 0191 deleted the `user_facts` copies, and a CHECK keeps the key out of `user_facts`. Every reader goes through `knowledge/standing-instructions.ts` and `knowledge/instructions-in-words.ts`. The memory page shows one entry for each Instruction, in the user's words and with its mailbox. Its forget retires every row of that Instruction. Edit stays in chat. |
 | The evidence rule for a chat thread | Settled | Not built | The ADR-0130 amendment check finds an Instruction's words in a user turn. No check reads a thread for a statement. |
 | The thread worker | Settled | Not built | The old chat extractor runs when its flag is on, and it discards its output (`chat/chat-memory-capture.ts`). The flag is off in prod. |
@@ -527,7 +552,12 @@ Until a UI exists, a script prints the weekly report and the review sample.
 - **What stays open after the Sol boundaries:** a wrong statement that the checker also accepts, an item that Sol dismisses in error, a link that a split by subject cuts, the words of a security remark, and a security notice that triage did not label.
 - **When the nightly pass runs** in relation to the morning briefing, and whether the evening briefing gets a read-only match of the lookouts.
 - **A review section on the memory page.** Chat explains and checks a conclusion on request (section 3.4). Which Notes to show together on the memory page remains open.
-- **The meaning of forgetting:** removal of derived records, exclusion from future reads, or both, and over which records (consolidation.md, open on 2026-11-30).
+- **The size and the growth of a Note** (open on 2026-12-30): the size limit of a Note, its search index, and how its versions grow. The statement ids and one row for each version are settled (section 3.2).
+- **The reach of "forget" outside a statement.** Section 4.2 settles it for a statement in a Note. These parts are open:
+  - the derived records, the embeddings, and the chat history that hold the same value;
+  - a full matter Note;
+  - what stops a new proposal of the value after `rejected_inferences` goes.
+- **The rejected proposals.** Only `rejected_inferences` keeps them (section 5). They need a statement or a different home before step 8 deletes that table.
 - **One attention budget** for remarks, the P.S., asks, and approvals. How it meets the cap of 3 remarks and the cap of 5 asks (ADR-0121) is open.
 - **Sensitive matters,** for example health. The draft of consolidation.md §4.2 keeps a noticed sensitive remark out of the briefing. The owner did not decide it.
 - **Where to keep a live read.** For a claim based on a verified pull, the cited fact must retain the source value and the time of the check. A link that only returns the latest value cannot explain an earlier answer. Whether the full result also belongs in `documents` remains open.
@@ -545,8 +575,8 @@ The joined order of work, with the harness and the run surface, is in [harness.m
 2. The `instructions` table. Move the standing instructions, and give every reader one door to them. Built on 2026-12-05.
 3. The `notes` table, after the demo table and the `/notes` page go. Seed the first Notes from the rows that the user said or confirmed. The `links` table (section 6.2) comes with it, because its rows cite Note statements or provider facts. The tables and the seed script were built on 2026-12-29.
 4. The readers: the user Note in the cached prompt, the ranked list, the name lookup, and Code Mode search over Notes. The user Note and the search were built on 2026-12-29. `alfred.record.find` still reads `memory_chunks`, so that read is open.
-   - **Next, before step 5: the memory page reads and writes Notes** (owner, 2026-12-30). The user then sees and corrects what the model reads, and the sync from `user_facts` (section 5) goes early. The size, index, and version design of a Note is open, and it comes first.
+   - **Next, before step 5: the memory page reads and writes Notes** (owner, 2026-12-30). The user then sees and corrects what the model reads, and the sync from `user_facts` (section 5) ends. Settle the size and the growth of a Note first (section 12).
 5. The thread worker on Haiku 5.5, with the cited-write eval as its gate.
 6. The nightly pass on GPT-6.2 Sol, with the boundaries of section 5.2, the back-test, the omission cases, and the A56 fixture as gates.
 7. Remarks, lookouts, and the P.S. in the briefing and the next chat.
-8. The deletes: the extraction cron, the old chat capture, `user_facts`, `memory_chunks`, `rejected_inferences`, and the ADR-0127 tables.
+8. The deletes, with the page snapshots first (section 9): the extraction cron, the old chat capture, `user_facts`, `memory_chunks`, `rejected_inferences`, and the ADR-0127 tables.

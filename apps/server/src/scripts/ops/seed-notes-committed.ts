@@ -1,7 +1,7 @@
 /**
  * Write the first Notes from the claims that the user said or confirmed (ADR-0137 decision 9,
- * docs/theory/memory.md section 9). The unreviewed proposals do not move. `user_facts` does not
- * change, because its readers stay until the last step.
+ * docs/theory/memory.md section 9). A proposal does not move, and a rejected one leaves no
+ * statement. `user_facts` does not change, because its readers stay until the last step.
  *
  * Each claim gets one disposition: a statement, `source_owned` (a connected account holds the
  * value), or the reason that blocks it. One blocked claim stops the user, so no import is partial.
@@ -100,10 +100,6 @@ async function seedUser(tx: DbTransaction, userId: string): Promise<boolean> {
   for (const one of plan.claims) printClaim(one);
 
   for (const id of plan.ended) console.log(`  ${id} -> ended`);
-
-  for (const { claimId, reason } of plan.unkeptRejections) {
-    console.log(`  ${claimId} ? rejected, but no Note keeps it: ${reason}`);
-  }
 
   if (blocked > 0) {
     console.log("  ! no Note written: settle each blocked claim first");

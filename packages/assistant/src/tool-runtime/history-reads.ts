@@ -26,17 +26,10 @@ export interface HistoryReads {
   ): Promise<ActivityList>;
   listNotes(userId: string, timezone: IanaTimezone, input: ListNotesInput): Promise<NotePage>;
   findNotes(userId: string, timezone: IanaTimezone, input: FindNotesInput): Promise<NotePage>;
-  /** Null for an id that is not a Note of the user. */
+  /** Null for an id that is not a Note of the user, and for a Note with nothing to give. */
   getNote(userId: string, timezone: IanaTimezone, noteId: string): Promise<NoteDetailOutput | null>;
   /** The user Note as a prompt block with the days of the zone, or an empty string. */
   userNoteGrounding(userId: string, timezone: IanaTimezone): Promise<string>;
 }
-
-/**
- * Marks a runtime note to the model. It is a user-role message because the transcript must end
- * in a user turn and there is no tool call to answer. The user never sees it. The URL check drops
- * each one, because its text comes from the runtime or from a model, not from the user.
- */
-export const SYSTEM_NOTE_PREFIX = "[system] ";
 
 export const historyReaders = bootPort<HistoryReads>("history reads");

@@ -9,22 +9,20 @@ import type {
   NoteOutput,
   NotePage,
 } from "@alfred/contracts";
-import {
-  noteStatementSchema,
-  noteStatementsSchema,
-  type NoteStatement,
-} from "@alfred/contracts/notes";
+import { FORGOTTEN_REASON, noteStatementSchema, type NoteStatement } from "@alfred/contracts/notes";
 import { formatDay, inZone, type ZoneClock } from "@alfred/assistant/time";
 import { db } from "@alfred/db";
 import { notes } from "@alfred/db/schemas";
 import { and, desc, eq, getTableColumns, isNull, sql, type SQL } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import { RELATIONSHIP_LABEL } from "./claim-notes";
 
 /**
  * The readers of Notes (docs/theory/run-surface.md section 3, memory.md section 6). Each one reads
  * the current version only. A Note is what Alfred concluded or carried, never evidence, so each
- * statement goes out with its mark. Only {@link getNote} gives the citations and the history.
+ * statement goes out with its mark. Only {@link getNote} gives the citations and the history. No
+ * reader gives a statement that the user told Alfred to forget (memory.md section 4.2).
  */
 
 type NoteRow = typeof notes.$inferSelect;
@@ -42,19 +40,45 @@ type SearchedColumns = Record<
   AnyPgColumn
 >;
 
+/** The statements that pass `condition` on `one.value`, in their order. */
+const statementsWhere = (statements: AnyPgColumn, condition: SQL): SQL => sql`(
+  select coalesce(jsonb_agg(one.value order by one.ordinality), '[]'::jsonb)
+    from jsonb_array_elements(${statements}) with ordinality as one
+   where ${condition}
+)`;
+
+const IS_ACTIVE = sql`one.value #>> '{state,status}' = 'active'`;
+
+const FORGOTTEN = JSON.stringify({ state: { status: "retired", reason: FORGOTTEN_REASON } });
+
+/**
+ * The statements that a reader can give: each active one, and each older one whose text the user did
+ * not tell Alfred to forget. The text decides, because a user can say A, then B, then A again. When
+ * the user then forgets A, the first A goes too.
+ */
+const givenStatements = (statements: AnyPgColumn): SQL =>
+  statementsWhere(
+    statements,
+    sql`${IS_ACTIVE} or one.value ->> 'text' not in (
+      select gone.value ->> 'text' from jsonb_array_elements(${statements}) as gone
+       where gone.value @> ${FORGOTTEN}::jsonb
+    )`,
+  );
+
 /**
  * The statements that hold, in their order: active, and not past the end. It is the one rule for
  * the list, the search, and the prompt, so a match and the text that a reader sees agree. A
  * statement that starts in the future stays in, and its reader gives the start.
  */
-const heldStatements = (statements: AnyPgColumn): SQL => sql`(
-  select coalesce(jsonb_agg(one.value order by one.ordinality), '[]'::jsonb)
-    from jsonb_array_elements(${statements}) with ordinality as one
-   where one.value #>> '{state,status}' = 'active'
-     and (one.value ->> 'trueUntil' is null or (one.value ->> 'trueUntil')::timestamptz > now())
-)`;
+const heldStatements = (statements: AnyPgColumn): SQL =>
+  statementsWhere(
+    statements,
+    sql`${IS_ACTIVE}
+      and (one.value ->> 'trueUntil' is null or (one.value ->> 'trueUntil')::timestamptz > now())`,
+  );
 
-const heldStatementsSchema = z.array(noteStatementSchema);
+/** The statements that a reader selects. They can be a part of a version, or none. */
+const readStatementsSchema = z.array(noteStatementSchema);
 
 /**
  * An instant in the zone of the user, with the weekday (memory.md section 6.4):
@@ -70,7 +94,8 @@ const noteHead = (row: NoteRow, zone: ZoneClock): Omit<NoteOutput, "statements" 
   ref: row.noteId,
   source: "notes",
   author: "alfred",
-  happenedAt: localInstant(zone, row.createdAt),
+  happenedAt: row.createdAt.toISOString(),
+  happenedAtLocal: localInstant(zone, row.createdAt),
   kind: row.subject,
   title: row.title,
   names: row.names,
@@ -80,7 +105,7 @@ const noteHead = (row: NoteRow, zone: ZoneClock): Omit<NoteOutput, "statements" 
 const noteOutput = (row: NoteRow, held: unknown, zone: ZoneClock): NoteOutput => ({
   ...noteHead(row, zone),
   keys: row.thingKeys.map((key) => key.key),
-  statements: heldStatementsSchema.parse(held).map(({ text, mark, trueFrom, trueUntil }) => ({
+  statements: readStatementsSchema.parse(held).map(({ text, mark, trueFrom, trueUntil }) => ({
     text,
     mark: MARKS[mark],
     ...(trueFrom === null ? {} : { trueFrom: localInstant(zone, trueFrom) }),
@@ -88,8 +113,13 @@ const noteOutput = (row: NoteRow, held: unknown, zone: ZoneClock): NoteOutput =>
   })),
 });
 
+/** The current Notes of the user. A Note with no statement to give is not one of them. */
 const currentNotesOf = (userId: string): SQL | undefined =>
-  and(eq(notes.userId, userId), isNull(notes.supersededAt));
+  and(
+    eq(notes.userId, userId),
+    isNull(notes.supersededAt),
+    sql`${givenStatements(notes.statements)} <> '[]'::jsonb`,
+  );
 
 const noteCursor = alias(notes, "note_cursor");
 
@@ -184,18 +214,23 @@ function citationOutput(
   return { kind, action, at: localInstant(zone, at) };
 }
 
-/** One Note in full, with the statements that no longer hold. Null for an id that is not the user's. */
+/**
+ * One Note in full, with the statements that no longer hold. Null for an id that is not the user's,
+ * and for a Note with no statement to give.
+ */
 export async function getNote(
   userId: string,
   timezone: IanaTimezone,
   noteId: string,
 ): Promise<NoteDetailOutput | null> {
   const [row] = await db()
-    .select()
+    .select({ ...getTableColumns(notes), given: givenStatements(notes.statements) })
     .from(notes)
     .where(and(currentNotesOf(userId), eq(notes.noteId, noteId)));
 
   if (!row) return null;
+  const statements = readStatementsSchema.parse(row.given);
+  const givenIds = new Set(statements.map(({ id }) => id));
   const zone = inZone(timezone);
   const instantOrNull = (at: string | null) => (at === null ? null : localInstant(zone, at));
 
@@ -205,14 +240,15 @@ export async function getNote(
     thingKind: row.thingKind,
     matterOrigin: row.matterOrigin,
     matterWords: row.matterWords,
-    statements: noteStatementsSchema
-      .parse(row.statements)
-      .map(({ id, text, mark, state, trueFrom, trueUntil, citations, link }) => ({
+    statements: statements.map(
+      ({ id, text, mark, state, trueFrom, trueUntil, citations, link }) => ({
         id,
         text,
         mark: MARKS[mark],
         status: state.status,
-        ...(state.status === "superseded" ? { supersededBy: state.by } : {}),
+        ...(state.status === "superseded" && givenIds.has(state.by)
+          ? { supersededBy: state.by }
+          : {}),
         ...(state.status === "retired"
           ? { retired: { reason: state.reason, at: localInstant(zone, state.at) } }
           : {}),
@@ -221,27 +257,42 @@ export async function getNote(
         trueUntil: instantOrNull(trueUntil),
         citations: citations.map((citation) => citationOutput(citation, zone)),
         ...(link ? { link } : {}),
-      })),
+      }),
+    ),
   };
 }
 
 /**
  * The two dictionaries of a search. `english` matches the forms of a word, and it drops the stop
- * words. `simple` keeps each word as it is, so the name "Will" matches. It reads the names only:
- * each relationship statement holds "to the user", so a stop word would match every person. The
- * English rank sorts first, so a match on a stop word only comes last.
+ * words. `simple` keeps each word as it is, so the name "Will" matches. It reads the names only,
+ * because a statement is full of stop words. The English rank sorts first, so a match on a stop
+ * word only comes last.
  */
 const DICTIONARIES = ["english", "simple"] as const;
+
+/** The last label of a domain, such as `.in`, in a Postgres regular expression. */
+const LAST_LABEL = String.raw`\.[\w-]+(?![\w-]|\.\w)`;
+
+/**
+ * The part of the text that a dictionary does not split into words. The last label of an address is
+ * never a word: ".app" is not "app". `simple` adds only stop words, such as the label "in", so it
+ * drops the full domain of an address, and the last label of each other text.
+ */
+const NOT_SPLIT = {
+  english: String.raw`(?<=@\S*)${LAST_LABEL}`,
+  simple: String.raw`@\S*|${LAST_LABEL}`,
+} as const satisfies Record<(typeof DICTIONARIES)[number], string>;
 
 /**
  * The words of a Note that a dictionary reads: all of them for `english`, and the names for
  * `simple`. The title of a thing is a name. The title of a different subject is a phrase. Postgres
  * reads an address as one word, so the text also goes in with the address split at `@`, and split at
- * each mark: "priya@acme.com", "acme.com", and "priya" match.
+ * each mark: "priya@acme.com", "acme.com", "acme", and "priya" match. The fixed words of a
+ * relationship statement stay out, because they are the same for each person.
  */
 function noteWords(dictionary: (typeof DICTIONARIES)[number], note: SearchedColumns): SQL {
   const vector = (text: SQL) =>
-    sql`to_tsvector(${sql.raw(`'${dictionary}'`)}, ${text} || ' ' || translate(${text}, '@', ' ') || ' ' || translate(${text}, '@._+/-', '      '))`;
+    sql`to_tsvector(${sql.raw(`'${dictionary}'`)}, ${text} || ' ' || translate(${text}, '@', ' ') || ' ' || translate(regexp_replace(${text}, ${NOT_SPLIT[dictionary]}, ' ', 'g'), '@._+/-', '      '))`;
 
   const names = sql`(select string_agg(name, ' ') from jsonb_array_elements_text(${note.names}) as name),
     (select string_agg(one.value ->> 'key', ' ') from jsonb_array_elements(${note.thingKeys}) as one)`;
@@ -254,7 +305,8 @@ function noteWords(dictionary: (typeof DICTIONARIES)[number], note: SearchedColu
 
   const head = sql`concat_ws(' ', ${note.title}, ${note.matterWords}, ${names})`;
 
-  const body = sql`coalesce((select string_agg(said.value ->> 'text', ' ')
+  const body = sql`coalesce((select replace(replace(
+      string_agg(said.value ->> 'text', ' '), ${RELATIONSHIP_LABEL}, ''), ', since ', ', ')
     from jsonb_array_elements(${heldStatements(note.statements)}) as said), '')`;
 
   return sql`(setweight(${vector(head)}, 'A') || ${vector(body)})`;
@@ -308,7 +360,7 @@ export async function readUserNoteGrounding(
   const now = new Date();
   const day = (instant: string) => formatDay(inZone(timezone).day(new Date(instant)), "long");
 
-  const lines = heldStatementsSchema.parse(row?.held ?? []).map((one) => {
+  const lines = readStatementsSchema.parse(row?.held ?? []).map((one) => {
     const facts = [
       MARKS[one.mark],
       ...(one.trueFrom === null

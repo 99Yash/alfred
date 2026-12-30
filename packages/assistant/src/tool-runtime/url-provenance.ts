@@ -24,6 +24,7 @@ import {
   mergedNamesOfTool,
   mergedToolCall,
   storedNamesOfTool,
+  SYSTEM_NOTE_PREFIX,
 } from "@alfred/contracts";
 import { db, rowsFromExecute } from "@alfred/db";
 import {
@@ -36,7 +37,6 @@ import {
 } from "@alfred/db/schemas";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { SYSTEM_NOTE_PREFIX } from "./history-reads";
 import { getTool, listRegisteredTools } from "./internal/registry";
 import { MCP_CALL_RISK_FLOOR } from "@alfred/assistant/tool-runtime/mcp";
 

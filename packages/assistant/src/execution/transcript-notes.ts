@@ -1,5 +1,5 @@
 import type { StoredUserMessage, TranscriptMessage } from "@alfred/ai";
-import { SYSTEM_NOTE_PREFIX } from "@alfred/assistant/tool-runtime/history-reads";
+import { SYSTEM_NOTE_PREFIX } from "@alfred/contracts";
 import { z } from "zod";
 
 /** The element of a changed user Note in the transcript of a run. */

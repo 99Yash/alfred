@@ -122,7 +122,7 @@ Which run gets which path follows [harness.md §3.1](./harness.md#31-context-rea
 | `system.read_user_context` | None. The user Note is in the cached prompt, and `notes.get` reads more | memory.md §13 step 4. It goes one part at a time (decision 27) |
 | `system.list_instructions`, `edit_instruction` | `instructions.list`, `instructions.edit` | |
 | `system.remember` | `instructions.save` | It stores only an Instruction. A fact that the user states goes into a Note |
-| `system.forget_instruction` | `instructions.retire` | It retires the row. The meaning of forgetting is open (memory.md §12) |
+| `system.forget_instruction` | `instructions.retire` | It retires the row. For a statement in a Note, memory.md §4.2 gives the meaning of "forget", and §12 lists the open parts |
 | `system.list_todos`, `suggest_todo` | `todos.list`, `todos.suggest` | |
 | `system.resolve_todo` | `todos.dismiss` | It only dismisses |
 | `system.create_artifact`, `update_artifact` | `artifacts.create`, `artifacts.update` | |

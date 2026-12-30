@@ -22,7 +22,7 @@ Supersedes: [ADR-0123](./ADR-0123-a-claim-row-is-the-authority-and-cites-its-evi
 3. **A Note never copies a fact that a source owns.** The GitHub login comes from the integration. The Note links to the thing by its key. A Note exists only when Alfred has something to say that no source owns.
 4. **Instructions are a separate kind, in their own table.** An Instruction is the user's rule, in the user's words. Alfred never infers it, never rewrites it, and never asks for a confirmation of it. `user_preferences` stays as settings, outside memory.
 5. **The default context is small and ranked.** The user Note goes in the cached prompt. A ranked list of Notes, capped by tokens, goes in one time at the first message of a thread. The first formula reads asked and open matters, the last use, the count of uses in 30 days, and the last update. A Note in the default list does not count as used from that alone. Code Mode search covers all Notes. State (todos, loops, activity) stays a Code Mode read.
-6. **Two writers only, and neither one blocks a reply.** Until they exist, a write of the memory page and the seed script also write Notes (owner, 2026-12-29; [memory.md §5](../theory/memory.md#5-the-writers)).
+6. **Two writers only, and neither one blocks a reply.** These are the writers that conclude from evidence. The memory page writes the acts of the user (amendment 2026-12-30).
    - **The thread worker** runs after a thread is quiet for a short time. It reads the full thread, on Claude Haiku 5.5, with no separate classifier. The chat call gets no write tool and no memory-write rules.
    - **The nightly pass** runs one time each day over the day's record from every integration, on GPT-6.2 Sol at `high`. The owner chose Sol after a research comparison with GLM 5.4 and Claude Opus 5.5, and chose not to pay for a three-model eval. Code boundaries hold Sol's omission risk.
 7. **The briefing can carry a P.S. to confirm memory.** It holds at most 1 or 2 statements that Alfred concluded, each with its source. Silence is not confirmation.
@@ -86,3 +86,14 @@ Owner decision, 2026-12-06. The daily cap of remarks, the wait for the next pass
 - Ordinary briefing content gets no remark. Its typed references stay on the section.
 
 Rejected: references only on the briefing and on chat messages, and remarks in `action_stagings`. Detail: [memory.md §7](../theory/memory.md#7-speak-remarks-and-the-ps).
+
+## Amendment 2026-12-30: the memory page writes the acts of the user, and "forget" is not "not true"
+
+Owner decisions, 2026-12-30. Decision 6 names two writers and does not say how an act of the user on the memory page reaches a Note. No decision above gives the meaning of "forget".
+
+- The memory page is a permanent direct writer for the acts of the user. Decision 6 limits only the writers that conclude from evidence.
+- The memory page moves to Notes before the thread worker. The sync from `user_facts` (owner, 2026-12-29) ends at that move.
+- "Forget" stops all use of a value, and it does not say that the value is false. The statement retires, and the version keeps its words.
+- "Not true" is a separate act: a rejection.
+
+Detail: [memory.md §5](../theory/memory.md#5-the-writers) for the page and the sync, and [memory.md §4.2](../theory/memory.md#42-guarantees-on-a-change) for the two acts. The open parts of "forget" are in [memory.md §12](../theory/memory.md#12-not-settled).

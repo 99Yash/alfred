@@ -358,16 +358,11 @@ async function inPageTransaction(
     await writeClaimNotes(tx, plan, claimProducer({ pipeline: "memory-page" }));
 
     const blocked = plan.claims.flatMap(({ claim, disposition }) =>
-      disposition.kind === "blocked" ? [{ factId: claim.id, reason: disposition.reason }] : [],
+      disposition.kind === "blocked" ? [{ claimId: claim.id, reason: disposition.reason }] : [],
     );
 
-    const { unkeptRejections } = plan;
-
-    if (blocked.length > 0 || unkeptRejections.length > 0) {
-      logger.warn(
-        { userId, blocked, unkeptRejections },
-        "[memory.facts] a claim did not move to a Note",
-      );
+    if (blocked.length > 0) {
+      logger.warn({ userId, blocked }, "[memory.facts] a claim did not move to a Note");
     }
 
     return row;
