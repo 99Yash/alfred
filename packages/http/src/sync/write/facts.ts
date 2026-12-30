@@ -10,7 +10,8 @@ import type { DbTransaction } from "@alfred/db";
 import type { FactConfirmArgs, FactCreateArgs, FactEditArgs, FactRejectArgs } from "@alfred/sync";
 
 /**
- * Each mutator runs in a savepoint; on failure the LMID still advances. The fact owner in
+ * Each mutator runs in a savepoint; on failure the LMID still advances, unless the database failure is
+ * retryable, which fails the push. The fact owner in
  * `@alfred/assistant/knowledge` runs on the savepoint `tx`; push pokes after commit.
  */
 

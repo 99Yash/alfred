@@ -211,7 +211,7 @@ ${STALE_PR_POLICY}`;
 export function buildSystemPrompt(args: {
   slot: "morning" | "evening";
   recipientFirstName: string | null;
-  /** Who Alfred is, from configuration (`selfIdentityGrounding`). */
+  /** Who Alfred is, from configuration (`selfIdentityGrounding`), and the user Note. */
   selfIdentity: string;
 }): string {
   const namePart = args.recipientFirstName

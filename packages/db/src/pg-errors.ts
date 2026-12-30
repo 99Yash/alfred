@@ -40,3 +40,17 @@ export function uniqueViolationConstraint(err: unknown): string | null {
 
   return null;
 }
+
+/**
+ * The failures that say nothing about the write itself: a serialization failure, a deadlock, and a
+ * lock that was not available. The same transaction can succeed when it runs again.
+ */
+const PG_RETRYABLE_CODES: ReadonlySet<string> = new Set(["40001", "40P01", "55P03"]);
+
+export function isRetryableTransactionError(err: unknown): boolean {
+  for (const e of pgErrorChain(err)) {
+    if (e.code !== undefined && PG_RETRYABLE_CODES.has(e.code)) return true;
+  }
+
+  return false;
+}

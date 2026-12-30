@@ -7,6 +7,7 @@
  * The JSON schema the model sees is still `{type:"integer"}`.
  */
 
+import { MATTER_STATUSES, NOTE_SUBJECTS, type MatterStatus, type NoteSubject } from "./note-kinds";
 import { z } from "zod";
 import {
   activateWorkflowInputSchema,
@@ -849,6 +850,134 @@ export const PRIOR_BRIEFINGS_DEFAULT_LIMIT = 5;
 
 export const PRIOR_BRIEFINGS_MAX_LIMIT = 10;
 
+const NOTES_DEFAULT_LIMIT = 10;
+
+const NOTES_MAX_LIMIT = 30;
+
+/**
+ * The longest search text for the Notes. Each word of it can match, so a longer text, such as a
+ * pasted mail, matches almost every Note and gives a large query. A name or a topic is much shorter.
+ */
+const NOTES_QUERY_MAX_CHARS = 500;
+
+const notesPageShape = {
+  limit: z.coerce.number().int().min(1).max(NOTES_MAX_LIMIT).default(NOTES_DEFAULT_LIMIT),
+  /** The id of a Note version, which `createId("notev")` makes. */
+  cursor: z
+    .string()
+    .regex(/^notev_[0-9a-z]{12}$/, { error: "not a Notes cursor" })
+    .optional()
+    .describe("The `next` of the previous page. Send it with the same other fields."),
+};
+
+export const listNotesInputSchema = z.object({
+  kind: z.enum(NOTE_SUBJECTS).optional().describe("Omit it to read every kind."),
+  matterStatus: z
+    .enum(MATTER_STATUSES)
+    .optional()
+    .describe("Only matters have a status, so this gives matters only."),
+  ...notesPageShape,
+});
+
+export type ListNotesInput = z.infer<typeof listNotesInputSchema>;
+
+export const findNotesInputSchema = z.object({
+  query: z
+    .string()
+    .trim()
+    .min(1)
+    .max(NOTES_QUERY_MAX_CHARS)
+    .describe("Names or words. A Note with any of them matches."),
+  ...notesPageShape,
+});
+
+export type FindNotesInput = z.infer<typeof findNotesInputSchema>;
+
+export const getNoteInputSchema = z.object({
+  ref: z.string().trim().min(1).describe("The `ref` of a Note, from a list or a search."),
+});
+
+/**
+ * Who stands behind a statement, in the words that the model reads. `unconfirmed` is weak evidence:
+ * Alfred concluded it, and the user did not confirm it (memory.md section 3.4).
+ */
+export type NoteMark = "said_by_user" | "confirmed_by_user" | "unconfirmed";
+
+/**
+ * A Note in a list or a search: the statements that hold, with no citations. The index of each
+ * Code Mode chat prints this type two times, so it stays small.
+ */
+export interface NoteOutput {
+  ref: string;
+  source: "notes";
+  author: "alfred";
+  /** When this version was written. */
+  happenedAt: string;
+  kind: NoteSubject;
+  title: string;
+  /** The user's own names for it. */
+  names: string[];
+  /** The keys of a thing, with no domain. The full read gives the domain. */
+  keys: string[];
+  matterStatus: MatterStatus | null;
+  /** A start in the future means that the statement is not true yet. No date means unknown. */
+  statements: Array<{ text: string; mark: NoteMark; trueFrom?: string; trueUntil?: string }>;
+}
+
+/**
+ * One page of Notes. An unknown cursor has its own status, so it cannot look like the end of the
+ * list. `next` is the cursor of the next page, or null on the last page.
+ */
+export type NotePage =
+  | { status: "listed"; items: NoteOutput[]; next: string | null }
+  | { status: "unknown_cursor"; message: string };
+
+/** One end of a link, or one key of a thing. A null domain is the user's own scope. */
+interface NoteKeyOutput {
+  domain: string | null;
+  key: string;
+}
+
+/** An item that supports a statement, or the act that rejected it. A `user_edit` has a time and no id. */
+export interface NoteCitationOutput {
+  kind: string;
+  id?: string;
+  quote?: string;
+  /** What the user did on the memory page. */
+  action?: string;
+  at?: string;
+}
+
+/** One Note in full. A `rejected` statement is what the user said is not true. */
+export interface NoteDetailOutput extends Omit<NoteOutput, "statements" | "keys"> {
+  keys: NoteKeyOutput[];
+  /** What a thing is. Null when a source owns the thing. */
+  thingKind: string | null;
+  /** `asked`: the user asked Alfred to watch the matter. `noticed`: Alfred saw it. */
+  matterOrigin: "asked" | "noticed" | null;
+  /** The user's own words for a matter. */
+  matterWords: string | null;
+  statements: Array<{
+    id: string;
+    text: string;
+    mark: NoteMark;
+    status: "active" | "superseded" | "retired" | "rejected";
+    supersededBy?: string;
+    retired?: { reason: string; at: string };
+    /** The act of the user that rejected it. `citations` still support the old words. */
+    rejection?: NoteCitationOutput;
+    /** Null is unknown. */
+    trueFrom: string | null;
+    trueUntil: string | null;
+    citations: NoteCitationOutput[];
+    link?: { from: NoteKeyOutput; to: NoteKeyOutput; kind: string };
+  }>;
+}
+
+export interface GetNoteResult {
+  note: NoteDetailOutput | null;
+}
+
 export const listOutputsInputSchema = z.object({
   kind: z.literal("briefing"),
   limit: z.coerce
@@ -1454,6 +1583,9 @@ export const TOOL_INPUT_SCHEMAS = {
   "integrations.calendar.refresh": briefingRefreshInput,
   "integrations.weather.forecast": briefingRefreshInput,
   "integrations.weather.warnings": briefingRefreshInput,
+  "alfred.notes.find": findNotesInputSchema,
+  "alfred.notes.get": getNoteInputSchema,
+  "alfred.notes.list": listNotesInputSchema,
   "alfred.outputs.list": listOutputsInputSchema,
   "alfred.activity.list": listActivityInputSchema,
   "alfred.record.find": recordFindInput,

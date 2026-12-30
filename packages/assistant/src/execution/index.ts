@@ -32,6 +32,8 @@ export {
   appendModelResponseMessages,
   appendSystemNote,
   isSystemNote,
+  runUserNoteSchema,
+  withUserNoteChange,
   aggregateRunUsage,
   shouldPublishToolStarted,
   toolArgsPreview,

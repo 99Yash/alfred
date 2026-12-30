@@ -16,11 +16,15 @@ import {
   checkStandingInstructionCapture,
   claimProducer,
   editStandingInstruction,
+  findNotes,
   findUserWordsInThread,
   forgetStandingInstruction,
+  getNote,
   listStandingInstructions,
   listActivity,
+  listNotes,
   readUserContextItems,
+  readUserNoteGrounding,
   readUserTurnOfRun,
   runWebSearch,
   saveStandingInstruction,
@@ -335,6 +339,10 @@ const historyReads: HistoryReads = {
     return (await listPriorBriefings(args)).map(briefingOutput);
   },
   listActivity,
+  listNotes,
+  findNotes,
+  getNote,
+  userNoteGrounding: readUserNoteGrounding,
 };
 
 let unregisterHistory: (() => void) | undefined;

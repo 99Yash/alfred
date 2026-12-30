@@ -47,7 +47,9 @@ const KERNEL_SCHEMA_TOKENS_CEILING = 3_300;
 // 2026-11-22 (#1806 part 1): 16,073 B / ~4,019 tok with the pinned index; the full index is 24,399 B.
 // 2026-11-22 (#1806 part 2): 14,277 B / ~3,570 tok across 5 tools; the sub-agent tools left the kernel.
 // 2026-12-21: 17,154 B / ~4,290 tok with alfred.activity.list and alfred.outputs.list.
-const CODE_RUN_FIRST_STEP_BYTES_CEILING = 18_900;
+// 2026-12-30: 20,536 B, from 18,007 B, with alfred.notes.find, get, and list. The two short reads give
+// pages with no citations; get gives the full keys, the citations, and the history.
+const CODE_RUN_FIRST_STEP_BYTES_CEILING = 21_600;
 
 /** The context of a Code Mode chat turn (`chat-turn.ts` `chatToolRunIdentity`). */
 const CODE_RUN_CHAT_CONTEXT = {

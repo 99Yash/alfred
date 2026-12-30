@@ -39,6 +39,7 @@ import {
 import {
   renderInstructionsInWords,
   type InstructionsInWordsRead,
+  readUserNoteGrounding,
 } from "@alfred/assistant/knowledge";
 import {
   addDays,
@@ -837,7 +838,9 @@ export async function runBriefingAgent(
   const system = buildSystemPrompt({
     slot: args.slot,
     recipientFirstName: args.recipientFirstName,
-    selfIdentity: selfIdentityGrounding(),
+    selfIdentity: [selfIdentityGrounding(), await readUserNoteGrounding(args.userId, args.timezone)]
+      .filter(Boolean)
+      .join("\n\n"),
   });
 
   const bag = buildBriefingTools({

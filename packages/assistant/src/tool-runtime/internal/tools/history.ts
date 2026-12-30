@@ -1,10 +1,17 @@
 import {
   ACTIVITY_OBSERVATION_SOURCES,
+  findNotesInputSchema,
+  getNoteInputSchema,
   INTEGRATIONS,
   listActivityInputSchema,
+  listNotesInputSchema,
   listOutputsInputSchema,
   type ActivityList,
   type BriefingOutput,
+  type GetNoteResult,
+  type NoteOutput,
+  type NotePage,
+  type ReadCoverage,
 } from "@alfred/contracts";
 import { historyReaders } from "../../history-reads";
 import { itemEvidence } from "../../item-evidence";
@@ -30,7 +37,73 @@ function activityCoverage(page: Extract<ActivityList, { status: "listed" }>) {
   };
 }
 
+/** One reference for each Note. `happenedAt` is the time of the version that the read gave. */
+const noteEvidence = (
+  output: readonly Pick<NoteOutput, "ref" | "happenedAt">[],
+  depth: "hit" | "body",
+  coverage?: ReadCoverage,
+) =>
+  itemEvidence(
+    output.map((item) => ({
+      ref: { kind: "record", store: "notes", id: item.ref, depth, version: item.happenedAt },
+      item,
+    })),
+    coverage,
+  );
+
+const notePageEvidence = (page: NotePage) =>
+  page.status === "listed"
+    ? noteEvidence(
+        page.items,
+        "hit",
+        page.next === null ? undefined : { morePages: true, returned: page.items.length },
+      )
+    : itemEvidence([]);
+
+/**
+ * No `outsideText`: a Note is memory, so an address in it never lets a run fetch that address
+ * (ADR-0130 decision 3). The run must read the cited source itself.
+ */
+const noteTool = {
+  integration: "system",
+  riskTier: "no_risk",
+  replay: "safe",
+  lifetime: "thread",
+  codeModeRead: "ordinary",
+} as const;
+
 export const historyTools: readonly RegisteredTool[] = [
+  liveTool({
+    ...noteTool,
+    name: "alfred.notes.find",
+    description:
+      "Search the Notes: what Alfred knows about the user, people, things, and matters that no connected service owns. Best match first, one page at a time. An unconfirmed statement is weak evidence. No match proves nothing.",
+    inputSchema: findNotesInputSchema,
+    execute: async (input, ctx): Promise<NotePage> =>
+      historyReaders.read().findNotes(ctx.userId, input),
+    readEvidence: notePageEvidence,
+  }),
+  liveTool({
+    ...noteTool,
+    name: "alfred.notes.get",
+    description:
+      "Read one Note in full by its ref: the citations and dates of each statement, and the statements that were replaced or that the user rejected. Check the citations before you rely on a statement.",
+    inputSchema: getNoteInputSchema,
+    execute: async ({ ref }, ctx): Promise<GetNoteResult> => ({
+      note: await historyReaders.read().getNote(ctx.userId, ref),
+    }),
+    readEvidence: (output) => noteEvidence(output.note ? [output.note] : [], "body"),
+  }),
+  liveTool({
+    ...noteTool,
+    name: "alfred.notes.list",
+    description:
+      "List the Notes, the last changed first, one page at a time, by kind or by the status of a matter.",
+    inputSchema: listNotesInputSchema,
+    execute: async (input, ctx): Promise<NotePage> =>
+      historyReaders.read().listNotes(ctx.userId, input),
+    readEvidence: notePageEvidence,
+  }),
   liveTool({
     integration: "system",
     name: "alfred.outputs.list",

@@ -58,6 +58,10 @@ Owner decisions for PR 1b of step 3 (the merges), 2026-12-11:
 25. **`artifacts.append` takes `section` or `page`, exactly one:** `{ artifactId, section }` for a document, or `{ artifactId, page: { title, html } }` for pages. The handler checks the field against the medium of the artifact.
 26. **A merge is not a rename.** A merge changes the input, so the old names of a merged tool are in `MERGED_TOOL_NAMES`, not in `LEGACY_TOOL_NAMES`, and `currentToolName` does not map them. Input at a boundary (a call that a checkpoint saved, or a call of the model) maps the name and the input with `mergedToolCall`. A reader of history keeps the old name, with its old label, icon, and result parser. A reader that needs only the name (a loaded tool, a card's reason) maps an old name to its first path. A merged write makes its retry key from the old name and the old input, so the old server and the new server make the same key. Migration 0197 checks that no row that a run reads to act holds an old name, as 0194 does. `system.corpus_search` returned raw corpus hits; `record.find({ source: "documents" })` returns evidence cards, which lose the `occurrences` list and the receipt `kind` (owner decision, 2026-12-11).
 
+Owner decision, 2026-12-29, for the readers (harness.md §11 step 5):
+
+27. **`system.read_user_context` goes away one part at a time.** Decision 17 removed it in step 5. But it also gives the unconfirmed claims, the people, the connected accounts, and the location, and the first Notes hold only what the user said or confirmed. So each part goes when its replacement ships: the people with `alfred.things`, and the claims with the writers of Notes (step 8). Chat loses no data.
+
 ## 3. The shape
 
 The tree has two roots. `alfred` holds what Alfred owns. `integrations` holds the services outside Alfred. A built-in tool and an MCP tool have the same shape.
@@ -115,7 +119,7 @@ Which run gets which path follows [harness.md §3.1](./harness.md#31-context-rea
 | Tool today | Path | Why the name changes |
 | --- | --- | --- |
 | `system.search_context`, `system.corpus_search`, `system.read_chat_history` | `record.find`, and `record.get` for a fetch by id | Decisions 9, 23, and 24 |
-| `system.read_user_context` | None. The user Note is in the cached prompt, and `notes.get` reads more | memory.md §13 step 4 |
+| `system.read_user_context` | None. The user Note is in the cached prompt, and `notes.get` reads more | memory.md §13 step 4. It goes one part at a time (decision 27) |
 | `system.list_instructions`, `edit_instruction` | `instructions.list`, `instructions.edit` | |
 | `system.remember` | `instructions.save` | It stores only an Instruction. A fact that the user states goes into a Note |
 | `system.forget_instruction` | `instructions.retire` | It retires the row. The meaning of forgetting is open (memory.md §12) |
@@ -255,7 +259,7 @@ How a reply in chat uses a subtext item is a rule of the voice, not of retrieval
 | Things: `kind`, `owner`, and the four calls | Settled (decision 6) | Not built | `entity_nodes` has no kind column. Object state reads exact ids only |
 | Rerank, foreground, and subtext | Settled (decision 7) | Not built | ADR-0021 names the Voyage rerank, but no code calls it. `rankEvidenceCards` is built (ADR-0101) |
 | One `record` noun for what came in | Settled (decisions 9 and 22 to 24) | Partly | `record.find` and `record.get` replace the three tools (`tool-runtime/internal/tools/record.ts`). `source` takes a context source id, not a provider. A chat read is scoped to the user: `thread` takes `current` or a thread id, and `record.get` reads an item of any thread of the user, in any run (`chat/chat-history-retrieval.ts`). `record.list` and `record.since` are not built |
-| The `alfred` nouns and the shared verbs | Settled (decisions 10, 11, and 22 to 26) | Partly | The one-to-one renames of section 3 and the merges into `record.find`, `record.get`, and `artifacts.append` are built. `MERGED_TOOL_NAMES` maps the old names at a boundary. Chat and briefings share `alfred.outputs.list` for recent briefings and the connection facts at the time of each run. `alfred.activity.list` returns source coverage and the effective delivery interval. Both bounds precede the requested bounds by the 15-minute delivery grace period (ADR-0118). Three tools remain local to the briefing, `list_emails_since`, `list_loops` and `dump_briefing` |
+| The `alfred` nouns and the shared verbs | Settled (decisions 10, 11, and 22 to 26) | Partly | The one-to-one renames of section 3 and the merges into `record.find`, `record.get`, and `artifacts.append` are built. `MERGED_TOOL_NAMES` maps the old names at a boundary. Chat and briefings share `alfred.outputs.list` for recent briefings and the connection facts at the time of each run. `alfred.activity.list` returns source coverage and the effective delivery interval. Both bounds precede the requested bounds by the 15-minute delivery grace period (ADR-0118). `alfred.notes.find`, `get`, and `list` read the current Notes; `find` is a word search with no rerank and no pack. `find` and `list` give pages, and an unknown cursor has its own status. A Note never lets a run fetch an address (ADR-0130 decision 3). Three tools remain local to the briefing, `list_emails_since`, `list_loops` and `dump_briefing` |
 | `.propose` on each write, and the reason on a background write | Settled (decisions 12 and 13) | Not built | ADR-0132 is not built. A write has no reason today |
 | Capability = path, through Effect layers | Settled (harness.md §6) | Partly | The briefing requires the Alfred, integration and web read layers in `execution/briefing-reads.ts`. The other runs have no layers yet |
 

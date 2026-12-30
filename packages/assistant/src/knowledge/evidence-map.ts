@@ -30,6 +30,7 @@ import {
   eventReceipts,
   integrationObjects,
   memoryChunks,
+  notes,
   observations,
   senderPriors,
   instructions,
@@ -166,6 +167,15 @@ const EVIDENCE_MAP = defineEvidenceMap([
       change:
         "each row is a claim that cites its evidence, author, and producer; name links are not built yet",
     },
+  },
+  {
+    store: "Notes",
+    tables: [notes],
+    reach:
+      "what the user said or confirmed on the memory page, and later what Alfred concludes; `alfred.notes.find`, `list`, and `get` read them",
+    gaps: "Alfred wrote them, so read the items that a statement cites; most of what Alfred knows is still in the memory facts",
+    answers: "not evidence",
+    lineage: { adr: "ADR-0137", change: "a Note replaces the memory facts, step by step" },
   },
   {
     store: "Instructions",

@@ -53,6 +53,9 @@ const BRANDLESS_TOOL_ICONS = {
 
   // What Alfred knows about the user.
   "system.read_user_context": ScanText,
+  "alfred.notes.find": Brain,
+  "alfred.notes.get": Brain,
+  "alfred.notes.list": Brain,
   "alfred.run.scratch.read": Notebook,
   "alfred.run.result": Notebook,
   "alfred.run.scratch.write": NotebookPen,

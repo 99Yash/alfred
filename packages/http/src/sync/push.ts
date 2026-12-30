@@ -2,6 +2,7 @@ import { keyGuard } from "@alfred/contracts";
 import { logger } from "@alfred/logging";
 import { db } from "@alfred/db";
 import { runAtomic } from "@alfred/db/helpers";
+import { isRetryableTransactionError } from "@alfred/db/pg-errors";
 import { replicacheClient, replicacheClientGroup } from "@alfred/db/schemas";
 import type { MutatorName } from "@alfred/sync";
 import { eq, sql } from "drizzle-orm";
@@ -60,6 +61,10 @@ async function applyMutation<K extends MutatorName>(
       entry.run(subTx, parsed.data, userId),
     );
   } catch (err) {
+    // A deadlock is not a fault of the mutation. An advance of the LMID would acknowledge a write
+    // that does not exist, so the push fails as a whole and the client sends it again.
+    if (isRetryableTransactionError(err)) throw err;
+
     if (err instanceof MutatorForbiddenError) {
       logger.warn({ err, mutatorName }, "[replicache:push] ACL rejected");
     } else {
@@ -80,6 +85,17 @@ async function applyMutation<K extends MutatorName>(
   }
 
   return outcome;
+}
+
+/**
+ * One push at a time for a user. A push holds the locks of each mutation until it commits, and two
+ * tabs can send the same rows in a different order. With this lock first, no two pushes of a user
+ * wait for each other. A background writer can still deadlock with a push: see `applyMutation`.
+ */
+async function lockUserPushes(tx: DbTransaction, userId: string): Promise<void> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`replicache-push:${userId}`}, 0))`,
+  );
 }
 
 async function advanceLMID(
@@ -119,10 +135,13 @@ export async function handlePush(
   const { clientGroupID, mutations } = body;
 
   // Entire push runs inside one transaction: clientGroup bind + all mutation
-  // writes + LMID advances. Per-mutation failures are isolated via savepoints.
+  // writes + LMID advances. Per-mutation failures are isolated via savepoints, except a
+  // retryable database failure, which rolls back the push and leaves each LMID as it was.
   const outcome = await db().transaction<
     { forbidden: true } | { forbidden: false; needsPoke: boolean; followUps: MutatorFollowUp[] }
   >(async (tx) => {
+    await lockUserPushes(tx, userId);
+
     const [group] = await tx
       .select()
       .from(replicacheClientGroup)
@@ -174,7 +193,8 @@ export async function handlePush(
 
       const result = await applyMutation(tx, mutation.name, mutation.args, userId);
 
-      // Advance LMID regardless of success so the client doesn't re-queue forever.
+      // Advance LMID for a mutation that failed on its own terms, so the client doesn't re-queue
+      // it forever.
       await advanceLMID(tx, clientGroupID, mutation.clientID, mutation.id);
 
       if (result.applied) {
