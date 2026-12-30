@@ -142,7 +142,7 @@ describe("URL provenance (DB-backed)", { skip: SKIP }, () => {
     const { transcript } = withUserNoteChange(
       joined,
       { pinned: "", told: "" },
-      "https://note.example.test/d",
+      { front: "https://note.example.test/d", text: "https://note.example.test/d" },
     );
 
     await db()

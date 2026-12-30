@@ -1,4 +1,5 @@
 import type { StoredUserMessage, TranscriptMessage } from "@alfred/ai";
+import type { UserNoteGrounding } from "@alfred/assistant/tool-runtime/history-reads";
 import { SYSTEM_NOTE_PREFIX } from "@alfred/contracts";
 import { z } from "zod";
 
@@ -37,47 +38,73 @@ export function appendSystemNote(
   return [...transcript, { role: "user", content: `${SYSTEM_NOTE_PREFIX}${text}` }];
 }
 
-/** The user Note in the pinned prompt of a run, and the latest one that the run was told. */
+/**
+ * The front of the user Note in the frozen prompt of a run, and the latest front that the run was
+ * told. An older build stored the full block in both, so its run gets one more change note.
+ */
 export const runUserNoteSchema = z.object({ pinned: z.string(), told: z.string() });
 
 type RunUserNote = z.infer<typeof runUserNoteSchema>;
 
 interface UserNoteUpdate {
   transcript: TranscriptMessage[];
-  /** Undefined on a run that an older build pinned. */
+  /** Undefined on a run that an older build started. */
   userNote: RunUserNote | undefined;
 }
 
-const userNoteChange = (current: string): string =>
+/** It stands for an empty front, so each change note has a front paragraph to find. */
+const NO_STATEMENT = "This version shows no statement.";
+
+/** Blank lines go around each part, so {@link latestChangeHas} compares a whole front. */
+const userNoteChange = ({ front, text }: UserNoteGrounding): string =>
   [
     `<${USER_NOTE_CHANGE_TAG}>`,
-    "The user Note changed during this run. This version replaces each earlier one, also the one in your instructions. A statement that is not here no longer holds, unless the last line says that some statements are not shown.",
-    current || "No statement holds now.",
+    "The user Note changed during this run. This version replaces each earlier one, also the one in your instructions. Do not use a statement of an earlier version that is not here, unless a new read of the Notes gives it.",
+    ...(front === "" ? [NO_STATEMENT] : []),
+    ...(text === "" ? [] : [text]),
     `</${USER_NOTE_CHANGE_TAG}>`,
-  ].join("\n");
+  ].join("\n\n");
+
+const USER_NOTE_CHANGES = new RegExp(
+  `<${USER_NOTE_CHANGE_TAG}>.*?</${USER_NOTE_CHANGE_TAG}>`,
+  "gs",
+);
 
 /**
- * Tell a run that its user Note changed, before its next model call (owner, 2026-12-30). The pinned
- * prompt stays, so the cache stays. The note goes in one time for each change, and again when a
- * compaction removed it. A run that an older build pinned has no Note, so it gets no change.
+ * True when the latest change note in the transcript carries this front. The words of a statement
+ * are escaped, so they cannot close the element.
+ */
+function latestChangeHas(transcript: readonly TranscriptMessage[], front: string): boolean {
+  const latest = transcript
+    .filter(isSystemNote)
+    .flatMap(({ content }) => content.match(USER_NOTE_CHANGES) ?? [])
+    .at(-1);
+
+  return latest?.includes(`\n\n${front || NO_STATEMENT}\n\n`) ?? false;
+}
+
+/**
+ * Tell a run that the front of its user Note changed, before its next model call (owner,
+ * 2026-12-30). The frozen prompt stays, so the cache stays. The note goes in one time for each
+ * change, and again when a compaction removed it. A change of a hidden statement changes only the
+ * count line, so it sends nothing. A run that an older build started has no Note, so it gets no
+ * change.
  */
 export function withUserNoteChange(
   transcript: TranscriptMessage[],
   note: RunUserNote | undefined,
-  current: string,
+  current: UserNoteGrounding,
 ): UserNoteUpdate {
   if (note === undefined) return { transcript, userNote: note };
-  const text = userNoteChange(current);
+  const { front } = current;
 
   const known =
-    current === note.told &&
-    (current === note.pinned ||
-      transcript.some((message) => isSystemNote(message) && message.content.includes(text)));
+    front === note.told && (front === note.pinned || latestChangeHas(transcript, front));
 
   if (known) return { transcript, userNote: note };
 
   return {
-    transcript: appendSystemNote(transcript, text),
-    userNote: { ...note, told: current },
+    transcript: appendSystemNote(transcript, userNoteChange(current)),
+    userNote: { ...note, told: front },
   };
 }

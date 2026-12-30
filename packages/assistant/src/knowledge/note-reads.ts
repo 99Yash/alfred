@@ -3,6 +3,7 @@ import {
   formatNoteCursor,
   MODEL_RESULT_MAX_BYTES,
   parseNoteCursor,
+  sanitizeErrorMessage,
   type FindNotesInput,
   type GetNoteInput,
   type GetNoteResult,
@@ -16,8 +17,10 @@ import {
 } from "@alfred/contracts";
 import { FORGOTTEN_REASON, noteStatementSchema, type NoteStatement } from "@alfred/contracts/notes";
 import { formatDay, inZone, type ZoneClock } from "@alfred/assistant/time";
+import type { UserNoteGrounding } from "@alfred/assistant/tool-runtime/history-reads";
 import { db } from "@alfred/db";
 import { notes } from "@alfred/db/schemas";
+import { logger } from "@alfred/logging";
 import { and, desc, eq, getTableColumns, isNull, sql, type SQL } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
@@ -53,11 +56,26 @@ const NOTE_HIT_STATEMENTS = 8;
 const NOTE_PAGE_STATEMENTS = 50;
 
 /**
- * The most JSON bytes on one page of a full read. The size rule for the model cuts a larger result
- * in its list, and `next` then skips the statements that it cut. The rest of the 64 KiB is for the
+ * The most JSON bytes on one page of Notes, or of a full read. The size rule for the model cuts a larger result
+ * in its list, and `next` then skips what it cut. The rest of the 64 KiB is for the
  * cursor and for the fields that a script puts around the page.
  */
 const NOTE_PAGE_MAX_BYTES = MODEL_RESULT_MAX_BYTES - 8 * 1024;
+
+const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
+
+/** The first items that fit on a page beside `rest`. One always goes in, so a page moves the cursor. */
+function fitPage<T>(items: readonly T[], rest: unknown): T[] {
+  let room = NOTE_PAGE_MAX_BYTES - jsonBytes(rest);
+
+  const end = items.findIndex((item, index) => {
+    room -= jsonBytes(item);
+
+    return room < 0 && index > 0;
+  });
+
+  return items.slice(0, end === -1 ? items.length : end);
+}
 
 /** The columns that a search reads, on `notes` or on an alias of it. */
 type SearchedColumns = Record<
@@ -248,14 +266,19 @@ async function readNotePage(
     .orderBy(...order.ranks(notes).map((rank) => desc(rank)), desc(notes.createdAt), desc(notes.id))
     .limit(limit + 1);
 
-  const kept = rows.slice(0, limit);
+  const items = fitPage(
+    rows
+      .slice(0, limit)
+      .map(({ held, matchRanks, ...row }) =>
+        noteOutput(row, { held, matchRanks }, inZone(timezone)),
+      ),
+    [],
+  );
 
   return {
     status: "listed",
-    items: kept.map(({ held, matchRanks, ...row }) =>
-      noteOutput(row, { held, matchRanks }, inZone(timezone)),
-    ),
-    next: rows.length > limit ? (kept.at(-1)?.id ?? null) : null,
+    items,
+    next: rows.length > items.length ? (rows[items.length - 1]?.id ?? null) : null,
   };
 }
 
@@ -287,8 +310,6 @@ function citationOutput(
 
   return { kind, action, at: localInstant(zone, at) };
 }
-
-const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
 
 /** A statement in full. `givenIds` are the ids that a read of this Note gives. */
 function statementDetail(
@@ -349,32 +370,27 @@ export async function getNote(
   const givenIds = new Set(statements.map(({ id }) => id));
   const zone = inZone(timezone);
 
-  const note: NoteDetailOutput = {
+  const head = {
     ...noteHead(row, zone),
     keys: row.thingKeys,
     thingKind: row.thingKind,
     matterOrigin: row.matterOrigin,
     matterWords: row.matterWords,
     statementsTotal: statements.length,
-    statements: [],
   };
 
-  let room = NOTE_PAGE_MAX_BYTES - jsonBytes(note);
+  const page = fitPage(
+    statements
+      .slice(from.offset, from.offset + NOTE_PAGE_STATEMENTS)
+      .map((one) => statementDetail(one, givenIds, zone)),
+    head,
+  );
 
-  for (const one of statements.slice(from.offset, from.offset + NOTE_PAGE_STATEMENTS)) {
-    const given = statementDetail(one, givenIds, zone);
-    room -= jsonBytes(given);
-
-    // The first one always goes in, so each page moves the cursor.
-    if (room < 0 && note.statements.length > 0) break;
-    note.statements.push(given);
-  }
-
-  const offset = from.offset + note.statements.length;
+  const offset = from.offset + page.length;
 
   return {
     status: "found",
-    note,
+    note: { ...head, statements: page },
     next: offset < statements.length ? formatNoteCursor({ version: row.id, offset }) : null,
   };
 }
@@ -481,9 +497,16 @@ export async function findNotes(
 const USER_NOTE_MAX_CHARS = 12_000;
 
 /**
+ * The most characters of one statement in the prompt, so a very long one cannot fill or block the
+ * front. An escaped character has at most 5, so each cut line fits in {@link USER_NOTE_MAX_CHARS}.
+ */
+const USER_NOTE_STATEMENT_MAX_CHARS = 1_000;
+
+/**
  * The front of the user Note: the lines that fit in the prompt, in the order of the Note. What the
- * user said or confirmed goes in first, and then the newest. A line that does not fit does not stop
- * a shorter one after it. The Note keeps each statement that stays out.
+ * user said or confirmed goes in first, and then the newest. The first line that does not fit ends
+ * the front, so a weaker statement never takes the place of a stronger one. The Note keeps each
+ * statement that stays out.
  */
 function frontOf(held: readonly NoteStatement[], lineOf: (statement: NoteStatement) => string) {
   const lines = new Map<NoteStatement["id"], string>();
@@ -492,38 +515,45 @@ function frontOf(held: readonly NoteStatement[], lineOf: (statement: NoteStateme
   for (const one of inRank(held, (statement) => (isFromUser(statement) ? 0 : 1))) {
     const line = lineOf(one);
 
-    if (line.length > room) continue;
+    if (line.length > room) break;
     room -= line.length;
     lines.set(one.id, line);
   }
 
   return {
-    lines: held.flatMap(({ id }) => lines.get(id) ?? []),
+    front: held.flatMap(({ id }) => lines.get(id) ?? []).join("\n"),
     hidden: held.filter(({ id }) => !lines.has(id)),
   };
 }
 
 /**
- * The user Note as a prompt block, or an empty string when no statement holds now. The caller pins
- * it with the prompt. The mark and the dates are outside the element, so the words of a statement
- * cannot give them. The words go in an element: the row does not prove that the user typed them
- * (docs/theory/untrusted-text.md section 4), so the prompt also needs `UNTRUSTED_TEXT_RULE`. The
- * days are in the zone of the user. The block names no tool, because a run can lack it. When the
- * Note is too large, the last line counts the statements that are not shown.
+ * The user Note for a prompt. The caller freezes the text with the prompt. The marks and the dates are
+ * outside the element, so the words of a statement cannot give them. The words go in an element:
+ * the row does not prove that the user typed them (docs/theory/untrusted-text.md section 4), so the
+ * prompt also needs `UNTRUSTED_TEXT_RULE`. The days are in the zone of the user. The block names no
+ * tool, because a run can lack it. When the Note is too large, the last line counts the statements
+ * that are not shown, and gives the `ref` that reads them.
  */
 export async function readUserNoteGrounding(
   userId: string,
   timezone: IanaTimezone,
-): Promise<string> {
+): Promise<UserNoteGrounding> {
   const [row] = await db()
-    .select({ held: heldStatements(notes.statements) })
+    .select({ ref: notes.noteId, held: heldStatements(notes.statements) })
     .from(notes)
     .where(and(currentNotesOf(userId), eq(notes.subject, "user")));
+
+  const held = readStatementsSchema.parse(row?.held ?? []);
+
+  if (!row || held.length === 0) return { front: "", text: "" };
 
   const now = new Date();
   const day = (instant: string) => formatDay(inZone(timezone).day(new Date(instant)), "long");
 
   const lineOf = (one: NoteStatement): string => {
+    // The cut comes before the escape, so it cannot split an escaped character.
+    const words = sanitizeErrorMessage(one.text, USER_NOTE_STATEMENT_MAX_CHARS);
+
     const facts = [
       MARKS[one.mark],
       ...(one.trueFrom === null
@@ -532,23 +562,40 @@ export async function readUserNoteGrounding(
             `${new Date(one.trueFrom) > now ? "not true yet, starts" : "true from"} ${day(one.trueFrom)}`,
           ]),
       ...(one.trueUntil === null ? [] : [`true until ${day(one.trueUntil)}`]),
+      ...(one.text.length > USER_NOTE_STATEMENT_MAX_CHARS
+        ? [`cut, the first ${words.length} of ${one.text.length} characters`]
+        : []),
     ];
 
-    return `- (${facts.join("; ")}) ${untrustedText({ source: "model", field: "note statement" }, one.text)}`;
+    return `- (${facts.join("; ")}) ${untrustedText({ source: "model", field: "note statement" }, words)}`;
   };
 
-  const held = readStatementsSchema.parse(row?.held ?? []);
-  const { lines, hidden } = frontOf(held, lineOf);
+  const { front, hidden } = frontOf(held, lineOf);
+  const hiddenFromUser = hidden.filter(isFromUser).length;
 
-  return held.length === 0
-    ? ""
-    : [
-        "The user Note: what Alfred knows about the user that no connected service owns. The mark before each statement says who stands behind it. `unconfirmed` is a conclusion of Alfred, so it is weak evidence. When the user says something different, the user is right.",
-        ...lines,
-        ...(hidden.length === 0
-          ? []
-          : [
-              `This is part of the user Note. Current statements that are not shown: ${hidden.length}. The user said or confirmed ${hidden.filter(isFromUser).length} of them. Do not conclude that something is unknown because it is absent here.`,
-            ]),
-      ].join("\n");
+  if (hidden.length > 0) {
+    logger.info(
+      {
+        event: "user_note_front_limited",
+        userId,
+        hidden: hidden.length,
+        hiddenFromUser,
+        frontChars: front.length,
+      },
+      "The prompt shows a part of the user Note",
+    );
+  }
+
+  return {
+    front,
+    text: [
+      "The user Note: what Alfred knows about the user that no connected service owns. The mark before each statement says who stands behind it. `unconfirmed` is a conclusion of Alfred, so it is weak evidence. When the user says something different, the user is right.",
+      front,
+      ...(hidden.length === 0
+        ? []
+        : [
+            `This is part of the user Note, \`ref\` ${row.ref}. Current statements that are not shown: ${hidden.length}. The user said or confirmed ${hiddenFromUser} of them. Do not conclude that something is unknown because it is absent here.`,
+          ]),
+    ].join("\n\n"),
+  };
 }

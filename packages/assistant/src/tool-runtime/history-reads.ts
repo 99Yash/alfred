@@ -12,6 +12,17 @@ import type { ActivityWindow } from "@alfred/assistant/connections";
 import { bootPort } from "@alfred/assistant/boot-port";
 import type { SystemToolRequest } from "./index";
 
+/** The user Note for a prompt. */
+export interface UserNoteGrounding {
+  /** The statement lines only. A run compares them to find a change that it must know. */
+  front: string;
+  /**
+   * The prompt block, with `front` as one paragraph between blank lines. It is empty when no
+   * statement holds now.
+   */
+  text: string;
+}
+
 /**
  * Surface: chat, briefing, and workflows.
  * Owns/hides: the reads of Alfred's outputs, the Notes, and the activity record.
@@ -29,8 +40,8 @@ export interface HistoryReads {
   findNotes(userId: string, timezone: IanaTimezone, input: FindNotesInput): Promise<NotePage>;
   /** `not_found` for an id that is not a Note of the user, and for a Note with nothing to give. */
   getNote(userId: string, timezone: IanaTimezone, input: GetNoteInput): Promise<GetNoteResult>;
-  /** The user Note as a prompt block with the days of the zone, or an empty string. */
-  userNoteGrounding(userId: string, timezone: IanaTimezone): Promise<string>;
+  /** The user Note as a prompt block with the days of the zone. */
+  userNoteGrounding(userId: string, timezone: IanaTimezone): Promise<UserNoteGrounding>;
 }
 
 export const historyReaders = bootPort<HistoryReads>("history reads");

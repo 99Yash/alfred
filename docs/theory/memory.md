@@ -350,7 +350,8 @@ An **Instruction** is a rule from the user to Alfred, about what to do or not do
 - **The other readers have a limit too.**
   - A list or a search gives 8 statements of each Note, and the count of the statements that hold.
   - A search puts the best match first. Between equal matches, a statement from the user comes first, and then the newest. It also gives the count of the statements that match.
-  - `alfred.notes.get` gives pages, and its total also counts the history. A page ends at 50 statements, or at a size under `MODEL_RESULT_MAX_BYTES`. Each page has at least one statement. So the result limit never cuts a statement that the next page skips.
+  - `alfred.notes.get` gives pages of at most 50 statements, and its total also counts the history.
+  - Each page of the three reads also ends at a size under `MODEL_RESULT_MAX_BYTES`, so the next page skips nothing. One item always goes in. Thus the result limit can still cut one statement that is larger than a page.
 
 *Built 2026-12-30:* the limit, the order above, the count line, and the pages. *Not built:* a front that a writer selects. It is a list of statement ids in a nullable column of `notes`. It is not a field in a statement, because the parser of an older build drops an unknown field. When a selected front exists:
 
