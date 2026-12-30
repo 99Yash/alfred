@@ -1,7 +1,8 @@
 import { untrustedText } from "@alfred/ai";
 import {
-  NOTE_HIT_STATEMENTS,
-  NOTE_PAGE_STATEMENTS,
+  formatNoteCursor,
+  MODEL_RESULT_MAX_BYTES,
+  parseNoteCursor,
   type FindNotesInput,
   type GetNoteInput,
   type GetNoteResult,
@@ -37,6 +38,26 @@ const MARKS = {
   concluded: "unconfirmed",
   confirmed: "confirmed_by_user",
 } as const satisfies Record<NoteStatement["mark"], NoteMark>;
+
+/** The marks that the user stands behind. The record is complete, so a new mark must choose. */
+const FROM_USER = {
+  user_said: true,
+  concluded: false,
+  confirmed: true,
+} as const satisfies Record<NoteStatement["mark"], boolean>;
+
+/** The most statements of one Note in a list or a search. The full read gives the rest. */
+const NOTE_HIT_STATEMENTS = 8;
+
+/** The most statements on one page of a full read. */
+const NOTE_PAGE_STATEMENTS = 50;
+
+/**
+ * The most JSON bytes on one page of a full read. The size rule for the model cuts a larger result
+ * in its list, and `next` then skips the statements that it cut. The rest of the 64 KiB is for the
+ * cursor and for the fields that a script puts around the page.
+ */
+const NOTE_PAGE_MAX_BYTES = MODEL_RESULT_MAX_BYTES - 8 * 1024;
 
 /** The columns that a search reads, on `notes` or on an alias of it. */
 type SearchedColumns = Record<
@@ -82,16 +103,25 @@ const heldStatements = (statements: AnyPgColumn): SQL => statementsWhere(stateme
 /** The statements that a reader selects. They can be a part of a version, or none. */
 const readStatementsSchema = z.array(noteStatementSchema);
 
-const isFromUser = ({ mark }: NoteStatement): boolean => mark !== "concluded";
+/** The rank of each statement that matches a search, by its id. */
+const matchRanksSchema = z.record(z.string(), z.number());
+
+const isFromUser = ({ mark }: NoteStatement): boolean => FROM_USER[mark];
 
 /**
- * The statements in the order that a reader with a limit takes them: the lowest rank first, and in
- * one rank the newest first. A writer adds a statement at the end, so the place gives the age.
+ * The statements in the order that a reader with a limit takes them: the lowest rank first. A later
+ * rank decides only when the ones before it are equal, and then the newest comes first. A writer
+ * adds a statement at the end, so the place gives the age.
  */
 const inRank = (
   statements: readonly NoteStatement[],
-  rank: (statement: NoteStatement) => number,
-): NoteStatement[] => statements.toReversed().toSorted((a, b) => rank(a) - rank(b));
+  ...ranks: ((statement: NoteStatement) => number)[]
+): NoteStatement[] =>
+  statements.toReversed().toSorted((a, b) => {
+    const decides = ranks.find((rank) => rank(a) !== rank(b));
+
+    return decides ? decides(a) - decides(b) : 0;
+  });
 
 /**
  * An instant in the zone of the user, with the weekday (memory.md section 6.4):
@@ -106,7 +136,7 @@ function localInstant(zone: ZoneClock, instant: Date | string): string {
 const noteHead = (
   row: NoteRow,
   zone: ZoneClock,
-): Omit<NoteOutput, "statements" | "statementsTotal" | "keys"> => ({
+): Omit<NoteOutput, "statements" | "statementsCurrent" | "statementsMatched" | "keys"> => ({
   ref: row.noteId,
   source: "notes",
   author: "alfred",
@@ -118,21 +148,26 @@ const noteHead = (
   matterStatus: row.matterStatus,
 });
 
-/** A Note with its first statements. A statement in `matched` comes before each other one. */
+/** A Note with its first statements. `matchRanks` is null when the read is not a search. */
 function noteOutput(
   row: NoteRow,
-  stored: { held: unknown; matched: unknown },
+  stored: { held: unknown; matchRanks: unknown },
   zone: ZoneClock,
 ): NoteOutput {
   const held = readStatementsSchema.parse(stored.held);
-  const matched = new Set(readStatementsSchema.parse(stored.matched).map(({ id }) => id));
-  const rank = (one: NoteStatement) => (matched.has(one.id) ? 0 : 2) + (isFromUser(one) ? 0 : 1);
+  const matchRanks = matchRanksSchema.nullable().parse(stored.matchRanks);
 
   return {
     ...noteHead(row, zone),
     keys: row.thingKeys.map((key) => key.key),
-    statementsTotal: held.length,
-    statements: inRank(held, rank)
+    statementsCurrent: held.length,
+    ...(matchRanks ? { statementsMatched: Object.keys(matchRanks).length } : {}),
+    statements: inRank(
+      held,
+      // A high `ts_rank` is a good match, and the lowest rank goes first.
+      ({ id }) => -(matchRanks?.[id] ?? 0),
+      (one) => (isFromUser(one) ? 0 : 1),
+    )
       .slice(0, NOTE_HIT_STATEMENTS)
       .map(({ id, text, mark, trueFrom, trueUntil }) => ({
         id,
@@ -168,8 +203,8 @@ async function readNotePage(
   order: {
     filter: (note: typeof notes | typeof noteCursor) => SQL | undefined;
     ranks: (note: SearchedColumns) => SQL[];
-    /** The condition on the text of a statement that puts it first in its Note. */
-    first: (text: SQL) => SQL;
+    /** In a search, the {@link matchRanksSchema} object of the statements that match. */
+    matchRanks?: (statements: AnyPgColumn) => SQL;
   },
 ): Promise<NotePage> {
   const cursorRow = and(
@@ -198,10 +233,7 @@ async function readNotePage(
     .select({
       ...getTableColumns(notes),
       held: heldStatements(notes.statements),
-      matched: statementsWhere(
-        notes.statements,
-        sql`${HOLDS} and ${order.first(sql`(one.value ->> 'text')`)}`,
-      ),
+      matchRanks: order.matchRanks?.(notes.statements) ?? sql`null`,
     })
     .from(notes)
     .where(
@@ -220,8 +252,8 @@ async function readNotePage(
 
   return {
     status: "listed",
-    items: kept.map(({ held, matched, ...row }) =>
-      noteOutput(row, { held, matched }, inZone(timezone)),
+    items: kept.map(({ held, matchRanks, ...row }) =>
+      noteOutput(row, { held, matchRanks }, inZone(timezone)),
     ),
     next: rows.length > limit ? (kept.at(-1)?.id ?? null) : null,
   };
@@ -240,7 +272,6 @@ export async function listNotes(
         matterStatus ? eq(note.matterStatus, matterStatus) : undefined,
       ),
     ranks: () => [],
-    first: () => sql`false`,
   });
 }
 
@@ -257,11 +288,38 @@ function citationOutput(
   return { kind, action, at: localInstant(zone, at) };
 }
 
+const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
+
+/** A statement in full. `givenIds` are the ids that a read of this Note gives. */
+function statementDetail(
+  { id, text, mark, state, trueFrom, trueUntil, citations, link }: NoteStatement,
+  givenIds: ReadonlySet<NoteStatement["id"]>,
+  zone: ZoneClock,
+): NoteDetailOutput["statements"][number] {
+  const instantOrNull = (at: string | null) => (at === null ? null : localInstant(zone, at));
+
+  return {
+    id,
+    text,
+    mark: MARKS[mark],
+    status: state.status,
+    ...(state.status === "superseded" && givenIds.has(state.by) ? { supersededBy: state.by } : {}),
+    ...(state.status === "retired"
+      ? { retired: { reason: state.reason, at: localInstant(zone, state.at) } }
+      : {}),
+    ...(state.status === "rejected" ? { rejection: citationOutput(state.citation, zone) } : {}),
+    trueFrom: instantOrNull(trueFrom),
+    trueUntil: instantOrNull(trueUntil),
+    citations: citations.map((citation) => citationOutput(citation, zone)),
+    ...(link ? { link } : {}),
+  };
+}
+
 /**
  * One page of a Note in full, with the statements that no longer hold. An id that is not the user's
  * and a Note with no statement to give read the same. The active statements come first. The cursor
- * names the version. A read of an older version could give a statement that the user told Alfred to
- * forget, so a cursor of an older version is unknown.
+ * names the version, and a cursor of an older version is unknown. The older version can hold a
+ * statement that the user then told Alfred to forget.
  */
 export async function getNote(
   userId: string,
@@ -274,14 +332,13 @@ export async function getNote(
     .where(and(currentNotesOf(userId), eq(notes.noteId, ref)));
 
   if (!row) return { status: "not_found" };
-  const [version, offset] = cursor?.split(".") ?? [row.id, "0"];
-  const start = Number(offset);
+  const from = cursor === undefined ? { version: row.id, offset: 0 } : parseNoteCursor(cursor);
 
   const statements = inRank(readStatementsSchema.parse(row.given), ({ state }) =>
     state.status === "active" ? 0 : 1,
   );
 
-  if (version !== row.id || start >= statements.length) {
+  if (from?.version !== row.id || from.offset >= statements.length) {
     return {
       status: "unknown_cursor",
       message:
@@ -289,10 +346,8 @@ export async function getNote(
     };
   }
 
-  const end = start + NOTE_PAGE_STATEMENTS;
   const givenIds = new Set(statements.map(({ id }) => id));
   const zone = inZone(timezone);
-  const instantOrNull = (at: string | null) => (at === null ? null : localInstant(zone, at));
 
   const note: NoteDetailOutput = {
     ...noteHead(row, zone),
@@ -301,31 +356,26 @@ export async function getNote(
     matterOrigin: row.matterOrigin,
     matterWords: row.matterWords,
     statementsTotal: statements.length,
-    statements: statements
-      .slice(start, end)
-      .map(({ id, text, mark, state, trueFrom, trueUntil, citations, link }) => ({
-        id,
-        text,
-        mark: MARKS[mark],
-        status: state.status,
-        ...(state.status === "superseded" && givenIds.has(state.by)
-          ? { supersededBy: state.by }
-          : {}),
-        ...(state.status === "retired"
-          ? { retired: { reason: state.reason, at: localInstant(zone, state.at) } }
-          : {}),
-        ...(state.status === "rejected" ? { rejection: citationOutput(state.citation, zone) } : {}),
-        trueFrom: instantOrNull(trueFrom),
-        trueUntil: instantOrNull(trueUntil),
-        citations: citations.map((citation) => citationOutput(citation, zone)),
-        ...(link ? { link } : {}),
-      })),
+    statements: [],
   };
+
+  let room = NOTE_PAGE_MAX_BYTES - jsonBytes(note);
+
+  for (const one of statements.slice(from.offset, from.offset + NOTE_PAGE_STATEMENTS)) {
+    const given = statementDetail(one, givenIds, zone);
+    room -= jsonBytes(given);
+
+    // The first one always goes in, so each page moves the cursor.
+    if (room < 0 && note.statements.length > 0) break;
+    note.statements.push(given);
+  }
+
+  const offset = from.offset + note.statements.length;
 
   return {
     status: "found",
     note,
-    next: end < statements.length ? `${row.id}.${end}` : null,
+    next: offset < statements.length ? formatNoteCursor({ version: row.id, offset }) : null,
   };
 }
 
@@ -414,8 +464,13 @@ export async function findNotes(
       DICTIONARIES.map(
         (one) => sql`coalesce(ts_rank(${noteWords(one, note)}, ${anyWordOf(one, query)}), 0)`,
       ),
-    first: (text) =>
-      sql`coalesce(${wordsOf("english", searchedText(text))} @@ ${anyWordOf("english", query)}, false)`,
+    matchRanks: (statements) => sql`(
+      select coalesce(jsonb_object_agg(one.value ->> 'id', ts_rank(said.words, asked.query)), '{}'::jsonb)
+        from jsonb_array_elements(${statements}) as one,
+             lateral (select ${wordsOf("english", searchedText(sql`(one.value ->> 'text')`))} as words) as said,
+             (select ${anyWordOf("english", query)} as query) as asked
+       where ${HOLDS} and said.words @@ asked.query
+    )`,
   });
 }
 

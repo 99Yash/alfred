@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, describe, test } from "node:test";
 
-import { ianaTimezoneSchema, type NotePage } from "@alfred/contracts";
+import { ianaTimezoneSchema, MODEL_RESULT_MAX_BYTES, type NotePage } from "@alfred/contracts";
 import { FORGOTTEN_REASON, type NoteStatement } from "@alfred/contracts/notes";
 import { closeConnections, db, type DbTransaction } from "@alfred/db";
 import { closeRedis } from "@alfred/db/redis";
@@ -82,8 +82,9 @@ async function storedUserNote(userId: string) {
 }
 
 /**
- * Put `count` statements after the ones of the current user Note, as a writer does. `change` gives
- * the parts that differ from the first statement.
+ * Put `count` statements after the ones of the current user Note. It changes the stored version in
+ * place, and a writer never does that: a writer makes a new version. `change` gives the parts that
+ * differ from the first statement.
  */
 async function growUserNote(
   userId: string,
@@ -470,49 +471,94 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
   test("a search gives the statement that matches first, and the total", async () => {
     const userId = await seedUser();
     await create(userId, "allergy", "peanut");
-    await growUserNote(userId, 20, (index) => ({ text: `Item ${index}.` }));
+    // Newer than the best match, and each one matches one word of the longer query.
+    await growUserNote(userId, 20, (index) => ({
+      text: index < 8 ? `Dinner ${index} was good.` : `Item ${index}.`,
+      mark: index === 3 || index === 12 ? "user_said" : "concluded",
+    }));
 
-    const [found] = itemsOf(await findNotes(userId, TIMEZONE, { query: "peanut", limit: 10 }));
-    assert.equal(found?.statementsTotal, 21);
-    assert.deepEqual(
-      found.statements.map((one) => one.text),
-      ["Allergy: peanut.", ...[19, 18, 17, 16, 15, 14, 13].map((index) => `Item ${index}.`)],
-    );
+    const search = async (query: string) => {
+      const [found] = itemsOf(await findNotes(userId, TIMEZONE, { query, limit: 10 }));
+      assert.ok(found);
+      assert.equal(found.statementsCurrent, 21);
+
+      return {
+        matched: found.statementsMatched,
+        texts: found.statements.map((one) => one.text),
+      };
+    };
+
+    // The best match, then the equal matches: from the user first, and then the newest.
+    assert.deepEqual(await search("peanut allergy dinner"), {
+      matched: 9,
+      texts: [
+        "Allergy: peanut.",
+        ...[3, 7, 6, 5, 4, 2, 1].map((index) => `Dinner ${index} was good.`),
+      ],
+    });
+    assert.deepEqual(await search("peanut"), {
+      matched: 1,
+      texts: [
+        "Allergy: peanut.",
+        "Item 12.",
+        "Dinner 3 was good.",
+        ...[19, 18, 17, 16, 15].map((index) => `Item ${index}.`),
+      ],
+    });
+
+    const [listed] = itemsOf(await listNotes(userId, TIMEZONE, { limit: 10 }));
+    assert.ok(listed);
+    assert.equal("statementsMatched" in listed, false);
   });
 
   test("the pages of a Note give each statement one time, and a change ends the cursor", async () => {
     const userId = await seedUser();
     const fact = await create(userId, "allergy", "peanut");
 
-    const ref = await growUserNote(userId, 119, (index) => ({
-      text: `Item ${index}.`,
+    const changeOf = (index: number, words: string): Partial<NoteStatement> => ({
+      text: `Item ${index}.${words}`,
       state:
         index % 2 === 0
           ? { status: "active" }
           : { status: "retired", reason: "old", at: new Date().toISOString() },
-    }));
+    });
 
-    const seen: { id: string; status: string }[] = [];
-    const cursors: string[] = [];
-    let cursor: string | undefined;
+    /** Read each page of a Note with 120 statements, and give the cursors between the pages. */
+    const readPages = async (reader: string, ref: string) => {
+      const seen: { id: string; status: string }[] = [];
+      const cursors: string[] = [];
+      let cursor: string | undefined;
 
-    do {
-      const page = await getNote(userId, TIMEZONE, { ref, cursor });
-      assert.ok(page.status === "found");
-      assert.equal(page.note.statementsTotal, 120);
-      seen.push(...page.note.statements);
-      cursor = page.next ?? undefined;
+      do {
+        const page = await getNote(reader, TIMEZONE, { ref, cursor });
+        assert.ok(page.status === "found");
+        assert.equal(page.note.statementsTotal, 120);
+        // A larger page loses its middle statements on the way to the model.
+        assert.ok(Buffer.byteLength(JSON.stringify(page)) < MODEL_RESULT_MAX_BYTES);
+        seen.push(...page.note.statements);
+        cursor = page.next ?? undefined;
 
-      if (cursor) cursors.push(cursor);
-    } while (cursor);
+        if (cursor) cursors.push(cursor);
+      } while (cursor);
 
+      assert.equal(new Set(seen.map((one) => one.id)).size, 120);
+      assert.deepEqual(
+        seen.map((one) => one.status),
+        [...Array<string>(61).fill("active"), ...Array<string>(59).fill("retired")],
+      );
+
+      return cursors;
+    };
+
+    const ref = await growUserNote(userId, 119, (index) => changeOf(index, ""));
+    const cursors = await readPages(userId, ref);
     assert.equal(cursors.length, 2);
-    assert.equal(seen.length, 120);
-    assert.equal(new Set(seen.map((one) => one.id)).size, 120);
-    assert.deepEqual(
-      seen.map((one) => one.status),
-      [...Array<string>(61).fill("active"), ...Array<string>(59).fill("retired")],
-    );
+
+    // Long statements end a page before its 50 statements. A letter here has two bytes.
+    const longUserId = await seedUser();
+    await create(longUserId, "allergy", "peanut");
+    const words = " été".repeat(375);
+    await readPages(longUserId, await growUserNote(longUserId, 119, (i) => changeOf(i, words)));
 
     // An old cursor must not give a statement that the user told Alfred to forget.
     await rejectFact({ factId: fact.id, userId, exec: "own" });

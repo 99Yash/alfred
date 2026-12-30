@@ -83,6 +83,8 @@ export * from "./inbox-constants";
 
 export * from "./inbox-cursor";
 
+export * from "./note-cursor";
+
 export * from "./tool-schemas";
 
 export * from "./merged-tools";
