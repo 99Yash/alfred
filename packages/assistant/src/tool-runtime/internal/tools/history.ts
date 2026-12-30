@@ -80,7 +80,7 @@ export const historyTools: readonly RegisteredTool[] = [
       "Search the Notes: what Alfred knows about the user, people, things, and matters that no connected service owns. Best match first, one page at a time. An unconfirmed statement is weak evidence. No match proves nothing.",
     inputSchema: findNotesInputSchema,
     execute: async (input, ctx): Promise<NotePage> =>
-      historyReaders.read().findNotes(ctx.userId, input),
+      historyReaders.read().findNotes(ctx.userId, ctx.timezone, input),
     readEvidence: notePageEvidence,
   }),
   liveTool({
@@ -90,7 +90,7 @@ export const historyTools: readonly RegisteredTool[] = [
       "Read one Note in full by its ref: the citations and dates of each statement, and the statements that were replaced or that the user rejected. Check the citations before you rely on a statement.",
     inputSchema: getNoteInputSchema,
     execute: async ({ ref }, ctx): Promise<GetNoteResult> => ({
-      note: await historyReaders.read().getNote(ctx.userId, ref),
+      note: await historyReaders.read().getNote(ctx.userId, ctx.timezone, ref),
     }),
     readEvidence: (output) => noteEvidence(output.note ? [output.note] : [], "body"),
   }),
@@ -101,7 +101,7 @@ export const historyTools: readonly RegisteredTool[] = [
       "List the Notes, the last changed first, one page at a time, by kind or by the status of a matter.",
     inputSchema: listNotesInputSchema,
     execute: async (input, ctx): Promise<NotePage> =>
-      historyReaders.read().listNotes(ctx.userId, input),
+      historyReaders.read().listNotes(ctx.userId, ctx.timezone, input),
     readEvidence: notePageEvidence,
   }),
   liveTool({

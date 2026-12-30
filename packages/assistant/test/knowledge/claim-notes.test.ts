@@ -60,9 +60,9 @@ function itemsOf(page: NotePage) {
 }
 
 async function userNote(userId: string) {
-  const [note] = itemsOf(await listNotes(userId, { kind: "user", limit: 10 }));
+  const [note] = itemsOf(await listNotes(userId, TIMEZONE, { kind: "user", limit: 10 }));
   assert.ok(note);
-  const detail = await getNote(userId, note.ref);
+  const detail = await getNote(userId, TIMEZONE, note.ref);
   assert.ok(detail);
 
   return detail;
@@ -109,7 +109,10 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
       (await userNote(userId)).statements.map((one) => one.status),
       ["rejected"],
     );
-    assert.deepEqual(itemsOf(await findNotes(userId, { query: "Wrongco", limit: 10 })), []);
+    assert.deepEqual(
+      itemsOf(await findNotes(userId, TIMEZONE, { query: "Wrongco", limit: 10 })),
+      [],
+    );
   });
 
   test("a claim that cannot move never fails the confirm of the user", async () => {
@@ -135,7 +138,7 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
     });
 
     assert.equal(confirmed?.status, "confirmed");
-    assert.deepEqual(itemsOf(await listNotes(userId, { limit: 10 })), []);
+    assert.deepEqual(itemsOf(await listNotes(userId, TIMEZONE, { limit: 10 })), []);
   });
 
   test("a rollback of the page write takes its Note with it", async () => {
@@ -150,7 +153,7 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
       undo,
     );
 
-    assert.deepEqual(itemsOf(await listNotes(userId, { limit: 10 })), []);
+    assert.deepEqual(itemsOf(await listNotes(userId, TIMEZONE, { limit: 10 })), []);
   });
 
   test("writes at one time give one current version with every statement", async () => {
@@ -222,9 +225,9 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
     await db().update(notes).set({ createdAt: new Date() }).where(eq(notes.userId, userId));
 
     const reads = [
-      (reader: string, cursor?: string) => listNotes(reader, { limit: 2, cursor }),
+      (reader: string, cursor?: string) => listNotes(reader, TIMEZONE, { limit: 2, cursor }),
       (reader: string, cursor?: string) =>
-        findNotes(reader, { query: "colleague", limit: 2, cursor }),
+        findNotes(reader, TIMEZONE, { query: "colleague", limit: 2, cursor }),
     ];
 
     for (const read of reads) {
@@ -251,10 +254,17 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
     const owner = await seedUser();
     const other = await seedUser();
     await create(owner, "relationship:priya@acme.com", "manager");
-    const [note] = itemsOf(await findNotes(owner, { query: "priya@acme.com", limit: 10 }));
+
+    const [note] = itemsOf(
+      await findNotes(owner, TIMEZONE, { query: "priya@acme.com", limit: 10 }),
+    );
+
     assert.ok(note);
 
-    assert.equal(await getNote(other, note.ref), null);
-    assert.deepEqual(itemsOf(await findNotes(other, { query: "priya@acme.com", limit: 10 })), []);
+    assert.equal(await getNote(other, TIMEZONE, note.ref), null);
+    assert.deepEqual(
+      itemsOf(await findNotes(other, TIMEZONE, { query: "priya@acme.com", limit: 10 })),
+      [],
+    );
   });
 });

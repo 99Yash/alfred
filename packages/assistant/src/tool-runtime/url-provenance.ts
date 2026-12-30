@@ -11,7 +11,8 @@
  *   of a workflow run, which the user activated.
  * - Tool results: each stored result of a read that declares `outsideText`, in the chat-turn
  *   runs of the thread, in the run, and in its parent run (a sub-agent). The transcript of a
- *   workflow run adds its trigger event. A read whose input picks the source, such as
+ *   workflow run adds its trigger event. A runtime note in it, such as the result of a sub-agent
+ *   or a changed user Note, does not count. A read whose input picks the source, such as
  *   `alfred.record.find`, declares a rule over the input, so its stored input decides each
  *   result. A row of a merged tool (run-surface.md decision 26) maps to its current call first,
  *   so of the old names only `system.corpus_search` counts, as before the merge.
@@ -35,7 +36,7 @@ import {
 } from "@alfred/db/schemas";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { USER_NOTE_CHANGE_TAG } from "./history-reads";
+import { SYSTEM_NOTE_PREFIX } from "./history-reads";
 import { getTool, listRegisteredTools } from "./internal/registry";
 import { MCP_CALL_RISK_FLOOR } from "@alfred/assistant/tool-runtime/mcp";
 
@@ -117,7 +118,8 @@ export async function urlAppearsInPriorContext(
             select 1 from jsonb_array_elements(${agentRuns.transcript}) as message
             where jsonb_typeof(${agentRuns.transcript}) = 'array'
               and message->>'role' = 'user'
-              and ${appears(withoutUserNote(sql`(message->'content')::text`))}
+              and not starts_with(message->>'content', ${SYSTEM_NOTE_PREFIX})
+              and ${appears(sql`(message->'content')::text`)}
           ))
     )`,
   ];
@@ -184,16 +186,6 @@ export async function urlAppearsInPriorContext(
   return rowsFromExecute(calls, storedCallRowSchema).some(({ toolName, input }) =>
     storedCallIsOutsideText(toolName, input),
   );
-}
-
-/**
- * The text with no change of the user Note. A run gets such a change as a user-role message, and a
- * Note never authorizes a URL. The words of a statement are escaped, so they cannot end the element.
- */
-function withoutUserNote(text: SQL): SQL {
-  const element = `<${USER_NOTE_CHANGE_TAG}>.*?</${USER_NOTE_CHANGE_TAG}>`;
-
-  return sql`regexp_replace(${text}, ${element}, '', 'g')`;
 }
 
 const appearsRowSchema = z.object({ appears: z.boolean() });

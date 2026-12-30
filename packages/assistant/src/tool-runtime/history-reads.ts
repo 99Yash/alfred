@@ -24,18 +24,19 @@ export interface HistoryReads {
     args: { userId: string; window: ActivityWindow; timezone: IanaTimezone },
     input: SystemToolRequest<"alfred.activity.list">["input"],
   ): Promise<ActivityList>;
-  listNotes(userId: string, input: ListNotesInput): Promise<NotePage>;
-  findNotes(userId: string, input: FindNotesInput): Promise<NotePage>;
+  listNotes(userId: string, timezone: IanaTimezone, input: ListNotesInput): Promise<NotePage>;
+  findNotes(userId: string, timezone: IanaTimezone, input: FindNotesInput): Promise<NotePage>;
   /** Null for an id that is not a Note of the user. */
-  getNote(userId: string, noteId: string): Promise<NoteDetailOutput | null>;
+  getNote(userId: string, timezone: IanaTimezone, noteId: string): Promise<NoteDetailOutput | null>;
   /** The user Note as a prompt block with the days of the zone, or an empty string. */
   userNoteGrounding(userId: string, timezone: IanaTimezone): Promise<string>;
 }
 
 /**
- * The element of a changed user Note in the transcript of a run. The URL check drops it, because a
- * Note never authorizes a URL.
+ * Marks a runtime note to the model. It is a user-role message because the transcript must end
+ * in a user turn and there is no tool call to answer. The user never sees it. The URL check drops
+ * each one, because its text comes from the runtime or from a model, not from the user.
  */
-export const USER_NOTE_CHANGE_TAG = "user_note_change";
+export const SYSTEM_NOTE_PREFIX = "[system] ";
 
 export const historyReaders = bootPort<HistoryReads>("history reads");

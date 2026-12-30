@@ -1,12 +1,9 @@
 import type { StoredUserMessage, TranscriptMessage } from "@alfred/ai";
-import { USER_NOTE_CHANGE_TAG } from "@alfred/assistant/tool-runtime/history-reads";
+import { SYSTEM_NOTE_PREFIX } from "@alfred/assistant/tool-runtime/history-reads";
 import { z } from "zod";
 
-/**
- * Marks a runtime note to the model. It is a user-role message because the transcript must end
- * in a user turn and there is no tool call to answer. The user never sees it.
- */
-const SYSTEM_NOTE_PREFIX = "[system] ";
+/** The element of a changed user Note in the transcript of a run. */
+const USER_NOTE_CHANGE_TAG = "user_note_change";
 
 /** True for a runtime note. A note is never the user's request (ADR-0130 amendment (g)). */
 export function isSystemNote(

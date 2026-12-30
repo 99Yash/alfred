@@ -361,8 +361,13 @@ async function inPageTransaction(
       disposition.kind === "blocked" ? [{ factId: claim.id, reason: disposition.reason }] : [],
     );
 
-    if (blocked.length > 0) {
-      logger.warn({ userId, blocked }, "[memory.facts] a claim did not move to a Note");
+    const { unkeptRejections } = plan;
+
+    if (blocked.length > 0 || unkeptRejections.length > 0) {
+      logger.warn(
+        { userId, blocked, unkeptRejections },
+        "[memory.facts] a claim did not move to a Note",
+      );
     }
 
     return row;
@@ -630,11 +635,10 @@ export async function confirmFact({
           eq(userFacts.rowVersion, seenRowVersion),
         ),
       )
+      // The older claims changed already, so a row that moved must throw and roll them back.
       .returning();
 
-    if (!row) return null;
-
-    return rowToFact(row);
+    return rowToFact(requireRow(row, "confirmFact"));
   });
 }
 

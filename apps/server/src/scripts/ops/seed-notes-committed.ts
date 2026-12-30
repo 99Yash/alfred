@@ -46,7 +46,10 @@ const PIPELINE = "seed-notes";
 
 function printClaim({ claim, disposition, sameTextAsAccount }: DisposedClaim): void {
   if (sameTextAsAccount) {
-    console.log(`  ${claim.id} ? same text as a connected account, but the key is ${claim.key}`);
+    console.log(`  ${claim.id} ? same text as a connected account, but the key does not name it`);
+
+    // A key can be free text.
+    if (PREVIEW) console.log(`      ${claim.key}`);
   }
 
   switch (disposition.kind) {
@@ -97,6 +100,10 @@ async function seedUser(tx: DbTransaction, userId: string): Promise<boolean> {
   for (const one of plan.claims) printClaim(one);
 
   for (const id of plan.ended) console.log(`  ${id} -> ended`);
+
+  for (const { claimId, reason } of plan.unkeptRejections) {
+    console.log(`  ${claimId} ? rejected, but no Note keeps it: ${reason}`);
+  }
 
   if (blocked > 0) {
     console.log("  ! no Note written: settle each blocked claim first");

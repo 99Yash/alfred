@@ -14,7 +14,7 @@ import {
   noteStatementsSchema,
   type NoteStatement,
 } from "@alfred/contracts/notes";
-import { formatDay, inZone } from "@alfred/assistant/time";
+import { formatDay, inZone, type ZoneClock } from "@alfred/assistant/time";
 import { db } from "@alfred/db";
 import { notes } from "@alfred/db/schemas";
 import { and, desc, eq, getTableColumns, isNull, sql, type SQL } from "drizzle-orm";
@@ -38,7 +38,7 @@ const MARKS = {
 
 /** The columns that a search reads, on `notes` or on an alias of it. */
 type SearchedColumns = Record<
-  "title" | "names" | "thingKeys" | "matterWords" | "statements",
+  "subject" | "title" | "names" | "thingKeys" | "matterWords" | "statements",
   AnyPgColumn
 >;
 
@@ -56,25 +56,35 @@ const heldStatements = (statements: AnyPgColumn): SQL => sql`(
 
 const heldStatementsSchema = z.array(noteStatementSchema);
 
-const noteHead = (row: NoteRow): Omit<NoteOutput, "statements" | "keys"> => ({
+/**
+ * An instant in the zone of the user, with the weekday (memory.md section 6.4):
+ * `2026-12-28 14:03:07 +05:30 (Monday)`. It is exact to the second, and a script can parse it.
+ */
+function localInstant(zone: ZoneClock, instant: Date | string): string {
+  const { localDate, localTime, utcOffset, weekday } = zone.clock(new Date(instant));
+
+  return `${localDate} ${localTime} ${utcOffset} (${weekday})`;
+}
+
+const noteHead = (row: NoteRow, zone: ZoneClock): Omit<NoteOutput, "statements" | "keys"> => ({
   ref: row.noteId,
   source: "notes",
   author: "alfred",
-  happenedAt: row.createdAt.toISOString(),
+  happenedAt: localInstant(zone, row.createdAt),
   kind: row.subject,
   title: row.title,
   names: row.names,
   matterStatus: row.matterStatus,
 });
 
-const noteOutput = (row: NoteRow, held: unknown): NoteOutput => ({
-  ...noteHead(row),
+const noteOutput = (row: NoteRow, held: unknown, zone: ZoneClock): NoteOutput => ({
+  ...noteHead(row, zone),
   keys: row.thingKeys.map((key) => key.key),
   statements: heldStatementsSchema.parse(held).map(({ text, mark, trueFrom, trueUntil }) => ({
     text,
     mark: MARKS[mark],
-    ...(trueFrom === null ? {} : { trueFrom }),
-    ...(trueUntil === null ? {} : { trueUntil }),
+    ...(trueFrom === null ? {} : { trueFrom: localInstant(zone, trueFrom) }),
+    ...(trueUntil === null ? {} : { trueUntil: localInstant(zone, trueUntil) }),
   })),
 });
 
@@ -86,11 +96,13 @@ const noteCursor = alias(notes, "note_cursor");
 /**
  * One page of the current Notes that pass `filter`, in the order of `ranks`, then the last changed
  * first. The cursor is the id of the last version on the page before. Postgres reads the sort
- * values of that row, so the compare is exact. A version never changes, so its place stays when a
- * later edit replaces it.
+ * values of that row, so the compare is exact. A version never changes, so its place in a list stays
+ * when a later edit replaces it. In a search, a statement can reach its end between two pages. Then
+ * the place can move, or the row can stop matching, and the cursor reads as unknown.
  */
 async function readNotePage(
   userId: string,
+  timezone: IanaTimezone,
   { limit, cursor }: Pick<ListNotesInput, "limit" | "cursor">,
   order: {
     filter: (note: typeof notes | typeof noteCursor) => SQL | undefined;
@@ -111,7 +123,7 @@ async function readNotePage(
       return {
         status: "unknown_cursor",
         message:
-          "The cursor is not from this read. Send the next value of the previous page with the same other fields, or omit it to read the first page.",
+          "The cursor is not from this read, or its Note no longer matches. Send the next value of the previous page with the same other fields, or omit it to read the first page.",
       };
     }
   }
@@ -138,7 +150,7 @@ async function readNotePage(
 
   return {
     status: "listed",
-    items: kept.map(({ held, ...row }) => noteOutput(row, held)),
+    items: kept.map(({ held, ...row }) => noteOutput(row, held, inZone(timezone))),
     next: rows.length > limit ? (kept.at(-1)?.id ?? null) : null,
   };
 }
@@ -146,9 +158,10 @@ async function readNotePage(
 /** The current Notes, the last changed first. */
 export async function listNotes(
   userId: string,
+  timezone: IanaTimezone,
   { kind, matterStatus, ...page }: ListNotesInput,
 ): Promise<NotePage> {
-  return readNotePage(userId, page, {
+  return readNotePage(userId, timezone, page, {
     filter: (note) =>
       and(
         kind ? eq(note.subject, kind) : undefined,
@@ -163,24 +176,31 @@ function citationOutput(
   citation:
     | NoteStatement["citations"][number]
     | Extract<NoteStatement["state"], { status: "rejected" }>["citation"],
+  zone: ZoneClock,
 ): NoteCitationOutput {
   if (citation.kind !== "user_edit") return citation;
   const { kind, action, at } = citation;
 
-  return { kind, action, at };
+  return { kind, action, at: localInstant(zone, at) };
 }
 
 /** One Note in full, with the statements that no longer hold. Null for an id that is not the user's. */
-export async function getNote(userId: string, noteId: string): Promise<NoteDetailOutput | null> {
+export async function getNote(
+  userId: string,
+  timezone: IanaTimezone,
+  noteId: string,
+): Promise<NoteDetailOutput | null> {
   const [row] = await db()
     .select()
     .from(notes)
     .where(and(currentNotesOf(userId), eq(notes.noteId, noteId)));
 
   if (!row) return null;
+  const zone = inZone(timezone);
+  const instantOrNull = (at: string | null) => (at === null ? null : localInstant(zone, at));
 
   return {
-    ...noteHead(row),
+    ...noteHead(row, zone),
     keys: row.thingKeys,
     thingKind: row.thingKind,
     matterOrigin: row.matterOrigin,
@@ -193,11 +213,13 @@ export async function getNote(userId: string, noteId: string): Promise<NoteDetai
         mark: MARKS[mark],
         status: state.status,
         ...(state.status === "superseded" ? { supersededBy: state.by } : {}),
-        ...(state.status === "retired" ? { retired: { reason: state.reason, at: state.at } } : {}),
-        ...(state.status === "rejected" ? { rejection: citationOutput(state.citation) } : {}),
-        trueFrom,
-        trueUntil,
-        citations: citations.map(citationOutput),
+        ...(state.status === "retired"
+          ? { retired: { reason: state.reason, at: localInstant(zone, state.at) } }
+          : {}),
+        ...(state.status === "rejected" ? { rejection: citationOutput(state.citation, zone) } : {}),
+        trueFrom: instantOrNull(trueFrom),
+        trueUntil: instantOrNull(trueUntil),
+        citations: citations.map((citation) => citationOutput(citation, zone)),
         ...(link ? { link } : {}),
       })),
   };
@@ -205,22 +227,32 @@ export async function getNote(userId: string, noteId: string): Promise<NoteDetai
 
 /**
  * The two dictionaries of a search. `english` matches the forms of a word, and it drops the stop
- * words. `simple` keeps each word as it is, so the name "Will" matches. The English rank sorts
- * first, so a match on a stop word only comes last.
+ * words. `simple` keeps each word as it is, so the name "Will" matches. It reads the names only:
+ * each relationship statement holds "to the user", so a stop word would match every person. The
+ * English rank sorts first, so a match on a stop word only comes last.
  */
 const DICTIONARIES = ["english", "simple"] as const;
 
 /**
- * The words of a Note. Postgres reads an address as one word, so the text also goes in with the
- * address split at `@`, and split at each mark: "priya@acme.com", "acme.com", and "priya" match.
+ * The words of a Note that a dictionary reads: all of them for `english`, and the names for
+ * `simple`. The title of a thing is a name. The title of a different subject is a phrase. Postgres
+ * reads an address as one word, so the text also goes in with the address split at `@`, and split at
+ * each mark: "priya@acme.com", "acme.com", and "priya" match.
  */
 function noteWords(dictionary: (typeof DICTIONARIES)[number], note: SearchedColumns): SQL {
   const vector = (text: SQL) =>
     sql`to_tsvector(${sql.raw(`'${dictionary}'`)}, ${text} || ' ' || translate(${text}, '@', ' ') || ' ' || translate(${text}, '@._+/-', '      '))`;
 
-  const head = sql`concat_ws(' ', ${note.title}, ${note.matterWords},
-    (select string_agg(name, ' ') from jsonb_array_elements_text(${note.names}) as name),
-    (select string_agg(one.value ->> 'key', ' ') from jsonb_array_elements(${note.thingKeys}) as one))`;
+  const names = sql`(select string_agg(name, ' ') from jsonb_array_elements_text(${note.names}) as name),
+    (select string_agg(one.value ->> 'key', ' ') from jsonb_array_elements(${note.thingKeys}) as one)`;
+
+  if (dictionary === "simple") {
+    return vector(
+      sql`concat_ws(' ', case when ${note.subject} = 'thing' then ${note.title} end, ${names})`,
+    );
+  }
+
+  const head = sql`concat_ws(' ', ${note.title}, ${note.matterWords}, ${names})`;
 
   const body = sql`coalesce((select string_agg(said.value ->> 'text', ' ')
     from jsonb_array_elements(${heldStatements(note.statements)}) as said), '')`;
@@ -241,9 +273,10 @@ const anyWordOf = (dictionary: (typeof DICTIONARIES)[number], query: string): SQ
  */
 export async function findNotes(
   userId: string,
+  timezone: IanaTimezone,
   { query, ...page }: FindNotesInput,
 ): Promise<NotePage> {
-  return readNotePage(userId, page, {
+  return readNotePage(userId, timezone, page, {
     filter: (note) =>
       sql`(${sql.join(
         DICTIONARIES.map((one) => sql`${noteWords(one, note)} @@ ${anyWordOf(one, query)}`),
