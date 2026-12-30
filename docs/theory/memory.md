@@ -339,7 +339,7 @@ An **Instruction** is a rule from the user to Alfred, about what to do or not do
 - **The order for a place:** what the user said or confirmed, then the unconfirmed statements. In each group, the newest comes first. The order never reads the count of uses. That count breaks the cache, and it keeps the shown statements on top.
 - **The count line** gives the number of current statements that are not shown, and how many of them the user said or confirmed. It tells the model that an absent statement is not an unknown one.
 - **A statement that the user said can leave the front with no notice** (owner, 2026-12-30). It stays in the Note and in the search. It is not superseded, so the notice of section 4.2 does not apply.
-- **The user can pin a statement to the front** (owner, 2026-12-30). The pin comes with the memory page (section 13, step 4).
+- **The user can pin a statement to the front** (owner, 2026-12-30). The pin comes with the memory page (section 13, step 4). When the pinned statements do not fit, Alfred refuses the new pin and asks the user to remove one (owner, 2026-12-30).
 - **The other readers have a limit too.** A list or a search gives 8 statements of each Note, and the statements that match come first. A full read gives 50 statements on each page. Each read gives the total.
 
 *Built 2026-12-30:* the limit, the order above, the count line, and the pages. *Not built:* a front that a writer selects. It is a list of statement ids in a nullable column of `notes`, and not a field in a statement, because the parser of an older build drops an unknown field. When a selected front exists:
@@ -573,7 +573,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 - **What stays open after the Sol boundaries:** a wrong statement that the checker also accepts, an item that Sol dismisses in error, a link that a split by subject cuts, the words of a security remark, and a security notice that triage did not label.
 - **When the nightly pass runs** in relation to the morning briefing, and whether the evening briefing gets a read-only match of the lookouts.
 - **A review section on the memory page.** Chat explains and checks a conclusion on request (section 3.4). Which Notes to show together on the memory page remains open.
-- **The pin of a statement:** where it is stored, and what occurs when the pinned statements do not fit in the front (section 6.1).
+- **The pin of a statement:** where it is stored (section 6.1).
 - **The reach of "forget" outside a statement.** Section 4.2 settles it for a statement in a Note. These parts are open:
   - the derived records, the embeddings, and the chat history that hold the same value;
   - a full matter Note;

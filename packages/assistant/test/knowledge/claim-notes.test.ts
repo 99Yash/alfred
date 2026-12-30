@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { after, describe, test } from "node:test";
 
 import { ianaTimezoneSchema, type NotePage } from "@alfred/contracts";
-import { FORGOTTEN_REASON } from "@alfred/contracts/notes";
+import { FORGOTTEN_REASON, type NoteStatement } from "@alfred/contracts/notes";
 import { closeConnections, db, type DbTransaction } from "@alfred/db";
 import { closeRedis } from "@alfred/db/redis";
 import { notes, user } from "@alfred/db/schemas";
@@ -79,6 +79,33 @@ async function storedUserNote(userId: string) {
   assert.ok(note);
 
   return note;
+}
+
+/**
+ * Put `count` statements after the ones of the current user Note, as a writer does. `change` gives
+ * the parts that differ from the first statement.
+ */
+async function growUserNote(
+  userId: string,
+  count: number,
+  change: (index: number) => Partial<NoteStatement>,
+) {
+  const note = await storedUserNote(userId);
+  const [first] = note.statements;
+  assert.ok(first);
+
+  const added = Array.from({ length: count }, (_, index): NoteStatement => {
+    const id = `st_${String(index).padStart(12, "0")}` as const;
+
+    return { ...first, claimId: undefined, id, ...change(index) };
+  });
+
+  await db()
+    .update(notes)
+    .set({ statements: [...note.statements, ...added] })
+    .where(eq(notes.id, note.id));
+
+  return note.noteId;
 }
 
 /** Wait until Postgres shows that a different session waits for a lock that `tx` holds. */
@@ -406,6 +433,91 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
       assert.deepEqual(sizes, [2, 2, 1]);
       assert.equal(new Set(titles).size, 5);
     }
+  });
+
+  test("a large user Note gives the prompt its front, and one line counts the rest", async () => {
+    const userId = await seedUser();
+    // A shorter line can take a place that a longer one does not fit in, so this one is the longest.
+    await create(userId, "allergy", "peanut ".repeat(40).trim());
+    assert.doesNotMatch(await readUserNoteGrounding(userId, TIMEZONE), /not shown/);
+
+    // Too large for the front: the statements of the user fill it, and the newest are unconfirmed.
+    const total = 160;
+    await growUserNote(userId, total, (index) => ({
+      mark: index < 120 ? "user_said" : "concluded",
+      text: `Item ${String(index).padStart(3, "0")}: ${"word ".repeat(30)}`,
+    }));
+
+    const prompt = await readUserNoteGrounding(userId, TIMEZONE);
+    const lines = prompt.split("\n").filter((line) => line.startsWith("- ("));
+    assert.ok(lines.length > 0);
+    assert.ok(lines.join("").length <= 12_000);
+
+    // The newest that the user said stay, in the order of the Note. The oldest one leaves.
+    assert.ok(lines.every((line) => line.startsWith("- (said_by_user)")));
+    assert.deepEqual(
+      lines.map((line) => Number(/Item (\d+):/.exec(line)?.[1])),
+      Array.from({ length: lines.length }, (_, index) => 120 - lines.length + index),
+    );
+
+    const [, hidden, fromUser] =
+      /not shown: (\d+)\. The user said or confirmed (\d+) of them/.exec(prompt) ?? [];
+
+    assert.equal(Number(hidden), total + 1 - lines.length);
+    assert.equal(Number(fromUser), 121 - lines.length);
+  });
+
+  test("a search gives the statement that matches first, and the total", async () => {
+    const userId = await seedUser();
+    await create(userId, "allergy", "peanut");
+    await growUserNote(userId, 20, (index) => ({ text: `Item ${index}.` }));
+
+    const [found] = itemsOf(await findNotes(userId, TIMEZONE, { query: "peanut", limit: 10 }));
+    assert.equal(found?.statementsTotal, 21);
+    assert.deepEqual(
+      found.statements.map((one) => one.text),
+      ["Allergy: peanut.", ...[19, 18, 17, 16, 15, 14, 13].map((index) => `Item ${index}.`)],
+    );
+  });
+
+  test("the pages of a Note give each statement one time, and a change ends the cursor", async () => {
+    const userId = await seedUser();
+    const fact = await create(userId, "allergy", "peanut");
+
+    const ref = await growUserNote(userId, 119, (index) => ({
+      text: `Item ${index}.`,
+      state:
+        index % 2 === 0
+          ? { status: "active" }
+          : { status: "retired", reason: "old", at: new Date().toISOString() },
+    }));
+
+    const seen: { id: string; status: string }[] = [];
+    const cursors: string[] = [];
+    let cursor: string | undefined;
+
+    do {
+      const page = await getNote(userId, TIMEZONE, { ref, cursor });
+      assert.ok(page.status === "found");
+      assert.equal(page.note.statementsTotal, 120);
+      seen.push(...page.note.statements);
+      cursor = page.next ?? undefined;
+
+      if (cursor) cursors.push(cursor);
+    } while (cursor);
+
+    assert.equal(cursors.length, 2);
+    assert.equal(seen.length, 120);
+    assert.equal(new Set(seen.map((one) => one.id)).size, 120);
+    assert.deepEqual(
+      seen.map((one) => one.status),
+      [...Array<string>(61).fill("active"), ...Array<string>(59).fill("retired")],
+    );
+
+    // An old cursor must not give a statement that the user told Alfred to forget.
+    await rejectFact({ factId: fact.id, userId, exec: "own" });
+    const old = await getNote(userId, TIMEZONE, { ref, cursor: cursors[0] });
+    assert.equal(old.status, "unknown_cursor");
   });
 
   test("a Note of another user reads as no Note", async () => {
