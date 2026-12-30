@@ -103,7 +103,7 @@ Detail: [memory.md §5](../theory/memory.md#5-the-writers) for the page and the 
 Owner decision, 2026-12-30. Decision 5 puts the user Note in the cached prompt and gives it no limit.
 
 - A version keeps every statement. The prompt gets the front: the statements that fit in a fixed size, and one line that counts the statements that are not shown.
-- A statement that the user said can leave the front with no notice.
+- A statement that the user said can leave the front with no notice. The recommendation that the owner accepted gave this reason: "with the full Note visible on the memory page". That page does not read Notes yet. It does so after the move in [memory.md §13](../theory/memory.md#13-order-of-work), step 4.
 - The user can pin a statement to the front. The pin comes with the move of the memory page.
 
 Detail: [memory.md §6.1](../theory/memory.md#61-the-default-context).
