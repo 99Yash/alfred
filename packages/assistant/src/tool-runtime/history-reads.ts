@@ -5,7 +5,7 @@ import type {
   IanaTimezone,
   ListNotesInput,
   NoteDetailOutput,
-  NoteOutput,
+  NotePage,
 } from "@alfred/contracts";
 import type { ActivityWindow } from "@alfred/assistant/connections";
 import { bootPort } from "@alfred/assistant/boot-port";
@@ -24,12 +24,12 @@ export interface HistoryReads {
     args: { userId: string; window: ActivityWindow; timezone: IanaTimezone },
     input: SystemToolRequest<"alfred.activity.list">["input"],
   ): Promise<ActivityList>;
-  listNotes(userId: string, input: ListNotesInput): Promise<NoteOutput[]>;
-  findNotes(userId: string, input: FindNotesInput): Promise<NoteOutput[]>;
+  listNotes(userId: string, input: ListNotesInput): Promise<NotePage>;
+  findNotes(userId: string, input: FindNotesInput): Promise<NotePage>;
   /** Null for an id that is not a Note of the user. */
   getNote(userId: string, noteId: string): Promise<NoteDetailOutput | null>;
-  /** The user Note as a prompt block, or an empty string. */
-  userNoteGrounding(userId: string): Promise<string>;
+  /** The user Note as a prompt block with the days of the zone, or an empty string. */
+  userNoteGrounding(userId: string, timezone: IanaTimezone): Promise<string>;
 }
 
 export const historyReaders = bootPort<HistoryReads>("history reads");

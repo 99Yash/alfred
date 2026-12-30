@@ -415,7 +415,7 @@ const chatTurnStep: Step<ChatRunState> = {
             ? [
                 selfIdentityGrounding(),
                 EVIDENCE_MAP_GROUNDING,
-                await readUserNoteGrounding(ctx.userId),
+                await readUserNoteGrounding(ctx.userId, timezone),
               ]
                 .filter(Boolean)
                 .join("\n\n")

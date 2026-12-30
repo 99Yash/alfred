@@ -3,7 +3,7 @@
  * appears in the user's words or in an earlier tool result, so an injected instruction cannot
  * make the model put private text into a URL and send it out. Text that the model wrote never
  * counts: its replies, a compaction summary, a sub-agent brief, and a result that echoes the
- * model, such as a script's return value or a read of chat history. Anthropic's server-side
+ * model, such as a script's return value or a read of chat history or of a Note. Anthropic's server-side
  * `web_fetch` has the same rule (`url_not_in_prior_context`).
  *
  * The sources, as the owner settled them on 2026-11-19:

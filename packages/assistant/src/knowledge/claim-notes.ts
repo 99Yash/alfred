@@ -1,4 +1,5 @@
 import {
+  canonicalizeFactKey,
   RELATIONSHIP_FACT_PREFIX,
   splitEmail,
   type ClaimEvidence,
@@ -15,12 +16,14 @@ import { createId } from "@alfred/db/helpers";
 import { notes, userFacts, type NewNote, type UserFact } from "@alfred/db/schemas";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
+import { isSingleValuedKey } from "./fact-policy";
 import {
-  readSourceOwnedSignatures,
-  resolveCitedSource,
+  readAccountRelations,
+  resolveCitedSources,
+  type CitableItem,
+  type CitedSource,
   type CitedSourceProblem,
 } from "./note-sources";
-import { valueSignature } from "./signature";
 
 /**
  * Carry the claims that the user said or confirmed into Notes (ADR-0137 decision 9,
@@ -28,8 +31,9 @@ import { valueSignature } from "./signature";
  * rule, so a correction on the page reaches the Note in the same transaction (owner decision,
  * 2026-12-29). It goes away with `user_facts`.
  *
- * A statement keeps no id of its claim. The two match by the subject, the mark, and the words. A
- * statement that matches no claim has a different writer, and this module does not change it.
+ * A statement keeps the id of its claim, so an act of the user on a claim reaches exactly the
+ * statement of that claim. The words cannot do it: a user can say A, then B, then A again. A
+ * statement with no `claimId` has a different writer, and this module does not change it.
  */
 
 type Citation = NoteStatement["citations"][number];
@@ -60,13 +64,15 @@ type ClaimDisposition =
   | { kind: "blocked"; reason: ClaimBlockReason }
   /** A connected account holds the value, so no Note copies it (memory.md section 3.3 rule 1). */
   | { kind: "source_owned" }
-  /** An active statement of a current Note says it already. */
+  /** An active statement of a current Note carries it already. */
   | { kind: "kept"; about: string | null; statement: NoteStatement }
   | { kind: "added"; about: string | null; statement: NoteStatement };
 
 export interface DisposedClaim {
   claim: UserFact;
   disposition: ClaimDisposition;
+  /** The value has the text of a connected account, but the key does not name that account. */
+  sameTextAsAccount: boolean;
 }
 
 export interface ClaimNotesPlan {
@@ -76,7 +82,7 @@ export interface ClaimNotesPlan {
   claims: DisposedClaim[];
   /** The confirmed claims that are past their end. They do not move. */
   expired: number;
-  /** The ids of the statements that stop with their claim. */
+  /** The ids of the statements that stop: their claim ended, or a source owns the value now. */
   ended: NoteStatement["id"][];
   /** The next version of each Note that changes. */
   versions: Omit<NewNote, "producer">[];
@@ -171,40 +177,48 @@ function quoteOf(message: string, words: string): string | null {
   return whole.exec(message)?.[0] ?? null;
 }
 
-/** The Note citations of one evidence link. An old chat link has no quote, so the message gives it. */
-async function citationsOf(
-  tx: DbTransaction,
-  source: { userId: string; writtenAt: Date },
-  link: ClaimEvidence,
-  parts: readonly string[],
-): Promise<Citation[] | { reason: ClaimBlockReason }> {
+type ResolveSource = (item: CitableItem) => CitedSource;
+
+/** A link that a Note can cite, or the reason that it cannot. */
+function citable(link: ClaimEvidence): CitableItem | { reason: ClaimBlockReason } {
   if (link.kind === "web_page") return { reason: "web_page_not_citable" };
 
   if (link.kind === "tool_approval") return { reason: "tool_approval_not_citable" };
 
-  const cited = await resolveCitedSource(tx, { ...source, item: link });
+  return link;
+}
+
+/** The Note citations of one evidence link. An old chat link has no quote, so the message gives it. */
+function citationsOf(
+  resolve: ResolveSource,
+  link: ClaimEvidence,
+  parts: readonly string[],
+): Citation[] | { reason: ClaimBlockReason } {
+  const item = citable(link);
+
+  if ("reason" in item) return item;
+  const cited = resolve(item);
 
   if (!cited.ok) return { reason: cited.reason };
 
-  if (link.kind !== "chat_message") return [link];
+  if (item.kind !== "chat_message") return [item];
   const quotes = parts.map((part) => quoteOf(cited.userWords ?? "", part));
 
   return quotes.every((quote) => quote !== null)
-    ? quotes.map((quote) => ({ ...link, quote }))
+    ? quotes.map((quote) => ({ ...item, quote }))
     : { reason: "quote_not_in_message" };
 }
 
-/** The new statement of a claim that no current Note says. */
-async function statementOf(
-  tx: DbTransaction,
+/** The new statement of a claim that no current Note carries. */
+function statementOf(
+  resolve: ResolveSource,
   claim: UserFact,
   words: ClaimWords,
-  writtenAt: Date,
-): Promise<NoteStatement | { reason: ClaimBlockReason }> {
+): NoteStatement | { reason: ClaimBlockReason } {
   const citations: Citation[] = [];
 
   for (const link of claim.evidence) {
-    const found = await citationsOf(tx, { userId: claim.userId, writtenAt }, link, words.parts);
+    const found = citationsOf(resolve, link, words.parts);
 
     if ("reason" in found) return found;
     citations.push(...found);
@@ -219,6 +233,7 @@ async function statementOf(
       citations,
       trueFrom: claim.validFrom?.toISOString() ?? null,
       trueUntil: claim.validUntil?.toISOString() ?? null,
+      claimId: claim.id,
     },
   ]);
 
@@ -231,13 +246,6 @@ interface Draft {
   current: typeof notes.$inferSelect | null;
   statements: NoteStatement[];
   changed: boolean;
-}
-
-/** The active statement of `draft` that says the same as the claim. */
-function sameStatement(draft: Draft | undefined, words: ClaimWords): NoteStatement | undefined {
-  return draft?.statements.find(
-    (one) => one.state.status === "active" && one.mark === words.mark && one.text === words.text,
-  );
 }
 
 function nextVersion(
@@ -303,43 +311,83 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
         : draft.current.subject === "user";
     });
 
-  const claims: DisposedClaim[] = [];
-  const said = new Set<NoteStatement["id"]>();
-  let sourceOwned: ReadonlySet<string> | null = null;
+  /** The active statement that carries the claim, with its Note. */
+  const activeOf = (claimId: string): { draft: Draft; statement: NoteStatement } | undefined => {
+    for (const draft of drafts) {
+      const statement = draft.statements.find(
+        (one) => one.claimId === claimId && one.state.status === "active",
+      );
 
-  for (const claim of present) {
+      if (statement) return { draft, statement };
+    }
+
+    return undefined;
+  };
+
+  const ended: NoteStatement["id"][] = [];
+
+  const end = (claimId: string, stateIn: (draft: Draft) => NoteStatement["state"]): void => {
+    const active = activeOf(claimId);
+
+    if (!active) return;
+    const { draft, statement } = active;
+    const state = stateIn(draft);
+
+    draft.statements = draft.statements.map((one) =>
+      one.id === statement.id ? { ...one, state } : one,
+    );
+    draft.changed = true;
+    ended.push(statement.id);
+  };
+
+  const accountRelation = await readAccountRelations(tx, userId);
+
+  const read = present.map((claim) => {
     const words = claimWords(claim);
 
-    if ("reason" in words) {
-      claims.push({ claim, disposition: { kind: "blocked", reason: words.reason } });
-      continue;
+    // An account belongs to the user, so it says nothing about a different person.
+    const account =
+      "reason" in words || words.about ? "none" : accountRelation(claim.key, words.parts.join(" "));
+
+    return { claim, words, account };
+  });
+
+  // One read for all the claims: most page writes add one, but each blocked claim is checked again.
+  const resolve = await resolveCitedSources(tx, {
+    userId,
+    writtenAt,
+    items: read.flatMap(({ claim, words, account }) =>
+      "reason" in words || account === "owned" || activeOf(claim.id)
+        ? []
+        : claim.evidence.flatMap((link) => {
+            const item = citable(link);
+
+            return "reason" in item ? [] : [item];
+          }),
+    ),
+  });
+
+  const dispose = ({ claim, words, account }: (typeof read)[number]): ClaimDisposition => {
+    if ("reason" in words) return { kind: "blocked", reason: words.reason };
+
+    if (account === "owned") {
+      end(claim.id, () => ({
+        status: "retired",
+        reason: "source_owned",
+        at: writtenAt.toISOString(),
+      }));
+
+      return { kind: "source_owned" };
     }
 
     const about = words.about?.address ?? null;
+    const active = activeOf(claim.id);
+
+    if (active) return { kind: "kept", about, statement: active.statement };
+    const statement = statementOf(resolve, claim, words);
+
+    if ("reason" in statement) return { kind: "blocked", reason: statement.reason };
     let draft = draftOf(words.about);
-    const kept = sameStatement(draft, words);
-
-    if (kept) {
-      said.add(kept.id);
-      claims.push({ claim, disposition: { kind: "kept", about, statement: kept } });
-      continue;
-    }
-
-    sourceOwned ??= await readSourceOwnedSignatures(tx, userId);
-    const owned = sourceOwned;
-
-    // An account belongs to the user, so it says nothing about a different person.
-    if (!words.about && words.parts.some((part) => owned.has(valueSignature(part)))) {
-      claims.push({ claim, disposition: { kind: "source_owned" } });
-      continue;
-    }
-
-    const statement = await statementOf(tx, claim, words, writtenAt);
-
-    if ("reason" in statement) {
-      claims.push({ claim, disposition: { kind: "blocked", reason: statement.reason } });
-      continue;
-    }
 
     if (!draft) {
       draft = { about: words.about, current: null, statements: [], changed: true };
@@ -348,28 +396,20 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
 
     draft.statements.push(statement);
     draft.changed = true;
-    said.add(statement.id);
-    claims.push({ claim, disposition: { kind: "added", about, statement } });
-  }
 
-  const ended: NoteStatement["id"][] = [];
+    return { kind: "added", about, statement };
+  };
 
-  // The newest first: two old claims can say the same, and the last act of the user decides.
-  for (const claim of all.filter((one) => one.status !== "confirmed").toReversed()) {
-    const words = claimWords(claim);
+  const claims = read.map((one) => ({
+    claim: one.claim,
+    disposition: dispose(one),
+    sameTextAsAccount: one.account === "same_text",
+  }));
 
-    if ("reason" in words) continue;
-    const draft = draftOf(words.about);
-    const statement = sameStatement(draft, words);
-
-    if (!draft || !statement || said.has(statement.id)) continue;
-
-    const state = endOf(claim, claims, draft);
-    draft.statements = draft.statements.map((one) =>
-      one.id === statement.id ? { ...one, state } : one,
-    );
-    draft.changed = true;
-    ended.push(statement.id);
+  for (const claim of all) {
+    if (claim.status !== "confirmed") {
+      end(claim.id, (draft) => endOf(claim, { all, draft, writtenAt }));
+    }
   }
 
   return {
@@ -384,28 +424,46 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
   };
 }
 
+const canonicalKey = (key: string): string => {
+  const canon = canonicalizeFactKey(key);
+
+  return canon.ok ? canon.key : key;
+};
+
 /** Why the statement of an ended claim stops. */
 function endOf(
   claim: UserFact,
-  present: readonly DisposedClaim[],
-  draft: Draft,
+  { all, draft, writtenAt }: { all: readonly UserFact[]; draft: Draft; writtenAt: Date },
 ): NoteStatement["state"] {
-  if (claim.status === "rejected") return { status: "rejected" };
+  // `rejectFact` ends the claim at the time of the act.
+  if (claim.status === "rejected") {
+    const at = (claim.validUntil ?? writtenAt).toISOString();
 
-  // An edit that also replaces a conflicting claim links to that claim only, so the key is the
-  // second way to the claim that replaces this one.
-  const next =
-    present.find((one) => one.claim.supersedesId === claim.id) ??
-    present.findLast((one) => one.disposition.kind === "added" && one.claim.key === claim.key);
+    return {
+      status: "rejected",
+      citation: { kind: "user_edit", surface: "memory_page", action: "reject", at },
+    };
+  }
 
+  const key = canonicalKey(claim.key);
+
+  const carried = (test: (one: UserFact) => boolean): NoteStatement | undefined => {
+    const ids = new Set(all.filter(test).map((one) => one.id));
+
+    return draft.statements.findLast((one) => one.claimId !== undefined && ids.has(one.claimId));
+  };
+
+  // An edit that also replaces a conflicting claim links to that claim only. A single-valued key
+  // has one confirmed claim, so the key is the second way to the claim that replaces this one.
   const by =
-    next && (next.disposition.kind === "added" || next.disposition.kind === "kept")
-      ? next.disposition.statement.id
-      : null;
+    carried((one) => one.supersedesId === claim.id) ??
+    (isSingleValuedKey(key)
+      ? carried((one) => one.status === "confirmed" && canonicalKey(one.key) === key)
+      : undefined);
 
-  return by && draft.statements.some((one) => one.id === by)
-    ? { status: "superseded", by }
-    : { status: "retired", reason: `claim_${claim.status}` };
+  return by
+    ? { status: "superseded", by: by.id }
+    : { status: "retired", reason: `claim_${claim.status}`, at: writtenAt.toISOString() };
 }
 
 /** Write the versions of a plan, in the transaction that made it. */

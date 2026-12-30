@@ -262,6 +262,7 @@ export function buildSubAgentSystemPrompt(
   return composeAgentInstructions({
     purpose: "source_faithful",
     role: buildSubAgentSystemPromptBase(subId),
+    rules: [UNTRUSTED_TEXT_RULE],
     grounding: [`The current date is ${grounding}.`, selfIdentity, connectedSummary],
   });
 }
@@ -347,7 +348,7 @@ const bossTurnStep: Step<BriefRunState> = {
       // The user Note is pinned with the identity, so a change of it cannot change the prompt.
       state.selfIdentity = [
         selfIdentityGrounding(),
-        await historyReaders.read().userNoteGrounding(ctx.userId),
+        await historyReaders.read().userNoteGrounding(ctx.userId, state.timezone),
       ]
         .filter(Boolean)
         .join("\n\n");

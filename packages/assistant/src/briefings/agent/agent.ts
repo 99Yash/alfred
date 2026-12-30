@@ -838,7 +838,7 @@ export async function runBriefingAgent(
   const system = buildSystemPrompt({
     slot: args.slot,
     recipientFirstName: args.recipientFirstName,
-    selfIdentity: [selfIdentityGrounding(), await readUserNoteGrounding(args.userId)]
+    selfIdentity: [selfIdentityGrounding(), await readUserNoteGrounding(args.userId, args.timezone)]
       .filter(Boolean)
       .join("\n\n"),
   });

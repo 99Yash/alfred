@@ -114,13 +114,15 @@ const noteKeySchema = z
 // Statements
 // ---------------------------------------------------------------------------
 
+const noteChatCitationSchema = chatMessageEvidenceSchema.extend({ quote: z.string().min(1) });
+
 /**
  * What a statement cites: an item in the record or the state. No kind exists for a Note or for an
  * Alfred output, so a Note is never evidence (memory.md §3.3 rule 4). A chat citation carries a
  * short quote of the user's message.
  */
 const noteCitationSchema = z.discriminatedUnion("kind", [
-  chatMessageEvidenceSchema.extend({ quote: z.string().min(1) }),
+  noteChatCitationSchema,
   userEditEvidenceSchema,
   documentEvidenceSchema,
   observationEvidenceSchema,
@@ -152,12 +154,26 @@ const statementIdSchema = z.templateLiteral([
 
 export type StatementId = z.infer<typeof statementIdSchema>;
 
+/**
+ * The act that rejected a statement: "you said X is not true [cite]" (memory.md §4.2). It is apart
+ * from the citations of the statement, which support the words. An act on the memory page has no
+ * row of its own.
+ */
+const rejectionCitationSchema = z.discriminatedUnion("kind", [
+  noteChatCitationSchema,
+  userEditEvidenceSchema.extend({ action: z.literal("reject") }),
+]);
+
 /** A statement that no longer holds stays in each later version, so its id never disappears. */
 const statementStateSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("active") }),
   z.object({ status: z.literal("superseded"), by: statementIdSchema }),
-  z.object({ status: z.literal("retired"), reason: z.string().min(1) }),
-  z.object({ status: z.literal("rejected") }),
+  z.object({
+    status: z.literal("retired"),
+    reason: z.string().min(1),
+    at: isoDateTimeStringSchema,
+  }),
+  z.object({ status: z.literal("rejected"), citation: rejectionCitationSchema }),
 ]);
 
 /** The statuses, read off the parser, so a new status joins. */
@@ -174,7 +190,8 @@ const suppliesUserWords = (citation: NoteCitation): boolean =>
   (citation.kind === "user_edit" &&
     USER_WORDS_ACTIONS.some((action) => action === citation.action));
 
-const noteStatementSchema = z
+/** One statement. A reader of a part of a version parses with it. */
+export const noteStatementSchema = z
   .object({
     id: statementIdSchema,
     text: nonblankTextSchema,
@@ -186,6 +203,11 @@ const noteStatementSchema = z
     trueUntil: isoDateTimeStringSchema.nullable(),
     /** The link that the statement gives. The `links` table is a projection of it. */
     link: z.object({ from: noteKeySchema, to: noteKeySchema, kind: linkKindSchema }).optional(),
+    /**
+     * The `user_facts` row that this statement carries. Only the import of the claims sets it
+     * (`knowledge/claim-notes.ts`), and it goes away with that table.
+     */
+    claimId: z.string().min(1).optional(),
   })
   .refine((s) => s.mark !== "user_said" || s.citations.some(suppliesUserWords), {
     message: "a statement that the user said cites a chat turn, or an edit with the user's words",

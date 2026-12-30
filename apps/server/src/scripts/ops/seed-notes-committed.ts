@@ -11,6 +11,11 @@
  * finds nothing to write, unless a claim changed by a different path. A blocked claim or an error
  * gives exit code 1.
  *
+ * Run it with `--commit` after the deploy is live and the old instances are gone, not before the
+ * merge. An old instance writes the claim only, so a Note from before its last write can be stale.
+ * Until the script runs, a prompt has no user Note, or the one that a page write of the new server
+ * made. After a rollback and a new deploy, run it again.
+ *
  * The output has ids, counts, and codes only. `--preview` also prints the private text, so use it
  * only on a local terminal. Bundled for prod. Dry by default; `--commit` writes.
  *
@@ -39,7 +44,11 @@ const PREVIEW = process.argv.includes("--preview");
 
 const PIPELINE = "seed-notes";
 
-function printClaim({ claim, disposition }: DisposedClaim): void {
+function printClaim({ claim, disposition, sameTextAsAccount }: DisposedClaim): void {
+  if (sameTextAsAccount) {
+    console.log(`  ${claim.id} ? same text as a connected account, but the key is ${claim.key}`);
+  }
+
   switch (disposition.kind) {
     case "kept":
     case "added": {
@@ -81,12 +90,13 @@ async function seedUser(tx: DbTransaction, userId: string): Promise<boolean> {
   console.log(
     `  claims=${plan.claims.length} added=${count("added")} kept=${count("kept")} ` +
       `ended=${plan.ended.length} blocked=${blocked} source_owned=${count("source_owned")} ` +
-      `expired=${plan.expired}`,
+      `expired=${plan.expired} ` +
+      `same_text_as_account=${plan.claims.filter((one) => one.sameTextAsAccount).length}`,
   );
 
   for (const one of plan.claims) printClaim(one);
 
-  for (const id of plan.ended) console.log(`  ${id} -> ended with its claim`);
+  for (const id of plan.ended) console.log(`  ${id} -> ended`);
 
   if (blocked > 0) {
     console.log("  ! no Note written: settle each blocked claim first");

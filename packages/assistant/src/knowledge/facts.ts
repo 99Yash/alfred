@@ -225,6 +225,20 @@ export async function holdFactWrites(tx: DbTransaction): Promise<void> {
   await tx.execute(sql`lock table ${userFacts} in share mode`);
 }
 
+/**
+ * True when a claim has the id. A page write asks before it changes a row, so a repeat with the id
+ * of an earlier write changes nothing. The id is unique across users, so the read is too.
+ */
+async function claimIdExists(tx: DbTransaction, id: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: userFacts.id })
+    .from(userFacts)
+    .where(eq(userFacts.id, id))
+    .limit(1);
+
+  return row !== undefined;
+}
+
 /** The canonical key. An unknown key stays as is. */
 function canonicalKeyOf(rawKey: string) {
   const canon = canonicalizeFactKey(rawKey);
@@ -327,8 +341,9 @@ async function inFactTransaction<T>(
 
 /**
  * {@link inFactTransaction} for a write of the memory page. The Notes follow the claims in the same
- * transaction, so no prompt holds a value that the user corrected (memory.md section 5). A claim
- * that cannot move stays out of the Notes, and it never fails the write of the user.
+ * transaction, so a run that starts after the commit reads the correction (memory.md section 5). A
+ * claim that cannot move stays out of the Notes, and it never fails the write of the user. `body`
+ * returns `null` only when it changed no claim.
  */
 async function inPageTransaction(
   exec: DbTransaction | "own",
@@ -495,6 +510,9 @@ export async function createFact(args: CreateFactArgs & FactExec): Promise<FactR
 
   return inPageTransaction(args.exec, parsed.userId, async (tx) => {
     await lockFactKey(tx, parsed.userId, key);
+
+    if (await claimIdExists(tx, parsed.id)) return null;
+
     const active = await activeFactsForKey(tx, parsed.userId, key);
     const same = sameValueHolders(active, sig, "user");
 
@@ -524,10 +542,10 @@ export async function createFact(args: CreateFactArgs & FactExec): Promise<FactR
         validUntil: null,
         supersedesId: same.supersede[0]?.id ?? conflicts[0]?.id ?? null,
       })
-      .onConflictDoNothing()
+      // The older claims changed already, so an id that a race took must throw and roll them back.
       .returning();
 
-    return row ? rowToFact(row) : null;
+    return rowToFact(requireRow(row, "createFact"));
   });
 }
 
@@ -680,6 +698,9 @@ export async function editFact(args: EditFactArgs & FactExec): Promise<FactRow |
 
     const { key } = canonicalKeyOf(old.key);
     await lockFactKey(tx, parsed.userId, key);
+
+    if (parsed.newFactId !== undefined && (await claimIdExists(tx, parsed.newFactId))) return null;
+
     const now = new Date();
 
     const conflicts = confirmedConflicts(
@@ -719,10 +740,10 @@ export async function editFact(args: EditFactArgs & FactExec): Promise<FactRow |
         validUntil: null,
         supersedesId: conflicts[0]?.id ?? old.id,
       })
-      .onConflictDoNothing()
+      // The older claims changed already, so an id that a race took must throw and roll them back.
       .returning();
 
-    return row ? rowToFact(row) : null;
+    return rowToFact(requireRow(row, "editFact"));
   });
 }
 

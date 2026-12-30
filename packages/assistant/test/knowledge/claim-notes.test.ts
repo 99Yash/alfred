@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, describe, test } from "node:test";
 
+import { ianaTimezoneSchema, type NotePage } from "@alfred/contracts";
 import { closeConnections, db } from "@alfred/db";
 import { closeRedis } from "@alfred/db/redis";
 import { notes, user } from "@alfred/db/schemas";
@@ -30,6 +31,8 @@ const SKIP = dbBackedSkip("database");
 
 const ID_PREFIX = "test-claim-notes-";
 
+const TIMEZONE = ianaTimezoneSchema.parse("Asia/Kolkata");
+
 const createdUserIds: string[] = [];
 
 async function seedUser(): Promise<string> {
@@ -49,8 +52,14 @@ async function create(userId: string, key: string, value: unknown) {
   return fact;
 }
 
+function itemsOf(page: NotePage) {
+  assert.ok(page.status === "listed");
+
+  return page.items;
+}
+
 async function userNote(userId: string) {
-  const [note] = await listNotes(userId, { kind: "user", limit: 10 });
+  const [note] = itemsOf(await listNotes(userId, { kind: "user", limit: 10 }));
   assert.ok(note);
   const detail = await getNote(userId, note.ref);
   assert.ok(detail);
@@ -71,7 +80,7 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
   test("an edit supersedes the old statement, and the prompt holds only the new value", async () => {
     const userId = await seedUser();
     const old = await create(userId, "employer", "Oldco");
-    assert.match(await readUserNoteGrounding(userId), /Oldco/);
+    assert.match(await readUserNoteGrounding(userId, TIMEZONE), /Oldco/);
 
     await editFact({ factId: old.id, userId, newValue: "Newco", exec: "own" });
 
@@ -83,7 +92,7 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
     );
     assert.equal(before?.supersededBy, now?.id);
 
-    const prompt = await readUserNoteGrounding(userId);
+    const prompt = await readUserNoteGrounding(userId, TIMEZONE);
     assert.match(prompt, /Newco/);
     assert.doesNotMatch(prompt, /Oldco/);
   });
@@ -94,12 +103,12 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
 
     await rejectFact({ factId: fact.id, userId, exec: "own" });
 
-    assert.equal(await readUserNoteGrounding(userId), "");
+    assert.equal(await readUserNoteGrounding(userId, TIMEZONE), "");
     assert.deepEqual(
       (await userNote(userId)).statements.map((one) => one.status),
       ["rejected"],
     );
-    assert.deepEqual(await findNotes(userId, { query: "Wrongco", limit: 10 }), []);
+    assert.deepEqual(itemsOf(await findNotes(userId, { query: "Wrongco", limit: 10 })), []);
   });
 
   test("a claim that cannot move never fails the confirm of the user", async () => {
@@ -125,7 +134,7 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
     });
 
     assert.equal(confirmed?.status, "confirmed");
-    assert.deepEqual(await listNotes(userId, { limit: 10 }), []);
+    assert.deepEqual(itemsOf(await listNotes(userId, { limit: 10 })), []);
   });
 
   test("a rollback of the page write takes its Note with it", async () => {
@@ -140,7 +149,7 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
       undo,
     );
 
-    assert.deepEqual(await listNotes(userId, { limit: 10 }), []);
+    assert.deepEqual(itemsOf(await listNotes(userId, { limit: 10 })), []);
   });
 
   test("writes at one time give one current version with every statement", async () => {
@@ -160,10 +169,10 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
     const owner = await seedUser();
     const other = await seedUser();
     await create(owner, "relationship:priya@acme.com", "manager");
-    const [note] = await findNotes(owner, { query: "priya@acme.com", limit: 10 });
+    const [note] = itemsOf(await findNotes(owner, { query: "priya@acme.com", limit: 10 }));
     assert.ok(note);
 
     assert.equal(await getNote(other, note.ref), null);
-    assert.deepEqual(await findNotes(other, { query: "priya@acme.com", limit: 10 }), []);
+    assert.deepEqual(itemsOf(await findNotes(other, { query: "priya@acme.com", limit: 10 })), []);
   });
 });

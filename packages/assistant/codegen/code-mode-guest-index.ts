@@ -16,7 +16,7 @@ import type {
   BriefingOutput,
   GetNoteResult,
   JsonValue,
-  NoteOutput,
+  NotePage,
   PassthroughResult,
 } from "@alfred/contracts";
 import type { z } from "zod";
@@ -106,9 +106,9 @@ export const GUEST_OUTPUTS = {
   "integrations.calendar.refresh": guest<CalendarRefresh>(),
   "integrations.weather.forecast": guest<ForecastRefresh>(),
   "integrations.weather.warnings": guest<WarningsRefresh>(),
-  "alfred.notes.find": guest<NoteOutput[]>(),
+  "alfred.notes.find": guest<NotePage>(),
   "alfred.notes.get": guest<GetNoteResult>(),
-  "alfred.notes.list": guest<NoteOutput[]>(),
+  "alfred.notes.list": guest<NotePage>(),
   "alfred.outputs.list": guest<BriefingOutput[]>(),
   "alfred.activity.list": guest<ActivityList>(),
   "alfred.record.find": guest<RecordFindResult>(),
