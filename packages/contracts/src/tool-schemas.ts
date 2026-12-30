@@ -911,8 +911,10 @@ export interface NoteOutput {
   ref: string;
   source: "notes";
   author: "alfred";
-  /** When this version was written. */
+  /** When this version was written, as an ISO instant. */
   happenedAt: string;
+  /** The same instant in the user's zone. */
+  happenedAtLocal: string;
   kind: NoteSubject;
   title: string;
   /** The user's own names for it. */
@@ -948,7 +950,10 @@ export interface NoteCitationOutput {
   at?: string;
 }
 
-/** One Note in full. A `rejected` statement is what the user said is not true. */
+/**
+ * One Note in full, but not a statement that the user told Alfred to forget. A `rejected` statement
+ * is what the user said is not true.
+ */
 export interface NoteDetailOutput extends Omit<NoteOutput, "statements" | "keys"> {
   keys: NoteKeyOutput[];
   /** What a thing is. Null when a source owns the thing. */
@@ -962,6 +967,7 @@ export interface NoteDetailOutput extends Omit<NoteOutput, "statements" | "keys"
     text: string;
     mark: NoteMark;
     status: "active" | "superseded" | "retired" | "rejected";
+    /** Absent when the user told Alfred to forget the statement that replaced it. */
     supersededBy?: string;
     retired?: { reason: string; at: string };
     /** The act of the user that rejected it. `citations` still support the old words. */

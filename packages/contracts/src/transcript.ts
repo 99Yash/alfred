@@ -8,3 +8,10 @@ export interface AgentTranscriptMessage {
   content: unknown;
   providerOptions?: JsonObject | undefined;
 }
+
+/**
+ * Marks a runtime note to the model. It is a user-role message because the transcript must end
+ * in a user turn and there is no tool call to answer. The user never sees it. The URL check drops
+ * each one, because its text comes from the runtime or from a model, not from the user.
+ */
+export const SYSTEM_NOTE_PREFIX = "[system] ";

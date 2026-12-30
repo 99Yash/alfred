@@ -358,7 +358,7 @@ async function inPageTransaction(
     await writeClaimNotes(tx, plan, claimProducer({ pipeline: "memory-page" }));
 
     const blocked = plan.claims.flatMap(({ claim, disposition }) =>
-      disposition.kind === "blocked" ? [{ factId: claim.id, reason: disposition.reason }] : [],
+      disposition.kind === "blocked" ? [{ claimId: claim.id, reason: disposition.reason }] : [],
     );
 
     if (blocked.length > 0) {
@@ -630,11 +630,10 @@ export async function confirmFact({
           eq(userFacts.rowVersion, seenRowVersion),
         ),
       )
+      // The older claims changed already, so a row that moved must throw and roll them back.
       .returning();
 
-    if (!row) return null;
-
-    return rowToFact(row);
+    return rowToFact(requireRow(row, "confirmFact"));
   });
 }
 

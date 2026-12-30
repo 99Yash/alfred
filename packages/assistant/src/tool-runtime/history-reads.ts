@@ -24,18 +24,12 @@ export interface HistoryReads {
     args: { userId: string; window: ActivityWindow; timezone: IanaTimezone },
     input: SystemToolRequest<"alfred.activity.list">["input"],
   ): Promise<ActivityList>;
-  listNotes(userId: string, input: ListNotesInput): Promise<NotePage>;
-  findNotes(userId: string, input: FindNotesInput): Promise<NotePage>;
-  /** Null for an id that is not a Note of the user. */
-  getNote(userId: string, noteId: string): Promise<NoteDetailOutput | null>;
+  listNotes(userId: string, timezone: IanaTimezone, input: ListNotesInput): Promise<NotePage>;
+  findNotes(userId: string, timezone: IanaTimezone, input: FindNotesInput): Promise<NotePage>;
+  /** Null for an id that is not a Note of the user, and for a Note with nothing to give. */
+  getNote(userId: string, timezone: IanaTimezone, noteId: string): Promise<NoteDetailOutput | null>;
   /** The user Note as a prompt block with the days of the zone, or an empty string. */
   userNoteGrounding(userId: string, timezone: IanaTimezone): Promise<string>;
 }
-
-/**
- * The element of a changed user Note in the transcript of a run. The URL check drops it, because a
- * Note never authorizes a URL.
- */
-export const USER_NOTE_CHANGE_TAG = "user_note_change";
 
 export const historyReaders = bootPort<HistoryReads>("history reads");

@@ -164,6 +164,12 @@ const rejectionCitationSchema = z.discriminatedUnion("kind", [
   userEditEvidenceSchema.extend({ action: z.literal("reject") }),
 ]);
 
+/**
+ * The `reason` of a retired statement that the user told Alfred to forget (memory.md §4.2). It does
+ * not say that the words are false. The version keeps the statement, and no reader gives it.
+ */
+export const FORGOTTEN_REASON = "forgotten";
+
 /** A statement that no longer holds stays in each later version, so its id never disappears. */
 const statementStateSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("active") }),

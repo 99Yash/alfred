@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import { after, describe, test } from "node:test";
 
 import { ianaTimezoneSchema, type NotePage } from "@alfred/contracts";
-import { closeConnections, db } from "@alfred/db";
+import { FORGOTTEN_REASON } from "@alfred/contracts/notes";
+import { closeConnections, db, type DbTransaction } from "@alfred/db";
 import { closeRedis } from "@alfred/db/redis";
 import { notes, user } from "@alfred/db/schemas";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import {
   claimProducer,
@@ -60,12 +61,39 @@ function itemsOf(page: NotePage) {
 }
 
 async function userNote(userId: string) {
-  const [note] = itemsOf(await listNotes(userId, { kind: "user", limit: 10 }));
+  const [note] = itemsOf(await listNotes(userId, TIMEZONE, { kind: "user", limit: 10 }));
   assert.ok(note);
-  const detail = await getNote(userId, note.ref);
+  const detail = await getNote(userId, TIMEZONE, note.ref);
   assert.ok(detail);
 
   return detail;
+}
+
+/** The current user Note as the table holds it. A reader leaves out a forgotten statement. */
+async function storedUserNote(userId: string) {
+  const [note] = await db()
+    .select()
+    .from(notes)
+    .where(and(eq(notes.userId, userId), eq(notes.subject, "user"), isNull(notes.supersededAt)));
+
+  assert.ok(note);
+
+  return note;
+}
+
+/** Wait until Postgres shows that a different session waits for a lock that `tx` holds. */
+async function untilOneWaitsFor(tx: DbTransaction): Promise<void> {
+  const deadline = Date.now() + 10_000;
+
+  while (Date.now() < deadline) {
+    const { rowCount } = await tx.execute(
+      sql`select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))`,
+    );
+
+    if (rowCount) return;
+  }
+
+  assert.fail("no session waited for the lock");
 }
 
 describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, () => {
@@ -102,14 +130,33 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
     const userId = await seedUser();
     const fact = await create(userId, "employer", "Wrongco");
 
-    await rejectFact({ factId: fact.id, userId, exec: "own" });
+    const rejected = await rejectFact({ factId: fact.id, userId, exec: "own" });
+    // A later write makes a new plan, which must not change the forgotten statement again.
+    await create(userId, "relationship:ana@acme.com", "manager");
+
+    const note = await storedUserNote(userId);
+    assert.equal(note.version, 2);
+    assert.deepEqual(
+      note.statements.map((one) => [one.text, one.state]),
+      [
+        [
+          "Employer: Wrongco.",
+          {
+            status: "retired",
+            reason: FORGOTTEN_REASON,
+            at: rejected?.validUntil?.toISOString(),
+          },
+        ],
+      ],
+    );
 
     assert.equal(await readUserNoteGrounding(userId, TIMEZONE), "");
+    assert.equal(await getNote(userId, TIMEZONE, note.noteId), null);
+    assert.deepEqual(itemsOf(await listNotes(userId, TIMEZONE, { kind: "user", limit: 10 })), []);
     assert.deepEqual(
-      (await userNote(userId)).statements.map((one) => one.status),
-      ["rejected"],
+      itemsOf(await findNotes(userId, TIMEZONE, { query: "Wrongco", limit: 10 })),
+      [],
     );
-    assert.deepEqual(itemsOf(await findNotes(userId, { query: "Wrongco", limit: 10 })), []);
   });
 
   test("a claim that cannot move never fails the confirm of the user", async () => {
@@ -135,7 +182,111 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
     });
 
     assert.equal(confirmed?.status, "confirmed");
-    assert.deepEqual(itemsOf(await listNotes(userId, { limit: 10 })), []);
+    assert.deepEqual(itemsOf(await listNotes(userId, TIMEZONE, { limit: 10 })), []);
+  });
+
+  test("a confirmed web claim replaces the old value and cites the confirm", async () => {
+    const userId = await seedUser();
+    await create(userId, "employer", "Oldco");
+
+    const proposal = await proposeFact({
+      userId,
+      key: "employer",
+      value: "Newco",
+      confidence: 0.9,
+      author: "agent",
+      evidence: [{ kind: "web_page", url: "https://newco.example.test" }],
+      producer: claimProducer({ pipeline: "test" }),
+    });
+
+    assert.ok(proposal);
+    await confirmFact({
+      factId: proposal.id,
+      userId,
+      seenRowVersion: proposal.rowVersion,
+      exec: "own",
+    });
+
+    const prompt = await readUserNoteGrounding(userId, TIMEZONE);
+    assert.match(prompt, /Newco/);
+    assert.doesNotMatch(prompt, /Oldco/);
+
+    const now = (await userNote(userId)).statements.find((one) => one.status === "active");
+    assert.deepEqual(
+      now?.citations.map((citation) => [citation.kind, citation.action]),
+      [["user_edit", "confirm"]],
+    );
+  });
+
+  test("a proposal that moves during its confirm keeps the older value", async () => {
+    const userId = await seedUser();
+    await create(userId, "employer", "Oldco");
+
+    const proposal = await proposeFact({
+      userId,
+      key: "employer",
+      value: "Newco",
+      confidence: 0.9,
+      author: "agent",
+      evidence: [{ kind: "web_page", url: "https://newco.example.test" }],
+      producer: claimProducer({ pipeline: "test" }),
+    });
+
+    assert.ok(proposal);
+    const { id: factId, rowVersion: seenRowVersion } = proposal;
+
+    const confirming = await db().transaction(async (tx) => {
+      await rejectFact({ factId, userId, exec: tx });
+
+      const outcome = confirmFact({ factId, userId, seenRowVersion, exec: "own" }).then(
+        () => "committed",
+        (e: unknown) => String(e),
+      );
+
+      await untilOneWaitsFor(tx);
+
+      // In an object, so the transaction does not wait for the confirm that waits for it.
+      return { outcome };
+    });
+
+    assert.match(await confirming.outcome, /confirmFact returned no row/);
+
+    const confirmed = await recallActiveByKey(userId, "employer");
+    assert.deepEqual(
+      confirmed.map((fact) => fact.value),
+      ["Oldco"],
+    );
+    assert.match(await readUserNoteGrounding(userId, TIMEZONE), /Oldco/);
+  });
+
+  test("a stop word in a search matches a name only", async () => {
+    const userId = await seedUser();
+    await create(userId, "relationship:ana@acme.com", "manager");
+    await create(userId, "relationship:will@beta.com", "colleague");
+    await create(userId, "relationship:ravi@zeta.in", { role: "designer", since: "2024" });
+    await create(userId, "relationship:jo.smith@startup.me", "friend");
+    await create(userId, "relationship:zed@corp.app", "client");
+
+    const titlesOf = async (query: string) =>
+      itemsOf(await findNotes(userId, TIMEZONE, { query, limit: 10 })).map((note) => note.title);
+
+    for (const query of [
+      "invite to the launch",
+      "dinner in the evening",
+      "remind me about the launch",
+      "what did the user say",
+      "open the app since Monday",
+    ]) {
+      assert.deepEqual(await titlesOf(query), [], query);
+    }
+
+    assert.deepEqual(await titlesOf("who is my relationship with zed"), ["zed@corp.app"]);
+    assert.deepEqual(await titlesOf("Will"), ["will@beta.com"]);
+    assert.deepEqual(await titlesOf("Smith"), ["jo.smith@startup.me"]);
+
+    for (const query of ["ravi@zeta.in", "zeta.in", "zeta", "ravi", "designer"]) {
+      assert.deepEqual(await titlesOf(query), ["ravi@zeta.in"], query);
+    }
   });
 
   test("a rollback of the page write takes its Note with it", async () => {
@@ -150,7 +301,7 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
       undo,
     );
 
-    assert.deepEqual(itemsOf(await listNotes(userId, { limit: 10 })), []);
+    assert.deepEqual(itemsOf(await listNotes(userId, TIMEZONE, { limit: 10 })), []);
   });
 
   test("writes at one time give one current version with every statement", async () => {
@@ -198,16 +349,24 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
       await rejectFact({ ...act, factId: again });
     });
 
-    const { statements } = await userNote(userId);
+    const { statements } = await storedUserNote(userId);
     assert.deepEqual(
-      statements.map((one) => [one.text, one.status]),
+      statements.map(({ text, state }) => [
+        text,
+        state.status,
+        state.status === "retired" ? state.reason : null,
+      ]),
       [
-        ["Employer: Aco.", "superseded"],
-        ["Employer: Bco.", "superseded"],
-        ["Employer: Aco.", "rejected"],
+        ["Employer: Aco.", "superseded", null],
+        ["Employer: Bco.", "superseded", null],
+        ["Employer: Aco.", "retired", FORGOTTEN_REASON],
       ],
     );
-    assert.equal(statements[2]?.rejection?.action, "reject");
+    // The words are forgotten, so a reader does not give the first statement of them either.
+    assert.deepEqual(
+      (await userNote(userId)).statements.map((one) => one.text),
+      ["Employer: Bco."],
+    );
   });
 
   test("the pages of a list and of a search give each Note one time", async () => {
@@ -222,9 +381,9 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
     await db().update(notes).set({ createdAt: new Date() }).where(eq(notes.userId, userId));
 
     const reads = [
-      (reader: string, cursor?: string) => listNotes(reader, { limit: 2, cursor }),
+      (reader: string, cursor?: string) => listNotes(reader, TIMEZONE, { limit: 2, cursor }),
       (reader: string, cursor?: string) =>
-        findNotes(reader, { query: "colleague", limit: 2, cursor }),
+        findNotes(reader, TIMEZONE, { query: "colleague", limit: 2, cursor }),
     ];
 
     for (const read of reads) {
@@ -251,10 +410,17 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
     const owner = await seedUser();
     const other = await seedUser();
     await create(owner, "relationship:priya@acme.com", "manager");
-    const [note] = itemsOf(await findNotes(owner, { query: "priya@acme.com", limit: 10 }));
+
+    const [note] = itemsOf(
+      await findNotes(owner, TIMEZONE, { query: "priya@acme.com", limit: 10 }),
+    );
+
     assert.ok(note);
 
-    assert.equal(await getNote(other, note.ref), null);
-    assert.deepEqual(itemsOf(await findNotes(other, { query: "priya@acme.com", limit: 10 })), []);
+    assert.equal(await getNote(other, TIMEZONE, note.ref), null);
+    assert.deepEqual(
+      itemsOf(await findNotes(other, TIMEZONE, { query: "priya@acme.com", limit: 10 })),
+      [],
+    );
   });
 });

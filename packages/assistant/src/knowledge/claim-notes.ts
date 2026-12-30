@@ -2,16 +2,17 @@ import {
   canonicalizeFactKey,
   RELATIONSHIP_FACT_PREFIX,
   splitEmail,
-  type ClaimEvidence,
   type ClaimProducer,
 } from "@alfred/contracts";
 import {
+  FORGOTTEN_REASON,
   noteHeaderSchema,
+  noteStatementSchema,
   noteStatementsSchema,
   type NoteStatement,
 } from "@alfred/contracts/notes";
 import { registrableDomain, thingKey, type ThingKey } from "@alfred/contracts/thing-key";
-import type { DbTransaction } from "@alfred/db";
+import { rowsFromExecute, type DbTransaction } from "@alfred/db";
 import { createId } from "@alfred/db/helpers";
 import { notes, userFacts, type NewNote, type UserFact } from "@alfred/db/schemas";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -34,6 +35,10 @@ import {
  * A statement keeps the id of its claim, so an act of the user on a claim reaches exactly the
  * statement of that claim. The words cannot do it: a user can say A, then B, then A again. A
  * statement with no `claimId` has a different writer, and this module does not change it.
+ *
+ * Only a claim that was confirmed has a statement. A rejection of that claim on the page means
+ * "forget it", not "it is false" (owner decision, 2026-12-30). A rejected proposal has no statement,
+ * and `rejected_inferences` keeps the act.
  */
 
 type Citation = NoteStatement["citations"][number];
@@ -44,7 +49,6 @@ type ClaimBlockReason =
   | "relationship_value_not_known"
   | "address_not_valid"
   | "quote_not_in_message"
-  | "web_page_not_citable"
   | "tool_approval_not_citable"
   | "statement_not_valid";
 
@@ -82,7 +86,10 @@ export interface ClaimNotesPlan {
   claims: DisposedClaim[];
   /** The confirmed claims that are past their end. They do not move. */
   expired: number;
-  /** The ids of the statements that stop: their claim ended, or a source owns the value now. */
+  /**
+   * The ids of the statements with a new end: their claim ended, or a source owns the value now. A
+   * statement that ended before is here again when the user tells Alfred to forget it.
+   */
   ended: NoteStatement["id"][];
   /** The next version of each Note that changes. */
   versions: Omit<NewNote, "producer">[];
@@ -131,6 +138,9 @@ function personOf(key: string): Person | null {
   return thing && { address, key: thing };
 }
 
+/** The fixed words before the role in a relationship statement. A search does not read them. */
+export const RELATIONSHIP_LABEL = "Relationship to the user: ";
+
 /** The claim in words. It adds nothing to the value. */
 function claimWords(claim: UserFact): ClaimWords | { reason: ClaimBlockReason } {
   const mark = claim.author === "user" ? "user_said" : "confirmed";
@@ -146,7 +156,7 @@ function claimWords(claim: UserFact): ClaimWords | { reason: ClaimBlockReason } 
 
     return {
       about,
-      text: `Relationship to the user: ${role}${since ? `, since ${since}` : ""}.`,
+      text: `${RELATIONSHIP_LABEL}${role}${since ? `, since ${since}` : ""}.`,
       parts: since ? [role, since] : [role],
       mark,
     };
@@ -179,24 +189,33 @@ function quoteOf(message: string, words: string): string | null {
 
 type ResolveSource = (item: CitableItem) => CitedSource;
 
-/** A link that a Note can cite, or the reason that it cannot. */
-function citable(link: ClaimEvidence): CitableItem | { reason: ClaimBlockReason } {
-  if (link.kind === "web_page") return { reason: "web_page_not_citable" };
+/**
+ * The evidence of a claim that its statement cites, or the reason that the claim cannot move. This
+ * is the one rule for the two kinds of link that a Note has no citation for (memory.md section 4.1):
+ *
+ * - A web page drops out, because the record holds no snapshot of it yet. The confirm of the user
+ *   stands behind the statement, so the claim still moves. The row of the claim keeps the page.
+ * - A tool approval blocks the claim. It is the authority for a write, not an item in the record,
+ *   and it can be the only link that shows the act of the user. So it must not drop out unseen.
+ */
+function citableItems(claim: UserFact): CitableItem[] | { reason: ClaimBlockReason } {
+  const items: CitableItem[] = [];
 
-  if (link.kind === "tool_approval") return { reason: "tool_approval_not_citable" };
+  for (const link of claim.evidence) {
+    if (link.kind === "tool_approval") return { reason: "tool_approval_not_citable" };
 
-  return link;
+    if (link.kind !== "web_page") items.push(link);
+  }
+
+  return items;
 }
 
-/** The Note citations of one evidence link. An old chat link has no quote, so the message gives it. */
+/** The Note citations of one item. An old chat link has no quote, so the message gives it. */
 function citationsOf(
   resolve: ResolveSource,
-  link: ClaimEvidence,
+  item: CitableItem,
   parts: readonly string[],
 ): Citation[] | { reason: ClaimBlockReason } {
-  const item = citable(link);
-
-  if ("reason" in item) return item;
   const cited = resolve(item);
 
   if (!cited.ok) return { reason: cited.reason };
@@ -215,29 +234,30 @@ function statementOf(
   claim: UserFact,
   words: ClaimWords,
 ): NoteStatement | { reason: ClaimBlockReason } {
+  const items = citableItems(claim);
+
+  if ("reason" in items) return items;
   const citations: Citation[] = [];
 
-  for (const link of claim.evidence) {
-    const found = citationsOf(resolve, link, words.parts);
+  for (const item of items) {
+    const found = citationsOf(resolve, item, words.parts);
 
     if ("reason" in found) return found;
     citations.push(...found);
   }
 
-  const parsed = noteStatementsSchema.safeParse([
-    {
-      id: createId("st"),
-      text: words.text,
-      mark: words.mark,
-      state: { status: "active" },
-      citations,
-      trueFrom: claim.validFrom?.toISOString() ?? null,
-      trueUntil: claim.validUntil?.toISOString() ?? null,
-      claimId: claim.id,
-    },
-  ]);
+  const statement = noteStatementSchema.safeParse({
+    id: createId("st"),
+    text: words.text,
+    mark: words.mark,
+    state: { status: "active" },
+    citations,
+    trueFrom: claim.validFrom?.toISOString() ?? null,
+    trueUntil: claim.validUntil?.toISOString() ?? null,
+    claimId: claim.id,
+  });
 
-  return parsed.data?.[0] ?? { reason: "statement_not_valid" };
+  return statement.data ?? { reason: "statement_not_valid" };
 }
 
 /** One current Note, or the first version of a new one, with the statements of the next version. */
@@ -273,16 +293,44 @@ function nextVersion(
 }
 
 /**
+ * The time of the versions of one plan: the latest of the database clock, the clock of this process,
+ * and the times of the current Notes. The clocks can differ. A cited row has a time of the first
+ * one, and an edit has a time of the second one, so neither looks newer than the Note. The third
+ * time keeps a next version from an earlier time than the version that it replaces.
+ */
+async function readWriteTime(tx: DbTransaction, userId: string): Promise<Date> {
+  const result = await tx.execute(sql`
+    select greatest(
+      clock_timestamp(),
+      ${new Date().toISOString()}::timestamptz,
+      (
+        select max(${notes.createdAt}) from ${notes}
+        where ${notes.userId} = ${userId} and ${notes.supersededAt} is null
+      )
+    ) as "at"
+  `);
+
+  const [row] = rowsFromExecute(result, z.object({ at: z.coerce.date() }));
+
+  if (!row) throw new Error("the database gave no time");
+
+  return row.at;
+}
+
+/**
  * Compare the claims of one user with the current Notes. It writes nothing. It holds a lock on the
- * Notes of the user until `tx` ends, so two writers never plan from the same version. Take each
- * lock on `user_facts` before this call.
+ * Notes of the user until `tx` ends, so two writers never plan from the same version.
+ *
+ * Take the locks of your own write on `user_facts` before this call. A push with two fact writes
+ * takes the locks of the second one after it. That is safe, because one push at a time runs for a
+ * user. A deadlock with a different writer fails the push, and the client sends it again.
  */
 export async function planClaimNotes(tx: DbTransaction, userId: string): Promise<ClaimNotesPlan> {
   await tx.execute(
     sql`select pg_advisory_xact_lock(hashtextextended(${`claim-notes:${userId}`}, 0))`,
   );
 
-  const writtenAt = new Date();
+  const writtenAt = await readWriteTime(tx, userId);
   const all = await readClaims(tx, userId);
   const confirmed = all.filter((claim) => claim.status === "confirmed");
   // A claim that starts in the future moves too: `trueFrom` keeps its start.
@@ -326,18 +374,34 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
 
   const ended: NoteStatement["id"][] = [];
 
-  const end = (claimId: string, stateIn: (draft: Draft) => NoteStatement["state"]): void => {
-    const active = activeOf(claimId);
+  /** Give the statements of a claim a new state. `null` keeps the state that a statement has. */
+  const end = (
+    claimId: string,
+    stateIn: (statement: NoteStatement, draft: Draft) => NoteStatement["state"] | null,
+  ): void => {
+    for (const draft of drafts) {
+      draft.statements = draft.statements.map((statement) => {
+        const state = statement.claimId === claimId ? stateIn(statement, draft) : null;
 
-    if (!active) return;
-    const { draft, statement } = active;
-    const state = stateIn(draft);
+        if (!state) return statement;
+        draft.changed = true;
+        ended.push(statement.id);
 
-    draft.statements = draft.statements.map((one) =>
-      one.id === statement.id ? { ...one, state } : one,
-    );
+        return { ...statement, state };
+      });
+    }
+  };
+
+  const add = (about: Person | null, statement: NoteStatement): void => {
+    let draft = draftOf(about);
+
+    if (!draft) {
+      draft = { about, current: null, statements: [], changed: true };
+      drafts.push(draft);
+    }
+
+    draft.statements.push(statement);
     draft.changed = true;
-    ended.push(statement.id);
   };
 
   const accountRelation = await readAccountRelations(tx, userId);
@@ -356,26 +420,23 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
   const resolve = await resolveCitedSources(tx, {
     userId,
     writtenAt,
-    items: read.flatMap(({ claim, words, account }) =>
-      "reason" in words || account === "owned" || activeOf(claim.id)
-        ? []
-        : claim.evidence.flatMap((link) => {
-            const item = citable(link);
+    items: read.flatMap(({ claim, words, account }) => {
+      if ("reason" in words || account === "owned" || activeOf(claim.id)) return [];
+      const items = citableItems(claim);
 
-            return "reason" in item ? [] : [item];
-          }),
-    ),
+      return "reason" in items ? [] : items;
+    }),
   });
 
   const dispose = ({ claim, words, account }: (typeof read)[number]): ClaimDisposition => {
     if ("reason" in words) return { kind: "blocked", reason: words.reason };
 
     if (account === "owned") {
-      end(claim.id, () => ({
-        status: "retired",
-        reason: "source_owned",
-        at: writtenAt.toISOString(),
-      }));
+      end(claim.id, (statement) =>
+        statement.state.status === "active"
+          ? { status: "retired", reason: "source_owned", at: writtenAt.toISOString() }
+          : null,
+      );
 
       return { kind: "source_owned" };
     }
@@ -387,15 +448,7 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
     const statement = statementOf(resolve, claim, words);
 
     if ("reason" in statement) return { kind: "blocked", reason: statement.reason };
-    let draft = draftOf(words.about);
-
-    if (!draft) {
-      draft = { about: words.about, current: null, statements: [], changed: true };
-      drafts.push(draft);
-    }
-
-    draft.statements.push(statement);
-    draft.changed = true;
+    add(words.about, statement);
 
     return { kind: "added", about, statement };
   };
@@ -408,7 +461,7 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
 
   for (const claim of all) {
     if (claim.status !== "confirmed") {
-      end(claim.id, (draft) => endOf(claim, { all, draft, writtenAt }));
+      end(claim.id, (statement, draft) => endOf(claim, statement, { all, draft, writtenAt }));
     }
   }
 
@@ -430,20 +483,30 @@ const canonicalKey = (key: string): string => {
   return canon.ok ? canon.key : key;
 };
 
-/** Why the statement of an ended claim stops. */
+/**
+ * The new state of a statement whose claim ended, or null when its state stays. Only an active
+ * statement stops, but a forgotten claim also changes the reason of a statement that ended before.
+ * A superseded statement stays, because a different act of the user replaced it.
+ */
 function endOf(
   claim: UserFact,
+  { state }: NoteStatement,
   { all, draft, writtenAt }: { all: readonly UserFact[]; draft: Draft; writtenAt: Date },
-): NoteStatement["state"] {
-  // `rejectFact` ends the claim at the time of the act.
+): NoteStatement["state"] | null {
   if (claim.status === "rejected") {
-    const at = (claim.validUntil ?? writtenAt).toISOString();
+    const forgotten = state.status === "retired" && state.reason === FORGOTTEN_REASON;
+
+    if (forgotten || state.status === "superseded") return null;
 
     return {
-      status: "rejected",
-      citation: { kind: "user_edit", surface: "memory_page", action: "reject", at },
+      status: "retired",
+      reason: FORGOTTEN_REASON,
+      // `rejectFact` ends the claim at the time of the act.
+      at: (claim.validUntil ?? writtenAt).toISOString(),
     };
   }
+
+  if (state.status !== "active") return null;
 
   const key = canonicalKey(claim.key);
 
