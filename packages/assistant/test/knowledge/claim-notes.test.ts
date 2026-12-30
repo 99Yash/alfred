@@ -18,6 +18,7 @@ import {
   listNotes,
   proposeFact,
   readUserNoteGrounding,
+  recallActiveByKey,
   rejectFact,
 } from "@alfred/assistant/knowledge";
 import { dbBackedSkip } from "../support/db-backed";
@@ -163,6 +164,87 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
     assert.equal(current.length, 1);
     assert.equal(current[0]?.version, values.length);
     assert.equal(current[0].statements.length, values.length);
+  });
+
+  test("a repeated edit with the id of an earlier one changes nothing", async () => {
+    const userId = await seedUser();
+    const first = await create(userId, "employer", "First");
+    const newFactId = randomUUID();
+    const edit = { factId: first.id, userId, newValue: "Second", newFactId, exec: "own" as const };
+    assert.ok(await editFact(edit));
+    await editFact({ factId: newFactId, userId, newValue: "Third", exec: "own" });
+
+    assert.equal(await editFact(edit), null);
+
+    const confirmed = await recallActiveByKey(userId, "employer");
+    assert.deepEqual(
+      confirmed.map((fact) => fact.value),
+      ["Third"],
+    );
+    assert.match(await readUserNoteGrounding(userId, TIMEZONE), /Third/);
+  });
+
+  test("a rejection of a repeated value ends the statement of that claim", async () => {
+    const userId = await seedUser();
+    // One transaction gives each claim the same time, and the ids sort against the order of the acts.
+    const [a, b, again] = [randomUUID(), randomUUID(), randomUUID()].toSorted().toReversed();
+    assert.ok(a && b && again);
+
+    await db().transaction(async (tx) => {
+      const act = { userId, exec: tx };
+      await createFact({ ...act, id: a, key: "employer", value: "Aco" });
+      await editFact({ ...act, factId: a, newFactId: b, newValue: "Bco" });
+      await editFact({ ...act, factId: b, newFactId: again, newValue: "Aco" });
+      await rejectFact({ ...act, factId: again });
+    });
+
+    const { statements } = await userNote(userId);
+    assert.deepEqual(
+      statements.map((one) => [one.text, one.status]),
+      [
+        ["Employer: Aco.", "superseded"],
+        ["Employer: Bco.", "superseded"],
+        ["Employer: Aco.", "rejected"],
+      ],
+    );
+    assert.equal(statements[2]?.rejection?.action, "reject");
+  });
+
+  test("the pages of a list and of a search give each Note one time", async () => {
+    const userId = await seedUser();
+    const other = await seedUser();
+
+    for (const name of ["ana", "ben", "cho", "dev", "eli"]) {
+      await create(userId, `relationship:${name}@acme.com`, "colleague");
+    }
+
+    // Equal times leave only the id to break the tie.
+    await db().update(notes).set({ createdAt: new Date() }).where(eq(notes.userId, userId));
+
+    const reads = [
+      (reader: string, cursor?: string) => listNotes(reader, { limit: 2, cursor }),
+      (reader: string, cursor?: string) =>
+        findNotes(reader, { query: "colleague", limit: 2, cursor }),
+    ];
+
+    for (const read of reads) {
+      const titles: string[] = [];
+      const sizes: number[] = [];
+      let cursor: string | undefined;
+
+      do {
+        const page = await read(userId, cursor);
+        assert.equal(page.status, "listed");
+        titles.push(...page.items.map((note) => note.title));
+        sizes.push(page.items.length);
+
+        if (page.next) assert.equal((await read(other, page.next)).status, "unknown_cursor");
+        cursor = page.next ?? undefined;
+      } while (cursor);
+
+      assert.deepEqual(sizes, [2, 2, 1]);
+      assert.equal(new Set(titles).size, 5);
+    }
   });
 
   test("a Note of another user reads as no Note", async () => {

@@ -84,7 +84,12 @@ export { toolNamesFromState } from "./tool-surface-usage";
 
 export { appendModelResponseMessages } from "./transcript-dedup";
 
-export { appendSystemNote, isSystemNote } from "./transcript-notes";
+export {
+  appendSystemNote,
+  isSystemNote,
+  runUserNoteSchema,
+  withUserNoteChange,
+} from "./transcript-notes";
 
 export { aggregateRunUsage } from "./usage-fold";
 

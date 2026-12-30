@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, describe, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { closeConnections, db } from "@alfred/db";
 import { closeRedis } from "@alfred/db/redis";
@@ -17,7 +18,7 @@ import {
   todos,
   user,
 } from "@alfred/db/schemas";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { handlePush } from "../../src/sync/push";
 import { dbBackedSkip } from "../support/db-backed";
@@ -193,6 +194,75 @@ describe("handlePush LMID, replay and ownership (DB-backed)", { skip: SKIP }, ()
       "written after the push",
       "the replayed rename never reached the mutator body",
     );
+  });
+
+  test("a deadlock acknowledges nothing, and the same push applies when it comes again", async () => {
+    const userId = await seedUser();
+    const clientID = `${ID_PREFIX}c-${randomUUID()}`;
+    const [first, second] = [`${ID_PREFIX}th1-${randomUUID()}`, `${ID_PREFIX}th2-${randomUUID()}`];
+    await db()
+      .insert(chatThreads)
+      .values([first, second].map((id) => ({ id, userId, title: "before" })));
+
+    const batch = {
+      pushVersion: 1 as const,
+      clientGroupID: `${ID_PREFIX}g-${randomUUID()}`,
+      mutations: [first, second].map((id, index) =>
+        mutation({
+          id: index + 1,
+          clientID,
+          name: "chatThreadRename",
+          args: { id, userId, title: "pushed" },
+        }),
+      ),
+    };
+
+    const titles = async () =>
+      (
+        await db()
+          .select({ title: chatThreads.title })
+          .from(chatThreads)
+          .where(eq(chatThreads.userId, userId))
+      ).map((row) => row.title);
+
+    const undo = new Error("undo");
+    let push: Promise<unknown> | undefined;
+
+    // Another writer holds the second row, and then it asks for the first one, which the push holds.
+    // The push waits longer, so Postgres finds the deadlock on the push and stops it.
+    const writer = db().transaction(async (tx) => {
+      const lock = (id: string) =>
+        tx.update(chatThreads).set({ title: "other" }).where(eq(chatThreads.id, id));
+
+      await lock(second);
+      push = assert.rejects(handlePush(userId, batch));
+
+      // `pg_locks` is live. `pg_stat_activity` keeps one snapshot for the transaction.
+      let blocked = false;
+
+      for (let tries = 0; !blocked && tries < 500; tries++) {
+        await sleep(10);
+
+        const waiting = await tx.execute(
+          sql`select pid from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))`,
+        );
+
+        blocked = waiting.rows.length > 0;
+      }
+
+      assert.ok(blocked, "the push waits for the second row");
+      await lock(first);
+      throw undo;
+    });
+
+    await assert.rejects(writer, undo);
+    await push;
+    assert.equal(await lastMutationId(clientID), 0, "no lost write is acknowledged");
+    assert.deepEqual(await titles(), ["before", "before"]);
+
+    assert.deepEqual(await handlePush(userId, batch), {});
+    assert.equal(await lastMutationId(clientID), 2);
+    assert.deepEqual(await titles(), ["pushed", "pushed"]);
   });
 
   test("a client group bound to another user is refused and writes nothing", async () => {

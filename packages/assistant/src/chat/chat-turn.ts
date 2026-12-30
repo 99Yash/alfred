@@ -28,6 +28,7 @@ import {
 import {
   appendModelResponseMessages,
   appendSystemNote,
+  withUserNoteChange,
   CAPACITY_RETRY_DELAYS_MS,
   CAPACITY_RETRY_JITTER_MS,
   CHAT_TURN_CAP_LANDING_NOTE,
@@ -406,21 +407,28 @@ const chatTurnStep: Step<ChatRunState> = {
         state.codeRunIndex = await tools.codeRunIndex();
       }
 
+      const userNote = await readUserNoteGrounding(ctx.userId, timezone);
+
       if (state.selfIdentity === undefined) {
         // An older checkpoint already pinned a prompt without this block; adding it fails the hash.
         // The evidence map and the user Note are pinned with the identity, so a redeploy or a change
         // of the Note keeps the pin.
-        state.selfIdentity =
-          state.systemPromptHash === undefined
-            ? [
-                selfIdentityGrounding(),
-                EVIDENCE_MAP_GROUNDING,
-                await readUserNoteGrounding(ctx.userId, timezone),
-              ]
-                .filter(Boolean)
-                .join("\n\n")
-            : "";
+        if (state.systemPromptHash === undefined) {
+          state.selfIdentity = [selfIdentityGrounding(), EVIDENCE_MAP_GROUNDING, userNote]
+            .filter(Boolean)
+            .join("\n\n");
+          state.userNote = { pinned: userNote, told: userNote };
+        } else {
+          state.selfIdentity = "";
+        }
       }
+
+      // A correction that came after the pin reaches the model before this step decides.
+      ({ transcript, userNote: state.userNote } = withUserNoteChange(
+        transcript,
+        state.userNote,
+        userNote,
+      ));
 
       // Only the medium is read here. The facts and the body are saved with the user message.
       if (ctx.state.turnCount === 0 || state.artifactMediumStale) {

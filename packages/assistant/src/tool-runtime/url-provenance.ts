@@ -35,6 +35,7 @@ import {
 } from "@alfred/db/schemas";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import { USER_NOTE_CHANGE_TAG } from "./history-reads";
 import { getTool, listRegisteredTools } from "./internal/registry";
 import { MCP_CALL_RISK_FLOOR } from "@alfred/assistant/tool-runtime/mcp";
 
@@ -116,7 +117,7 @@ export async function urlAppearsInPriorContext(
             select 1 from jsonb_array_elements(${agentRuns.transcript}) as message
             where jsonb_typeof(${agentRuns.transcript}) = 'array'
               and message->>'role' = 'user'
-              and ${appears(sql`(message->'content')::text`)}
+              and ${appears(withoutUserNote(sql`(message->'content')::text`))}
           ))
     )`,
   ];
@@ -183,6 +184,16 @@ export async function urlAppearsInPriorContext(
   return rowsFromExecute(calls, storedCallRowSchema).some(({ toolName, input }) =>
     storedCallIsOutsideText(toolName, input),
   );
+}
+
+/**
+ * The text with no change of the user Note. A run gets such a change as a user-role message, and a
+ * Note never authorizes a URL. The words of a statement are escaped, so they cannot end the element.
+ */
+function withoutUserNote(text: SQL): SQL {
+  const element = `<${USER_NOTE_CHANGE_TAG}>.*?</${USER_NOTE_CHANGE_TAG}>`;
+
+  return sql`regexp_replace(${text}, ${element}, '', 'g')`;
 }
 
 const appearsRowSchema = z.object({ appears: z.boolean() });

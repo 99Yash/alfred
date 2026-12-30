@@ -66,7 +66,7 @@ import {
   joinSpawnedChildren,
   type SpawnedChildrenJoin,
 } from "../sub-agent-join";
-import { appendSystemNote } from "../transcript-notes";
+import { appendSystemNote, runUserNoteSchema, withUserNoteChange } from "../transcript-notes";
 import { isTerminalStatus } from "@alfred/contracts";
 import type { Step, StepContext, StepResult, Workflow, WorkflowInput } from "../registry";
 import { getRun } from "../run-summary";
@@ -94,6 +94,8 @@ const briefRunStateSchema = z
     // Snapshotted on the first turn so the prompt prefix stays cache-stable (ADR-0053).
     connectedSummary: z.string().optional(),
     selfIdentity: z.string().optional(),
+    // The user Note that the run knows. A change of it goes into the transcript.
+    userNote: runUserNoteSchema.optional(),
     // Snapshotted so tool windows match the date grounding the boss saw.
     timezone: ianaTimezoneSchema.optional(),
     // Undefined only on legacy sub-agent runs.
@@ -329,6 +331,22 @@ const bossTurnStep: Step<BriefRunState> = {
       );
     }
 
+    state.timezone ??= await settings({ userId: ctx.userId }).timezone();
+    const userNote = await historyReaders.read().userNoteGrounding(ctx.userId, state.timezone);
+
+    if (state.selfIdentity === undefined) {
+      // The user Note is pinned with the identity, so a change of it cannot change the prompt.
+      state.selfIdentity = [selfIdentityGrounding(), userNote].filter(Boolean).join("\n\n");
+      state.userNote = { pinned: userNote, told: userNote };
+    }
+
+    // A correction that came after the pin reaches the model before this step decides.
+    ({ transcript, userNote: state.userNote } = withUserNoteChange(
+      transcript,
+      state.userNote,
+      userNote,
+    ));
+
     // A retry starts from `transcript`, so the landing note enters the model input only once.
     const modelInput = landing
       ? appendSystemNote(transcript, BRIEF_SYNTHESIS_LANDING_NOTE)
@@ -337,22 +355,10 @@ const bossTurnStep: Step<BriefRunState> = {
     // Count each model call, not each step.
     state.turnCount += 1;
 
-    state.timezone ??= await settings({ userId: ctx.userId }).timezone();
-
     const grounding = formatDateGrounding(state.timezone);
     const availability = await readIntegrationAvailability(ctx.userId);
     const tools = toolRuntimeForRun(briefToolRunIdentity(ctx, state), availability);
     state.connectedSummary ??= await tools.connectedSummary();
-
-    if (state.selfIdentity === undefined) {
-      // The user Note is pinned with the identity, so a change of it cannot change the prompt.
-      state.selfIdentity = [
-        selfIdentityGrounding(),
-        await historyReaders.read().userNoteGrounding(ctx.userId, state.timezone),
-      ]
-        .filter(Boolean)
-        .join("\n\n");
-    }
 
     if (!landing) await tools.preload(state, modelInput);
 

@@ -32,4 +32,10 @@ export interface HistoryReads {
   userNoteGrounding(userId: string, timezone: IanaTimezone): Promise<string>;
 }
 
+/**
+ * The element of a changed user Note in the transcript of a run. The URL check drops it, because a
+ * Note never authorizes a URL.
+ */
+export const USER_NOTE_CHANGE_TAG = "user_note_change";
+
 export const historyReaders = bootPort<HistoryReads>("history reads");

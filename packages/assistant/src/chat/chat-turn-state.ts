@@ -17,6 +17,7 @@ import { z } from "zod";
 import {
   foldToolSurfaceState,
   pendingToolCallSchema as basePendingToolCallSchema,
+  runUserNoteSchema,
   toolSurfaceStateFields,
   type StepResult,
 } from "@alfred/assistant/execution";
@@ -122,6 +123,8 @@ export const chatRunStateSchema = z
     // `selfIdentityGrounding`, the evidence map, and the user Note, snapshotted for the same reason.
     // Empty on older pinned runs.
     selfIdentity: z.string().optional(),
+    // The user Note that the run knows. A change of it goes into the transcript.
+    userNote: runUserNoteSchema.optional(),
     // ADR-0124: how the run reads, from the user's flag on the first turn. The tool gate and the
     // prompt both follow it, so it is pinned with the prompt. Older runs read as `direct`.
     readPath: chatReadPathSchema.optional(),
