@@ -9,19 +9,22 @@ import {
   type MergedToolName,
   type StoredToolName,
 } from "@alfred/contracts";
+import { toStoredTranscript, type TranscriptMessage } from "@alfred/ai";
 import { closeConnections, db } from "@alfred/db";
 import { actionStagings, agentRuns, CHAT_TURN_WORKFLOW_SLUG, user } from "@alfred/db/schemas";
 import { like } from "drizzle-orm";
 import { z } from "zod";
 
+import { appendChildResultNotes } from "../../src/execution/sub-agent-join";
+import { withUserNoteChange } from "../../src/execution/transcript-notes";
 import { registerBuiltinTools } from "../../src/tool-runtime/builtin-tools";
 import { urlAppearsInPriorContext } from "../../src/tool-runtime/url-provenance";
 import { dbBackedSkip } from "../support/db-backed";
 
 /**
- * The URL provenance rule (ADR-0130 decision 3) over rows that a server from before the merge
- * wrote (run-surface.md decision 26). The rule for an old name lives in the query, so the rows go
- * through Postgres. Skipped without `DATABASE_URL`.
+ * The URL provenance rule (ADR-0130 decision 3) over the transcript of a workflow, and over rows
+ * that a server from before the merge wrote (run-surface.md decision 26). The rule lives in the
+ * query, so the rows go through Postgres. Skipped without `DATABASE_URL`.
  */
 const SKIP = dbBackedSkip("database");
 
@@ -71,7 +74,7 @@ async function seedOldRow(name: MergedToolName, input: unknown, url: string) {
   return { userId, runId, scratchpadRunId: runId, approvalThreadId: undefined };
 }
 
-describe("URL provenance of an old merged row (DB-backed)", { skip: SKIP }, () => {
+describe("URL provenance (DB-backed)", { skip: SKIP }, () => {
   before(async () => {
     registerBuiltinTools();
     await db()
@@ -121,5 +124,46 @@ describe("URL provenance of an old merged row (DB-backed)", { skip: SKIP }, () =
     );
 
     assert.equal(await urlAppearsInPriorContext(run, url), false);
+  });
+
+  test("a workflow fetches a URL of its brief or its trigger, never of a runtime note", async () => {
+    const userId = `${ID_PREFIX}${randomUUID()}`;
+    const runId = `run_${randomUUID().slice(0, 12)}`;
+
+    const opening: TranscriptMessage[] = [
+      { role: "user", content: "Read https://brief.example.test/a" },
+      { role: "user", content: "<trigger_event>https://trigger.example.test/b</trigger_event>" },
+    ];
+
+    const joined = appendChildResultNotes(opening, [
+      { childRunId: "run_child", instruction: "Done.", evidence: "https://child.example.test/c" },
+    ]);
+
+    const { transcript } = withUserNoteChange(
+      joined,
+      { pinned: "", told: "" },
+      "https://note.example.test/d",
+    );
+
+    await db()
+      .insert(user)
+      .values({ id: userId, name: "Provenance Test", email: `${userId}@example.test` });
+    await db()
+      .insert(agentRuns)
+      .values({
+        id: runId,
+        userId,
+        workflowSlug: "user-authored-brief",
+        currentStep: "boss-turn",
+        transcript: toStoredTranscript(transcript),
+      });
+
+    const run = { userId, runId, scratchpadRunId: runId, approvalThreadId: undefined };
+    const allowed = (url: string) => urlAppearsInPriorContext(run, url);
+
+    assert.equal(await allowed("https://brief.example.test/a"), true);
+    assert.equal(await allowed("https://trigger.example.test/b"), true);
+    assert.equal(await allowed("https://child.example.test/c"), false);
+    assert.equal(await allowed("https://note.example.test/d"), false);
   });
 });

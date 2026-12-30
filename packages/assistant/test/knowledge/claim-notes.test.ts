@@ -5,7 +5,7 @@ import { after, describe, test } from "node:test";
 import { ianaTimezoneSchema, type NotePage } from "@alfred/contracts";
 import { closeConnections, db } from "@alfred/db";
 import { closeRedis } from "@alfred/db/redis";
-import { notes, user } from "@alfred/db/schemas";
+import { documents, notes, user } from "@alfred/db/schemas";
 import { eq, inArray } from "drizzle-orm";
 
 import {
@@ -139,6 +139,94 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
 
     assert.equal(confirmed?.status, "confirmed");
     assert.deepEqual(itemsOf(await listNotes(userId, TIMEZONE, { limit: 10 })), []);
+  });
+
+  test("a confirmed web claim replaces the old value and cites the confirm", async () => {
+    const userId = await seedUser();
+    await create(userId, "employer", "Oldco");
+
+    const proposal = await proposeFact({
+      userId,
+      key: "employer",
+      value: "Newco",
+      confidence: 0.9,
+      author: "agent",
+      evidence: [{ kind: "web_page", url: "https://newco.example.test" }],
+      producer: claimProducer({ pipeline: "test" }),
+    });
+
+    assert.ok(proposal);
+    await confirmFact({
+      factId: proposal.id,
+      userId,
+      seenRowVersion: proposal.rowVersion,
+      exec: "own",
+    });
+
+    const prompt = await readUserNoteGrounding(userId, TIMEZONE);
+    assert.match(prompt, /Newco/);
+    assert.doesNotMatch(prompt, /Oldco/);
+
+    const now = (await userNote(userId)).statements.find((one) => one.status === "active");
+    assert.deepEqual(
+      now?.citations.map((citation) => [citation.kind, citation.action]),
+      [["user_edit", "confirm"]],
+    );
+  });
+
+  test("a rejected proposal stays in the Note one time, and out of the prompt", async () => {
+    const userId = await seedUser();
+
+    const [mail] = await db()
+      .insert(documents)
+      .values({
+        userId,
+        source: "gmail",
+        sourceId: randomUUID(),
+        content: "Hello from Pune",
+        contentHash: randomUUID(),
+      })
+      .returning({ id: documents.id });
+
+    assert.ok(mail);
+
+    const proposal = await proposeFact({
+      userId,
+      key: "location",
+      value: "Pune",
+      confidence: 0.9,
+      author: "agent",
+      evidence: [{ kind: "document", id: mail.id }],
+      producer: claimProducer({ pipeline: "test" }),
+    });
+
+    assert.ok(proposal);
+    await rejectFact({ factId: proposal.id, userId, exec: "own" });
+    // A later write makes a new plan, which must not add the rejection again.
+    await create(userId, "employer", "Zedco");
+
+    const { statements } = await userNote(userId);
+    assert.deepEqual(
+      statements.map((one) => [one.text, one.status]),
+      [
+        ["Location: Pune.", "rejected"],
+        ["Employer: Zedco.", "active"],
+      ],
+    );
+    assert.equal(statements[0]?.rejection?.action, "reject");
+    assert.doesNotMatch(await readUserNoteGrounding(userId, TIMEZONE), /Pune/);
+  });
+
+  test("a stop word in a search matches a name only", async () => {
+    const userId = await seedUser();
+    await create(userId, "relationship:ana@acme.com", "manager");
+    await create(userId, "relationship:will@beta.com", "colleague");
+
+    const titlesOf = async (query: string) =>
+      itemsOf(await findNotes(userId, TIMEZONE, { query, limit: 10 })).map((note) => note.title);
+
+    assert.deepEqual(await titlesOf("invite to the launch"), []);
+    assert.deepEqual(await titlesOf("Will"), ["will@beta.com"]);
   });
 
   test("a rollback of the page write takes its Note with it", async () => {
