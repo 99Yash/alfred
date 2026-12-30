@@ -411,19 +411,19 @@ const chatTurnStep: Step<ChatRunState> = {
 
       if (state.selfIdentity === undefined) {
         // An older checkpoint already pinned a prompt without this block; adding it fails the hash.
-        // The evidence map and the user Note are pinned with the identity, so a redeploy or a change
-        // of the Note keeps the pin.
+        // The evidence map and the user Note are frozen with the identity, so a redeploy or a
+        // change of the Note keeps the prompt.
         if (state.systemPromptHash === undefined) {
-          state.selfIdentity = [selfIdentityGrounding(), EVIDENCE_MAP_GROUNDING, userNote]
+          state.selfIdentity = [selfIdentityGrounding(), EVIDENCE_MAP_GROUNDING, userNote.text]
             .filter(Boolean)
             .join("\n\n");
-          state.userNote = { pinned: userNote, told: userNote };
+          state.userNote = { pinned: userNote.front, told: userNote.front };
         } else {
           state.selfIdentity = "";
         }
       }
 
-      // A correction that came after the pin reaches the model before this step decides.
+      // A correction that came after the freeze reaches the model before this step decides.
       ({ transcript, userNote: state.userNote } = withUserNoteChange(
         transcript,
         state.userNote,

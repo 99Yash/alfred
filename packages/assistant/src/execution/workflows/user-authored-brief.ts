@@ -335,12 +335,12 @@ const bossTurnStep: Step<BriefRunState> = {
     const userNote = await historyReaders.read().userNoteGrounding(ctx.userId, state.timezone);
 
     if (state.selfIdentity === undefined) {
-      // The user Note is pinned with the identity, so a change of it cannot change the prompt.
-      state.selfIdentity = [selfIdentityGrounding(), userNote].filter(Boolean).join("\n\n");
-      state.userNote = { pinned: userNote, told: userNote };
+      // The user Note is frozen with the identity, so a change of it cannot change the prompt.
+      state.selfIdentity = [selfIdentityGrounding(), userNote.text].filter(Boolean).join("\n\n");
+      state.userNote = { pinned: userNote.front, told: userNote.front };
     }
 
-    // A correction that came after the pin reaches the model before this step decides.
+    // A correction that came after the freeze reaches the model before this step decides.
     ({ transcript, userNote: state.userNote } = withUserNoteChange(
       transcript,
       state.userNote,

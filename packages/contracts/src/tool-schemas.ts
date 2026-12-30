@@ -7,6 +7,7 @@
  * The JSON schema the model sees is still `{type:"integer"}`.
  */
 
+import { parseNoteCursor } from "./note-cursor";
 import { MATTER_STATUSES, NOTE_SUBJECTS, type MatterStatus, type NoteSubject } from "./note-kinds";
 import { z } from "zod";
 import {
@@ -895,7 +896,14 @@ export type FindNotesInput = z.infer<typeof findNotesInputSchema>;
 
 export const getNoteInputSchema = z.object({
   ref: z.string().trim().min(1).describe("The `ref` of a Note, from a list or a search."),
+  cursor: z
+    .string()
+    .refine((raw) => parseNoteCursor(raw) !== null, { error: "not a cursor of a Note" })
+    .optional()
+    .describe("The `next` of the previous page. Send it with the same `ref`."),
 });
+
+export type GetNoteInput = z.infer<typeof getNoteInputSchema>;
 
 /**
  * Who stands behind a statement, in the words that the model reads. `unconfirmed` is weak evidence:
@@ -922,8 +930,21 @@ export interface NoteOutput {
   /** The keys of a thing, with no domain. The full read gives the domain. */
   keys: string[];
   matterStatus: MatterStatus | null;
-  /** A start in the future means that the statement is not true yet. No date means unknown. */
-  statements: Array<{ text: string; mark: NoteMark; trueFrom?: string; trueUntil?: string }>;
+  /** The count of the statements that hold now. `statements` gives the first of them. */
+  statementsCurrent: number;
+  /** The count of the current statements that match a search. A list does not give it. */
+  statementsMatched?: number;
+  /**
+   * In a search, the best match comes first. Then what the user said or confirmed, and the newest.
+   * A start in the future means that the statement is not true yet. No date means unknown.
+   */
+  statements: Array<{
+    id: string;
+    text: string;
+    mark: NoteMark;
+    trueFrom?: string;
+    trueUntil?: string;
+  }>;
 }
 
 /**
@@ -952,10 +973,16 @@ export interface NoteCitationOutput {
 
 /**
  * One Note in full, but not a statement that the user told Alfred to forget. A `rejected` statement
- * is what the user said is not true.
+ * is what the user said is not true. The active statements come first, then the others. In each of
+ * the two groups, the newest comes first.
  */
-export interface NoteDetailOutput extends Omit<NoteOutput, "statements" | "keys"> {
+export interface NoteDetailOutput extends Omit<
+  NoteOutput,
+  "statements" | "statementsCurrent" | "statementsMatched" | "keys"
+> {
   keys: NoteKeyOutput[];
+  /** The count of the statements on all the pages, with the ones that no longer hold. */
+  statementsTotal: number;
   /** What a thing is. Null when a source owns the thing. */
   thingKind: string | null;
   /** `asked`: the user asked Alfred to watch the matter. `noticed`: Alfred saw it. */
@@ -980,9 +1007,14 @@ export interface NoteDetailOutput extends Omit<NoteOutput, "statements" | "keys"
   }>;
 }
 
-export interface GetNoteResult {
-  note: NoteDetailOutput | null;
-}
+/**
+ * One page of the statements of a Note. `next` is the cursor of the next page, or null on the last
+ * page. A Note that changed between two pages has its own status, so no page mixes two versions.
+ */
+export type GetNoteResult =
+  | { status: "found"; note: NoteDetailOutput; next: string | null }
+  | { status: "not_found" }
+  | { status: "unknown_cursor"; message: string };
 
 export const listOutputsInputSchema = z.object({
   kind: z.literal("briefing"),

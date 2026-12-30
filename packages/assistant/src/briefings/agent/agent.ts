@@ -835,12 +835,12 @@ export async function runBriefingAgent(
 ): Promise<RunBriefingAgentResult> {
   const args = await withEarlierGatherReads(gathered);
 
+  const userNote = await readUserNoteGrounding(args.userId, args.timezone);
+
   const system = buildSystemPrompt({
     slot: args.slot,
     recipientFirstName: args.recipientFirstName,
-    selfIdentity: [selfIdentityGrounding(), await readUserNoteGrounding(args.userId, args.timezone)]
-      .filter(Boolean)
-      .join("\n\n"),
+    selfIdentity: [selfIdentityGrounding(), userNote.text].filter(Boolean).join("\n\n"),
   });
 
   const bag = buildBriefingTools({
