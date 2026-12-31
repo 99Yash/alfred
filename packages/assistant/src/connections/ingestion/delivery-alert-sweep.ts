@@ -167,7 +167,7 @@ async function sendDeliveryAlert(
   const text = [
     copy.headline,
     copy.body,
-    alert.detail === null ? "" : `Last error: ${alert.detail}`,
+    alert.detail === null ? "" : `Reason: ${alert.detail}`,
     action === null ? "" : `${action.label}: ${action.url}`,
   ]
     .filter((part) => part.length > 0)

@@ -11,6 +11,7 @@ import {
   MCP_ALERT_ERROR_MAX,
   sanitizeErrorMessage,
   type McpConnectionAlert,
+  type McpConnectionStatus,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
 import {
@@ -68,6 +69,7 @@ export async function readMcpConnectionAlertFacts(
       accessToken: mcpOauthCredentials.accessToken,
       refreshToken: mcpOauthCredentials.refreshToken,
       idToken: mcpOauthCredentials.idToken,
+      endedAtLimitDays: mcpOauthCredentials.endedAtLimitDays,
     })
     .from(mcpConnections)
     .innerJoin(
@@ -115,10 +117,7 @@ export async function readMcpConnectionAlertFacts(
           status: row.status,
           credentialUnopenable,
           missingScopes: missingScopes(row),
-          lastError:
-            row.lastError === null
-              ? null
-              : sanitizeErrorMessage(row.lastError, MCP_ALERT_ERROR_MAX),
+          lastError: alertError(row),
           lastConnectedAt: row.lastConnectedAt?.toISOString() ?? null,
           repair: mcpConnectionRepair({ ...row, credentialUnopenable }),
         },
@@ -126,6 +125,22 @@ export async function readMcpConnectionAlertFacts(
       },
     ];
   });
+}
+
+/**
+ * The stored last error, or the proven reason when the server ended the sign-in at its own limit.
+ * Each write of `auth_required` stores one general text, so the reason is read here for all of them.
+ */
+function alertError(row: {
+  status: McpConnectionStatus;
+  lastError: string | null;
+  endedAtLimitDays: number | null;
+}): string | null {
+  if (row.status === "auth_required" && row.endedAtLimitDays !== null) {
+    return `This server ends every sign-in after ${row.endedAtLimitDays} days, and yours reached that limit. Reconnect to start another ${row.endedAtLimitDays} days.`;
+  }
+
+  return row.lastError === null ? null : sanitizeErrorMessage(row.lastError, MCP_ALERT_ERROR_MAX);
 }
 
 /**

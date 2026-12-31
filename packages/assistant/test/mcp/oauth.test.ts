@@ -16,7 +16,11 @@ import {
 } from "@modelcontextprotocol/client";
 import { createHash, randomBytes } from "node:crypto";
 import { McpOAuthProvider, type McpOAuthCredentialStore } from "../../src/connections/mcp/oauth";
-import { GITHUB_MCP_ENDPOINT_HREF, GITHUB_MCP_ISSUER } from "../../src/connections/mcp/constants";
+import {
+  GITHUB_MCP_ENDPOINT_HREF,
+  GITHUB_MCP_ISSUER,
+  SENTRY_MCP_ENDPOINT_HREF,
+} from "../../src/connections/mcp/constants";
 import { HostedMcpEndpointAuthorizer } from "../../src/connections/mcp/endpoint-authorization";
 import { permissiveMcpOAuthAuthorizationForTests } from "../../src/connections/mcp/test-support";
 
@@ -60,6 +64,8 @@ class MemoryStore implements McpOAuthCredentialStore {
       lastAuthorizedAt: this.row?.lastAuthorizedAt ?? null,
       keepaliveAttemptedAt: this.row?.keepaliveAttemptedAt ?? null,
       keepaliveFailingSince: this.row?.keepaliveFailingSince ?? null,
+      consentedAt: this.row?.consentedAt ?? null,
+      endedAtLimitDays: this.row?.endedAtLimitDays ?? null,
       createdAt: this.row?.createdAt ?? now,
       updatedAt: now,
     };
@@ -744,5 +750,102 @@ describe("built-in GitHub MCP OAuth client (#934)", () => {
     // The row holds discovery only. A durable copy would pin the secret past a rotation and a restart.
     assert.equal(store.row?.clientInformation, null);
     assert.equal(store.row.clientSecret, null);
+  });
+
+  /** Sign in, refresh once, then have the server refuse the next refresh `ageDays` after the sign-in. */
+  async function refusedRefresh(input: {
+    resource: string;
+    ageDays: number | null;
+    error?: string;
+  }): Promise<{ store: MemoryStore; signIn: () => Promise<void> }> {
+    const resource = new URL(input.resource);
+    const issuer = "https://auth.example.test/";
+    const store = new MemoryStore();
+    let refuse = false;
+
+    const oauth = provider(
+      store,
+      undefined,
+      permissiveMcpOAuthAuthorizationForTests(resource, async () =>
+        refuse
+          ? Response.json({ error: input.error ?? "invalid_grant" }, { status: 400 })
+          : Response.json({
+              access_token: "access-two",
+              refresh_token: "refresh-two",
+              token_type: "Bearer",
+              expires_in: 3600,
+            }),
+      ),
+    );
+
+    const signIn = async (): Promise<void> => {
+      const state = `state-${store.attempts.size}`;
+      await store.createAttempt({
+        connectionId: "conn_test",
+        userId: "user_test",
+        stateHash: hashState(state),
+      });
+      assert.equal(await oauth.matchesState(state), true);
+      await oauth.saveTokens(
+        {
+          access_token: "access-one",
+          refresh_token: "refresh-one",
+          token_type: "Bearer",
+          expires_in: 3600,
+          issuer,
+        },
+        { issuer },
+      );
+    };
+
+    await oauth.saveDiscoveryState({
+      ...DISCOVERY,
+      resourceMetadata: { resource: resource.href, authorization_servers: [issuer] },
+    });
+    await oauth.saveClientInformation({ client_id: "client-id", issuer }, { issuer });
+    await signIn();
+    assert.ok(store.row?.consentedAt);
+
+    const consentedAt =
+      input.ageDays === null ? null : new Date(Date.now() - input.ageDays * 24 * 60 * 60_000);
+
+    store.row.consentedAt = consentedAt;
+    const staleBefore = new Date(Date.now() + 60_000);
+    assert.equal((await oauth.keepAlive(staleBefore)).verdict, "fresh");
+    assert.equal(store.row.consentedAt, consentedAt, "a refresh does not move the sign-in time");
+
+    refuse = true;
+
+    if (input.error === undefined) {
+      assert.equal((await oauth.keepAlive(staleBefore)).verdict, "dead");
+    } else {
+      await assert.rejects(oauth.keepAlive(staleBefore));
+    }
+
+    return { store, signIn };
+  }
+
+  test("records the server's sign-in limit when it ended the grant, until the next sign-in", async () => {
+    for (const resource of [SENTRY_MCP_ENDPOINT_HREF, "https://mcp.cloudflare.com/mcp"]) {
+      const { store, signIn } = await refusedRefresh({ resource, ageDays: 30 });
+      assert.equal(store.row?.endedAtLimitDays, 30);
+
+      await signIn();
+      assert.equal(store.row.endedAtLimitDays, null);
+    }
+  });
+
+  test("records no sign-in limit without proof that the limit ended the grant", async () => {
+    const unproven = [
+      { resource: SENTRY_MCP_ENDPOINT_HREF, ageDays: 5 },
+      { resource: SENTRY_MCP_ENDPOINT_HREF, ageDays: null },
+      { resource: RESOURCE.href, ageDays: 31 },
+      { resource: SENTRY_MCP_ENDPOINT_HREF, ageDays: 31, error: "server_error" },
+    ];
+
+    for (const input of unproven) {
+      const { store } = await refusedRefresh(input);
+      assert.equal(store.row?.endedAtLimitDays, null, JSON.stringify(input));
+    }
   });
 });

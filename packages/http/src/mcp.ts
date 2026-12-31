@@ -17,6 +17,7 @@ import {
   mcpToolSearchInputSchema,
   type BuiltInMCPProvider,
   type ExternalToolRef,
+  type McpConnectionAlert,
   type McpConnectionToolTarget,
   type McpHealthMappingState as McpHealthMappingWireState,
   type McpToolPolicy,
@@ -170,10 +171,10 @@ export async function completeMcpOAuthCallback(input: {
 }
 
 /**
- * One tile. `credentialUnopenable` is the alert's vault test for this row, so the tile and the
- * alert read one repair.
+ * One tile. `alert` is the alert of this row, if it has one, so the tile and the alert read one
+ * repair and one reason.
  */
-function connectionResult(connection: McpConnectionSummary, credentialUnopenable: boolean) {
+function connectionResult(connection: McpConnectionSummary, alert: McpConnectionAlert | undefined) {
   return {
     id: connection.id,
     label: connection.label,
@@ -184,9 +185,12 @@ function connectionResult(connection: McpConnectionSummary, credentialUnopenable
     status: connection.status,
     grantedScopes: connection.grantedScopes,
     requiredScopes: connection.requiredScopes,
-    lastError: connection.lastError,
+    lastError: alert ? alert.lastError : connection.lastError,
     // Whether a reconnect can repair a failed row (ADR-0100 amendment 2026-12-12).
-    repair: mcpConnectionRepair({ ...connection, credentialUnopenable }),
+    repair: mcpConnectionRepair({
+      ...connection,
+      credentialUnopenable: alert?.credentialUnopenable ?? false,
+    }),
     // Why the current catalog has no read side; the reads ask (ADR-0130 decision 9).
     readEndpointFault: connection.readEndpointFault,
     // The listed tools that the current catalog left out (ADR-0095 amendment 2026-12-12).
@@ -465,13 +469,11 @@ export const mcpIntegrationRoutes = new Elysia({
 
         // The alert read runs the vault test. A `disconnected` row has no alert, but only a
         // `failed` row can read as other than `reconnect`, so the gap changes no repair.
-        const unopenable = new Set(
-          alerts.filter((alert) => alert.credentialUnopenable).map((alert) => alert.connectionId),
-        );
+        const alertsById = new Map(alerts.map((alert) => [alert.connectionId, alert]));
 
         return {
           connections: connections.map((connection) =>
-            connectionResult(connection, unopenable.has(connection.id)),
+            connectionResult(connection, alertsById.get(connection.id)),
           ),
         };
       })
