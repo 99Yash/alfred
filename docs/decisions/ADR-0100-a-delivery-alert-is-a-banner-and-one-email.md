@@ -296,3 +296,15 @@ Recovery is not observed. A source that breaks, is repaired, and breaks again in
 The banner refetches on window focus, with a 30-second `staleTime`. It is not on an interval. A user who leaves the tab open sees the alert on their next focus, not within 30 seconds.
 
 No feature tests. The compiler carries the cause on every producer, because each unhealthy arm requires the field and pins its own recovery. The `zod` parse at the status boundary carries the wire shape. The surface rule is one pure function over the verdict, and nothing else reads the verdict for a user surface.
+
+## Amendment — 2026-12-31: an alert says when the server's own time limit ended the sign-in
+
+**Status.** Accepted (owner decision).
+
+Sentry's MCP server ends each sign-in 30 days after the consent, and a refresh does not extend it. Cloudflare's server has the same limit. On 2026-12-31 the keep-alive refresh of Sentry got `invalid_grant`, and the email asked for a reconnect with no reason. The owner accepts a monthly reconnect that the server demands, but the alert must say why.
+
+1. **The alert states the reason only with proof.** An expiry and a revocation both read as `invalid_grant`. The proof has three parts: the server's own source states the limit (`MCP_SIGN_IN_LIMIT_DAYS`), the stored consent time (`consented_at`) is that old, and the server refused the refresh. The refresh then stores `ended_at_limit_days`. Without all three, the alert keeps its general text.
+2. **One read gives the reason to every surface.** `readMcpConnectionAlertFacts` puts it in `lastError`, so the email, the briefing, the Needs attention list, and the tile agree.
+3. **The email labels the detail line `Reason`,** not `Last error`, because an expiry is not an error.
+
+**Residual risk.** A server can change its limit. With a shorter limit, the alert keeps the general text. With a longer limit, a revocation after day 30 reads as an expiry until the list is corrected. A sign-in from before this change has no stored consent time, so its first expiry shows the general text.
