@@ -56,7 +56,7 @@ export const DeliveryAlertEmail = ({
       ))}
       {detail ? (
         <p style={{ ...bodyStyles.muted, margin: "16px 0 0 0", fontSize: "12px" }}>
-          Last error: {detail}
+          Reason: {detail}
         </p>
       ) : null}
     </EmailShell>

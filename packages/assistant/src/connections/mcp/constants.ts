@@ -25,6 +25,22 @@ export const NOTION_MCP_ENDPOINT_HREF = "https://mcp.notion.com/mcp" as const;
 /** Sentry MCP. Dynamic registration; four scopes (2026-09-12). */
 export const SENTRY_MCP_ENDPOINT_HREF = "https://mcp.sentry.dev/mcp" as const;
 
+/** Cloudflare's API MCP server. Not a built-in: the owner adds it. */
+const CLOUDFLARE_MCP_ENDPOINT_HREF = "https://mcp.cloudflare.com/mcp";
+
+/**
+ * Servers that end each sign-in a fixed number of days after the consent, whatever the use. A
+ * refresh does not extend it, so no keep-alive can. A refused refresh reads the same for an expiry
+ * and a revocation (`invalid_grant`), so a server is listed only when its own source states the
+ * limit. Both set `refreshTokenTTL` to 30 days (read 2026-12-31):
+ * - https://github.com/getsentry/sentry-mcp/blob/1932f23a9ae973a062a5be78f19c0f3d147c4422/packages/mcp-cloudflare/src/server/index.ts#L466
+ * - https://github.com/cloudflare/mcp/blob/616f5db/src/index.ts#L64
+ */
+export const MCP_SIGN_IN_LIMIT_DAYS: ReadonlyMap<string, number> = new Map([
+  [SENTRY_MCP_ENDPOINT_HREF, 30],
+  [CLOUDFLARE_MCP_ENDPOINT_HREF, 30],
+]);
+
 /**
  * Polylane MCP. Dynamic registration; no `scopes_supported` (2026-09-12).
  * One read-write resource, so ADR-0088 approvals guard its write tools.

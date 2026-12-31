@@ -57,9 +57,11 @@ import {
   resolveBuiltInClient,
   type BuiltInClientResolution,
 } from "./built-ins";
+import { MCP_SIGN_IN_LIMIT_DAYS } from "./constants";
 import type { McpAuthorizedOAuth, McpAuthorizedOAuthServer } from "./endpoint-authorization";
 import { isMcpAuthorizationChallenge, McpClientError } from "./errors";
 import { MCP_RECOVERY_QUIET_MS } from "./persistence";
+import { hostedEndpointKey } from "../hosted-endpoint";
 
 const oauthMetadataSchema = z.looseObject({
   issuer: z.url(),
@@ -180,6 +182,22 @@ function classifyRefreshRefusal(code: string, clientKind: McpOAuthClientKind): R
   return clientKind === "registered" ? "refused_registration" : "refused_shared_client";
 }
 
+/** The server stamps the start of a grant a moment before Alfred does, and refuses its last minute. */
+const SIGN_IN_LIMIT_SLACK_MS = 2 * 60_000;
+
+/**
+ * The server's limit on a sign-in, in days, when this one has reached it. Null when the server
+ * states no limit, the start is not known, or the limit has not passed: the cause is then unknown.
+ */
+function reachedSignInLimitDays(resource: URL, consentedAt: Date | null): number | null {
+  const days = MCP_SIGN_IN_LIMIT_DAYS.get(hostedEndpointKey(resource));
+
+  if (days === undefined || consentedAt === null) return null;
+  const endsAt = consentedAt.getTime() + days * 24 * 60 * 60_000;
+
+  return Date.now() >= endsAt - SIGN_IN_LIMIT_SLACK_MS ? days : null;
+}
+
 /**
  * One refresh per connection in this process. A server that rotates refresh tokens
  * (Railway does) rejects the second use of the old one, and that ends the grant.
@@ -256,6 +274,8 @@ type OAuthCredentialPatch = Partial<
     | "expiresIn"
     | "scope"
     | "lastAuthorizedAt"
+    | "consentedAt"
+    | "endedAtLimitDays"
   >
 >;
 
@@ -925,6 +945,9 @@ export class McpOAuthProvider implements OAuthClientProvider, McpBoundOAuthSessi
       ? vault.seal(parsed.id_token, bindingOf("idToken", credential))
       : cleared;
 
+    const newGrant = omitted === "replace" || this.#attemptStateHash !== null;
+    const now = new Date();
+
     await this.#store.update(credential.id, this.#userId, {
       accessToken: vault.seal(parsed.access_token, bindingOf("accessToken", credential)),
       ...(refreshToken === undefined ? {} : { refreshToken }),
@@ -932,13 +955,14 @@ export class McpOAuthProvider implements OAuthClientProvider, McpBoundOAuthSessi
       tokenType: parsed.token_type,
       expiresIn: parsed.expires_in ?? null,
       scope,
-      lastAuthorizedAt: new Date(),
+      lastAuthorizedAt: now,
+      ...(newGrant ? { consentedAt: now, endedAtLimitDays: null } : {}),
     });
     await this.#store.updateConnectionAuthorization({
       connectionId: this.#connectionId,
       userId: this.#userId,
       grantedScopes: parseOAuthScopeList(scope),
-      newGrant: omitted === "replace" || this.#attemptStateHash !== null,
+      newGrant,
     });
 
     if (this.#attemptStateHash) {
@@ -1352,7 +1376,12 @@ export class McpOAuthProvider implements OAuthClientProvider, McpBoundOAuthSessi
         idToken: null,
         ...(refusal === "refused_registration"
           ? { clientInformation: null, clientSecret: null }
-          : {}),
+          : {
+              endedAtLimitDays: reachedSignInLimitDays(
+                this.#authorization.resource,
+                credential.consentedAt,
+              ),
+            }),
       });
 
       return dead;
