@@ -62,10 +62,10 @@ iteration gets its own window, so the budget is structural rather than aspiratio
   `CLAUDE_CODE_EFFORT_LEVEL=high` in the environment.
 - `opencode` phases: `MODEL='meta/muse-spark-1.3#high'`. A per-phase override is
   `<PHASE>_MODEL`, for example `REVISE_MODEL`.
-- `codex` phases: `CODEX_MODEL` defaults to `gpt-5.6-sol` at `CODEX_EFFORT=high`
-  (`gpt-6-sol` is refused on a ChatGPT-auth login). A phase can instead set
-  `<PHASE>_MODEL` to a codex model id. A `git push` or `gh pr create` that dies on
-  a network refusal calls for `SANDBOX=danger-full-access`.
+- `codex` phases: `CODEX_MODEL` defaults to `gpt-6.3-astra` at `CODEX_EFFORT=high`.
+  A phase can instead set `<PHASE>_MODEL` to a codex model id. A `git push` or
+  `gh pr create` that dies on a network refusal calls for
+  `SANDBOX=danger-full-access`.
 - Keep review on `claude`, because only `claude` runs the three review lanes as
   real subagents. The write phases can go to `opencode` (`REVISE_ENGINE=opencode`,
   and so on) or `codex` (`REVISE_ENGINE=codex`).
@@ -73,6 +73,11 @@ iteration gets its own window, so the budget is structural rather than aspiratio
 ```bash
 # the standard launch: review on claude, revise on opencode
 SLUG=<slug> ITEM=01 REVISE_ENGINE=opencode MODEL='meta/muse-spark-1.3#high' \
+  ANTHROPIC_MODEL=claude-opus-5-5 CLAUDE_CODE_EFFORT_LEVEL=high \
+  scripts/campaign.sh
+
+# the same launch with the write phases on codex (gpt-6.3-astra, high)
+SLUG=<slug> ITEM=01 IMPLEMENT_ENGINE=codex REVISE_ENGINE=codex \
   ANTHROPIC_MODEL=claude-opus-5-5 CLAUDE_CODE_EFFORT_LEVEL=high \
   scripts/campaign.sh
 
