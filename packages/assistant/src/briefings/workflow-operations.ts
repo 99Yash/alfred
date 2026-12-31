@@ -23,6 +23,7 @@ import {
   markBriefingSent,
   markBriefingSuppressed,
 } from "./store";
+import { carryAsksFromEarlierBriefings, readAskStandings } from "./ask-store";
 import { send } from "@alfred/assistant/delivery";
 import { emailLogoUrl } from "@alfred/assistant/settings";
 import type { StepContext, StepResult } from "@alfred/assistant/execution";
@@ -54,6 +55,8 @@ import {
   type ChatConnectNudge,
   sanitizeToolResult,
   toMessage,
+  briefingAskRecordSchema,
+  type BriefingAskRecord,
 } from "@alfred/contracts";
 import type { RepairCheckItem } from "@alfred/contracts/app-errors";
 import { db } from "@alfred/db";
@@ -179,9 +182,14 @@ export const dailyBriefingStateSchema = z.object({
       modelId: z.string(),
       /** The composer's notice for each broken connection. A run from before this field has none. */
       connectionNotices: z.array(briefingConnectionNoticeSchema).default([]),
+      /** The asks that the prose names (ADR-0139). A run from before this field names none. */
+      asks: briefingAskRecordSchema.default({ mentions: [], notes: [] }),
     })
     .optional(),
 });
+
+/** A briefing composed before the ask record. */
+const NO_ASKS: BriefingAskRecord = { mentions: [], notes: [] };
 
 export type DailyBriefingOperationState = z.infer<typeof dailyBriefingStateSchema>;
 
@@ -276,6 +284,7 @@ export async function runDailyBriefingGather<State extends DailyBriefingOperatio
             modelId: begun.row.model ?? "unknown",
             // The set matched above, so these notices name the connections send renders.
             connectionNotices: fullBriefing.connectionNotices ?? [],
+            asks: fullBriefing.asks ?? NO_ASKS,
           },
         },
         nextStep: "send",
@@ -450,6 +459,7 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
   let result: Awaited<ReturnType<typeof runBriefingAgent>>;
   let body: ComposedBriefingBody;
   let surfacedDocumentIds: string[] = [];
+  let asks: BriefingAskRecord;
   let connectionNotices: BriefingConnectionNotice[] = [];
   // What the composer read, pass by pass, for an audit. The re-prompt pass appends.
   let composerRecord: TranscriptMessage[] = [];
@@ -483,6 +493,24 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
   // briefing does not send as if the user had no instructions.
   const standingInstructions = await readStandingInstructionsForCompose(ctx);
 
+  // The start rule runs one time: on the first compose, while the user has no ask in the record.
+  if (!ctx.state.dryRun) {
+    const carried = await carryAsksFromEarlierBriefings({
+      userId: ctx.userId,
+      runId: ctx.runId,
+      now: until,
+    });
+
+    if (carried > 0)
+      await ctx.log(`compose: ${carried} asks of earlier briefings carried as named`);
+  }
+
+  const askStandings = await readAskStandings({
+    userId: ctx.userId,
+    today: briefingDate,
+    timezone,
+  });
+
   try {
     const compose = async (
       openAskViolations: readonly OpenAskViolation[],
@@ -510,6 +538,7 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
         brokenConnections,
         provenance,
         standingInstructions,
+        askStandings,
         openAskViolations,
         missingConnectionNotices,
       });
@@ -576,6 +605,14 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
       surfacedDocumentIds = filterDroppedCitations(result.briefing.citedDocumentIds, violations);
     }
 
+    asks = withoutDroppedAsks(result.briefing.asks, violations);
+
+    if (result.briefing.askProblems.length > 0) {
+      await ctx.log(
+        `compose: mention limit applied by code — ${result.briefing.askProblems.join(" | ")}`,
+      );
+    }
+
     // Keep the same repairs from both passes on the briefing row and the run checkpoint.
     composeRepairs = [...repairsByKey.values()];
     await markBriefingComposed({
@@ -588,6 +625,7 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
         surfacedDocumentIds,
         connectionNotices,
         composeRepairs,
+        asks,
       },
       model: result.modelId,
       composeFallback: false,
@@ -601,6 +639,7 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
 
   await ctx.log(
     `compose: steps=${result.steps} model=${result.modelId} ` +
+      `asks=${asks.mentions.map((ask) => `${ask.askId}:${ask.reason}`).join(",") || "none"} reminders_due=${askStandings.filter((s) => s.reminderDue).length} ` +
       `instructions=${describeInstructionsSent(result.standingInstructions)} ` +
       `in=${result.usage.inputTokens ?? 0} out=${result.usage.outputTokens ?? 0} ` +
       `subject="${body.subject}"`,
@@ -618,6 +657,7 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
         citedDocumentIds: surfacedDocumentIds,
         modelId: result.modelId,
         connectionNotices,
+        asks,
       },
     },
     // An audit record only: no briefing step reads `ctx.transcript`, so no later model call
@@ -650,6 +690,21 @@ function storableRecord(runId: string, record: TranscriptMessage[]): TranscriptM
 
     return [];
   }
+}
+
+/** An ask whose sentence the open-ask guard dropped was not delivered, so it is not a mention. */
+function withoutDroppedAsks(
+  record: BriefingAskRecord,
+  violations: readonly OpenAskViolation[],
+): BriefingAskRecord {
+  const dropped = new Set(violations.flatMap((violation) => violation.documentId ?? []));
+
+  return {
+    ...record,
+    mentions: record.mentions.filter(
+      (ask) => ask.evidence.length === 0 || !ask.evidence.every((key) => dropped.has(key)),
+    ),
+  };
 }
 
 /** One read of the instructions, and one more after a failure. Each failure is a log line. */
@@ -820,6 +875,7 @@ export async function runDailyBriefingSend<State extends DailyBriefingOperationS
     emailSendId: result.emailSendId,
     watermarkAt: new Date(untilIngestedAt),
     gateReason,
+    asks: withoutDroppedAsks(composed.asks, sendViolations),
     ...(sendSurfacedDocumentIds
       ? {
           downgraded: {

@@ -425,11 +425,16 @@ function violatingSentences(
 function dropSentences(text: string, sentences: ReadonlySet<string>): string {
   if (sentences.size === 0) return text;
 
+  return dropSentencesWhere(text, (sentence) => sentences.has(sentence));
+}
+
+/** `dropSentences` for a caller that knows the sentence by a test, not by its text. */
+export function dropSentencesWhere(text: string, drop: (sentence: string) => boolean): string {
   const spans = splitSentences(text);
   let out = "";
 
   for (const [index, span] of spans.entries()) {
-    if (sentences.has(span.text.trim())) continue;
+    if (drop(span.text.trim())) continue;
     const next = spans[index + 1];
 
     out += span.text + (next ? text.slice(span.end, next.start) : text.slice(span.end));

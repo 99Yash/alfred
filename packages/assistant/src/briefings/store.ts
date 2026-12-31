@@ -1,4 +1,5 @@
 import type {
+  BriefingAskRecord,
   BriefingClosedLoop,
   BriefingGather,
   BriefingSlot,
@@ -7,6 +8,7 @@ import type {
   IanaTimezone,
 } from "@alfred/contracts";
 import { db, type DbRoot, type DbTransaction } from "@alfred/db";
+import { runAtomic, type DbRunner } from "@alfred/db/helpers";
 import {
   agentRuns,
   briefings,
@@ -15,6 +17,7 @@ import {
   type NewBriefing,
 } from "@alfred/db/schemas";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { recordSentAsks } from "./ask-store";
 
 /** `Briefing` without the lifecycle dates. */
 export type BriefingRow = Omit<Briefing, "createdAt" | "updatedAt">;
@@ -140,6 +143,8 @@ export async function markBriefingSent(args: {
   emailSendId: string | null;
   watermarkAt: Date;
   gateReason?: string | null;
+  /** What the prose named. It is written with the `sent` status, or not at all. */
+  asks: BriefingAskRecord;
   /**
    * After a send-time downgrade, patch the headline, body, and citations to what went out.
    * Other fields, including connection notices, stay. Otherwise the next slot treats a dropped
@@ -151,17 +156,39 @@ export async function markBriefingSent(args: {
     surfacedDocumentIds: string[];
   };
 }): Promise<BriefingRow> {
-  if (!args.downgraded) {
-    return updateBriefing(args.briefingId, {
-      status: "sent",
-      watermarkAt: args.watermarkAt,
-      sendDecision: "sent",
-      gateReason: args.gateReason ?? null,
-      emailSendId: args.emailSendId,
+  return runAtomic(db(), async (tx) => {
+    const row = await markRowSent(args, tx);
+
+    await recordSentAsks(tx, {
+      userId: row.userId,
+      briefingId: row.id,
+      record: args.asks,
+      at: args.watermarkAt,
     });
+
+    return row;
+  });
+}
+
+async function markRowSent(
+  args: Parameters<typeof markBriefingSent>[0],
+  tx: DbTransaction,
+): Promise<BriefingRow> {
+  if (!args.downgraded) {
+    return updateBriefing(
+      args.briefingId,
+      {
+        status: "sent",
+        watermarkAt: args.watermarkAt,
+        sendDecision: "sent",
+        gateReason: args.gateReason ?? null,
+        emailSendId: args.emailSendId,
+      },
+      tx,
+    );
   }
 
-  const current = await db()
+  const current = await tx
     .select({ breakingSummary: briefings.breakingSummary, fullBriefing: briefings.fullBriefing })
     .from(briefings)
     .where(eq(briefings.id, args.briefingId))
@@ -176,15 +203,19 @@ export async function markBriefingSent(args: {
     surfacedDocumentIds: args.downgraded.surfacedDocumentIds,
   };
 
-  return updateBriefing(args.briefingId, {
-    status: "sent",
-    watermarkAt: args.watermarkAt,
-    sendDecision: "sent",
-    gateReason: args.gateReason ?? null,
-    emailSendId: args.emailSendId,
-    breakingSummary: args.downgraded.breakingSummary,
-    fullBriefing,
-  });
+  return updateBriefing(
+    args.briefingId,
+    {
+      status: "sent",
+      watermarkAt: args.watermarkAt,
+      sendDecision: "sent",
+      gateReason: args.gateReason ?? null,
+      emailSendId: args.emailSendId,
+      breakingSummary: args.downgraded.breakingSummary,
+      fullBriefing,
+    },
+    tx,
+  );
 }
 
 export async function markBriefingSuppressed(args: {
@@ -284,8 +315,12 @@ export async function hasLiveBriefingRun(args: {
   return rows.length > 0;
 }
 
-async function updateBriefing(briefingId: string, set: Partial<NewBriefing>): Promise<BriefingRow> {
-  const rows = await db()
+async function updateBriefing(
+  briefingId: string,
+  set: Partial<NewBriefing>,
+  runner: DbRunner = db(),
+): Promise<BriefingRow> {
+  const rows = await runner
     .update(briefings)
     .set({
       ...set,

@@ -107,6 +107,8 @@ export * from "./correspondent-history";
 
 export * from "./briefing";
 
+export * from "./briefing-ask";
+
 export * from "./briefing-constants";
 
 export * from "./chat";

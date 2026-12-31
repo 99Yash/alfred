@@ -4,15 +4,28 @@ import {
   OUTSIDE_TRIAGE_VALUES,
   type EmailListPage,
 } from "../read";
+import {
+  checkAskMentions,
+  type AskCheck,
+  type AskProposal,
+  type AskStanding,
+} from "../ask-mentions";
+import { groundedDeadline, loopEvidenceKey, readEvidenceDocuments } from "../ask-store";
+import { dropSentencesWhere } from "../open-ask-guard";
 import { sanitizeVoice } from "@alfred/ai/voice";
 import { tool, type ToolSet } from "@alfred/ai";
 import {
+  briefingAskMentionSchema,
+  briefingAskNoteSchema,
   briefingConnectionNoticeSchema,
+  linkedGmailThreadIds,
+  type BriefingAskRecord,
   type BriefingConnectionNotice,
   type BriefingFootprintVerdict,
   type BriefingLoop,
   type IanaTimezone,
 } from "@alfred/contracts";
+import { createId } from "@alfred/db/helpers";
 import { z } from "zod";
 
 /**
@@ -41,6 +54,10 @@ export interface DumpedBriefing {
   rationale: string | null;
   /** The composer's words about each broken connection, keyed by the fact's `key`. */
   connectionNotices: BriefingConnectionNotice[];
+  /** The asks that the prose may name (ADR-0139 decision 10). Send writes them to the record. */
+  asks: BriefingAskRecord;
+  /** Set when the loop ended on a rejected draft, so code took the barred asks out of it. */
+  askProblems: readonly string[];
 }
 
 interface BuildArgs {
@@ -59,6 +76,12 @@ interface BuildArgs {
    * field: no item carries a verdict.
    */
   footprintVerdicts?: Readonly<Record<string, BriefingFootprintVerdict>> | undefined;
+  /** The asks that earlier briefings named, and which of them have a reminder due. */
+  askStandings: readonly AskStanding[];
+  /** The evidence keys that the briefing request states (the deploys of the day shape). */
+  requestEvidence: readonly string[];
+  /** Reads the evidence documents of a draft. The eval harness gives its fixtures. */
+  readDocuments?: typeof readEvidenceDocuments;
 }
 
 /** Most mails that one `list_emails_since` call returns, and the count when it names none. */
@@ -123,6 +146,24 @@ const dumpInputSchema = z
     rationale: z.string().nullable().default(null),
     /** One per broken connection the prompt listed. The send step adds the name and the link. */
     connectionNotices: z.array(briefingConnectionNoticeSchema).default([]),
+    asks: z
+      .array(
+        briefingAskMentionSchema.omit({ askId: true, reason: true }).extend({
+          askId: z
+            .string()
+            .min(1)
+            .nullable()
+            .describe("The id from the list, or null for a new item."),
+          inSubject: z.boolean().describe("True when the subject is about this item."),
+        }),
+      )
+      .max(50)
+      .describe("One entry for each matter in the body that the user owes or waits for."),
+    askNotes: z
+      .array(briefingAskNoteSchema)
+      .max(50)
+      .default([])
+      .describe("Evidence about a listed item that the body does not name."),
   })
   .superRefine((value, ctx) => {
     const internalTerms = [
@@ -172,9 +213,80 @@ const dumpInputSchema = z
  */
 export type BriefingToolName = "list_emails_since" | "list_loops" | "dump_briefing";
 
+/** A draft that the mention limit rejected, and what is wrong with it. */
+interface RejectedDraft {
+  readonly draft: DumpedBriefing;
+  readonly check: AskCheck;
+}
+
+/** The subject when the only subject that the model wrote is one that decision 10 bars. */
+const PLAIN_SUBJECT = "Your briefing";
+
+/**
+ * The model did not correct its draft, so code takes out what decision 10 bars: each sentence that
+ * links a barred mail, and a barred subject. A barred ask with no link stays in the prose, because
+ * code cannot find it there.
+ */
+function withoutBarredAsks({ draft, check }: RejectedDraft): DumpedBriefing {
+  const askProblems = check.problems;
+  const subject = check.subjectBarred ? PLAIN_SUBJECT : draft.subject;
+
+  if (check.barredThreadIds.size === 0) return { ...draft, subject, askProblems };
+
+  const bodyMarkdown = dropSentencesWhere(draft.bodyMarkdown, (sentence) =>
+    linkedGmailThreadIds(sentence).some((id) => check.barredThreadIds.has(id)),
+  );
+
+  return {
+    ...draft,
+    subject,
+    askProblems,
+    bodyMarkdown,
+    // The plain text holds no links, so make it from the markdown that stays.
+    bodyText: bodyMarkdown.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*/g, ""),
+  };
+}
+
 export function buildBriefingTools(args: BuildArgs): BriefingToolBag {
   let dumped: DumpedBriefing | null = null;
+  let rejected: RejectedDraft | null = null;
   const readDocumentIds = new Set<string>();
+
+  /** Ground each deadline in its document, then apply decision 10. */
+  async function checkAsks(proposal: AskProposal, bodyMarkdown: string): Promise<AskCheck> {
+    const received = new Set([
+      ...readDocumentIds,
+      ...args.requestEvidence,
+      ...args.loops.map(loopEvidenceKey),
+    ]);
+
+    const named = proposal.asks.flatMap((ask) => [
+      ...ask.evidence,
+      ...(ask.deadline === null ? [] : [ask.deadline.documentId]),
+    ]);
+
+    const sources = await (args.readDocuments ?? readEvidenceDocuments)(
+      args.userId,
+      [...new Set(named)].filter((id) => readDocumentIds.has(id)),
+    );
+
+    return checkAskMentions({
+      standings: args.askStandings,
+      proposal: {
+        ...proposal,
+        asks: proposal.asks.map((ask) => ({
+          ...ask,
+          deadline: groundedDeadline(ask.deadline, sources),
+        })),
+      },
+      received,
+      threadOf: new Map(
+        sources.flatMap(({ id, threadId }) => (threadId === null ? [] : [[id, threadId]])),
+      ),
+      linkedThreadIds: linkedGmailThreadIds(bodyMarkdown),
+      newId: () => createId("bask"),
+    });
+  }
 
   function noteDocumentRead(id: string): void {
     readDocumentIds.add(id);
@@ -220,16 +332,19 @@ export function buildBriefingTools(args: BuildArgs): BriefingToolBag {
       description:
         "List the loops of the user: each thing (a pull request, a deploy target, a CI branch) that a recent priority email or an open todo points to, with one verdict. open: the thing is still active or failed, so the ask can still matter. closed: a provider fact proved that the thing resolved or was abandoned; stateAt is the time of that fact. A closed thing that no email points to is listed only when it closed in the last few days. unverified: Alfred could not check the thing in this run; the item holds the last known state, and it never means closed. evidence is stored_state when the stored state was clear, or live_read when Alfred read the provider in this run. documentIds names the emails that point to the thing, so you can match a loop to its email. Only a closed item may close a loop. An email that no item names, or that an open or unverified item names, stays live. The verdict names, the evidence values, and the field names are internal: never copy them into user-facing prose.",
       inputSchema: z.object({}),
-      execute: async (): Promise<BriefingLoop[]> => args.loops,
+      execute: async (): Promise<(BriefingLoop & { evidenceKey: string })[]> =>
+        args.loops.map((loop) => ({ ...loop, evidenceKey: loopEvidenceKey(loop) })),
     }),
 
     dump_briefing: tool({
       description:
-        "Terminal write. Submit the final composed briefing. Call this exactly once when you're done — calling it ends the loop. subject, bodyText, and bodyMarkdown are all required; cite documentIds for items you referenced inline. The body should be conversational prose (no bullets), read naturally on its own, and contain no internal verification terminology such as 'unverifiable', 'work-object', 'object key', or 'provider read'. When the prompt lists connections that need repair, write one connectionNotices entry per listed key; leave it empty otherwise.",
+        "Terminal write. Submit the final composed briefing. { ok: true } means that it is saved and you are done. { ok: false, problems } means that it is not saved: correct each problem and call it again. subject, bodyText, and bodyMarkdown are all required; cite documentIds for items you referenced inline. The body should be conversational prose (no bullets), read naturally on its own, and contain no internal verification terminology such as 'unverifiable', 'work-object', 'object key', or 'provider read'. asks holds one entry for each matter in the body that the user owes or waits for, under the rules of 'Name a matter only when there is news'. When the prompt lists connections that need repair, write one connectionNotices entry per listed key; leave it empty otherwise.",
       inputSchema: dumpInputSchema,
-      execute: async (input): Promise<{ ok: true }> => {
+      execute: async (
+        input,
+      ): Promise<{ ok: true } | { ok: false; problems: readonly string[] }> => {
         // The model keeps em dashes despite the prompt. This is the one place before persist and send.
-        dumped = dumpInputSchema.parse({
+        const parsed = dumpInputSchema.parse({
           subject: sanitizeVoice(input.subject),
           bodyText: sanitizeVoice(input.bodyText),
           bodyMarkdown: sanitizeVoice(input.bodyMarkdown),
@@ -239,7 +354,21 @@ export function buildBriefingTools(args: BuildArgs): BriefingToolBag {
             key: notice.key,
             text: sanitizeVoice(notice.text),
           })),
+          asks: input.asks,
+          askNotes: input.askNotes,
         });
+
+        const { asks, askNotes, ...prose } = parsed;
+        const check = await checkAsks({ asks, notes: askNotes }, prose.bodyMarkdown);
+        const draft: DumpedBriefing = { ...prose, asks: check.record, askProblems: [] };
+
+        if (check.problems.length > 0) {
+          rejected = { draft, check };
+
+          return { ok: false, problems: check.problems };
+        }
+
+        dumped = draft;
 
         return { ok: true };
       },
@@ -248,13 +377,17 @@ export function buildBriefingTools(args: BuildArgs): BriefingToolBag {
 
   return {
     tools,
-    getDumped: () =>
-      dumped === null
+    getDumped: () => {
+      // A loop that ran out of steps on a rejected draft still sends, without the barred asks.
+      const final = dumped ?? (rejected === null ? null : withoutBarredAsks(rejected));
+
+      return final === null
         ? null
         : {
-            ...dumped,
-            citedDocumentIds: dumped.citedDocumentIds.filter((id) => readDocumentIds.has(id)),
-          },
+            ...final,
+            citedDocumentIds: final.citedDocumentIds.filter((id) => readDocumentIds.has(id)),
+          };
+    },
     noteDocumentRead,
   };
 }

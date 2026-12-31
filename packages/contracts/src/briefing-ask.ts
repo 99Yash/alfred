@@ -1,0 +1,59 @@
+/** The asks that a briefing names, and why it named them (ADR-0139 decision 10). */
+
+import { z } from "zod";
+
+/**
+ * Why a sent briefing named an ask. `carried` is the start rule: the ask was in a briefing from
+ * before this record, so it counts as named and gets no "no deadline" reminder.
+ */
+export const BRIEFING_ASK_MENTION_REASONS = ["new", "changed", "reminder", "carried"] as const;
+
+export type BriefingAskMentionReason = (typeof BRIEFING_ASK_MENTION_REASONS)[number];
+
+export const BRIEFING_ASK_SUMMARY_MAX = 300;
+
+/**
+ * One piece of evidence, as a key that any source can give: a document id, or the key that code
+ * makes for a loop or a deploy. The key of a thing holds its state, so a new state is a new key.
+ */
+export const briefingAskEvidenceKeySchema = z.string().min(1).max(600);
+
+/** The deadline that the source states. Code checked that the document holds the quote. */
+export const briefingAskDeadlineSchema = z.object({
+  /** YYYY-MM-DD, the day that the source names. */
+  date: z.iso.date(),
+  quote: z.string().min(1).max(500),
+  documentId: z.string().min(1),
+});
+
+export type BriefingAskDeadline = z.infer<typeof briefingAskDeadlineSchema>;
+
+/** One ask that the composed prose names. Send writes it to the record. */
+export const briefingAskMentionSchema = z.object({
+  askId: z.string().min(1),
+  summary: z.string().min(1).max(BRIEFING_ASK_SUMMARY_MAX),
+  reason: z.enum(BRIEFING_ASK_MENTION_REASONS).exclude(["carried"]),
+  /** Only the evidence that the record does not hold yet. */
+  evidence: z.array(briefingAskEvidenceKeySchema).max(50),
+  deadline: briefingAskDeadlineSchema.nullable(),
+  /** The evidence shows that the matter ended, so it gets no reminder. */
+  ended: z.boolean(),
+});
+
+export type BriefingAskMention = z.infer<typeof briefingAskMentionSchema>;
+
+/** Evidence about a known ask that the prose does not name: a repeated notice, or its end. */
+export const briefingAskNoteSchema = briefingAskMentionSchema.pick({
+  askId: true,
+  evidence: true,
+  ended: true,
+});
+
+export type BriefingAskNote = z.infer<typeof briefingAskNoteSchema>;
+
+export const briefingAskRecordSchema = z.object({
+  mentions: z.array(briefingAskMentionSchema).max(50),
+  notes: z.array(briefingAskNoteSchema).max(50),
+});
+
+export type BriefingAskRecord = z.infer<typeof briefingAskRecordSchema>;

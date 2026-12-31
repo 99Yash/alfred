@@ -55,6 +55,8 @@ import { buildBriefingTools, type BriefingToolName, type DumpedBriefing } from "
 import { gatherCalendarContribution, gatherDayShape } from "../gather";
 import { provenanceAudience, officialWarningsFallback } from "../provenance";
 import { describeWarning } from "../official-warnings";
+import type { AskStanding } from "../ask-mentions";
+import { deployEvidenceKey } from "../ask-store";
 import type { OpenAskViolation } from "../open-ask-guard";
 
 /** Daily-briefing agent. Uses the AI SDK tool loop (`generateText` + `stopWhen`) in one workflow step. */
@@ -125,6 +127,8 @@ export interface RunBriefingAgentArgs {
    * composer does not take "no instructions" for "none read" (ADR-0117).
    */
   standingInstructions: InstructionsInWordsRead;
+  /** The asks that earlier briefings named (ADR-0139 decision 10). The request lists them. */
+  askStandings: readonly AskStanding[];
   /** Only on a re-prompt: earlier violations, named back verbatim so the rewrite is aimed (#1082). */
   openAskViolations?: readonly OpenAskViolation[];
   /** Only on a re-prompt: connection keys the earlier draft wrote no notice for. */
@@ -677,7 +681,7 @@ function deployFacts(dayShape: DayShape | undefined, timezone: IanaTimezone): st
     const omitted = d.failuresTotal - d.failures.length;
 
     return [
-      `- ${INTEGRATIONS[d.provider].displayName} deploy ${deployText("deploy_name", d.name)}${environment}. The last check, at ${at(d.checkedAt)}, showed ${DEPLOY_STATUS_TEXT[d.status]}${latestCreated}`,
+      `- ${INTEGRATIONS[d.provider].displayName} deploy ${deployText("deploy_name", d.name)}${environment}. The last check, at ${at(d.checkedAt)}, showed ${DEPLOY_STATUS_TEXT[d.status]}${latestCreated} Evidence key: ${untrustedText({ source: "integration", field: "deploy_evidence_key" }, deployEvidenceKey(d))}.`,
       ...failures,
       ...(omitted > 0 ? [`  - ${omitted} earlier failures in this window are not listed.`] : []),
       ...(d.historyComplete
@@ -712,6 +716,40 @@ function deployFacts(dayShape: DayShape | undefined, timezone: IanaTimezone): st
   );
 }
 
+/**
+ * What earlier briefings already told the user, as seed facts. Code decides which items may come
+ * back; the composer needs the others only to know a new mail about one. The summary is model
+ * text about outside text, so it is in its untrusted element.
+ */
+function toldAskFacts(standings: readonly AskStanding[]): string {
+  const line = ({ ask }: AskStanding) => {
+    const deadline = ask.deadline === null ? "" : ` Deadline: ${ask.deadline.date}.`;
+    const summary = untrustedText({ source: "model", field: "item_summary" }, ask.summary);
+
+    return `- ${ask.id}: ${summary}.${deadline} Evidence so far: ${ask.evidence.join(", ")}.`;
+  };
+
+  const due = standings.filter((standing) => standing.reminderDue);
+  const quiet = standings.filter((standing) => !standing.reminderDue);
+
+  const part = (header: string, items: readonly AskStanding[]) =>
+    items.length === 0 ? "" : `\n\n${header}\n\n${items.map(line).join("\n")}`;
+
+  return (
+    part(
+      "A reminder is due for these items. This is the last time that a briefing names one without new evidence. " +
+        "First look for evidence that the matter ended. If it ended, do not remind the user: put the evidence in askNotes with ended true. " +
+        "If you find none, you can give one short reminder. It never takes the subject or the first sentence of a body that has news.",
+      due,
+    ) +
+    part(
+      "Earlier briefings already told the user about these items. Do not name one, in the body or in the subject, unless evidence of this run changes it. " +
+        "A search that found nothing is not evidence, and neither is a notice that only repeats the request.",
+      quiet,
+    )
+  );
+}
+
 /** Re-prompt text for keys the earlier draft wrote no notice for. */
 function connectionNoticeCorrection(missing: readonly string[]): string {
   if (missing.length === 0) return "";
@@ -737,6 +775,7 @@ export type BriefingSeedArgs = Pick<
   | "brokenConnections"
   | "provenance"
   | "standingInstructions"
+  | "askStandings"
   | "openAskViolations"
   | "missingConnectionNotices"
 > & {
@@ -786,6 +825,7 @@ export function buildBriefingSeed(args: BriefingSeedArgs): BriefingSeed {
           (args.connectedReads === "" ? "" : `\n\n${args.connectedReads}`) +
           brokenConnectionFacts(args.brokenConnections) +
           instructionFacts.text +
+          toldAskFacts(args.askStandings) +
           // No list is a gather from before this build. It states nothing, so it adds no fact.
           inputProvenanceFacts(args.provenance ?? []) +
           openAskCorrection(args.openAskViolations ?? []) +
@@ -850,6 +890,8 @@ export async function runBriefingAgent(
     timezone: args.timezone,
     loops: args.loops,
     footprintVerdicts: args.footprintVerdicts,
+    askStandings: args.askStandings,
+    requestEvidence: (args.dayShape?.deploys ?? []).map(deployEvidenceKey),
   });
 
   const { briefingReadTools } = await import("@alfred/assistant/execution");
