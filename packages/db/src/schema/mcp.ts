@@ -148,6 +148,16 @@ export const mcpOauthCredentials = pgTable(
      * A value at or before `lastAuthorizedAt` is a closed run: a later refresh worked.
      */
     keepaliveFailingSince: timestamp("keepalive_failing_since", { withTimezone: true }),
+    /**
+     * When the owner last signed in (a consent or an adopted grant). A refresh does not move it.
+     * Null for a grant from before this column: its start is not known.
+     */
+    consentedAt: timestamp("consented_at", { withTimezone: true }),
+    /**
+     * Set when the server refused a refresh after its own limit on a sign-in, in days, had passed.
+     * The proof of an expiry, against a revocation. A new sign-in clears it.
+     */
+    endedAtLimitDays: integer("ended_at_limit_days"),
     ...lifecycle_dates,
   },
   (t) => [
