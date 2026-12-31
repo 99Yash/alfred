@@ -75,11 +75,8 @@
 #                   ~/.codex/config.toml on top. It runs sandboxed — see SANDBOX.
 #   CODEX_MODEL     model for a codex phase, unless that phase's `<PHASE>_MODEL`
 #                   override names a codex model explicitly. Default
-#                   `gpt-5.6-sol`. NOT `gpt-6-sol`: that id is refused under
-#                   `auth_mode = "chatgpt"` ("not supported when using Codex with
-#                   a ChatGPT account") and is absent from
-#                   ~/.codex/models_cache.json. On an API-key login, override
-#                   this.
+#                   `gpt-6.3-astra`. The ids that this login can use are in
+#                   ~/.codex/models_cache.json.
 #   CODEX_EFFORT    codex `model_reasoning_effort`. Default `high`. The key lives
 #                   in ~/.codex/config.toml, which is where it is read from when
 #                   unset here.
@@ -106,7 +103,7 @@ DRY_RUN="${DRY_RUN:-0}"
 ITEM="${ITEM:-}"
 ENGINE="${ENGINE:-claude}"
 MODEL="${MODEL:-opencode/muse-spark-1.3-contributor-free}"
-CODEX_MODEL="${CODEX_MODEL:-gpt-5.6-sol}"
+CODEX_MODEL="${CODEX_MODEL:-gpt-6.3-astra}"
 CODEX_EFFORT="${CODEX_EFFORT:-high}"
 SANDBOX="${SANDBOX:-workspace-write}"
 
