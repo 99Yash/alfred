@@ -210,7 +210,7 @@ After the reminder, the ask goes quiet. It stays open on the ledger, and chat ca
 - **A repeated notice is not a change.** A second mail that states the same ask, with the same deadline and the same outcome, goes on the ledger and does not name the ask again.
 - **Only a sent briefing counts.** A suppressed or failed briefing uses no reminder.
 
-**Why.** The briefings of December 2026 repeated asks that had no new evidence. The revoked Resend key was in 35 of the 36 briefings sent from 2026-12-12 to 2026-12-30, and it was the headline of the last three. The rule against repeats covered pull requests and new mail about a known item. It did not cover an old ask with no new mail.
+**Why.** The briefings of December 2026 repeated asks that had no new evidence. One ask with no new evidence was in 35 of the 36 briefings sent from 2026-12-12 to 2026-12-30, and it was the headline of the last three. The rule against repeats covered pull requests and new mail about a known item. It did not cover an old ask with no new mail.
 
 **Across sources.** The rule reads the ask and its ledger, not the source. The same limit applies to a mail with no reply, a failed deploy from an API source, a review request, and an ask from an MCP server that Alfred has never seen.
 
