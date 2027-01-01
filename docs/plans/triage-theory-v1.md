@@ -213,9 +213,23 @@ Open (owner, 2026-11-22): the 2026-09-26 words "remove action items from this an
 - **The race (accepted, owner, 2026-12-11).** A relabel that Gmail records after the label read, and before the triage label write of a new mail, is lost. The owner relabels rarely, so this edge case stays. No check before the write exists.
 - **Not run.** The deck and the paired replay, because no case has a correction yet.
 
+## Slice 5b — Known acts reach the first decision
+
+Not built; #2061 tracks it. The rule is in [Known acts](../theory/triage.md#known-acts). This slice comes before the gather and does not depend on it. The gather alone does not catch the Sentry notice of 2026-12-31: it reads the activity record, and a connect in Alfred is not in that record.
+
+1. **Record.** Each connect, reconnect, and disconnect writes one durable row through one path: the service as a `SourceIdentity`, the account, the kind of act, the start time, the end time, and the outcome. Today only an MCP sign-in keeps its time (`consented_at`), and the next sign-in overwrites it. The other credentials keep only `updated_at`, which a token refresh moves. A disconnect leaves nothing.
+2. **Read.** One reader returns the known acts in a time window: the rows of step 1, and the external writes of Alfred from `action_stagings`. `readActivity` merges them for the briefing ([ADR-0118](../decisions/ADR-0118-alfred-keeps-one-activity-record-across-every-source.md) decision 1). No row is copied.
+3. **Triage.** `gatherObservations` runs the read beside its present reads. The prompt gets one line for each act, and no line when there is none. A failed read is stated as "not known" and never stops the label.
+4. **Briefing.** The composer gets the known acts with the activity, so it does not ask about an act that Alfred recorded.
+
+*Volume, production, 2027-01-01:* Alfred made no external write in the last 30 days, and its 127 tool calls were all reads. Thus the read is small. Take the window and the cap from production, and put both in the trace.
+
+*Gate:* the eval cases of [Known acts](../theory/triage.md#known-acts) pass, and `sign-in-by-another-person-is-loud` holds. The time of the classify step does not grow by a model call or a search.
+
 ## Slice 6 — The gather
 
 - `deepen.ts` becomes the gather ([Cost](../theory/triage.md#cost)): a read-only Code Mode program, then the model decides again. It has the three triggers from the theory page and a daily budget in settings. Low confidence is not a trigger.
+- The known acts are already in the first decision (slice 5b). The gather adds the acts from every other source.
 - The gather reads only the stores that are built: first the activity record, the thread, and the sender facts. Chats, claims, and journal notes join it when they are built.
 - On a day over budget, the first decision stands.
 
