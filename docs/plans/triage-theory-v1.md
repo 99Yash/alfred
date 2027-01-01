@@ -215,14 +215,16 @@ Open (owner, 2026-11-22): the 2026-09-26 words "remove action items from this an
 
 ## Slice 5b — Known acts reach the first decision
 
-Step 1 is built: the table `connection_acts` and its one writer. A reconnect is a `connect`. To reopen a connection on its stored grant is not an act, unless the user disconnected it before. Steps 2 to 4 are not built; #2061 tracks them. The rule is in [Known acts](../theory/triage.md#known-acts). This slice comes before the gather and does not depend on it. The gather alone does not catch the Sentry notice of 2026-12-31: it reads the activity record, and a connect in Alfred is not in that record.
+Step 1 is built: the table `connection_acts` and its one writer. A reconnect is a `connect`. To reopen a connection on its stored grant is not an act, unless the user disconnected it before. Step 2 is built: `readKnownActs`, which `readActivity` calls. Steps 3 and 4 are not built, so no prompt has the acts yet; #2061 tracks them. The rule is in [Known acts](../theory/triage.md#known-acts). This slice comes before the gather and does not depend on it. The gather alone does not catch the Sentry notice of 2026-12-31: it reads the activity record, and a connect in Alfred is not in that record.
 
 1. **Record.** Each connect, reconnect, and disconnect writes one durable row through one path: the service as a `SourceIdentity`, the account, the kind of act, the start time, the end time, and the outcome. Before this step, only an MCP sign-in kept its time (`consented_at`), and the next sign-in overwrote it. The other credentials kept only `updated_at`, which a token refresh moves. A disconnect left nothing.
 2. **Read.** One reader returns the known acts in a time window: the rows of step 1, and the external writes of Alfred from `action_stagings`. `readActivity` merges them for the briefing ([ADR-0118](../decisions/ADR-0118-alfred-keeps-one-activity-record-across-every-source.md) decision 1). No row is copied.
 3. **Triage.** `gatherObservations` runs the read beside its present reads. The prompt gets one line for each act, and no line when there is none. A failed read is stated as "not known" and never stops the label.
 4. **Briefing.** The composer gets the known acts with the activity, so it does not ask about an act that Alfred recorded.
 
-*Volume, production, 2027-01-01:* Alfred made no external write in the last 30 days, and its 127 tool calls were all reads. Thus the read is small. Take the window and the cap from production, and put both in the trace.
+*Volume, production, 2027-01-01:* Alfred made no external write in the last 30 days, and its 127 tool calls were all reads. Thus the read is small. Put the count of acts and the read time in the trace.
+
+*Window and cap, production, 2027-01-01:* The two notices with a stored connect are dated 0 and 3 seconds before it. Each sign-in ends in 10 minutes, and 99% of the mails arrive within 28 minutes of their own date. Thus an act can start from 1 hour before the date of the mail to 5 minutes after it. The cap is 50 acts, because the busiest day had 42 external calls, reads included.
 
 *Gate:* the eval cases of [Known acts](../theory/triage.md#known-acts) pass, and `sign-in-by-another-person-is-loud` holds. The time of the classify step does not grow by a model call or a search.
 

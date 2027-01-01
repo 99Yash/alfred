@@ -30,6 +30,7 @@ import {
   liveObservationHeadJoin,
   readObservationFamilyHeads,
 } from "@alfred/assistant/observations";
+import { readKnownActs, type KnownActsRead } from "./known-acts";
 
 /**
  * The one local reader of the activity record (ADR-0118 decision 6). It reads the live head of
@@ -205,10 +206,16 @@ interface ActivityRead {
   readonly acts: number;
   /** The verdicts before the provider evidence. A reader gives them to `settleActivityCoverage`. */
   readonly coverage: UnsettledActivityCoverage;
+  /**
+   * The acts that Alfred has its own record of. They are not in `events` or `acts`: they explain a
+   * notice, and they are not news of the day.
+   */
+  readonly known: KnownActsRead;
 }
 
 /**
- * The events of `window` and the coverage of each source, read at `clock`. The read pages to the
+ * The events of `window`, the known acts that can explain a notice in it, and the coverage of each
+ * source, read at `clock`. The read pages to the
  * end of the window, at most `ACTIVITY_READ_PAGE_CAP` pages, so `unreadable` covers each row that
  * it got.
  */
@@ -217,14 +224,15 @@ export async function readActivity(args: {
   window: ActivityWindow;
   clock: Date;
 }): Promise<ActivityRead> {
-  const [read, coverage] = await Promise.all([
+  const [read, coverage, known] = await Promise.all([
     readWindowPages(args),
     readActivityCoverage({ ...args, readFamilyHeads: readObservationFamilyHeads }),
+    readKnownActs(args),
   ]);
 
   const acts = read.capped ? await countActivityActs(args) : read.events.length;
 
-  return { ...read, acts, coverage };
+  return { ...read, acts, coverage, known };
 }
 
 /** Each page of `window`, from the newest, until the oldest row or the page cap. */
