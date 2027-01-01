@@ -505,12 +505,11 @@ Invariants: DB-enforced: one row per (credential, stream). Code-enforced: the cu
 | From                           | To                     | Trigger                                                      | Guard                                                                        | Where                                                       |
 | ------------------------------ | ---------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | none                           | proposed, confirmed    | `proposeFact`                                                | key lock; rejected-signature check (agent claim only); duplicate check       | `packages/assistant/src/knowledge/facts.ts`                 |
-| none                           | confirmed              | `createFact`                                                 | key lock; a confirmed row with the same value makes it a no-op               | `packages/assistant/src/knowledge/facts.ts`                 |
-| proposed                       | superseded             | a user claim of the same value (`createFact`, `proposeFact`) | key lock                                                                     | `packages/assistant/src/knowledge/facts.ts`                 |
+| proposed | superseded | a user claim of the same value (`proposeFact`) | key lock | `packages/assistant/src/knowledge/facts.ts` |
 | proposed                       | confirmed              | `confirmFact`                                                | key lock, re-read, CAS on proposed and on the `rowVersion` that the user saw | `packages/assistant/src/knowledge/facts.ts`                 |
 | confirmed                      | superseded             | single-valued conflict                                       | key lock                                                                     | `packages/assistant/src/knowledge/facts.ts`                 |
 | any                            | rejected               | `rejectFact`                                                 | none                                                                         | `packages/assistant/src/knowledge/facts.ts`                 |
-| any                            | edited (new confirmed) | `editFact`                                                   | key lock; the old row is updated by id with no status guard                  | `packages/assistant/src/knowledge/facts.ts`                 |
+| confirmed | edited | `closeEditedClaim`, when the user edits the statement | row lock, CAS on confirmed; records a rejected signature in the same tx; the new words are only in the Note | `packages/assistant/src/knowledge/facts.ts` |
 | confirmed standing instruction | rejected, edited       | `forgetStandingInstruction`, edit                            | capture lock, per-fact lock, CAS on confirmed, observation append            | `packages/assistant/src/knowledge/standing-instructions.ts` |
 
 `projection_runs.status` (running, completed, failed) is well guarded. DB CHECKs pair status with the completion time and checksum, and (user, name, version) is unique. `startProjectionRun` reuses a running or failed run and refuses a completed one. The only production caller runs start, fold, and complete in one transaction, so a crash cannot leave a run stuck running.
@@ -920,7 +919,7 @@ Status: open (not yet verified independently)
 - Interleaving: the memory page in `apps/web/src/routes/-memory/memory-page.tsx` offers forget on every confirmed fact, including standing instructions. The push in `packages/http/src/sync/write/facts.ts` calls the generic `rejectFact`, not `forgetStandingInstruction`. This skips the capture lock, the CAS on confirmed, and the observation append.
 - Impact: the audit chain misses the forget, and a concurrent revision of that row can be overwritten to rejected.
 
-Status: open (not yet verified independently)
+Status: fixed in #1945. Instructions moved to their own table, and a forget of one takes `forgetStandingInstruction`. The memory page now shows Notes and proposals only.
 
 ### SM-26 A background MCP refresh clears the required scopes of an auth_required row
 
