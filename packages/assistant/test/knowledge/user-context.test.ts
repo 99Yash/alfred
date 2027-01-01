@@ -5,18 +5,21 @@ import { after, before, describe, test } from "node:test";
 import {
   BACKGROUND_SETTING_KEY,
   memoryPageEdit,
+  ianaTimezoneSchema,
   newStatementId,
   PLACE_SETTING_KEY,
   UNCONFIRMED_CLAIM_LABEL,
 } from "@alfred/contracts";
 import { closeConnections, db } from "@alfred/db";
 import { memoryChunks, notes, user, userFacts } from "@alfred/db/schemas";
-import { inArray, like } from "drizzle-orm";
+import { eq, inArray, like } from "drizzle-orm";
 
 import {
   appendObservationFamilyMember,
   editNoteStatement,
+  readConfirmedLines,
   readUserContext,
+  readUserLocation,
   reduceGmailDocument,
 } from "@alfred/assistant/knowledge";
 import { settings } from "@alfred/assistant/settings";
@@ -379,6 +382,80 @@ describe("readUserContext (DB-backed)", { skip: SKIP }, () => {
       label: "Bengaluru",
     });
     assert.equal(await place(), "Bengaluru");
+  });
+
+  test("a statement that starts later never reads as a present fact", async () => {
+    const userId = await seedUser();
+    const trueFrom = "2140-05-02T12:00:00.000Z";
+    const { noteId, statements } = await seedUserNote(userId, ["Manager: Ana.", "Pet: zebrafish."]);
+    await db()
+      .update(notes)
+      .set({ statements: statements.map((one, i) => (i === 0 ? { ...one, trueFrom } : one)) })
+      .where(eq(notes.noteId, noteId));
+    await seedFacts(userId, [
+      { key: "employer", value: "Newco", confidence: 1, ageMinutes: 1, author: "user" },
+    ]);
+    await db()
+      .update(userFacts)
+      .set({ validFrom: new Date(trueFrom) })
+      .where(eq(userFacts.userId, userId));
+
+    const { facts, profile } = await readUserContext(userId);
+    const [pet, manager] = facts;
+    assert.equal(facts.length, 2);
+    assert.deepEqual(pet, { about: null, text: "Pet: zebrafish." });
+    assert.equal(manager?.text, "Manager: Ana.");
+    assert.equal(manager.notTrueYet, true);
+    assert.match(manager.trueFrom ?? "", /^2140-05-02 /);
+    assert.equal(profile.currentCompany, null);
+
+    const lines = await readConfirmedLines(userId, 10);
+    assert.equal(lines[0], "Pet: zebrafish.");
+    assert.match(lines[1] ?? "", /^Manager: Ana\. \(not true yet, starts .*2140\)$/);
+  });
+
+  test("each part of a stated place must match, and a miss is named", async (t) => {
+    const userId = await seedUser();
+    const inUsa = { country: "United States", country_code: "US" };
+
+    // Open-Meteo puts the largest city first.
+    const results = [
+      { name: "Springfield", latitude: 37.2, longitude: -93.3, admin1: "Missouri", ...inUsa },
+      { name: "Springfield", latitude: 39.8, longitude: -89.6, admin1: "Illinois", ...inUsa },
+    ];
+
+    // This suite reads a place by its name here only, and no other request goes out.
+    t.mock.method(globalThis, "fetch", (input: URL) => {
+      assert.equal(input.hostname, "geocoding-api.open-meteo.com");
+
+      return Promise.resolve(Response.json({ results }));
+    });
+
+    const placeOf = async (words: string) => {
+      const userSettings = settings({ userId });
+      await userSettings.set(PLACE_SETTING_KEY, words);
+
+      return readUserLocation({
+        userId,
+        settings: userSettings,
+        timezone: ianaTimezoneSchema.parse("Asia/Kolkata"),
+      });
+    };
+
+    for (const words of ["Springfield, Illinois, United States", "Springfield, Illinois, USA"]) {
+      const found = await placeOf(words);
+      assert.ok(found.basis === "preference");
+      assert.equal(found.place.area?.region, "Illinois");
+    }
+
+    const country = await placeOf("Springfield, United States");
+    assert.ok(country.basis === "preference");
+    assert.equal(country.place.area?.region, "Missouri");
+
+    // No candidate has both parts, so the default wins, and the reader names the stated place.
+    const missed = await placeOf("Springfield, Ohio, United States");
+    assert.ok(missed.basis === "timezone_default");
+    assert.equal(missed.unplaced, "Springfield, Ohio, United States");
   });
 
   test("recent_memory excludes operational extraction_run telemetry (#1052)", async () => {

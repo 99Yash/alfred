@@ -29,6 +29,7 @@ import {
   listNotes,
   planClaimNotes,
   proposeFact,
+  readConfirmedLines,
   readPageNotes,
   readUserNoteGrounding,
   recallActiveByKey,
@@ -39,6 +40,7 @@ import {
 } from "@alfred/assistant/knowledge";
 import { settings } from "@alfred/assistant/settings";
 import { isSystemNote, withUserNoteChange } from "../../src/execution/transcript-notes";
+import { latestPins } from "../../src/knowledge/note-versions";
 import { dbBackedSkip } from "../support/db-backed";
 
 /**
@@ -724,35 +726,69 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
     assert.equal(await place(), "Springfield, Ohio");
   });
 
-  test("no reader gives an older statement whose value is in Settings now", async () => {
+  for (const key of ["home_city", "current_location"]) {
+    test(`no reader gives an older ${key} statement, whose value is in Settings now`, async () => {
+      const userId = await seedUser();
+      await create(userId, "employer", "Oldco");
+      const city = await db().transaction((tx) => seedClaim(tx, userId, key, "Pune"));
+      // A Note from before the rule holds the city.
+      await growUserNote(userId, 1, () => ({ claimId: city.id, text: "Home: Pune." }));
+
+      const given = async () =>
+        JSON.stringify([
+          await readUserNoteGrounding(userId, TIMEZONE),
+          await db().transaction((tx) => readPageNotes(tx, userId)),
+          itemsOf(await listNotes(userId, TIMEZONE, { limit: 10 })),
+          itemsOf(await findNotes(userId, TIMEZONE, { query: "Pune Oldco", limit: 10 })),
+          await userNote(userId),
+          await readConfirmedLines(userId, 10),
+        ]);
+
+      const before = await given();
+      assert.match(before, /Oldco/);
+      assert.doesNotMatch(before, /Pune/);
+
+      // The next write of a claim ends the statement, and its history stays out too.
+      await create(userId, "pet", "zebrafish");
+      assert.deepEqual(
+        (await storedUserNote(userId)).statements.map(({ state }) =>
+          state.status === "retired" ? state.reason : state.status,
+        ),
+        ["active", "source_owned", "active"],
+      );
+      assert.doesNotMatch(await given(), /Pune/);
+    });
+  }
+
+  test("the pins that a reader gets belong to the version that it read", async () => {
     const userId = await seedUser();
-    await create(userId, "employer", "Oldco");
-    const city = await db().transaction((tx) => seedClaim(tx, userId, "home_city", "Pune"));
-    // A Note from before the rule holds the city.
-    await growUserNote(userId, 1, () => ({ claimId: city.id, text: "Home city: Pune." }));
-
-    const given = async () =>
-      JSON.stringify([
-        await readUserNoteGrounding(userId, TIMEZONE),
-        await db().transaction((tx) => readPageNotes(tx, userId)),
-        itemsOf(await listNotes(userId, TIMEZONE, { limit: 10 })),
-        itemsOf(await findNotes(userId, TIMEZONE, { query: "Pune Oldco", limit: 10 })),
-        await userNote(userId),
-      ]);
-
-    const before = await given();
-    assert.match(before, /Oldco/);
-    assert.doesNotMatch(before, /Pune/);
-
-    // The next write of a claim ends the statement, and its history stays out too.
+    await create(userId, "allergy", "peanut");
     await create(userId, "pet", "zebrafish");
-    assert.deepEqual(
-      (await storedUserNote(userId)).statements.map(({ state }) =>
-        state.status === "retired" ? state.reason : state.status,
-      ),
-      ["active", "source_owned", "active"],
-    );
-    assert.doesNotMatch(await given(), /Pune/);
+    const [allergy, pet] = [await targetOf(userId, "peanut"), await targetOf(userId, "zebrafish")];
+
+    const pin = async (target: typeof pet) => {
+      await db().transaction((tx) => setNoteStatementPinned(tx, { ...target, pinned: true }));
+
+      return storedUserNote(userId);
+    };
+
+    const first = await pin(allergy);
+    const second = await pin(pet);
+
+    assert.deepEqual(await latestPins(db(), first), [allergy.statementId]);
+    assert.deepEqual(await latestPins(db(), second), [allergy.statementId, pet.statementId]);
+
+    // A writer that did not know the pins stored null. The list before it counts, and not a later one.
+    await db().update(notes).set({ pinnedStatementIds: null }).where(eq(notes.id, first.id));
+    assert.deepEqual(await latestPins(db(), { ...first, pinnedStatementIds: null }), []);
+    await db().update(notes).set({ pinnedStatementIds: null }).where(eq(notes.id, second.id));
+    await db()
+      .update(notes)
+      .set({ pinnedStatementIds: [allergy.statementId] })
+      .where(eq(notes.id, first.id));
+    assert.deepEqual(await latestPins(db(), { ...second, pinnedStatementIds: null }), [
+      allergy.statementId,
+    ]);
   });
 
   test("the migration copies the confirmed values to Settings, and keeps what the user set", async () => {
