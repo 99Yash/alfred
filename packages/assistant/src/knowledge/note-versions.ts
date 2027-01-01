@@ -6,8 +6,9 @@ import {
 } from "@alfred/contracts/notes";
 import { rowsFromExecute, type DbRoot, type DbTransaction } from "@alfred/db";
 import { notes, type NewNote, type Note } from "@alfred/db/schemas";
+import { logger } from "@alfred/logging";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
-import { z } from "zod";
+import { z, ZodError } from "zod";
 
 /**
  * What each writer of a Note shares: the lock, the time of a version, the pins, and the write. A
@@ -19,6 +20,27 @@ export interface NoteVersions {
   userId: string;
   writtenAt: Date;
   versions: Omit<NewNote, "producer">[];
+}
+
+/**
+ * What `read` gives for one stored Note, or null when that Note does not parse. A Note that is not
+ * valid must cost one Note, and never the read or the write of the others. A log line names it. Each
+ * other error goes to the caller.
+ */
+export async function unlessInvalid<T>(
+  { userId, noteId }: Pick<Note, "userId" | "noteId">,
+  read: () => T | Promise<T>,
+): Promise<T | null> {
+  try {
+    return await read();
+  } catch (err) {
+    if (!(err instanceof ZodError)) throw err;
+    // No message: it could hold words of a statement.
+    const issues = err.issues.map(({ code, path }) => `${code} at ${path.join(".") || "<root>"}`);
+    logger.warn({ userId, noteId, issues }, "[memory.notes] a Note is not valid, so it is skipped");
+
+    return null;
+  }
 }
 
 /**

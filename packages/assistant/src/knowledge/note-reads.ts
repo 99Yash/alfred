@@ -34,11 +34,11 @@ import { notes, userFacts, type Note } from "@alfred/db/schemas";
 import { logger } from "@alfred/logging";
 import { and, desc, eq, getTableColumns, isNull, sql, type SQL } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
-import { z, ZodError } from "zod";
+import { z } from "zod";
 import { RELATIONSHIP_LABEL } from "./claim-notes";
 import { SETTING_CLAIM_RAW_KEYS } from "./claim-settings";
 import { readStatedPlace } from "./location";
-import { latestPins } from "./note-versions";
+import { latestPins, unlessInvalid } from "./note-versions";
 
 /**
  * The readers of Notes (docs/theory/run-surface.md section 3, memory.md section 6). Each one reads
@@ -137,9 +137,17 @@ const givenStatements = (statements: AnyPgColumn): SQL =>
     ))`,
   );
 
-const HOLDS = sql`${IS_ACTIVE}
-  and (one.value ->> 'trueUntil' is null or (one.value ->> 'trueUntil')::timestamptz > now())
-  and ${NOT_IN_SETTINGS}`;
+/**
+ * An end that is not a time passes, so the parser refuses it there: that costs one Note, and a failed
+ * cast costs each Note of the read. `case` keeps the cast after the test.
+ */
+const NOT_ENDED = sql`case
+    when pg_input_is_valid(one.value ->> 'trueUntil', 'timestamptz')
+    then (one.value ->> 'trueUntil')::timestamptz > now()
+    else true
+  end`;
+
+const HOLDS = sql`${IS_ACTIVE} and ${NOT_ENDED} and ${NOT_IN_SETTINGS}`;
 
 /**
  * The statements that hold, in their order: active, not past the end, and not in Settings. It is the
@@ -343,20 +351,31 @@ async function readNotePage(
     .orderBy(...order.ranks(notes).map((rank) => desc(rank)), desc(notes.createdAt), desc(notes.id))
     .limit(limit + 1);
 
+  const read = rows.slice(0, limit);
+  const given: { id: Note["id"]; item: NoteOutput }[] = [];
+
+  for (const { held, matchRanks, ...row } of read) {
+    const item = await unlessInvalid(row, () =>
+      noteOutput(row, { held, matchRanks }, inZone(timezone)),
+    );
+
+    if (item) given.push({ id: row.id, item });
+  }
+
   const items = fitPage(
-    rows
-      .slice(0, limit)
-      .map(({ held, matchRanks, ...row }) =>
-        noteOutput(row, { held, matchRanks }, inZone(timezone)),
-      ),
+    given.map(({ item }) => item),
     [],
   );
 
-  return {
-    status: "listed",
-    items,
-    next: rows.length > items.length ? (rows[items.length - 1]?.id ?? null) : null,
-  };
+  // The cursor is the last Note that this page covers. A skipped Note counts, so no page repeats it.
+  const next =
+    items.length < given.length
+      ? given[items.length - 1]?.id
+      : rows.length > limit
+        ? read.at(-1)?.id
+        : undefined;
+
+  return { status: "listed", items, next: next ?? null };
 }
 
 /** The current Notes, the last changed first. */
@@ -702,8 +721,7 @@ async function pageNoteOf(
 
 /**
  * The current Notes for the memory page. A Note with no statement that holds is not one of them. A
- * Note that does not parse is not one either: it must cost one Note, and never the pull of every
- * entity. A database error still stops the read.
+ * Note that is not valid is not one either ({@link unlessInvalid}).
  */
 export async function readPageNotes(tx: DbTransaction, userId: string): Promise<PageNote[]> {
   const rows = await tx
@@ -724,19 +742,9 @@ export async function readPageNotes(tx: DbTransaction, userId: string): Promise<
   const clock = await clockOf(settings({ userId, exec: tx }));
 
   for (const row of rows) {
-    try {
-      const note = await pageNoteOf(tx, row, clock);
+    const note = await unlessInvalid(row, () => pageNoteOf(tx, row, clock));
 
-      if (note) page.push(note);
-    } catch (err) {
-      if (!(err instanceof ZodError)) throw err;
-      // No message: it could hold words of a statement.
-      const issues = err.issues.map(({ code, path }) => `${code} at ${path.join(".") || "<root>"}`);
-      logger.warn(
-        { userId, noteId: row.noteId, issues },
-        "[memory.notes] the page skips a Note that is not valid",
-      );
-    }
+    if (note) page.push(note);
   }
 
   return page;
@@ -791,17 +799,19 @@ export async function readHeldStatements(userId: string, limit: number): Promise
     .where(and(eq(notes.userId, userId), isNull(notes.supersededAt)))
     .orderBy(desc(notes.createdAt), desc(notes.id));
 
-  return rows
-    .flatMap(({ noteId, writtenAt, subject, title, held }) =>
-      inRank(readStatementsSchema.parse(held)).map((statement) => ({
-        noteId,
-        writtenAt,
-        about: subject === "user" ? null : title,
-        statement,
-      })),
-    )
-    .toSorted((a, b) => userRank(a.statement) - userRank(b.statement))
-    .slice(0, limit);
+  const all: HeldStatement[] = [];
+
+  for (const { noteId, writtenAt, subject, title, held } of rows) {
+    const statements = await unlessInvalid({ userId, noteId }, () =>
+      readStatementsSchema.parse(held),
+    );
+
+    for (const statement of inRank(statements ?? [])) {
+      all.push({ noteId, writtenAt, about: subject === "user" ? null : title, statement });
+    }
+  }
+
+  return all.toSorted((a, b) => userRank(a.statement) - userRank(b.statement)).slice(0, limit);
 }
 
 /**
@@ -854,11 +864,17 @@ export async function readUserNoteGrounding(
     settingValues(userId, settings({ userId })),
   ]);
 
-  const held = readStatementsSchema.parse(row?.held ?? []);
+  const valid =
+    row &&
+    (await unlessInvalid(row, async () => ({
+      held: readStatementsSchema.parse(row.held),
+      pins: await latestPins(db(), row),
+    })));
+
+  const { held, pins } = valid ?? { held: [], pins: [] };
 
   if (held.length === 0 && values.length === 0) return { front: "", text: "" };
 
-  const pins = row ? await latestPins(db(), row) : [];
   const clock = { zone: inZone(timezone), now: new Date() };
   const { lines, hidden } = frontOf(held, pins, (one) => statementLine(one, clock));
 

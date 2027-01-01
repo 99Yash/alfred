@@ -760,6 +760,81 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
     });
   }
 
+  for (const { damaged, field } of [
+    { damaged: "person", field: "trueUntil" },
+    { damaged: "user", field: "trueFrom" },
+  ] as const) {
+    test(`a ${damaged} Note with a wrong ${field} costs that Note only, and its claims wait`, async () => {
+      const userId = await seedUser();
+      await create(userId, "pet", "zebrafish");
+      await create(userId, "relationship:mira@example.com", "manager");
+
+      const claims = {
+        user: await proposeFound(userId, "favorite_tea", "assam"),
+        person: await proposeFound(userId, "relationship:mira@example.com", "friend"),
+      };
+
+      const car = await proposeFound(userId, "car", "blue");
+      assert.ok(claims.user && claims.person && car);
+
+      const [waits, moves] =
+        damaged === "user" ? [claims.user, claims.person] : [claims.person, claims.user];
+
+      const words = {
+        user: { old: /zebrafish/, new: /assam/ },
+        person: { old: /manager/, new: /friend/ },
+      };
+
+      const other = damaged === "user" ? "person" : "user";
+
+      const setField = (value: string) =>
+        db()
+          .update(notes)
+          .set({
+            statements: sql`jsonb_set(${notes.statements}, ${`{0,${field}}`}::text[], ${value}::jsonb)`,
+          })
+          .where(
+            and(
+              eq(notes.userId, userId),
+              isNull(notes.supersededAt),
+              eq(notes.subject, damaged === "user" ? "user" : "thing"),
+            ),
+          );
+
+      const given = async () =>
+        JSON.stringify([
+          await readUserNoteGrounding(userId, TIMEZONE),
+          await db().transaction((tx) => readPageNotes(tx, userId)),
+          itemsOf(await listNotes(userId, TIMEZONE, { limit: 10 })),
+          itemsOf(await findNotes(userId, TIMEZONE, { query: "assam friend", limit: 10 })),
+          await readConfirmedLines(userId, 10),
+        ]);
+
+      await setField('"not a date"');
+      assert.equal((await confirmSeen(waits))?.status, "confirmed");
+      assert.equal((await confirmSeen(moves))?.status, "confirmed");
+      await rejectFact({ factId: car.id, userId, seenRowVersion: car.rowVersion, exec: "own" });
+      assert.equal(await statusOf(car.id), "rejected");
+
+      const during = await given();
+      assert.match(during, words[other].new);
+      assert.doesNotMatch(during, words[damaged].old);
+      assert.doesNotMatch(during, words[damaged].new);
+
+      // The next write after a repair moves the claim that waited. No second Note of the subject started.
+      await setField("null");
+      await create(userId, "sport", "tennis");
+      assert.match(await given(), words[damaged].new);
+
+      const current = await db()
+        .select({ id: notes.id })
+        .from(notes)
+        .where(and(eq(notes.userId, userId), isNull(notes.supersededAt)));
+
+      assert.equal(current.length, 2);
+    });
+  }
+
   test("the pins that a reader gets belong to the version that it read", async () => {
     const userId = await seedUser();
     await create(userId, "allergy", "peanut");

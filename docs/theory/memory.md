@@ -295,6 +295,7 @@ The built behavior (2026-12-30):
 - A Note cannot cite a web page until the record holds a snapshot of it (section 4.1). So the statement of a confirmed web claim cites the confirmation only. The row of the claim keeps the page.
 - When a source of a confirmed claim is gone, the statement also cites the confirmation without that source (owner, 2027-01-01). So the user still sees the value, and can edit or forget it. The row of the claim keeps the id of the source. When the source goes after the confirm, the next write of the page or the seed script drops its citation.
 - A claim that cannot move for a different reason stays in `user_facts`. It never fails the write of the user. A reader by key can still give its value, and a log line names it.
+- A Note that does not parse costs that Note only. Each reader of more than one Note, and the prompt, skips it. A claim about its subject does not move until the Note is valid again, so no second Note of that subject starts. Alfred proposes nothing about that subject, because the Note can hold a rejection. A log line names the Note.
 
 ### 5.1 The thread worker
 

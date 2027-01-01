@@ -11,6 +11,7 @@ import {
   noteHeaderSchema,
   noteStatementSchema,
   noteStatementsSchema,
+  type NoteHeader,
   type NoteStatement,
 } from "@alfred/contracts/notes";
 import { registrableDomain, thingKey, type ThingKey } from "@alfred/contracts/thing-key";
@@ -28,7 +29,14 @@ import {
   type CitedSource,
   type CitedSourceProblem,
 } from "./note-sources";
-import { latestPins, livePins, lockNotes, readWriteTime, type NoteVersions } from "./note-versions";
+import {
+  latestPins,
+  livePins,
+  lockNotes,
+  readWriteTime,
+  unlessInvalid,
+  type NoteVersions,
+} from "./note-versions";
 
 /**
  * Carry the claims that the user said or confirmed into Notes (ADR-0137 decision 9,
@@ -55,7 +63,9 @@ type ClaimBlockReason =
   | "address_not_valid"
   | "quote_not_in_message"
   | "tool_approval_not_citable"
-  | "statement_not_valid";
+  | "statement_not_valid"
+  /** The current Note of the subject does not parse, so no next version can start from it. */
+  | "note_not_valid";
 
 /** The person that a `relationship:<email>` claim is about. */
 type Person = { address: string; key: ThingKey };
@@ -195,7 +205,8 @@ const isNoteAbout = (note: Pick<Note, "subject" | "thingKeys">, about: Person | 
  * - one that the user rejected, or told Alfred to forget;
  * - one that the user replaced with an edit.
  *
- * A statement that a newer claim replaced does not stop one: the old value can be true again. Hold
+ * A statement that a newer claim replaced does not stop one: the old value can be true again. A Note
+ * that is not valid stops each proposal about its subject, because it can hold such an act. Hold
  * {@link lockNotes}, so no act of the user comes between this read and the write.
  */
 export async function noteStopsProposal(
@@ -221,7 +232,9 @@ export async function noteStopsProposal(
   const note = current.find((row) => isNoteAbout(row, words.about));
 
   if (!note) return false;
-  const statements = noteStatementsSchema.parse(note.statements);
+  const statements = await unlessInvalid(note, () => noteStatementsSchema.parse(note.statements));
+
+  if (!statements) return true;
   const now = new Date();
 
   const isEdit = (id: NoteStatement["id"]): boolean =>
@@ -377,34 +390,31 @@ function statementOf(
 interface Draft {
   about: Person | null;
   current: Note | null;
+  header: NoteHeader;
   statements: NoteStatement[];
+  pins: readonly NoteStatement["id"][];
   changed: boolean;
 }
 
-function nextVersion(
-  draft: Draft,
-  {
-    userId,
-    writtenAt,
-    pins,
-  }: { userId: string; writtenAt: Date; pins: readonly NoteStatement["id"][] },
-): Omit<NewNote, "producer"> {
-  const { about, current } = draft;
-
-  const header = noteHeaderSchema.parse(
-    current ??
-      (about
-        ? { subject: "thing", title: about.address, thingKind: "person", thingKeys: [about.key] }
-        : { subject: "user", title: "The user" }),
+/** The header of the first version of a Note. */
+const newHeader = (about: Person | null): NoteHeader =>
+  noteHeaderSchema.parse(
+    about
+      ? { subject: "thing", title: about.address, thingKind: "person", thingKeys: [about.key] }
+      : { subject: "user", title: "The user" },
   );
 
+function nextVersion(
+  { current, header, statements, pins }: Draft,
+  { userId, writtenAt }: { userId: string; writtenAt: Date },
+): Omit<NewNote, "producer"> {
   return {
     ...header,
     noteId: current?.noteId ?? createId("note"),
     userId,
     version: (current?.version ?? 0) + 1,
-    statements: noteStatementsSchema.parse(draft.statements),
-    pinnedStatementIds: livePins(pins, draft.statements),
+    statements: noteStatementsSchema.parse(statements),
+    pinnedStatementIds: livePins(pins, statements),
     // The start of the transaction can be older than an edit that a lock waited for.
     createdAt: writtenAt,
   };
@@ -427,17 +437,29 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
   // A claim that starts in the future moves too: `trueFrom` keeps its start.
   const present = confirmed.filter((claim) => !claim.validUntil || claim.validUntil > writtenAt);
 
-  const drafts: Draft[] = (
-    await tx
-      .select()
-      .from(notes)
-      .where(and(eq(notes.userId, userId), isNull(notes.supersededAt)))
-  ).map((current) => ({
-    about: null,
-    current,
-    statements: noteStatementsSchema.parse(current.statements),
-    changed: false,
-  }));
+  const stored = await tx
+    .select()
+    .from(notes)
+    .where(and(eq(notes.userId, userId), isNull(notes.supersededAt)));
+
+  const drafts: Draft[] = [];
+  // These stay as they are. Only the claims about their subjects are blocked, so no second Note of a
+  // subject starts.
+  const invalid: Note[] = [];
+
+  for (const current of stored) {
+    const draft = await unlessInvalid(current, async () => ({
+      about: null,
+      current,
+      header: noteHeaderSchema.parse(current),
+      statements: noteStatementsSchema.parse(current.statements),
+      pins: await latestPins(tx, current),
+      changed: false,
+    }));
+
+    if (draft) drafts.push(draft);
+    else invalid.push(current);
+  }
 
   const draftOf = (about: Person | null): Draft | undefined =>
     drafts.find((draft) =>
@@ -481,7 +503,14 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
     let draft = draftOf(about);
 
     if (!draft) {
-      draft = { about, current: null, statements: [], changed: true };
+      draft = {
+        about,
+        current: null,
+        header: newHeader(about),
+        statements: [],
+        pins: [],
+        changed: true,
+      };
       drafts.push(draft);
     }
 
@@ -563,6 +592,10 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
       return { kind: "source_owned" };
     }
 
+    if (invalid.some((note) => isNoteAbout(note, words.about))) {
+      return { kind: "blocked", reason: "note_not_valid" };
+    }
+
     const about = words.about?.address ?? null;
     const active = activeOf(claim.id);
 
@@ -587,20 +620,15 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
     }
   }
 
-  const versions: ClaimNotesPlan["versions"] = [];
-
-  for (const draft of drafts.filter(({ changed }) => changed)) {
-    const pins = draft.current ? await latestPins(tx, draft.current) : [];
-    versions.push(nextVersion(draft, { userId, writtenAt, pins }));
-  }
-
   return {
     userId,
     writtenAt,
     claims,
     expired: confirmed.length - present.length,
     ended,
-    versions,
+    versions: drafts
+      .filter(({ changed }) => changed)
+      .map((draft) => nextVersion(draft, { userId, writtenAt })),
   };
 }
 
