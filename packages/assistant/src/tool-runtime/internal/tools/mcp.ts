@@ -384,6 +384,10 @@ export const mcpTools: readonly RegisteredTool[] = [
             throw new AppError("mcp_arguments_rejected", { cause: error });
           }
 
+          if (error.code === "rate_limited") {
+            throw new AppError("upstream_rate_limited", { cause: error });
+          }
+
           if (error.code === "outside_scope") {
             throw new AppError("mcp_connection_outside_scope", { cause: error });
           }

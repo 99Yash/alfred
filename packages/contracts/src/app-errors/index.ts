@@ -271,6 +271,14 @@ export const APP_ERROR_REGISTRY = defineFailureCatalog({
       fix: (): Fix => ({ kind: "correct_input" }),
     },
   ),
+  upstream_rate_limited: {
+    message:
+      "The service refused this call because it got too many calls in a short time, so the call did not run. " +
+      "Do not call this service again in this turn. Answer from what you already have, and tell the user that " +
+      "the service limit was reached and that the same request can work in about a minute.",
+    why: "The provider or the MCP server answered HTTP 429. An MCP read already waited and ran one more time.",
+    fix: { kind: "none" },
+  },
   web_search_quota_exhausted: {
     message:
       "Web search is unavailable: the search provider's quota is used up. Do not call web search again in this turn; answer from other sources or tell the user.",
@@ -412,6 +420,8 @@ export function toPublicAppError(
   fallback: PublicAppError = publicAppError(FALLBACK_APP_ERROR_CODE),
 ): PublicAppError {
   if (err instanceof AppError) return err.public;
+
+  if (isHttpError(err) && err.status === 429) return publicAppError("upstream_rate_limited");
 
   if (isHttpError(err) && err.perInputPermanent) {
     return publicAppError("upstream_rejected_input", {

@@ -204,7 +204,7 @@ function brokerWith(protocol: FakeProtocol): McpExecutionBroker {
       }),
   });
 
-  return new McpExecutionBroker(manager);
+  return new McpExecutionBroker(manager, { rateLimitWaitMs: 1 });
 }
 
 /** Resolve the live catalog revision for a connection by connecting once. */
@@ -628,6 +628,83 @@ describe("mcp execution broker (DB-backed, offline)", { skip: SKIP }, () => {
       0,
       "a call that provably never left the host earns no barrier",
     );
+  });
+
+  /** HTTP 429: the server refused the call for its rate limit. */
+  const rateLimited = (): CallBehavior => ({
+    kind: "throw",
+    error: new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, "Quota exceeded", {
+      status: 429,
+    }),
+  });
+
+  async function seedRateLimited(effectClass: "read" | "unreviewed") {
+    const userId = await seedUser();
+    const connId = await seedConnection(userId);
+    const protocol = new FakeProtocol([tool("search")]);
+    const revision = await liveRevision(protocol, connId);
+
+    if (effectClass === "read") {
+      await upsertToolPolicy({
+        userId,
+        connectionId: connId,
+        remoteName: "search",
+        descriptorHash: descriptorHash(tool("search")),
+        riskTier: "low",
+        effectClass: "read",
+        retryContract: "never",
+      });
+    }
+
+    protocol.behavior = rateLimited();
+    const broker = brokerWith(protocol);
+
+    const call = async () =>
+      broker.callTool({
+        userId,
+        stagingId: await seedStaging(userId),
+        ref: {
+          kind: "mcp",
+          connectionId: connId,
+          remoteName: "search",
+          catalogRevision: revision,
+        },
+        arguments: { q: "refund" },
+        serverScope: null,
+      });
+
+    return { protocol, call };
+  }
+
+  const isRateLimited = (err: unknown): boolean =>
+    err instanceof McpClientError && err.code === "rate_limited";
+
+  test("a read that a 429 refused runs one more time and completes", async () => {
+    const { protocol, call } = await seedRateLimited("read");
+    protocol.beforeReturn = async () => {
+      if (protocol.calls === 2) protocol.behavior = { kind: "ok" };
+    };
+
+    assert.equal((await call()).status, "completed");
+    assert.equal(protocol.calls, 2);
+  });
+
+  test("a read that a 429 refused two times fails as rate limited", async () => {
+    const { protocol, call } = await seedRateLimited("read");
+
+    await assert.rejects(call(), isRateLimited);
+    assert.equal(protocol.calls, 2, "one retry, and no more");
+  });
+
+  test("a write that a 429 refused is not repeated, and it does not block the same write", async () => {
+    const { protocol, call } = await seedRateLimited("unreviewed");
+
+    await assert.rejects(call(), isRateLimited);
+    assert.equal(protocol.calls, 1, "a write never repeats by itself");
+
+    protocol.behavior = { kind: "ok" };
+    assert.equal((await call()).status, "completed");
+    assert.equal(protocol.calls, 2);
   });
 
   // A session that expires after `tools/call` went out is a possibly-delivered write.

@@ -35,6 +35,7 @@ import RE2 from "re2";
 import {
   boundedMcpErrorText,
   isMcpAuthorizationChallenge,
+  isMcpRateLimit,
   McpClientError,
   type McpClientErrorCode,
 } from "./errors";
@@ -1346,6 +1347,14 @@ export class McpRawClient {
       );
       await this.#options.onAuthorizationRequired?.();
       throw generation.authorizationBlocked;
+    }
+
+    if (isMcpRateLimit(err)) {
+      throw new McpClientError(
+        "rate_limited",
+        "The MCP server refused the call because of its limit on the number of calls",
+        { cause: err },
+      );
     }
 
     if (isMcpDescriptorMismatchError(err)) {

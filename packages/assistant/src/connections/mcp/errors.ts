@@ -32,6 +32,7 @@ const MCP_CLIENT_ERROR_CODES = [
   "authorization_unavailable",
   "token_rejected",
   "admission_full",
+  "rate_limited",
   // The connection is outside the servers that the run's integration allowlist admits.
   "outside_scope",
 ] as const;
@@ -73,6 +74,7 @@ const MCP_ERROR_REPAIR = {
   authorization_unavailable: "reconnect",
   token_rejected: "reconnect",
   admission_full: "reconnect",
+  rate_limited: "reconnect",
   outside_scope: "reconnect",
 } as const satisfies Record<McpClientErrorCode, McpConnectionRepair>;
 
@@ -112,8 +114,9 @@ export function mcpConnectionRepair(row: {
 /**
  * Codes that prove the call never reached the remote tool, so a retry is safe.
  * `insufficient_scope` is a 403 before the tool ran. `authorization_unavailable` is a
- * failed token refresh, which runs before any request. A code missing here counts
- * as possibly delivered, which over-blocks instead of re-sending.
+ * failed token refresh, which runs before any request. `rate_limited` is a 429, so the
+ * server refused the request and did not process it. A code missing here counts as possibly
+ * delivered, which over-blocks instead of re-sending.
  */
 const MCP_PRE_DELIVERY_ERROR_CODES: ReadonlySet<McpClientErrorCode> = new Set([
   "not_connected",
@@ -126,6 +129,7 @@ const MCP_PRE_DELIVERY_ERROR_CODES: ReadonlySet<McpClientErrorCode> = new Set([
   "insufficient_scope",
   "authorization_unavailable",
   "admission_full",
+  "rate_limited",
   "outside_scope",
 ]);
 
@@ -163,6 +167,11 @@ export function isMcpAuthorizationChallenge(err: unknown): boolean {
     (link) =>
       UnauthorizedError.isInstance(link) || (link instanceof SdkHttpError && link.status === 401),
   );
+}
+
+/** The server refused the request because of its limit on the number of calls (HTTP 429). */
+export function isMcpRateLimit(err: unknown): boolean {
+  return causeChain(err).some((link) => link instanceof SdkHttpError && link.status === 429);
 }
 
 /** Retry only socket and fetch failures, never a remote authorization or protocol answer. */

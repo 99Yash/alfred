@@ -5,6 +5,7 @@
  * (docs/research/mcp-ambiguous-write-outcomes.md). Only `recovery.ts` mints successors.
  */
 
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   mcpBoundCallInput,
   mcpHealthMappingDefinitionSchema,
@@ -160,6 +161,28 @@ async function assertConnectionInScope(input: McpBrokerCallInput): Promise<void>
     "outside_scope",
     "This MCP connection is outside the integrations of this run.",
   );
+}
+
+/**
+ * The wait before the one retry of a read that a 429 refused. The Gmail MCP server sends no
+ * `Retry-After`, and its limit for each minute was clear after 10 s (measured 2027-01-01).
+ */
+const RATE_LIMIT_WAIT_MS = 10_000;
+
+/** Run a read one more time when the server refused it for its rate limit. A write never repeats. */
+async function retryRateLimitedRead<T>(
+  read: () => Promise<T>,
+  { waitMs, signal }: { waitMs: number; signal: AbortSignal | undefined },
+): Promise<T> {
+  try {
+    return await read();
+  } catch (err) {
+    if (!(err instanceof McpClientError) || err.code !== "rate_limited") throw err;
+  }
+
+  await sleep(waitMs, undefined, { signal });
+
+  return await read();
 }
 
 /** True only for an `McpClientError` that provably was not delivered. */
@@ -845,8 +868,15 @@ export class McpExecutionBroker {
   #activeSettlementSlots = 0;
   #repairDrainTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(manager: McpConnectionManager) {
+  readonly #rateLimitWaitMs: number;
+
+  /** A test gives a short wait. */
+  constructor(
+    manager: McpConnectionManager,
+    { rateLimitWaitMs = RATE_LIMIT_WAIT_MS }: { rateLimitWaitMs?: number } = {},
+  ) {
     this.#manager = manager;
+    this.#rateLimitWaitMs = rateLimitWaitMs;
   }
 
   /** Retry one batch of queued settlement repairs. Never calls a provider; boot covers a crash. */
@@ -1435,10 +1465,14 @@ export class McpExecutionBroker {
 
     if (effectClass === "read") {
       // Reads skip the barrier. A completed read gets an audit row for provenance.
-      const envelope = await prepared.call(ref, input.arguments, {
-        ...(input.signal ? { signal: input.signal } : {}),
-        trace,
-      });
+      const envelope = await retryRateLimitedRead(
+        () =>
+          prepared.call(ref, input.arguments, {
+            ...(input.signal ? { signal: input.signal } : {}),
+            trace,
+          }),
+        { waitMs: this.#rateLimitWaitMs, signal: input.signal },
+      );
 
       const invocationId =
         envelope.outcome === "completed"
