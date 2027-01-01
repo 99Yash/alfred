@@ -3,7 +3,7 @@ status: proposed
 ---
 # ADR-0139 — The unit is the ask, evidence joins it by a ladder, and one module owns its ledger
 
-**Status.** Proposed; not built. A draft for the owner's review. The owner decided the points below on 2026-12-09, in three rounds of a theory pass, and each decision names its source. Decision 3 has two agent additions, the code-computed certainty and the exclusion of a conflicted proposal from a bulk set. The owner asked for the rank and the bulk clear, but the owner did not rule on these two mechanics, so both wait for the owner's review. The wording of every decision, the amendments that this page states, and the section "Not settled" also wait for the owner's review. The status changes to `accepted` only when the owner says so. The research is in [the loop surfacing note](../research/2026-12-09-loop-surfacing-mechanism.md) (sections 1 to 10) and [the join note](../research/2026-12-09-ask-evidence-join.md) (sections 1 to 11).
+**Status.** Proposed; not built. A draft for the owner's review. The owner decided the points below on 2026-12-09, in three rounds of a theory pass, and each decision names its source. The owner accepted decision 10 on 2026-12-30; it changes two rules of decision 5. The other decisions still wait for the review. Decision 3 has two agent additions, the code-computed certainty and the exclusion of a conflicted proposal from a bulk set. The owner asked for the rank and the bulk clear, but the owner did not rule on these two mechanics, so both wait for the owner's review. The wording of every decision, the amendments that this page states, and the section "Not settled" also wait for the owner's review. The status changes to `accepted` only when the owner says so. The research is in [the loop surfacing note](../research/2026-12-09-loop-surfacing-mechanism.md) (sections 1 to 10) and [the join note](../research/2026-12-09-ask-evidence-join.md) (sections 1 to 11).
 
 Amends:
 
@@ -129,17 +129,17 @@ Two rules:
 
 The built contract is `todo_events` (`packages/db/src/schema/todos.ts:96-126`). It exists for todos only. Chat must be able to read the ledger for the later answer.
 
-### 5. The model assigns a close date at open, and the pointer holds the deadline
+### 5. Each ask has a close date, and the pointer holds the deadline
 
 *Owner, 2026-12-09.*
 
-- **Each ask gets a close date when it opens.** The model takes it from the deadline of the pointer when the evidence states one. Without a stated deadline it uses a heuristic for the class of the ask.
+- **Each ask gets a close date when it opens.** The model takes it from the deadline of the pointer when the evidence states one. Without a stated deadline, decision 10 gives the date.
 - **A later evidence item that states a deadline moves the close date.** The newest stated date wins, and both quotes stay on the ledger.
-- **Nothing leaves the briefing before its close date,** unless a standing instruction says otherwise.
+- **The close date does not complete an ask.** Only evidence or the user's word completes it. Decision 10 says when a briefing names it. (Until 2026-12-30 this rule said that nothing leaves the briefing before its close date.)
 - **The deadline and the default outcome are on the pointer.** They are facts of the opening evidence, in the source's own words: by when, and what happens if the user does nothing. The pointer also holds the merchant identity, the product or period words, and every link key of the opening mail, because step 1 and step 2 read them. Triage, the briefing, and the judge read the same words. No reader infers them again, so they do not drift.
-- **After the close date with no proof,** Alfred makes one last statement that the date passed and it saw no evidence, then the ask goes quiet. It is not complete. Only proof or the user's word completes it (ADR-0048 decision D).
+- **After the last reminder of decision 10 with no proof,** the ask goes quiet. It is not complete. (Until 2026-12-30 this rule put one last statement after the close date. The reminder of decision 10 replaces it.) Only proof or the user's word completes it (ADR-0048 decision D).
 
-The agent adds one detail for review: the date carries its source (`stated`, `estimated`, or `user`), and Alfred never shows an estimated date to the user as a deadline. The owner did not decide this detail.
+The agent adds one detail for review: the date carries its source (`stated`, `computed`, or `user`), and Alfred never shows a computed date to the user as a deadline. The owner did not decide this detail.
 
 ### 6. Alfred says what it could not verify, everywhere it speaks
 
@@ -184,16 +184,48 @@ The tier of step 0 is the gate. It is necessary, not sufficient: a key or a judg
 
 - **Tier A, B, or C (a source with a tie to the merchant) can close.** Step 1 closes on an exact key. Step 3 proposes a close for a judged join.
 - **Tier D (no tie) never closes.** The evidence attaches to the ledger, and Alfred states it with its sender. The ask stays open. The acknowledgement is the place for the ambiguity: it names the sender and says why the evidence did not join. A tier-D mail gets no separate item of its own.
-- **The close date bounds the ambiguity.** Decision 5 already quiets the ask after its close date. So a tier-D mail does not keep the ask in front of the user.
+- **The close date bounds the ambiguity.** Decision 10 already quiets the ask after its last reminder. So a tier-D mail does not keep the ask in front of the user.
 - **With no open ask, the ask module does nothing.** The block of step 2 ends the work for that evidence, with no model call. The triage label still decides the loudness of the mail (ADR-0121).
 - **The first tie is open.** Whether a tier-D sender becomes a tie for the next time, and how old a tie must be, is still open (join note §9 question 3, and below).
+
+### 10. A briefing names an ask when it is new, when it changes, and one time before it goes quiet
+
+*Owner, 2026-12-30. The owner accepted this decision, with its three details: the 2 days, the repeated notice, and the sent briefing.*
+
+A briefing names an ask only in these cases:
+
+| Case | What the briefing does |
+| --- | --- |
+| The ask is new | It names the ask |
+| New evidence changes the ask | It names the ask and says what changed |
+| The stated deadline is near | It gives one reminder, or lets the ask go |
+| The ask has no stated deadline | It gives one last reminder, or lets the ask go, 3 days after it last named the ask as new or changed. That day is the close date |
+
+After the reminder, the ask goes quiet. It stays open on the ledger, and chat can answer questions about it. New evidence that changes a quiet ask makes a briefing name it again.
+
+- **An old ask with no change never takes the headline.** This includes a reminder.
+- **A failed search is not new evidence.** "I searched again and found nothing" does not name an ask again.
+- **Code owns the limit.** Alfred stores each time that a sent briefing named an ask, and why. Code reads that record and gives the composer only the asks that this decision permits. The model writes the words. A prompt rule alone is not the mechanism (principles 1 and 4).
+- **"Near" is 2 days.** The reminder is in the first briefing in the 2 days before the deadline. When the ask is first named in those 2 days, that is also the reminder.
+- **The day of the deadline still counts** when no briefing named the ask in the 2 days before it (owner, 2027-01-01). The urgency decides.
+- **Silence is usually an answer** (owner, 2027-01-01). A due reminder is permitted, not owed. The user heard about the ask and did nothing, so most of the time they are not interested. The model judges what the silence costs. When it costs money, access, security, or a person who depends on the user, the briefing gives the reminder. Else Alfred lets the ask go: it stays open on the ledger, and only new evidence names it again. A recruiter message on LinkedIn is the usual example. Code makes the model state the choice, so a forgotten ask is not the same as one that it let go.
+- **A repeated notice is not a change.** A second mail that states the same ask, with the same deadline and the same outcome, goes on the ledger and does not name the ask again.
+- **Only a sent briefing counts.** A suppressed or failed briefing uses no reminder.
+
+**Why.** The briefings of December 2026 repeated asks that had no new evidence. One ask with no new evidence was in 35 of the 36 briefings sent from 2026-12-12 to 2026-12-30, and it was the headline of the last three. The rule against repeats covered pull requests and new mail about a known item. It did not cover an old ask with no new mail.
+
+**Across sources.** The rule reads the ask and its ledger, not the source. The same limit applies to a mail with no reply, a failed deploy from an API source, a review request, and an ask from an MCP server that Alfred has never seen.
+
+**Build order** (agent recommendation). This decision can be the first slice. It needs the ask, its deadline, and the record of what each briefing named. It does not need steps 1 to 3 of the ladder.
 
 ## Code and model ownership
 
 | Question | Owner |
 | --- | --- |
 | What the opening evidence asks, its deadline, its default outcome, its merchant, its product or period words, and its link keys, in its words | Model states them; code grounds each in the text (ADR-0122 decision 3c) |
-| The close date and, without a stated deadline, the estimate | Model |
+| The stated deadline, in the words of the source | Model states it; code grounds it |
+| The close date without a stated deadline, and when a briefing may name an ask | Code (decision 10) |
+| Whether new evidence changes an ask | Model |
 | The legitimacy tier of each piece of evidence | Code |
 | Key extraction and the exact-key join | Code |
 | The block, the compared fields, and uniqueness | Code |
@@ -208,7 +240,7 @@ The tier of step 0 is the gate. It is necessary, not sufficient: a key or a judg
 
 - Absence never closes (ADR-0048 decision D). A failed read gives no closure.
 - Only a fact from the source that owns a thing sets the state of that thing (ADR-0062, ADR-0120 decision 2). The user's word and a judged join close an ask, never a thing.
-- Demote, never bury: an ask past its close date goes quiet and stays on the ledger.
+- Demote, never bury: an ask goes quiet after its last reminder and stays on the ledger.
 - A follow-up that needs the user's yes is a proposal, and no follow-up action runs alone (ADR-0132 decision 1). The step-1 closure is not a follow-up of a model: a key proves it.
 - Each state change names its actor and its authority (ADR-0115).
 - The triage label stays the loudness of a mail (ADR-0121). It is not rewritten when an ask closes.
@@ -223,9 +255,7 @@ This page does not settle the points below.
 
 - Question 2: when the judge says `same obligation` and a field conflicts, decision 3 makes it a proposal with the conflict shown. Whether such a proposal can ever be in a bulk clear is drafted here as "never" (agent addition); the owner did not say it, and the status is still proposed.
 - Question 3: how old a tie must be, and what makes the first one. Decision 9 says what happens with no tie. It does not say how the tie forms.
-- Question 5: how often the briefing names an ask between its open and its close date.
 - Question 6: who decides between "this ask" and "this class" for the user's word.
-- Question 7: whether the class heuristic of decision 5 is the model's estimate alone or a table that the owner writes.
 - Question 8: how long after the close date late evidence still completes an ask as news.
 
 **Open questions of the loop surfacing note (§8) that remain:**
@@ -244,9 +274,9 @@ This page does not settle the points below.
 
 - **The evidence sample is small.** The ladder was checked against 14 payment mails of three merchants, all paid with one card. Other processors and bank alerts were not in the sample.
 - **The composite rule of step 2 was not tested for false candidates** against the whole mailbox.
-- **The judge can be wrong.** A wrong `same obligation` becomes a proposal and not a closure, and the user sees the cites. A wrong `other obligation` leaves an ask open until its close date, which is the safe direction.
+- **The judge can be wrong.** A wrong `same obligation` becomes a proposal and not a closure, and the user sees the cites. A wrong `other obligation` leaves an ask open, and it goes quiet after its last reminder, which is the safe direction.
 - **A wrong step-1 closure needs a wrong key.** The key is a long random token from the source, and the tier of step 0 must pass. A source that reuses a token for two obligations would break it. No such case is known.
-- **A quiet ask can hide a real obligation** when the estimated close date is too early. The last statement at the close date is the guard.
+- **A quiet ask can hide a real obligation.** The user can miss the one reminder of decision 10. The ask stays open on the ledger, and new evidence names it again.
 
 ## Rejected alternatives
 
