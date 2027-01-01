@@ -219,8 +219,8 @@ Not built; #2061 tracks it. The rule is in [Known acts](../theory/triage.md#know
 
 1. **Record.** Each connect, reconnect, and disconnect writes one durable row through one path: the service as a `SourceIdentity`, the account, the kind of act, the start time, the end time, and the outcome. Today only an MCP sign-in keeps its time (`consented_at`), and the next sign-in overwrites it. The other credentials keep only `updated_at`, which a token refresh moves. A disconnect leaves nothing.
 2. **Read.** One reader returns the known acts in a time window: the rows of step 1, and the external writes of Alfred from `action_stagings`. `readActivity` merges them for the briefing ([ADR-0118](../decisions/ADR-0118-alfred-keeps-one-activity-record-across-every-source.md) decision 1). No row is copied.
-3. **Triage.** `gatherObservations` runs the read beside its present reads. The prompt gets one line for each act, and no line when there is none. A failed read is stated as "not known" and never stops the label.
-4. **Briefing.** The composer gets the known acts with the activity, so it does not ask about an act that Alfred recorded.
+3. **Triage.** `gatherObservations` runs the read beside its present reads. The prompt gets one line for each act, and no line when there is none. A failed read is stated as "not known" and never stops the label. The prompt also gets the line between Action and Urgent from [Known acts](../theory/triage.md#known-acts).
+4. **Briefing.** The composer gets the known acts with the activity, so it does not ask about an act that Alfred recorded. For any other access notice, its prompt asks it to find who did the act, in every source that it can read, before it reports a risk. Triage does not do this check.
 
 *Volume, production, 2027-01-01:* Alfred made no external write in the last 30 days, and its 127 tool calls were all reads. Thus the read is small. Take the window and the cap from production, and put both in the trace.
 
