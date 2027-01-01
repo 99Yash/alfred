@@ -71,7 +71,7 @@ export {
 
 export { startToolLoadSpan, startToolSearchSpan } from "./internal/runtime-spans";
 
-export { itemEvidence, type DeliveredItem } from "./item-evidence";
+export { itemEvidence, MCP_CALL_EVIDENCE_STORE, type DeliveredItem } from "./item-evidence";
 
 export { codeRunIndexPaths } from "./code-mode/index-text";
 

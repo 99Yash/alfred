@@ -406,6 +406,11 @@ function splitSentences(text: string): SentenceSpan[] {
   return spans;
 }
 
+/** The sentences of a text: the units that `dropSentencesWhere` can remove. */
+export function sentencesOf(text: string): string[] {
+  return splitSentences(text).map((span) => span.text.trim());
+}
+
 function violatingSentences(
   violations: readonly OpenAskViolation[],
   field: BriefingBodyField,

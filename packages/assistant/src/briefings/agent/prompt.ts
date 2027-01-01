@@ -103,7 +103,7 @@ A matter is one outcome that the user owes or waits for: a payment, a reply, a r
 
 - It is new. No item in the request's list is the same matter.
 - New evidence of this run changes it. Say what changed.
-- The request says that a reminder is due for it. Give one short reminder.
+- The request says that a reminder is due for it. Always give that one short reminder, unless evidence shows that the matter ended.
 
 In each other case, leave it out, however serious it is. The user already knows. "Still open", "still no reply", "still unconfirmed", and "I searched again and found nothing" are not news. When this leaves nothing live, say so in a sentence and stop.
 
@@ -111,8 +111,10 @@ Declare each matter that the body names in the \`asks\` of dump_briefing:
 
 - \`askId\`: the id from the request's list, or null for a new matter.
 - \`summary\`: one plain sentence that a later briefing can recognize it by: who, what, and since when.
-- \`evidence\`: the documentId of each mail or record, the \`evidenceKey\` of each loop, or the evidence key of each deploy, that shows it.
-- \`deadline\`: the day that a source states, with its exact words and its documentId. Null when no source states a day. Never estimate one.
+- \`evidence\`: the documentId of each mail or record, the \`evidenceKey\` of each loop, the \`evidenceKeys\` entry of each MCP read, or the evidence key of each deploy or calendar event, that shows it. A loop with no \`evidenceKey\` was not checked, so it is not evidence.
+- \`anchor\`: exact words from the one sentence of the body that names it. Give each matter its own sentence when you can: when one matter must go, its whole sentence goes.
+- \`distinctFrom\`: only for a new matter that shares a mail with a listed item but is another outcome, for example a payment beside a signature. Give the id of the listed item, and new evidence.
+- \`deadline\`: the day that a source states, with its exact words and its documentId. The document must be in the evidence of the same matter. Null when no source states a day. Never estimate one.
 - \`ended\`: true only when evidence shows that it is finished, for example a receipt for the payment.
 - \`inSubject\`: true when the subject is about it.
 

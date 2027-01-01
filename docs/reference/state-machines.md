@@ -21,47 +21,47 @@ A DB CHECK on a status column enforces membership only. No CHECK in this repo en
 
 ## Index
 
-| Machine                                      | Kind     | Owner module                                                           |
-| -------------------------------------------- | -------- | ---------------------------------------------------------------------- |
-| `agent_runs.status`                          | explicit | `packages/assistant/src/execution/executor.ts`                         |
-| `agent_steps.status`                         | explicit | `packages/assistant/src/execution/executor.ts`                         |
-| Run lease and cancel fence                   | implicit | `packages/assistant/src/execution/executor.ts`                         |
-| `skill_runs.status`                          | explicit | `packages/assistant/src/skills/revisions.ts`                           |
-| `skills.status`                              | explicit | `packages/assistant/src/skills/review.ts`                              |
+| Machine                                      | Kind     | Owner module                                                                            |
+| -------------------------------------------- | -------- | --------------------------------------------------------------------------------------- |
+| `agent_runs.status`                          | explicit | `packages/assistant/src/execution/executor.ts`                                          |
+| `agent_steps.status`                         | explicit | `packages/assistant/src/execution/executor.ts`                                          |
+| Run lease and cancel fence                   | implicit | `packages/assistant/src/execution/executor.ts`                                          |
+| `skill_runs.status`                          | explicit | `packages/assistant/src/skills/revisions.ts`                                            |
+| `skills.status`                              | explicit | `packages/assistant/src/skills/review.ts`                                               |
 | `skill_revisions.review`                     | explicit | `packages/assistant/src/skills/revisions.ts`, `packages/assistant/src/skills/review.ts` |
-| Workflow last run copy                       | implicit | `packages/assistant/src/execution/run-outcome.ts`                      |
-| `action_stagings.status` and `outcome`       | explicit | `packages/assistant/src/execution/staged-action.ts`                    |
-| `chat_messages.status`                       | explicit | `packages/assistant/src/chat/chat-turn-closure.ts`                     |
-| Chat turn in-run state                       | implicit | `packages/assistant/src/chat/chat-turn-state.ts`                       |
-| `chat_attachments.status`                    | explicit | `packages/assistant/src/chat/turn-admission.ts`                        |
-| `chat_attachment_representations.status`     | explicit | `packages/assistant/src/chat/attachments/attachment-enrichment.ts`     |
-| Conversation compaction                      | implicit | `packages/assistant/src/chat/compaction/chat-context-store.ts`         |
-| `todos.status`                               | explicit | `packages/http/src/sync/write/todos.ts`                                |
-| `email_triage` row                           | implicit | `packages/assistant/src/triage/store.ts`                               |
-| Reply drafting                               | implicit | `packages/assistant/src/reply-drafting/workflow.ts`                    |
-| `document_asks.status`                       | explicit | `packages/assistant/src/connections/document-asks/store.ts`            |
-| `artifacts.status`                           | explicit | `packages/assistant/src/artifacts/write.ts`                            |
-| `briefings.status`                           | explicit | `packages/assistant/src/briefings/store.ts`                            |
-| `email_sends.status`                         | explicit | `packages/assistant/src/delivery/notify.ts`                            |
-| Delivery-alert repeat window                 | implicit | `packages/assistant/src/connections/ingestion/delivery-alert-sweep.ts` |
-| Shared thread publish and revoke             | implicit | `packages/assistant/src/sharing/shared-threads.ts`                     |
-| Chat thread soft delete                      | implicit | `packages/http/src/sync/write/chat.ts`                                 |
-| `integration_credentials.status`             | explicit | `packages/integrations/src/google/credentials.ts`                      |
-| `mcp_connections.status` and catalog pointer | explicit | `packages/assistant/src/connections/mcp/manager.ts`                    |
-| `workflows.status` and `blocked`             | explicit | `packages/assistant/src/automation/revisions.ts`                       |
-| `event_receipts.processing_status`           | explicit | `packages/assistant/src/connections/ingestion/inbound-deliver.ts`      |
-| Gmail history cursor                         | implicit | `packages/assistant/src/connections/ingestion/gmail-ingest.ts`         |
-| `user_facts.status`                          | explicit | `packages/assistant/src/knowledge/facts.ts`                            |
-| `projection_runs.status`                     | explicit | `packages/assistant/src/knowledge/projection.ts`                       |
-| Memory extraction stamp                      | implicit | `packages/assistant/src/knowledge/workflow-operations.ts`              |
-| Chat stream cell                             | client   | `apps/web/src/lib/chat/chat-stream-state.ts`                           |
-| Live artifact stream                         | client   | `apps/web/src/lib/chat/use-artifact-stream.ts`                         |
-| Composer queue and dispatch                  | client   | `apps/web/src/lib/chat/use-queue-dispatch.ts`                          |
-| Send and pending turn                        | client   | `apps/web/src/lib/chat/use-send-message.ts`                            |
-| Approval card                                | client   | `apps/web/src/components/approvals/use-approval-decision.ts`           |
-| Replicache client lifecycle                  | client   | `apps/web/src/lib/replicache/context.tsx`                              |
-| Replicache push handler                      | client   | `packages/http/src/sync/push.ts`                                       |
-| SSE bus and replay cursor                    | client   | `apps/web/src/lib/events/stream.ts`                                    |
+| Workflow last run copy                       | implicit | `packages/assistant/src/execution/run-outcome.ts`                                       |
+| `action_stagings.status` and `outcome`       | explicit | `packages/assistant/src/execution/staged-action.ts`                                     |
+| `chat_messages.status`                       | explicit | `packages/assistant/src/chat/chat-turn-closure.ts`                                      |
+| Chat turn in-run state                       | implicit | `packages/assistant/src/chat/chat-turn-state.ts`                                        |
+| `chat_attachments.status`                    | explicit | `packages/assistant/src/chat/turn-admission.ts`                                         |
+| `chat_attachment_representations.status`     | explicit | `packages/assistant/src/chat/attachments/attachment-enrichment.ts`                      |
+| Conversation compaction                      | implicit | `packages/assistant/src/chat/compaction/chat-context-store.ts`                          |
+| `todos.status`                               | explicit | `packages/http/src/sync/write/todos.ts`                                                 |
+| `email_triage` row                           | implicit | `packages/assistant/src/triage/store.ts`                                                |
+| Reply drafting                               | implicit | `packages/assistant/src/reply-drafting/workflow.ts`                                     |
+| `document_asks.status`                       | explicit | `packages/assistant/src/connections/document-asks/store.ts`                             |
+| `artifacts.status`                           | explicit | `packages/assistant/src/artifacts/write.ts`                                             |
+| `briefings.status`                           | explicit | `packages/assistant/src/briefings/store.ts`                                             |
+| `email_sends.status`                         | explicit | `packages/assistant/src/delivery/notify.ts`                                             |
+| Delivery-alert repeat window                 | implicit | `packages/assistant/src/connections/ingestion/delivery-alert-sweep.ts`                  |
+| Shared thread publish and revoke             | implicit | `packages/assistant/src/sharing/shared-threads.ts`                                      |
+| Chat thread soft delete                      | implicit | `packages/http/src/sync/write/chat.ts`                                                  |
+| `integration_credentials.status`             | explicit | `packages/integrations/src/google/credentials.ts`                                       |
+| `mcp_connections.status` and catalog pointer | explicit | `packages/assistant/src/connections/mcp/manager.ts`                                     |
+| `workflows.status` and `blocked`             | explicit | `packages/assistant/src/automation/revisions.ts`                                        |
+| `event_receipts.processing_status`           | explicit | `packages/assistant/src/connections/ingestion/inbound-deliver.ts`                       |
+| Gmail history cursor                         | implicit | `packages/assistant/src/connections/ingestion/gmail-ingest.ts`                          |
+| `user_facts.status`                          | explicit | `packages/assistant/src/knowledge/facts.ts`                                             |
+| `projection_runs.status`                     | explicit | `packages/assistant/src/knowledge/projection.ts`                                        |
+| Memory extraction stamp                      | implicit | `packages/assistant/src/knowledge/workflow-operations.ts`                               |
+| Chat stream cell                             | client   | `apps/web/src/lib/chat/chat-stream-state.ts`                                            |
+| Live artifact stream                         | client   | `apps/web/src/lib/chat/use-artifact-stream.ts`                                          |
+| Composer queue and dispatch                  | client   | `apps/web/src/lib/chat/use-queue-dispatch.ts`                                           |
+| Send and pending turn                        | client   | `apps/web/src/lib/chat/use-send-message.ts`                                             |
+| Approval card                                | client   | `apps/web/src/components/approvals/use-approval-decision.ts`                            |
+| Replicache client lifecycle                  | client   | `apps/web/src/lib/replicache/context.tsx`                                               |
+| Replicache push handler                      | client   | `packages/http/src/sync/push.ts`                                                        |
+| SSE bus and replay cursor                    | client   | `apps/web/src/lib/events/stream.ts`                                                     |
 
 ## Runs and steps
 
@@ -123,14 +123,14 @@ Invariants:
 
 ### Run lease, cancel fence, and run columns (implicit)
 
-| Columns                                  | Meaning                     | Writers                                                                                    |
-| ---------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------ |
+| Columns                                  | Meaning                     | Writers                                                                                                       |
+| ---------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `last_checkpoint_at` + running + attempt | the lease                   | `leaseRun` sets it; `heartbeatRun` refreshes it every `HEARTBEAT_INTERVAL_MS`; reclaim after the stale window |
-| `cancellation_generation`                | cancel fence                | `cancelRunInTx` only                                                                       |
-| `deferred_until`                         | set while deferred          | set on defer, cleared on lease; a cancel leaves it set (harmless)                          |
-| `wake_condition`                         | set while waiting           | set on interrupt, cleared on signal and on cancel                                          |
-| `started_at`, `ended_at`                 | first lease, terminal write | lease; every terminal write                                                                |
-| `outcome`                                | frozen typed outcome        | terminal writes and defer; never cleared when a deferred run resumes (SM-21)               |
+| `cancellation_generation`                | cancel fence                | `cancelRunInTx` only                                                                                          |
+| `deferred_until`                         | set while deferred          | set on defer, cleared on lease; a cancel leaves it set (harmless)                                             |
+| `wake_condition`                         | set while waiting           | set on interrupt, cleared on signal and on cancel                                                             |
+| `started_at`, `ended_at`                 | first lease, terminal write | lease; every terminal write                                                                                   |
+| `outcome`                                | frozen typed outcome        | terminal writes and defer; never cleared when a deferred run resumes (SM-21)                                  |
 
 A lease holder does not abort its step body on a reclaim. Only commits and `withStepLease` writes are fenced.
 
@@ -155,13 +155,13 @@ Invariants:
 
 A body from a model starts as `pending`, and only an accept moves `skills.current_revision_id` (ADR-0136 decision 1). Every other value is terminal.
 
-| From    | To         | Trigger                                                                                              | Guard                                                   |
-| ------- | ---------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| none    | pending    | `proposeSkillRevision`                                                                               | lock on the skill row; one row for each run             |
-| none    | superseded | a documented body with an old base, no change except empty lines and line-end spaces, or a Learn body that waits                            | same transaction                                        |
-| pending | superseded | a newer proposal                                                                                     | same transaction                                        |
-| pending | accepted   | `decideSkillRevision` with `accept`                                                                  | lock on the skill row; the base revision is still live  |
-| pending | rejected   | `decideSkillRevision` with `reject`                                                                  | lock on the skill row                                   |
+| From    | To         | Trigger                                                                                                          | Guard                                                  |
+| ------- | ---------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| none    | pending    | `proposeSkillRevision`                                                                                           | lock on the skill row; one row for each run            |
+| none    | superseded | a documented body with an old base, no change except empty lines and line-end spaces, or a Learn body that waits | same transaction                                       |
+| pending | superseded | a newer proposal                                                                                                 | same transaction                                       |
+| pending | accepted   | `decideSkillRevision` with `accept`                                                                              | lock on the skill row; the base revision is still live |
+| pending | rejected   | `decideSkillRevision` with `reject`                                                                              | lock on the skill row                                  |
 
 - DB-enforced: at most one pending revision for each skill (`skill_revisions_pending_idx`).
 
@@ -349,26 +349,28 @@ A `notes` row is one version of a Note. `superseded_at` is null on the current v
 
 The state set is the `BriefingStatus` union, with no DB CHECK. Companion columns: `send_decision`, the watermark (set at composed, then again at sent or suppressed), `email_send_id`, and the prose fields. `updateBriefing` in `packages/assistant/src/briefings/store.ts` updates by id with no status guard.
 
-| From                                    | To                               | Trigger                                                                                | Guard                                                                  | Where                                                     |
-| --------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------- |
-| none                                    | pending                          | `beginBriefing` insert                                                                 | conflict on (user, date, slot) does nothing                            | `packages/assistant/src/briefings/store.ts`               |
-| sent, suppressed                        | no write (skip)                  | `beginBriefing`                                                                        | read after the conflict                                                | `packages/assistant/src/briefings/store.ts`               |
-| failed                                  | pending (fields wiped)           | `beginBriefing` retry                                                                  | none (read, then update)                                               | `packages/assistant/src/briefings/store.ts`               |
-| pending, gathering, composing, composed | same (resume; stamps the run id) | `beginBriefing`                                                                        | only when the stored run id differs                                    | `packages/assistant/src/briefings/store.ts`               |
-| any                                     | gathering                        | `markBriefingGathering`                                                                | none                                                                   | `packages/assistant/src/briefings/workflow-operations.ts` |
-| gathering                               | suppressed                       | quiet morning cron                                                                     | morning slot, cron reason, quiet day, not a dry run                    | `packages/assistant/src/briefings/workflow-operations.ts` |
-| any                                     | composing                        | `markBriefingComposing`                                                                | none                                                                   | `packages/assistant/src/briefings/workflow-operations.ts` |
-| composing                               | composed                         | `markBriefingComposed`                                                                 | none                                                                   | `packages/assistant/src/briefings/workflow-operations.ts` |
-| any                                     | failed                           | gather or compose error, open-ask block, notify failed (`markBriefingFailed`)          | none                                                                   | `packages/assistant/src/briefings/workflow-operations.ts` |
-| composed                                | sent                             | `markBriefingSent` (also on a duplicate send)                                          | none                                                                   | `packages/assistant/src/briefings/workflow-operations.ts` |
-| pending, gathering, composing           | failed                           | run ends failed or cancelled outside the step: terminal closure (`failBriefingForRun`) | the run owns the row (`agent_run_id`); status re-checked in the update | `packages/assistant/src/briefings/store.ts`               |
+| From                                    | To                               | Trigger                                                                                          | Guard                                                                  | Where                                                     |
+| --------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- | --------------------------------------------------------- |
+| none                                    | pending                          | `beginBriefing` insert                                                                           | conflict on (user, date, slot) does nothing                            | `packages/assistant/src/briefings/store.ts`               |
+| sent, suppressed                        | no write (skip)                  | `beginBriefing`                                                                                  | read after the conflict                                                | `packages/assistant/src/briefings/store.ts`               |
+| failed                                  | pending (fields wiped)           | `beginBriefing` retry                                                                            | none (read, then update)                                               | `packages/assistant/src/briefings/store.ts`               |
+| pending, gathering, composing, composed | same (resume; stamps the run id) | `beginBriefing`                                                                                  | only when the stored run id differs                                    | `packages/assistant/src/briefings/store.ts`               |
+| any                                     | gathering                        | `markBriefingGathering`                                                                          | none                                                                   | `packages/assistant/src/briefings/workflow-operations.ts` |
+| gathering                               | suppressed                       | quiet morning cron                                                                               | morning slot, cron reason, quiet day, not a dry run                    | `packages/assistant/src/briefings/workflow-operations.ts` |
+| any                                     | composing                        | `markBriefingComposing`                                                                          | none                                                                   | `packages/assistant/src/briefings/workflow-operations.ts` |
+| composing                               | composed                         | `markBriefingComposed`                                                                           | none                                                                   | `packages/assistant/src/briefings/workflow-operations.ts` |
+| any                                     | failed                           | gather or compose error, open-ask block, a send that the provider refused (`markBriefingFailed`) | none                                                                   | `packages/assistant/src/briefings/workflow-operations.ts` |
+| composed                                | sent                             | `markBriefingSent`, when the provider accepted a request                                         | locks the row; a row that is already `sent` gets no write              | `packages/assistant/src/briefings/store.ts`               |
+| composed                                | composed (gather again)          | another slot used a reminder or told the same news (`claimDraftAsks`)                            | locks the `briefing_ask_ledgers` row of the user                       | `packages/assistant/src/briefings/workflow-operations.ts` |
+| composed                                | composed (the step throws)       | the provider gave no answer, or another request holds the key                                    | none                                                                   | `packages/assistant/src/briefings/workflow-operations.ts` |
+| pending, gathering, composing           | failed                           | run ends failed or cancelled outside the step: terminal closure (`failBriefingForRun`)           | the run owns the row (`agent_run_id`); status re-checked in the update | `packages/assistant/src/briefings/store.ts`               |
 
 Runs start from `workflows.tick` (the `cron.start` of `packages/assistant/src/briefings/daily-briefing.ts` refuses a past day, a morning that is 3 hours late or at or after the evening hour, a user with no verified email, a day whose row is sent, suppressed, or live, and a day with a run that has not ended) and from the manual endpoint in `packages/http/src/me.ts`. The endpoint blocks sent, suppressed, pending, gathering, and composing rows, lets composed and failed through, and has a Redis throttle (`BRIEFING_RUN_THROTTLE_SECONDS`) that fails open. Each manual request gets its own request id in `enqueueManualBriefingRun`, so a retry after a failed run starts a new run (SM-04).
 
 Invariants:
 
 - DB-enforced: one row per (user, date, slot). The watermark index is partial on sent and suppressed, but it is an index, not a constraint.
-- Code-enforced: terminal rows are never composed again. Only sent and suppressed rows move the next window. A crash after the email row is sent but before `markBriefingSent` heals on re-run, because `notify` returns duplicate. A run that ends failed or cancelled leaves the row that it owns failed, not live; a composed row stays for a later run to send (SM-11).
+- Code-enforced: terminal rows are never composed again. Only sent and suppressed rows move the next window. A crash after the email row is sent but before `markBriefingSent` heals on re-run, because `notify` returns duplicate with the payload of the accepted request, and the row records that version. A run that ends failed or cancelled leaves the row that it owns failed, not live; a composed row stays for a later run to send (SM-11).
 - Assumed only: at most one live run per (user, date, slot). Status, slot, and send decision values are valid. The run state parses with `stateSchema`; if it does not, the closure is skipped and the row stays live.
 
 Meeting prep is designed, not built, and has no machine yet.
@@ -377,14 +379,15 @@ Meeting prep is designed, not built, and has no machine yet.
 
 The state set is `EMAIL_SEND_STATUSES`. The sent time and provider message id are set only when sent.
 
-| From           | To                     | Trigger                                                       | Guard                                         | Where                                       |
-| -------------- | ---------------------- | ------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------- |
-| none           | queued                 | `notify` insert                                               | unique (user, idempotency key)                | `packages/assistant/src/delivery/notify.ts` |
-| queued, failed | queued (error cleared) | `notify` upsert                                               | conflict update only where status is not sent | `packages/assistant/src/delivery/notify.ts` |
-| sent           | no write (duplicate)   | `notify`                                                      | the upsert returns no row                     | `packages/assistant/src/delivery/notify.ts` |
-| queued         | sent                   | the provider accepts, or answers `invalid_idempotent_request` | status is not sent                            | `packages/assistant/src/delivery/notify.ts` |
-| queued         | failed                 | the send throws, or the provider returns another error        | status is not sent                            | `packages/assistant/src/delivery/notify.ts` |
-| queued         | no write (duplicate)   | the provider answers `concurrent_idempotent_requests`         | the other caller owns the outcome             | `packages/assistant/src/delivery/notify.ts` |
+| From           | To                     | Trigger                                                                      | Guard                                                                                                 | Where                                       |
+| -------------- | ---------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| none           | queued                 | `notify` insert                                                              | unique (user, idempotency key)                                                                        | `packages/assistant/src/delivery/notify.ts` |
+| queued, failed | queued (error cleared) | `notify` upsert                                                              | conflict update only where status is not sent; `queued` keeps its payload, `failed` takes the new one | `packages/assistant/src/delivery/notify.ts` |
+| sent           | no write (duplicate)   | `notify`                                                                     | the upsert returns no row                                                                             | `packages/assistant/src/delivery/notify.ts` |
+| queued         | sent                   | the provider accepts, or answers `invalid_idempotent_request`                | status is not sent                                                                                    | `packages/assistant/src/delivery/notify.ts` |
+| queued         | failed                 | the provider refuses the request                                             | status is not sent                                                                                    | `packages/assistant/src/delivery/notify.ts` |
+| queued         | queued (error set)     | the send throws, or the provider returns `application_error` or a 5xx status | the outcome is unknown, so a retry with the same key finds it                                         | `packages/assistant/src/delivery/notify.ts` |
+| queued         | no write (duplicate)   | the provider answers `concurrent_idempotent_requests`                        | the other caller owns the outcome                                                                     | `packages/assistant/src/delivery/notify.ts` |
 
 Callers: each kind in `NOTIFICATION_KINDS` has one caller. The briefing workflow sends both the morning and the evening kind. Callers import `notify` as `send` from `@alfred/assistant/delivery`.
 
@@ -426,29 +429,29 @@ Invariants: DB CHECK and unique (user, provider, account). Two refreshes cannot 
 
 The state set is `McpConnectionStatus`. There is no DB CHECK. A composite FK ties `current_catalog_revision_id` to the connection's own revision. Readers gate on the pointer, not on the status. The in-memory `McpConnectionManager` keeps one generation per connection per process.
 
-| From                             | To                          | Trigger                                     | Guard                                                                | Where                                                        |
-| -------------------------------- | --------------------------- | ------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------ |
-| none                             | disconnected, auth_required | `ensureConnection` insert                   | unique (user, server, instance key)                                  | `packages/assistant/src/connections/mcp/persistence.ts`      |
-| any                              | connecting                  | client start                                | uninterruptible write; no check on the value                         | `packages/assistant/src/connections/mcp/manager.ts`          |
-| any                              | connecting                  | post-consent transport retry                | none                                                                 | `packages/http/src/mcp.ts`                                   |
-| connecting, stale                | ready (pointer set)         | catalog activation                          | CAS on the expected pointer                                          | `packages/assistant/src/connections/mcp/manager.ts`          |
-| ready                            | stale (pointer null)        | list-changed event                          | CAS on the pointer                                                   | `packages/assistant/src/connections/mcp/manager.ts`          |
-| any                              | failed (pointer null)       | start failure or refresh failure            | CAS on the pointer                                                   | `packages/assistant/src/connections/mcp/manager.ts`          |
-| any, pointer null                | failed                      | GitHub App grant adopt cannot store grant   | CAS on a null pointer; a catalog wins                                | `packages/assistant/src/connections/mcp/manager.ts`          |
-| any                              | connecting                  | GitHub App grant adopt (an owner connect)   | grant stored under the refresh lock first                            | `packages/assistant/src/connections/mcp/manager.ts`          |
-| any                              | connecting (pointer null)   | consent door or reconnect teardown, grant stored | none; the latest owner intent wins                                | `packages/assistant/src/connections/mcp/manager.ts`          |
-| any                              | auth_required (pointer null) | consent door or reconnect teardown, no grant | none; the latest owner intent wins                                    | `packages/assistant/src/connections/mcp/manager.ts`          |
-| any but disconnected             | auth_required               | consent redirect to the provider            | the row is not `disconnected`                                        | `packages/http/src/mcp.ts`                                   |
-| any                              | connecting                  | new grant stored (consent callback, adopt)  | owner of the connection                                              | `packages/assistant/src/connections/mcp/oauth.ts`            |
-| connecting, failed, auth_required | connecting                 | recovery claim                              | grant stored, due, no live attempt; `auth_required` needs an expired attempt | `packages/assistant/src/connections/mcp/persistence.ts` |
-| any                              | auth_required               | start needs consent; client OAuth callbacks | none for the callbacks (ADR-0114 residual risk)                      | `packages/assistant/src/connections/mcp/manager.ts`          |
-| any                              | auth_required               | borrowed Google token absent or rejected    | none; the next start heals it (ADR-0126)                             | `packages/assistant/src/connections/mcp/manager.ts`          |
-| any                              | ready, or disconnected      | Google callback, Google disconnect, connect | Google credential usable, or not (`syncGoogleWorkspaceConnections`)  | `packages/assistant/src/connections/mcp/google-workspace.ts` |
-| ready, stale                     | auth_required               | keep-alive: dead grant, or 72 h of failures | CAS: status ready or stale, same credential, same `lastAuthorizedAt` | `packages/assistant/src/connections/mcp/manager.ts`          |
-| connecting, ready, stale, failed | auth_required               | migration 0168, one time                    | GitHub built-in; grant has no access token                           | `packages/db/src/migrations/0168_github_mcp_app_client.sql`  |
-| any                              | disconnected (pointer null) | disconnect                                  | none, after the scope closes                                         | `packages/assistant/src/connections/mcp/manager.ts`          |
-| failed                           | previous status and pointer | reconnect failure restore                   | none                                                                 | `packages/assistant/src/connections/mcp/manager.ts`          |
-| row                              | none                        | remove                                      | `FOR UPDATE`, gate, and a removal fence                              | `packages/assistant/src/connections/mcp/persistence.ts`      |
+| From                              | To                           | Trigger                                          | Guard                                                                        | Where                                                        |
+| --------------------------------- | ---------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| none                              | disconnected, auth_required  | `ensureConnection` insert                        | unique (user, server, instance key)                                          | `packages/assistant/src/connections/mcp/persistence.ts`      |
+| any                               | connecting                   | client start                                     | uninterruptible write; no check on the value                                 | `packages/assistant/src/connections/mcp/manager.ts`          |
+| any                               | connecting                   | post-consent transport retry                     | none                                                                         | `packages/http/src/mcp.ts`                                   |
+| connecting, stale                 | ready (pointer set)          | catalog activation                               | CAS on the expected pointer                                                  | `packages/assistant/src/connections/mcp/manager.ts`          |
+| ready                             | stale (pointer null)         | list-changed event                               | CAS on the pointer                                                           | `packages/assistant/src/connections/mcp/manager.ts`          |
+| any                               | failed (pointer null)        | start failure or refresh failure                 | CAS on the pointer                                                           | `packages/assistant/src/connections/mcp/manager.ts`          |
+| any, pointer null                 | failed                       | GitHub App grant adopt cannot store grant        | CAS on a null pointer; a catalog wins                                        | `packages/assistant/src/connections/mcp/manager.ts`          |
+| any                               | connecting                   | GitHub App grant adopt (an owner connect)        | grant stored under the refresh lock first                                    | `packages/assistant/src/connections/mcp/manager.ts`          |
+| any                               | connecting (pointer null)    | consent door or reconnect teardown, grant stored | none; the latest owner intent wins                                           | `packages/assistant/src/connections/mcp/manager.ts`          |
+| any                               | auth_required (pointer null) | consent door or reconnect teardown, no grant     | none; the latest owner intent wins                                           | `packages/assistant/src/connections/mcp/manager.ts`          |
+| any but disconnected              | auth_required                | consent redirect to the provider                 | the row is not `disconnected`                                                | `packages/http/src/mcp.ts`                                   |
+| any                               | connecting                   | new grant stored (consent callback, adopt)       | owner of the connection                                                      | `packages/assistant/src/connections/mcp/oauth.ts`            |
+| connecting, failed, auth_required | connecting                   | recovery claim                                   | grant stored, due, no live attempt; `auth_required` needs an expired attempt | `packages/assistant/src/connections/mcp/persistence.ts`      |
+| any                               | auth_required                | start needs consent; client OAuth callbacks      | none for the callbacks (ADR-0114 residual risk)                              | `packages/assistant/src/connections/mcp/manager.ts`          |
+| any                               | auth_required                | borrowed Google token absent or rejected         | none; the next start heals it (ADR-0126)                                     | `packages/assistant/src/connections/mcp/manager.ts`          |
+| any                               | ready, or disconnected       | Google callback, Google disconnect, connect      | Google credential usable, or not (`syncGoogleWorkspaceConnections`)          | `packages/assistant/src/connections/mcp/google-workspace.ts` |
+| ready, stale                      | auth_required                | keep-alive: dead grant, or 72 h of failures      | CAS: status ready or stale, same credential, same `lastAuthorizedAt`         | `packages/assistant/src/connections/mcp/manager.ts`          |
+| connecting, ready, stale, failed  | auth_required                | migration 0168, one time                         | GitHub built-in; grant has no access token                                   | `packages/db/src/migrations/0168_github_mcp_app_client.sql`  |
+| any                               | disconnected (pointer null)  | disconnect                                       | none, after the scope closes                                                 | `packages/assistant/src/connections/mcp/manager.ts`          |
+| failed                            | previous status and pointer  | reconnect failure restore                        | none                                                                         | `packages/assistant/src/connections/mcp/manager.ts`          |
+| row                               | none                         | remove                                           | `FOR UPDATE`, gate, and a removal fence                                      | `packages/assistant/src/connections/mcp/persistence.ts`      |
 
 Invariants: one live generation per connection per process; admission refuses while a generation is closing or being removed. A stale worker cannot move the pointer (CAS). MCP token refreshes are serialized by an advisory lock with a locked re-read. The recovery loop never revives a `disconnected` row. It opens a row only if the row holds a stored grant, is due (`recovery_due_at`), and has no live authorization attempt. The row must be `connecting` or `failed`, or `auth_required` with an expired attempt. An expired attempt means that the owner did not finish a consent, so the earlier grant applies again. Any other `auth_required` row waits for the owner. The pass claims each row immediately before the open, with the same conditions, and the claim deletes the expired attempts. Each status write moves `recovery_due_at`; a rename does not. The keep-alive refreshes only ready and stale grants. Its auth_required write is a CAS on the grant that the verdict read (`lastAuthorizedAt`), so a disconnect, a reconnect, or a newer grant wins. A newer grant is a consent or a GitHub App adopt that saved its tokens after the refresh lock was released. Only an owner action re-opens a disconnected connection: add (`openForOwner`), a consent door or reconnect (the teardown moves the row out of `disconnected`), and a new grant (its store writes `connecting`). See the ADR-0093 amendments 2026-11-12, 2026-11-13, and 2026-12-24. A new client start refuses a disconnected row for every other caller (SM-12). A consent door (built-in connect, authorize, reconsent) and reconnect tear down with the `consent` intent and never write `disconnected` (SM-47). The latest of a disconnect and a consent wins, also during the close write. A later write of the same consent does not replace `disconnected`. Only the disconnect route, the Google disconnect, the GitHub disconnect (`detachGithubAppGrant`), and a fresh insert write `disconnected`. A new grant drops the client of the grant before it. A Google Workspace row has no grant of its own. `syncGoogleWorkspaceConnections` re-opens it through `reconnect` after the Google callback, and disconnects it after the Google disconnect. Its `auth_required` is a copy of the Google credential state (ADR-0126). The recovery loop and the keep-alive skip it, because it has no `credential_id`. Assumed only: the consent callback and a refresh do not overlap (SM-13).
 
@@ -456,18 +459,18 @@ Invariants: one live generation per connection per process; admission refuses wh
 
 States: draft, active, paused, archived. There is no DB CHECK. `blocked` is a nullable verdict with a notified sub-phase. The current and published revision pointers have composite FKs to the workflow's own revisions. `next_run_at` is the scheduler phase.
 
-| Change                                            | Writer                       | Guard                                                                  | Where                                                               |
-| ------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| none to draft (revision 1)                        | `createWorkflowDraft`        | transaction; slug conflict                                             | `packages/assistant/src/automation/revisions.ts`                    |
-| current pointer moves                             | `reviseWorkflow`             | row version CAS; unique revision number                                | `packages/assistant/src/automation/revisions.ts`                    |
-| any to active, block cleared, published set       | `activateWorkflow`           | row version CAS; readiness in the transaction; expected content hash   | `packages/assistant/src/automation/revisions.ts`                    |
-| approval card to active                           | `activateWorkflowDefinition` | locked stale check on base revision and hash, then the row version CAS | `packages/assistant/src/automation/revisions.ts`                    |
-| any to paused, draft, archived (next run cleared) | `setWorkflowStatus`          | optional row version CAS                                               | `packages/assistant/src/automation/revisions.ts`                    |
-| block set or cleared                              | `reconcileWorkflowReadiness` | caller transaction; the runtime path holds `FOR UPDATE`                | `packages/assistant/src/automation/runtime-readiness.ts`            |
-| block notified time                               | blocked notification worker  | JSON equality CAS                                                      | `packages/assistant/src/execution/workflow-blocked-notification.ts` |
-| next run advanced                                 | cron tick claim              | CAS on the next run time                                               | `packages/assistant/src/automation/tick.ts`                         |
+| Change                                            | Writer                       | Guard                                                                                  | Where                                                               |
+| ------------------------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| none to draft (revision 1)                        | `createWorkflowDraft`        | transaction; slug conflict                                                             | `packages/assistant/src/automation/revisions.ts`                    |
+| current pointer moves                             | `reviseWorkflow`             | row version CAS; unique revision number                                                | `packages/assistant/src/automation/revisions.ts`                    |
+| any to active, block cleared, published set       | `activateWorkflow`           | row version CAS; readiness in the transaction; expected content hash                   | `packages/assistant/src/automation/revisions.ts`                    |
+| approval card to active                           | `activateWorkflowDefinition` | locked stale check on base revision and hash, then the row version CAS                 | `packages/assistant/src/automation/revisions.ts`                    |
+| any to paused, draft, archived (next run cleared) | `setWorkflowStatus`          | optional row version CAS                                                               | `packages/assistant/src/automation/revisions.ts`                    |
+| block set or cleared                              | `reconcileWorkflowReadiness` | caller transaction; the runtime path holds `FOR UPDATE`                                | `packages/assistant/src/automation/runtime-readiness.ts`            |
+| block notified time                               | blocked notification worker  | JSON equality CAS                                                                      | `packages/assistant/src/execution/workflow-blocked-notification.ts` |
+| next run advanced                                 | cron tick claim              | CAS on the next run time                                                               | `packages/assistant/src/automation/tick.ts`                         |
 | built-in cron row follows the settings            | `syncModuleSchedules`        | row lock; a due time of the current schedule stays for the tick; implicit stays active | `packages/assistant/src/automation/module-schedules.ts`             |
-| last run fields                                   | `recordWorkflowLastRun`      | inside the run's guarded commit                                        | `packages/assistant/src/execution/run-outcome.ts`                   |
+| last run fields                                   | `recordWorkflowLastRun`      | inside the run's guarded commit                                                        | `packages/assistant/src/execution/run-outcome.ts`                   |
 
 Invariants: an edit cannot clear a block on a published revision. Activation of a stale revision fails on three checks. A pause clears the next run time, so the tick CAS loses. Assumed only: the tick does not re-check the block at claim time; the run's readiness check then defers or blocks it. Every block write, notification stamp, and last-run write bumps the row version, so a background run can turn an open edit form into a row version conflict.
 
@@ -475,11 +478,11 @@ Invariants: an edit cannot clear a block on a published revision. Activation of 
 
 States: pending, completed, failed (TypeScript type only).
 
-| From            | To              | Trigger                       | Guard                                           | Where                                                                    |
-| --------------- | --------------- | ----------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------ |
-| none            | pending         | webhook receive               | dedup unique on (provider, delivery id)         | `packages/assistant/src/connections/ingestion/inbound-receive.ts`        |
-| pending, failed | completed       | `deliverInboundReceipt`       | BullMQ job id per receipt; completed is a no-op | `packages/assistant/src/connections/ingestion/inbound-deliver.ts`        |
-| pending         | failed          | unknown type or publish error | none                                            | `packages/assistant/src/connections/ingestion/inbound-deliver.ts`        |
+| From            | To        | Trigger                       | Guard                                           | Where                                                             |
+| --------------- | --------- | ----------------------------- | ----------------------------------------------- | ----------------------------------------------------------------- |
+| none            | pending   | webhook receive               | dedup unique on (provider, delivery id)         | `packages/assistant/src/connections/ingestion/inbound-receive.ts` |
+| pending, failed | completed | `deliverInboundReceipt`       | BullMQ job id per receipt; completed is a no-op | `packages/assistant/src/connections/ingestion/inbound-deliver.ts` |
+| pending         | failed    | unknown type or publish error | none                                            | `packages/assistant/src/connections/ingestion/inbound-deliver.ts` |
 
 Gmail receipts never leave pending; for Gmail the column has no meaning. A webhook receipt whose enqueue failed stays pending with no sweeper. Activity coverage detects the missing act and replays it, by design.
 
@@ -499,16 +502,16 @@ Invariants: DB-enforced: one row per (credential, stream). Code-enforced: the cu
 
 `user_facts.status` has the states proposed, confirmed, rejected, edited, superseded. There is no CHECK and no partial unique index for "one confirmed fact per single-valued key". That rule is code-only, through a per-key advisory lock.
 
-| From                           | To                     | Trigger                             | Guard                                                             | Where                                                       |
-| ------------------------------ | ---------------------- | ----------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------- |
-| none                           | proposed, confirmed    | `proposeFact`                       | key lock; rejected-signature check (agent claim only); duplicate check | `packages/assistant/src/knowledge/facts.ts`            |
-| none                           | confirmed              | `createFact`                        | key lock; a confirmed row with the same value makes it a no-op     | `packages/assistant/src/knowledge/facts.ts`                 |
-| proposed                       | superseded             | a user claim of the same value (`createFact`, `proposeFact`) | key lock                                   | `packages/assistant/src/knowledge/facts.ts`                 |
-| proposed                       | confirmed              | `confirmFact`                       | key lock, re-read, CAS on proposed and on the `rowVersion` that the user saw | `packages/assistant/src/knowledge/facts.ts`      |
-| confirmed                      | superseded             | single-valued conflict              | key lock                                                          | `packages/assistant/src/knowledge/facts.ts`                 |
-| any                            | rejected               | `rejectFact`                        | none                                                              | `packages/assistant/src/knowledge/facts.ts`                 |
-| any                            | edited (new confirmed) | `editFact`                          | key lock; the old row is updated by id with no status guard       | `packages/assistant/src/knowledge/facts.ts`                 |
-| confirmed standing instruction | rejected, edited       | `forgetStandingInstruction`, edit   | capture lock, per-fact lock, CAS on confirmed, observation append | `packages/assistant/src/knowledge/standing-instructions.ts` |
+| From                           | To                     | Trigger                                                      | Guard                                                                        | Where                                                       |
+| ------------------------------ | ---------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| none                           | proposed, confirmed    | `proposeFact`                                                | key lock; rejected-signature check (agent claim only); duplicate check       | `packages/assistant/src/knowledge/facts.ts`                 |
+| none                           | confirmed              | `createFact`                                                 | key lock; a confirmed row with the same value makes it a no-op               | `packages/assistant/src/knowledge/facts.ts`                 |
+| proposed                       | superseded             | a user claim of the same value (`createFact`, `proposeFact`) | key lock                                                                     | `packages/assistant/src/knowledge/facts.ts`                 |
+| proposed                       | confirmed              | `confirmFact`                                                | key lock, re-read, CAS on proposed and on the `rowVersion` that the user saw | `packages/assistant/src/knowledge/facts.ts`                 |
+| confirmed                      | superseded             | single-valued conflict                                       | key lock                                                                     | `packages/assistant/src/knowledge/facts.ts`                 |
+| any                            | rejected               | `rejectFact`                                                 | none                                                                         | `packages/assistant/src/knowledge/facts.ts`                 |
+| any                            | edited (new confirmed) | `editFact`                                                   | key lock; the old row is updated by id with no status guard                  | `packages/assistant/src/knowledge/facts.ts`                 |
+| confirmed standing instruction | rejected, edited       | `forgetStandingInstruction`, edit                            | capture lock, per-fact lock, CAS on confirmed, observation append            | `packages/assistant/src/knowledge/standing-instructions.ts` |
 
 `projection_runs.status` (running, completed, failed) is well guarded. DB CHECKs pair status with the completion time and checksum, and (user, name, version) is unique. `startProjectionRun` reuses a running or failed run and refuses a completed one. The only production caller runs start, fold, and complete in one transaction, so a crash cannot leave a run stuck running.
 
@@ -1137,5 +1140,5 @@ Status: open (not yet verified independently)
 | #1712 | #1713 | Briefing row left live            | SM-11                                                                                                                                                                                                                   |
 | none  | #1747 | Silent stream recovery            | SM-18                                                                                                                                                                                                                   |
 | none  | #1741 | Disconnected MCP row reopens      | SM-12                                                                                                                                                                                                                   |
-| none  | #2034 | Unfinished consent strands a row  | SM-47                                                                                                                                                                                                                    |
+| none  | #2034 | Unfinished consent strands a row  | SM-47                                                                                                                                                                                                                   |
 | none  | none  | Not yet scheduled                 | SM-13, SM-15, SM-17, SM-19, SM-20, SM-21, SM-22, SM-23, SM-24, SM-25, SM-26, SM-27, SM-28, SM-29, SM-30, SM-31, SM-32, SM-33, SM-34, SM-35, SM-36, SM-37, SM-38, SM-39, SM-40, SM-41, SM-42, SM-43, SM-44, SM-45, SM-46 |

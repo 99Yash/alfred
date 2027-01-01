@@ -2,6 +2,7 @@
 
 import { meteredGenerateObject, route, untrustedText, UNTRUSTED_TEXT_RULE } from "@alfred/ai";
 import {
+  BRIEFING_ASK_SUMMARY_MAX,
   briefingAskDeadlineSchema,
   collapseWhitespace,
   decodeHtmlEntities,
@@ -9,43 +10,72 @@ import {
   type BriefingAskDeadline,
   type BriefingAskRecord,
   type BriefingLoop,
+  type CalendarContribution,
   type DayShape,
   type IanaTimezone,
 } from "@alfred/contracts";
-import { db } from "@alfred/db";
+import { db, type DbTransaction } from "@alfred/db";
+import { sha256Canonical } from "@alfred/db/hash";
 import { createId, runAtomic, type DbRunner } from "@alfred/db/helpers";
-import { briefingAskMentions, briefingAsks, briefings, documents } from "@alfred/db/schemas";
+import {
+  briefingAskLedgers,
+  briefingAskMentions,
+  briefingAsks,
+  briefings,
+  documents,
+  type BriefingAskRow,
+  type NewBriefingAsk,
+} from "@alfred/db/schemas";
 import { logger } from "@alfred/logging";
-import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import type { LocalDateKey } from "@alfred/assistant/time";
-import { reminderIsDue, type AskStanding, type KnownAsk } from "./ask-mentions";
-
-/** The asks that one run compares with. The oldest over this count leave the composer's list. */
-const KNOWN_ASKS_MAX = 80;
+import { formatDay, inZone, type LocalDateKey } from "@alfred/assistant/time";
+import { asksStillHold, reminderIsDue, type AskStanding, type KnownAsk } from "./ask-mentions";
 
 /** How far back the start rule reads the sent briefings. */
 const CARRY_DAYS = 14;
 
-/** The most threads that the start rule reads for a deadline, and the text of each mail. */
+/** The most threads that the start rule carries. */
 const CARRY_THREADS_MAX = 40;
+
+/** The newest mails of each thread that the deadline call reads, and the text of each one. */
+const CARRY_MAILS_PER_THREAD = 2;
 
 const CARRY_MAIL_CHARS = 3_000;
 
 const CARRY_TIMEOUT_MS = 90_000;
 
-/** The evidence key of a loop. It holds the state, so a new state is new evidence. */
-export function loopEvidenceKey(loop: BriefingLoop): string {
-  const source = loop.source.kind === "integration" ? loop.source.slug : loop.source.serverId;
-  const thing = loop.url ?? loop.title ?? loop.documentIds.join(",");
+/**
+ * The evidence key of a loop, or null when the check failed: a failed read is not evidence. The key
+ * is a hash, because a URL or a title is outside text. It holds the state and the time of the change
+ * to it, so a pull request that reopens is new evidence, and a second read of the same state is not.
+ */
+export function loopEvidenceKey(loop: BriefingLoop): string | null {
+  if (loop.verdict === "unverified") return null;
 
-  return `loop:${source}:${loop.kind}:${thing}:${loop.stateCategory ?? "unknown"}`;
+  return `loop:${sha256Canonical({
+    source: loop.source.kind === "integration" ? loop.source.slug : loop.source.serverId,
+    kind: loop.kind,
+    thing: loop.url ?? loop.title ?? loop.documentIds,
+    state: loop.stateCategory,
+    stateAt: loop.stateAt,
+  })}`;
 }
 
 /** The evidence key of a deploy target. A new deployment is new evidence. */
 export function deployEvidenceKey(deploy: NonNullable<DayShape["deploys"]>[number]): string {
-  return `deploy:${deploy.provider}:${deploy.targetKey}:${deploy.attemptId}:${deploy.status}`;
+  return `deploy:${sha256Canonical({
+    provider: deploy.provider,
+    target: deploy.targetKey,
+    attempt: deploy.attemptId,
+    status: deploy.status,
+  })}`;
+}
+
+/** The evidence key of a calendar event. A new time is new evidence. */
+export function calendarEvidenceKey(event: CalendarContribution["events"][number]): string {
+  return `meeting:${sha256Canonical({ id: event.eventId, start: event.start, end: event.end })}`;
 }
 
 export interface EvidenceDocument {
@@ -70,7 +100,10 @@ export async function readEvidenceDocuments(
     .where(and(eq(documents.userId, userId), inArray(documents.id, [...ids])));
 }
 
-/** The deadline, only when the named document holds the quote. The model cannot invent one. */
+/**
+ * The deadline, only when the named document holds the quote. It proves that the source has these
+ * words, not that the model understood the day from them.
+ */
 export function groundedDeadline(
   deadline: BriefingAskDeadline | null,
   sources: readonly Pick<EvidenceDocument, "id" | "content">[],
@@ -85,48 +118,70 @@ export function groundedDeadline(
     : null;
 }
 
-/** Each ask of the record, and if its one reminder is due on the day of this briefing. */
+/**
+ * Each ask of the record, and if its one reminder is due on the day of this briefing. It reads the
+ * full record: the check of a draft needs each ask, and only the request has a size limit.
+ */
 export async function readAskStandings(args: {
   userId: string;
+  /** The briefing that reads. Its own claim on a reminder does not stop it. */
+  briefingId: string;
   today: LocalDateKey;
   timezone: IanaTimezone;
+  exec: DbRunner;
 }): Promise<AskStanding[]> {
-  const rows = await db()
+  const rows = await args.exec
     .select()
     .from(briefingAsks)
     .where(eq(briefingAsks.userId, args.userId))
-    // An ask with a stated deadline can wait longer than the others for its reminder.
-    .orderBy(
-      sql`(${briefingAsks.deadline}->>'date' >= ${args.today}) desc nulls last`,
-      desc(briefingAsks.updatedAt),
-    )
-    .limit(KNOWN_ASKS_MAX);
+    .orderBy(asc(briefingAsks.createdAt), asc(briefingAsks.id));
 
   if (rows.length === 0) return [];
 
-  const [mentions, sources] = await Promise.all([
-    db()
-      .select()
-      .from(briefingAskMentions)
-      .where(
-        inArray(
-          briefingAskMentions.askId,
-          rows.map((row) => row.id),
-        ),
-      )
-      .orderBy(asc(briefingAskMentions.mentionedAt)),
-    db()
-      .select({ id: documents.id, threadId: documents.sourceThreadId })
-      .from(documents)
-      .where(
-        and(
-          eq(documents.userId, args.userId),
-          inArray(documents.id, [...new Set(rows.flatMap((row) => row.evidence))]),
-        ),
+  const claimants = [...new Set(rows.flatMap((row) => row.reminderBriefingId ?? []))];
+
+  const mentions = await args.exec
+    .select()
+    .from(briefingAskMentions)
+    .where(
+      inArray(
+        briefingAskMentions.askId,
+        rows.map((row) => row.id),
       ),
-  ]);
+    )
+    .orderBy(asc(briefingAskMentions.mentionedAt));
+
+  const sources = await args.exec
+    .select({ id: documents.id, threadId: documents.sourceThreadId })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.userId, args.userId),
+        inArray(documents.id, [...new Set(rows.flatMap((row) => row.evidence))]),
+      ),
+    );
+
+  const claims =
+    claimants.length === 0
+      ? []
+      : await args.exec
+          .select({ id: briefings.id, status: briefings.status, day: briefings.briefingDate })
+          .from(briefings)
+          .where(inArray(briefings.id, claimants));
+
+  // A failed briefing used no reminder. An unsent one of an earlier day will not send any more.
+  const live = new Set(
+    claims
+      .filter(
+        ({ id, status, day }) =>
+          id !== args.briefingId &&
+          (status === "sent" || (status !== "failed" && day >= args.today)),
+      )
+      .map(({ id }) => id),
+  );
 
   const threadOf = new Map(sources.map((source) => [source.id, source.threadId]));
+  const mentionsOf = Map.groupBy(mentions, (mention) => mention.askId);
 
   return rows.map((row) => {
     const ask: KnownAsk = {
@@ -135,107 +190,230 @@ export async function readAskStandings(args: {
       evidence: row.evidence,
       deadline: row.deadline,
       ended: row.endedAt !== null,
-      mentions: mentions
-        .filter((mention) => mention.askId === row.id)
-        .map((mention) => ({ reason: mention.reason, at: mention.mentionedAt })),
+      mentions: (mentionsOf.get(row.id) ?? []).map((mention) => ({
+        reason: mention.reason,
+        at: mention.mentionedAt,
+      })),
       threadIds: [...new Set(row.evidence.flatMap((key) => threadOf.get(key) ?? []))],
     };
 
-    return { ask, reminderDue: reminderIsDue(ask, args.today, args.timezone) };
+    const claimed = row.reminderBriefingId !== null && live.has(row.reminderBriefingId);
+
+    return { ask, reminderDue: !claimed && reminderIsDue(ask, args.today, args.timezone) };
   });
 }
 
+interface DraftAsks {
+  userId: string;
+  briefingId: string;
+  today: LocalDateKey;
+  timezone: IanaTimezone;
+  record: BriefingAskRecord;
+}
+
 /**
- * Write what a sent briefing named. The caller runs it in the transaction that marks the row
- * `sent`, so a failed briefing uses no reminder. A second write of the same briefing changes nothing.
+ * True when a saved draft may still go out: the record started before it was composed, and no other
+ * briefing told its news or used its reminder since.
  */
-export async function recordSentAsks(
-  runner: DbRunner,
-  args: { userId: string; briefingId: string; record: BriefingAskRecord; at: Date },
-): Promise<void> {
-  const owned = (askId: string) =>
-    and(eq(briefingAsks.id, askId), eq(briefingAsks.userId, args.userId));
+export async function draftAsksHold(args: DraftAsks & { exec: DbRunner }): Promise<boolean> {
+  if (args.record.mentions.length === 0) return true;
 
-  /** The stored keys and the new ones, each key one time. */
-  const withEvidence = (evidence: readonly string[]) => sql`${briefingAsks.evidence} || (
-    select coalesce(jsonb_agg(added.key), '[]'::jsonb)
-    from jsonb_array_elements(${JSON.stringify(evidence)}::jsonb) as added(key)
-    where not ${briefingAsks.evidence} @> jsonb_build_array(added.key)
-  )`;
+  const ledger = await args.exec
+    .select({ userId: briefingAskLedgers.userId })
+    .from(briefingAskLedgers)
+    .where(eq(briefingAskLedgers.userId, args.userId))
+    .for("update");
 
-  for (const mention of args.record.mentions) {
-    if (mention.reason === "new") {
-      await runner
-        .insert(briefingAsks)
-        .values({
-          id: mention.askId,
-          userId: args.userId,
-          summary: mention.summary,
-          evidence: mention.evidence,
-          deadline: mention.deadline,
-          endedAt: mention.ended ? args.at : null,
-        })
-        .onConflictDoNothing({ target: briefingAsks.id });
-    } else if (mention.reason === "changed") {
-      await runner
+  return ledger.length > 0 && asksStillHold(args.record, await readAskStandings(args));
+}
+
+/**
+ * Check the draft one last time and take its reminders, before the send. The ledger row is locked,
+ * so two briefings cannot take one reminder. A failed briefing loses its claim (`readAskStandings`).
+ */
+export async function claimDraftAsks(args: DraftAsks): Promise<boolean> {
+  return runAtomic(db(), async (tx) => {
+    if (!(await draftAsksHold({ ...args, exec: tx }))) return false;
+
+    const reminders = args.record.mentions.filter((mention) => mention.reason === "reminder");
+
+    if (reminders.length > 0) {
+      await tx
         .update(briefingAsks)
-        .set({
-          summary: mention.summary,
-          evidence: withEvidence(mention.evidence),
-          endedAt: mention.ended ? args.at : null,
-          // The newest stated date wins. News with no date keeps the earlier one.
-          ...(mention.deadline === null ? {} : { deadline: mention.deadline }),
-        })
-        .where(owned(mention.askId));
+        .set({ reminderBriefingId: args.briefingId })
+        .where(
+          and(
+            eq(briefingAsks.userId, args.userId),
+            inArray(
+              briefingAsks.id,
+              reminders.map((mention) => mention.askId),
+            ),
+          ),
+        );
     }
 
-    await runner
-      .insert(briefingAskMentions)
-      .values({
-        askId: mention.askId,
-        briefingId: args.briefingId,
-        reason: mention.reason,
-        mentionedAt: args.at,
-      })
-      .onConflictDoNothing({
-        target: [briefingAskMentions.askId, briefingAskMentions.briefingId],
+    return true;
+  });
+}
+
+interface SentAsks {
+  userId: string;
+  briefingId: string;
+  record: BriefingAskRecord;
+  /** When the accepted send started. */
+  sentAt: Date;
+  /** The end of the window that the briefing covers. It orders the news. */
+  asOf: Date;
+}
+
+/** The rows after the news of one sent briefing. */
+function withNews(rows: readonly BriefingAskRow[], args: SentAsks): NewBriefingAsk[] {
+  const byId = new Map<string, NewBriefingAsk>(rows.map((row) => [row.id, row]));
+  const changed = new Map<string, NewBriefingAsk>();
+
+  for (const mention of args.record.mentions) {
+    const row = byId.get(mention.askId);
+    const endedAt = mention.ended ? args.sentAt : null;
+
+    if (mention.reason === "new" && row === undefined) {
+      changed.set(mention.askId, {
+        id: mention.askId,
+        userId: args.userId,
+        summary: mention.summary,
+        evidence: mention.evidence,
+        deadline: mention.deadline,
+        endedAt,
+        newsAsOf: args.asOf,
       });
+    }
+
+    if (mention.reason !== "changed" || row === undefined) continue;
+    const evidence = [...new Set([...row.evidence, ...mention.evidence])];
+
+    // A briefing that is sent late adds its evidence, and does not write over newer news.
+    changed.set(
+      mention.askId,
+      args.asOf < row.newsAsOf
+        ? { ...row, evidence }
+        : {
+            ...row,
+            evidence,
+            summary: mention.summary,
+            // The newest stated date wins. News with no date keeps the earlier one.
+            deadline: mention.deadline ?? row.deadline,
+            endedAt,
+            newsAsOf: args.asOf,
+            reminderBriefingId: null,
+          },
+    );
   }
 
   for (const note of args.record.notes) {
-    await runner
-      .update(briefingAsks)
-      .set({
-        evidence: withEvidence(note.evidence),
-        // A repeated notice does not open an ended ask again, so it keeps `ended_at`.
-        ...(note.ended ? { endedAt: args.at } : {}),
-      })
-      .where(owned(note.askId));
+    const row = byId.get(note.askId);
+
+    if (row === undefined) continue;
+
+    // A repeated notice does not open an ended ask again, so it keeps `endedAt`.
+    changed.set(note.askId, {
+      ...row,
+      evidence: [...new Set([...row.evidence, ...note.evidence])],
+      ...(note.ended && args.asOf >= row.newsAsOf ? { endedAt: args.sentAt } : {}),
+    });
   }
+
+  return [...changed.values()];
 }
 
-const carriedDeadlinesSchema = z.object({
-  deadlines: z.array(briefingAskDeadlineSchema),
-});
+/**
+ * Write what a sent briefing named. The caller runs it in the transaction that moves the row to
+ * `sent`, and only when the row was not `sent` yet. So a failed briefing uses no reminder, and a
+ * second write of the same briefing does nothing.
+ */
+export async function recordSentAsks(tx: DbTransaction, args: SentAsks): Promise<void> {
+  const { mentions, notes } = args.record;
+  const named = [...mentions, ...notes].map(({ askId }) => askId);
+
+  if (named.length === 0) return;
+
+  const rows = await tx
+    .select()
+    .from(briefingAsks)
+    .where(and(eq(briefingAsks.userId, args.userId), inArray(briefingAsks.id, named)))
+    .orderBy(asc(briefingAsks.id))
+    .for("update");
+
+  const next = withNews(rows, args);
+
+  if (next.length > 0) {
+    await tx
+      .insert(briefingAsks)
+      .values(next)
+      .onConflictDoUpdate({
+        target: briefingAsks.id,
+        set: {
+          summary: sql`excluded.summary`,
+          evidence: sql`excluded.evidence`,
+          deadline: sql`excluded.deadline`,
+          endedAt: sql`excluded.ended_at`,
+          newsAsOf: sql`excluded.news_as_of`,
+          reminderBriefingId: sql`excluded.reminder_briefing_id`,
+          updatedAt: new Date(),
+        },
+      });
+  }
+
+  const stored = new Set([...rows, ...next].map(({ id }) => id));
+  const told = mentions.filter((mention) => stored.has(mention.askId));
+
+  if (told.length === 0) return;
+
+  await tx
+    .insert(briefingAskMentions)
+    .values(
+      told.map((mention) => ({
+        askId: mention.askId,
+        briefingId: args.briefingId,
+        reason: mention.reason,
+        mentionedAt: args.sentAt,
+      })),
+    )
+    .onConflictDoNothing({
+      target: [briefingAskMentions.askId, briefingAskMentions.briefingId],
+    });
+}
+
+interface StartArgs {
+  userId: string;
+  runId: string;
+  now: Date;
+  timezone: IanaTimezone;
+}
 
 /**
  * The start rule (owner, 2026-12-31): on the first run, each mail thread that a recent briefing
  * linked becomes an ask that is already named. So the first briefing does not repeat it, and a
- * stated deadline still gets its reminder. It runs only while the user has no ask.
+ * stated deadline still gets its reminder. The ledger row says that the carry ran, also when it
+ * found nothing. The deadlines are a second part: a failed read leaves them for the next compose.
  */
-export async function carryAsksFromEarlierBriefings(args: {
-  userId: string;
-  runId: string;
-  now: Date;
-}): Promise<number> {
-  const existing = await db()
-    .select({ id: briefingAsks.id })
-    .from(briefingAsks)
-    .where(eq(briefingAsks.userId, args.userId))
-    .limit(1);
+export async function startAskLedger(args: StartArgs): Promise<{ carried: number }> {
+  const [ledger] = await db()
+    .select()
+    .from(briefingAskLedgers)
+    .where(eq(briefingAskLedgers.userId, args.userId));
 
-  if (existing.length > 0) return 0;
+  const carried = ledger === undefined ? await carryAsksFromEarlierBriefings(args) : 0;
 
+  if (ledger === undefined || ledger.deadlinesReadAt === null) await readCarriedDeadlines(args);
+
+  return { carried };
+}
+
+const DAY_MS = 86_400_000;
+
+const mailTime = (mail: { authoredAt: Date | null; ingestedAt: Date }) =>
+  mail.authoredAt ?? mail.ingestedAt;
+
+async function carryAsksFromEarlierBriefings(args: StartArgs): Promise<number> {
   const sent = await db()
     .select({ id: briefings.id, body: briefings.breakingSummary, at: briefings.watermarkAt })
     .from(briefings)
@@ -243,7 +421,7 @@ export async function carryAsksFromEarlierBriefings(args: {
       and(
         eq(briefings.userId, args.userId),
         eq(briefings.status, "sent"),
-        gte(briefings.watermarkAt, new Date(args.now.getTime() - CARRY_DAYS * 86_400_000)),
+        gte(briefings.watermarkAt, new Date(args.now.getTime() - CARRY_DAYS * DAY_MS)),
       ),
     )
     .orderBy(desc(briefings.watermarkAt));
@@ -258,64 +436,65 @@ export async function carryAsksFromEarlierBriefings(args: {
     }
   }
 
-  if (lastNamed.size === 0) return 0;
-
-  const mails = await db()
-    .select({
-      id: documents.id,
-      threadId: documents.sourceThreadId,
-      title: documents.title,
-      content: documents.content,
-      ingestedAt: documents.ingestedAt,
-    })
-    .from(documents)
-    .where(
-      and(
-        eq(documents.userId, args.userId),
-        eq(documents.source, "gmail"),
-        inArray(documents.sourceThreadId, [...lastNamed.keys()]),
-      ),
-    )
-    .orderBy(asc(documents.ingestedAt));
-
-  // A mail that came after the briefing that linked its thread is news, so it is not carried.
-  const told = mails.filter((mail) => {
-    const named = mail.threadId === null ? undefined : lastNamed.get(mail.threadId);
-
-    return named !== undefined && mail.ingestedAt <= named.at;
-  });
-
-  const deadlines = await readCarriedDeadlines(args, told);
+  const mails =
+    lastNamed.size === 0
+      ? []
+      : await db()
+          .select({
+            id: documents.id,
+            threadId: documents.sourceThreadId,
+            title: documents.title,
+            authoredAt: documents.authoredAt,
+            ingestedAt: documents.ingestedAt,
+          })
+          .from(documents)
+          .where(
+            and(
+              eq(documents.userId, args.userId),
+              eq(documents.source, "gmail"),
+              inArray(documents.sourceThreadId, [...lastNamed.keys()]),
+            ),
+          );
 
   const asks = [...lastNamed].flatMap(([threadId, named]) => {
-    const thread = told.filter((mail) => mail.threadId === threadId);
-    const newest = thread.at(-1);
+    // A mail that came after the briefing that linked its thread is news, so it is not carried.
+    const told = mails
+      .filter((mail) => mail.threadId === threadId && mail.ingestedAt <= named.at)
+      .toSorted((a, b) => mailTime(a).getTime() - mailTime(b).getTime());
+
+    const newest = told.at(-1);
 
     if (newest === undefined) return [];
 
     return [
       {
         id: createId("bask"),
-        summary: collapseWhitespace(newest.title ?? "An earlier mail").slice(0, 300),
-        evidence: thread.map((mail) => mail.id),
-        deadline:
-          deadlines.findLast((deadline) => thread.some((m) => m.id === deadline.documentId)) ??
-          null,
+        summary:
+          collapseWhitespace(newest.title ?? "").slice(0, BRIEFING_ASK_SUMMARY_MAX) ||
+          "An earlier mail",
+        evidence: told.map((mail) => mail.id),
         named,
       },
     ];
   });
 
-  if (asks.length === 0) return 0;
+  return runAtomic(db(), async (tx) => {
+    const started = await tx
+      .insert(briefingAskLedgers)
+      .values({ userId: args.userId })
+      .onConflictDoNothing({ target: briefingAskLedgers.userId })
+      .returning({ userId: briefingAskLedgers.userId });
 
-  await runAtomic(db(), async (tx) => {
+    // Another first run carried the asks.
+    if (started.length === 0 || asks.length === 0) return 0;
+
     await tx.insert(briefingAsks).values(
-      asks.map(({ id, summary, evidence, deadline }) => ({
+      asks.map(({ id, summary, evidence, named }) => ({
         id,
         userId: args.userId,
         summary,
         evidence,
-        deadline,
+        newsAsOf: named.at,
       })),
     );
 
@@ -327,17 +506,98 @@ export async function carryAsksFromEarlierBriefings(args: {
         mentionedAt: named.at,
       })),
     );
-  });
 
-  return asks.length;
+    return asks.length;
+  });
 }
 
-/** One model call reads the stated deadlines; code checks each quote. A failure carries none. */
-async function readCarriedDeadlines(
-  args: { userId: string; runId: string; now: Date },
-  mails: readonly { id: string; title: string | null; content: string; ingestedAt: Date }[],
-): Promise<BriefingAskDeadline[]> {
+/** Give each carried ask the deadline that its mail states. A failure changes nothing. */
+async function readCarriedDeadlines(args: StartArgs): Promise<void> {
+  const asks = await db()
+    .select(getTableColumns(briefingAsks))
+    .from(briefingAsks)
+    .innerJoin(briefingAskMentions, eq(briefingAskMentions.askId, briefingAsks.id))
+    .where(
+      and(
+        eq(briefingAsks.userId, args.userId),
+        eq(briefingAskMentions.reason, "carried"),
+        isNull(briefingAsks.deadline),
+        isNull(briefingAsks.endedAt),
+      ),
+    );
+
+  const wanted = asks.flatMap((ask) => ask.evidence.slice(-CARRY_MAILS_PER_THREAD));
+
+  const mails =
+    wanted.length === 0
+      ? []
+      : await db()
+          .select({
+            id: documents.id,
+            title: documents.title,
+            body: documents.content,
+            authoredAt: documents.authoredAt,
+            ingestedAt: documents.ingestedAt,
+          })
+          .from(documents)
+          .where(and(eq(documents.userId, args.userId), inArray(documents.id, wanted)));
+
+  const deadlines = await extractDeadlines(
+    args,
+    // The model sees the title too, so a quote from the title is a real quote.
+    mails.map((mail) => ({
+      id: mail.id,
+      content: `${mail.title ?? ""}\n${mail.body}`,
+      at: mailTime(mail),
+    })),
+  );
+
+  if (deadlines === null) return;
+
+  const byDocument = new Map(deadlines.map((deadline) => [deadline.documentId, deadline]));
+
+  // The evidence is oldest first, so the newest mail that states a day gives the deadline.
+  const dated = asks.flatMap((ask) => {
+    const source = ask.evidence.findLast((id) => byDocument.has(id));
+    const deadline = source === undefined ? undefined : byDocument.get(source);
+
+    return deadline === undefined ? [] : [{ ...ask, deadline }];
+  });
+
+  await runAtomic(db(), async (tx) => {
+    if (dated.length > 0) {
+      await tx
+        .insert(briefingAsks)
+        .values(dated)
+        .onConflictDoUpdate({
+          target: briefingAsks.id,
+          // News that came during the model call already set a newer deadline.
+          set: {
+            deadline: sql`coalesce(${briefingAsks.deadline}, excluded.deadline)`,
+            updatedAt: new Date(),
+          },
+        });
+    }
+
+    await tx
+      .update(briefingAskLedgers)
+      .set({ deadlinesReadAt: new Date() })
+      .where(eq(briefingAskLedgers.userId, args.userId));
+  });
+}
+
+const carriedDeadlinesSchema = z.object({
+  deadlines: z.array(briefingAskDeadlineSchema),
+});
+
+/** One model call reads the stated deadlines; code checks each quote. `null` when the call failed. */
+async function extractDeadlines(
+  args: StartArgs,
+  mails: readonly { id: string; content: string; at: Date }[],
+): Promise<BriefingAskDeadline[] | null> {
   if (mails.length === 0) return [];
+
+  const zone = inZone(args.timezone);
 
   try {
     const result = await meteredGenerateObject<z.infer<typeof carriedDeadlinesSchema>>(
@@ -346,16 +606,16 @@ async function readCarriedDeadlines(
         schema: carriedDeadlinesSchema,
         schemaName: "briefing_ask_deadlines",
         instructions:
-          "Each mail below has a document id and the day it arrived. Return a deadline only for a mail that states a day by which the reader must act, or a day on which something happens to the reader if they do nothing. " +
-          "date is that day as YYYY-MM-DD. quote is the exact words of the mail that state it. documentId is the id of that mail. Return nothing for a mail with no stated day. " +
+          "Each mail below has a document id and the day it arrived, in the reader's time zone. Return a deadline only for a mail that states a day by which the reader must act, or a day on which something happens to the reader if they do nothing. " +
+          "date is that day as YYYY-MM-DD. quote is the exact words of the mail that state it. documentId is the id of that mail. Return at most one deadline for each mail, and nothing for a mail with no stated day. " +
           UNTRUSTED_TEXT_RULE,
         prompt: mails
           .map(
             (mail) =>
-              `Document ${mail.id}, arrived ${mail.ingestedAt.toISOString().slice(0, 10)}:\n` +
+              `Document ${mail.id}, arrived ${formatDay(zone.day(mail.at), "long")} (${zone.day(mail.at)}):\n` +
               untrustedText(
                 { source: "mail", field: "body" },
-                `${mail.title ?? ""}\n${mail.content.slice(0, CARRY_MAIL_CHARS)}`,
+                mail.content.slice(0, CARRY_MAIL_CHARS),
               ),
           )
           .join("\n\n"),
@@ -375,9 +635,9 @@ async function readCarriedDeadlines(
   } catch (err) {
     logger.warn(
       { err, userId: args.userId },
-      "[briefing.asks] could not read the deadlines of the carried asks",
+      "[briefing.asks] could not read the deadlines of the carried asks; the next compose tries again",
     );
 
-    return [];
+    return null;
   }
 }

@@ -50,9 +50,11 @@ function proposed(extra: Partial<ProposedAsk> = {}): ProposedAsk {
   return {
     askId: "bask_known",
     summary: "Renew the library card",
+    anchor: "renew the library card",
     evidence: [],
     deadline: null,
     ended: false,
+    distinctFrom: [],
     inSubject: false,
     ...extra,
   };
@@ -62,6 +64,7 @@ function check(asks: ProposedAsk[], extra: Partial<AskCheckInput> = {}, reminder
   return checkAskMentions({
     standings: [{ ask: known([["new", 0]]), reminderDue }],
     proposal: { asks, notes: [] },
+    bodyMarkdown: "Please renew the library card.",
     received: new Set(["doc_notice", "doc_fresh"]),
     threadOf: new Map([["doc_fresh", "thread_fresh"]]),
     linkedThreadIds: [],

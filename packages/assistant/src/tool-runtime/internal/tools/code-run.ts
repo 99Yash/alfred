@@ -31,6 +31,7 @@ import {
   type ReadProgramOutcome,
 } from "../../code-mode/run-read-program";
 import { scriptSources } from "../../code-mode/script-sources";
+import { MCP_CALL_EVIDENCE_STORE } from "../../item-evidence";
 import { approvalCauseFact, type ApprovalCauseFact } from "../../approval-rule";
 import { RESULT_HANDLE_EVIDENCE_STORE } from "./load-result";
 import { currentTimeSnapshot } from "./system";
@@ -152,14 +153,18 @@ export function codeRunTool(readTools: readonly RegisteredTool[]): RegisteredToo
         ...(ctx.abortSignal ? { signal: ctx.abortSignal } : {}),
       });
 
-      // Only the host can establish which documents a script read. Keep those references
-      // beside the result, including on replay, even if the guest returned no ids.
-      const documents = outcome.ledger
+      // Only the host can establish which documents and MCP responses a script read. Keep those
+      // references beside the result, including on replay, even if the guest returned no ids.
+      const delivered = outcome.ledger
         .filter((entry) => entry.kind === "executed")
         .flatMap((entry) => entry.evidence?.refs ?? [])
-        .filter((ref) => ref.kind === "record" && ref.store === "documents");
+        .filter(
+          (ref) =>
+            ref.kind === "record" &&
+            (ref.store === "documents" || ref.store === MCP_CALL_EVIDENCE_STORE),
+        );
 
-      return readResult(codeRunResult(outcome), toReadEvidence(documents));
+      return readResult(codeRunResult(outcome), toReadEvidence(delivered));
     },
     readEvidence: "returned_by_execute",
     effects: ({ output }) => ({

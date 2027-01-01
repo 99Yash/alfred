@@ -11,6 +11,19 @@ import { user } from "./auth";
 import { briefings } from "./briefings";
 
 /**
+ * One row for each user whose record has started. It says that the start rule ran, also when it
+ * found nothing, and a send locks it, so two briefings cannot claim one reminder at the same time.
+ */
+export const briefingAskLedgers = pgTable("briefing_ask_ledgers", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  /** Null until a model call read the deadlines of the carried asks. Each compose tries again. */
+  deadlinesReadAt: timestamp("deadlines_read_at", { withTimezone: true }),
+  ...lifecycle_dates,
+});
+
+/**
  * One outcome that the user owes or waits for, as the briefings named it (ADR-0139 decision 10).
  * It is not a `document_asks` row, which is a request for a resume or a portfolio.
  */
@@ -30,12 +43,23 @@ export const briefingAsks = pgTable(
     deadline: jsonb("deadline").$type<BriefingAskDeadline>(),
     /** Evidence showed that the matter ended. It stops the reminder; it is not a closure. */
     endedAt: timestamp("ended_at", { withTimezone: true }),
+    /**
+     * The window end of the briefing whose news set the summary, the deadline, and the end. An older
+     * briefing that is sent late does not write over them.
+     */
+    newsAsOf: timestamp("news_as_of", { withTimezone: true }).notNull(),
+    /** The briefing that may give the one reminder. New news clears it. */
+    reminderBriefingId: text("reminder_briefing_id").references(() => briefings.id, {
+      onDelete: "set null",
+    }),
     ...lifecycle_dates,
   },
   (t) => [index("briefing_asks_user_created_idx").on(t.userId, t.createdAt.desc())],
 );
 
 export type BriefingAskRow = typeof briefingAsks.$inferSelect;
+
+export type NewBriefingAsk = typeof briefingAsks.$inferInsert;
 
 /** One row for each time that a sent briefing named an ask, and why. */
 export const briefingAskMentions = pgTable(
@@ -51,6 +75,7 @@ export const briefingAskMentions = pgTable(
       .notNull()
       .references(() => briefings.id, { onDelete: "cascade" }),
     reason: text("reason").$type<BriefingAskMentionReason>().notNull(),
+    /** When the accepted send started, not when its gather ended. */
     mentionedAt: timestamp("mentioned_at", { withTimezone: true }).notNull(),
   },
   (t) => [

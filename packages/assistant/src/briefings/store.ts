@@ -1,11 +1,11 @@
-import type {
-  BriefingAskRecord,
-  BriefingClosedLoop,
-  BriefingGather,
-  BriefingSlot,
-  ChatConnectNudge,
-  FullBriefing,
-  IanaTimezone,
+import {
+  briefingAskRecordSchema,
+  type BriefingClosedLoop,
+  type BriefingGather,
+  type BriefingSlot,
+  type ChatConnectNudge,
+  type FullBriefing,
+  type IanaTimezone,
 } from "@alfred/contracts";
 import { db, type DbRoot, type DbTransaction } from "@alfred/db";
 import { runAtomic, type DbRunner } from "@alfred/db/helpers";
@@ -17,6 +17,7 @@ import {
   type NewBriefing,
 } from "@alfred/db/schemas";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
 import { recordSentAsks } from "./ask-store";
 
 /** `Briefing` without the lifecycle dates. */
@@ -67,21 +68,25 @@ export async function beginBriefing(args: {
   }
 
   if (existing.status === "failed") {
-    const retry = await updateBriefing(existing.id, {
-      status: "pending",
-      timezone: args.timezone,
-      watermarkAt: null,
-      gather: null,
-      closedLoops: [],
-      breakingSummary: null,
-      fullBriefing: null,
-      model: null,
-      composeFallback: false,
-      sendDecision: null,
-      gateReason: null,
-      emailSendId: null,
-      agentRunId: args.agentRunId,
-    });
+    const retry = await updateBriefing(
+      existing.id,
+      {
+        status: "pending",
+        timezone: args.timezone,
+        watermarkAt: null,
+        gather: null,
+        closedLoops: [],
+        breakingSummary: null,
+        fullBriefing: null,
+        model: null,
+        composeFallback: false,
+        sendDecision: null,
+        gateReason: null,
+        emailSendId: null,
+        agentRunId: args.agentRunId,
+      },
+      db(),
+    );
 
     return { action: "retry", row: retry };
   }
@@ -91,7 +96,7 @@ export async function beginBriefing(args: {
   }
 
   // The resuming run owns the row now, so its terminal closure can fail the row (SM-11).
-  const resumed = await updateBriefing(existing.id, { agentRunId: args.agentRunId });
+  const resumed = await updateBriefing(existing.id, { agentRunId: args.agentRunId }, db());
 
   return { action: "resume", row: resumed };
 }
@@ -101,17 +106,25 @@ export async function markBriefingGathering(args: {
   gather: BriefingGather;
   closedLoops: BriefingClosedLoop[];
 }): Promise<BriefingRow> {
-  return updateBriefing(args.briefingId, {
-    status: "gathering",
-    gather: args.gather,
-    closedLoops: args.closedLoops,
-  });
+  return updateBriefing(
+    args.briefingId,
+    {
+      status: "gathering",
+      gather: args.gather,
+      closedLoops: args.closedLoops,
+    },
+    db(),
+  );
 }
 
 export async function markBriefingComposing(briefingId: string): Promise<BriefingRow> {
-  return updateBriefing(briefingId, {
-    status: "composing",
-  });
+  return updateBriefing(
+    briefingId,
+    {
+      status: "composing",
+    },
+    db(),
+  );
 }
 
 export async function markBriefingComposed(args: {
@@ -128,54 +141,60 @@ export async function markBriefingComposed(args: {
    */
   watermarkAt?: Date | null;
 }): Promise<BriefingRow> {
-  return updateBriefing(args.briefingId, {
-    status: "composed",
-    breakingSummary: args.breakingSummary,
-    fullBriefing: args.fullBriefing,
-    model: args.model,
-    composeFallback: args.composeFallback,
-    ...(args.watermarkAt !== undefined ? { watermarkAt: args.watermarkAt } : {}),
-  });
+  return updateBriefing(
+    args.briefingId,
+    {
+      status: "composed",
+      breakingSummary: args.breakingSummary,
+      fullBriefing: args.fullBriefing,
+      model: args.model,
+      composeFallback: args.composeFallback,
+      ...(args.watermarkAt !== undefined ? { watermarkAt: args.watermarkAt } : {}),
+    },
+    db(),
+  );
 }
 
+/**
+ * One send of a briefing, as the user gets it. Send stores it with the email request, so a retry
+ * after a crash records the version that the provider accepted, not the version that it built last.
+ */
+export const briefingSendAttemptSchema = z.object({
+  /** When the send started. */
+  at: z.iso.datetime(),
+  headline: z.string(),
+  bodyMarkdown: z.string(),
+  surfacedDocumentIds: z.array(z.string()),
+  asks: briefingAskRecordSchema,
+});
+
+export type BriefingSendAttempt = z.infer<typeof briefingSendAttemptSchema>;
+
+/**
+ * Record the accepted send. The row, its body, its citations, and its asks change together, and only
+ * one time: a replay finds the row `sent` and writes nothing, so it cannot undo newer news.
+ */
 export async function markBriefingSent(args: {
   briefingId: string;
   emailSendId: string | null;
   watermarkAt: Date;
   gateReason?: string | null;
-  /** What the prose named. It is written with the `sent` status, or not at all. */
-  asks: BriefingAskRecord;
-  /**
-   * After a send-time downgrade, patch the headline, body, and citations to what went out.
-   * Other fields, including connection notices, stay. Otherwise the next slot treats a dropped
-   * item as delivered, or the stored briefing loses content that the email carried.
-   */
-  downgraded?: {
-    breakingSummary: string;
-    headline: string;
-    surfacedDocumentIds: string[];
-  };
+  accepted: BriefingSendAttempt;
 }): Promise<BriefingRow> {
   return runAtomic(db(), async (tx) => {
-    const row = await markRowSent(args, tx);
+    const [current] = await tx
+      .select()
+      .from(briefings)
+      .where(eq(briefings.id, args.briefingId))
+      .for("update");
 
-    await recordSentAsks(tx, {
-      userId: row.userId,
-      briefingId: row.id,
-      record: args.asks,
-      at: args.watermarkAt,
-    });
+    if (!current) throw new Error(`[briefing.store] no row to mark sent id=${args.briefingId}`);
 
-    return row;
-  });
-}
+    if (current.status === "sent") return rowToBriefing(current);
 
-async function markRowSent(
-  args: Parameters<typeof markBriefingSent>[0],
-  tx: DbTransaction,
-): Promise<BriefingRow> {
-  if (!args.downgraded) {
-    return updateBriefing(
+    const { accepted } = args;
+
+    const row = await updateBriefing(
       args.briefingId,
       {
         status: "sent",
@@ -183,39 +202,29 @@ async function markRowSent(
         sendDecision: "sent",
         gateReason: args.gateReason ?? null,
         emailSendId: args.emailSendId,
+        breakingSummary: accepted.bodyMarkdown,
+        // The other fields, for example the connection notices, stay.
+        fullBriefing: {
+          ...current.fullBriefing,
+          headline: accepted.headline,
+          sections: current.fullBriefing?.sections ?? [],
+          surfacedDocumentIds: accepted.surfacedDocumentIds,
+          asks: accepted.asks,
+        },
       },
       tx,
     );
-  }
 
-  const current = await tx
-    .select({ breakingSummary: briefings.breakingSummary, fullBriefing: briefings.fullBriefing })
-    .from(briefings)
-    .where(eq(briefings.id, args.briefingId))
-    .limit(1);
+    await recordSentAsks(tx, {
+      userId: row.userId,
+      briefingId: row.id,
+      record: accepted.asks,
+      sentAt: new Date(accepted.at),
+      asOf: args.watermarkAt,
+    });
 
-  const existing = current[0]?.fullBriefing;
-
-  const fullBriefing: FullBriefing = {
-    ...existing,
-    headline: args.downgraded.headline,
-    sections: existing?.sections ?? [],
-    surfacedDocumentIds: args.downgraded.surfacedDocumentIds,
-  };
-
-  return updateBriefing(
-    args.briefingId,
-    {
-      status: "sent",
-      watermarkAt: args.watermarkAt,
-      sendDecision: "sent",
-      gateReason: args.gateReason ?? null,
-      emailSendId: args.emailSendId,
-      breakingSummary: args.downgraded.breakingSummary,
-      fullBriefing,
-    },
-    tx,
-  );
+    return row;
+  });
 }
 
 export async function markBriefingSuppressed(args: {
@@ -223,19 +232,27 @@ export async function markBriefingSuppressed(args: {
   watermarkAt: Date;
   gateReason: string;
 }): Promise<BriefingRow> {
-  return updateBriefing(args.briefingId, {
-    status: "suppressed",
-    watermarkAt: args.watermarkAt,
-    sendDecision: "suppressed",
-    gateReason: args.gateReason,
-    emailSendId: null,
-  });
+  return updateBriefing(
+    args.briefingId,
+    {
+      status: "suppressed",
+      watermarkAt: args.watermarkAt,
+      sendDecision: "suppressed",
+      gateReason: args.gateReason,
+      emailSendId: null,
+    },
+    db(),
+  );
 }
 
 export async function markBriefingFailed(briefingId: string): Promise<BriefingRow> {
-  return updateBriefing(briefingId, {
-    status: "failed",
-  });
+  return updateBriefing(
+    briefingId,
+    {
+      status: "failed",
+    },
+    db(),
+  );
 }
 
 /**
@@ -318,7 +335,7 @@ export async function hasLiveBriefingRun(args: {
 async function updateBriefing(
   briefingId: string,
   set: Partial<NewBriefing>,
-  runner: DbRunner = db(),
+  runner: DbRunner,
 ): Promise<BriefingRow> {
   const rows = await runner
     .update(briefings)

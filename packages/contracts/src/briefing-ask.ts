@@ -12,13 +12,20 @@ export type BriefingAskMentionReason = (typeof BRIEFING_ASK_MENTION_REASONS)[num
 
 export const BRIEFING_ASK_SUMMARY_MAX = 300;
 
+/** The most characters of the words that find an ask in the body. */
+export const BRIEFING_ASK_ANCHOR_MAX = 500;
+
 /**
  * One piece of evidence, as a key that any source can give: a document id, or the key that code
- * makes for a loop or a deploy. The key of a thing holds its state, so a new state is a new key.
+ * makes for a loop, a deploy, a calendar event, or an MCP result. Code makes that key as a hash,
+ * so it holds no outside words. The hash covers the state, so a new state is a new key.
  */
 export const briefingAskEvidenceKeySchema = z.string().min(1).max(600);
 
-/** The deadline that the source states. Code checked that the document holds the quote. */
+/**
+ * The deadline that the source states. Code checked that the document holds the quote. `date` is
+ * what the model understood from the quote, so the quote stays with it.
+ */
 export const briefingAskDeadlineSchema = z.object({
   /** YYYY-MM-DD, the day that the source names. */
   date: z.iso.date(),
@@ -32,8 +39,13 @@ export type BriefingAskDeadline = z.infer<typeof briefingAskDeadlineSchema>;
 export const briefingAskMentionSchema = z.object({
   askId: z.string().min(1),
   summary: z.string().min(1).max(BRIEFING_ASK_SUMMARY_MAX),
+  /**
+   * Words of the one body sentence that names the ask. An edit that removes the sentence removes
+   * the mention too, so the record never holds an ask that the user did not get.
+   */
+  anchor: z.string().min(1).max(BRIEFING_ASK_ANCHOR_MAX),
   reason: z.enum(BRIEFING_ASK_MENTION_REASONS).exclude(["carried"]),
-  /** Only the evidence that the record does not hold yet. */
+  /** For a new ask, all its evidence. Else only the evidence that the ask does not hold yet. */
   evidence: z.array(briefingAskEvidenceKeySchema).max(50),
   deadline: briefingAskDeadlineSchema.nullable(),
   /** The evidence shows that the matter ended, so it gets no reminder. */

@@ -16,14 +16,17 @@ import {
 } from "./read";
 import {
   beginBriefing,
+  briefingSendAttemptSchema,
   markBriefingComposed,
   markBriefingComposing,
   markBriefingFailed,
   markBriefingGathering,
   markBriefingSent,
   markBriefingSuppressed,
+  type BriefingSendAttempt,
 } from "./store";
-import { carryAsksFromEarlierBriefings, readAskStandings } from "./ask-store";
+import { deliveredWith } from "./ask-mentions";
+import { claimDraftAsks, draftAsksHold, readAskStandings, startAskLedger } from "./ask-store";
 import { send } from "@alfred/assistant/delivery";
 import { emailLogoUrl } from "@alfred/assistant/settings";
 import type { StepContext, StepResult } from "@alfred/assistant/execution";
@@ -188,6 +191,9 @@ export const dailyBriefingStateSchema = z.object({
     .optional(),
 });
 
+/** The part of the stored email payload that says what one send carried. */
+const acceptedPayloadSchema = z.object({ attempt: briefingSendAttemptSchema });
+
 /** A briefing composed before the ask record. */
 const NO_ASKS: BriefingAskRecord = { mentions: [], notes: [] };
 
@@ -252,9 +258,26 @@ export async function runDailyBriefingGather<State extends DailyBriefingOperatio
       );
     }
 
+    // Another slot can send after this prose was composed. It can use the same reminder or tell the
+    // same news, and then this prose repeats it.
+    const asksHold = await draftAsksHold({
+      userId: ctx.userId,
+      briefingId: begun.row.id,
+      today: briefingDate,
+      timezone,
+      record: fullBriefing?.asks ?? NO_ASKS,
+      exec: db(),
+    });
+
+    if (!asksHold) {
+      await ctx.log(
+        `gather: resume composed briefing id=${begun.row.id} — the ask record changed; recomposing`,
+      );
+    }
+
     // Send needs the frozen window end too, so the watermark stops where the prose stops (#158).
     // A row without it (legacy) falls through to a fresh compose.
-    if (breakingSummary && fullBriefing && watermarkAt && sameFacts) {
+    if (breakingSummary && fullBriefing && watermarkAt && sameFacts && asksHold) {
       await ctx.log(
         `gather: resume composed briefing id=${begun.row.id} — skipping to send ` +
           `(reuse prose, watermark=${watermarkAt.toISOString()})`,
@@ -493,12 +516,13 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
   // briefing does not send as if the user had no instructions.
   const standingInstructions = await readStandingInstructionsForCompose(ctx);
 
-  // The start rule runs one time: on the first compose, while the user has no ask in the record.
+  // The start rule carries the asks one time. A failed deadline read is tried again here.
   if (!ctx.state.dryRun) {
-    const carried = await carryAsksFromEarlierBriefings({
+    const { carried } = await startAskLedger({
       userId: ctx.userId,
       runId: ctx.runId,
       now: until,
+      timezone,
     });
 
     if (carried > 0)
@@ -507,8 +531,10 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
 
   const askStandings = await readAskStandings({
     userId: ctx.userId,
+    briefingId,
     today: briefingDate,
     timezone,
+    exec: db(),
   });
 
   try {
@@ -605,7 +631,10 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
       surfacedDocumentIds = filterDroppedCitations(result.briefing.citedDocumentIds, violations);
     }
 
-    asks = withoutDroppedAsks(result.briefing.asks, violations);
+    ({ asks, citedDocumentIds: surfacedDocumentIds } = deliveredWith(body.bodyMarkdown, {
+      asks: result.briefing.asks,
+      citedDocumentIds: surfacedDocumentIds,
+    }));
 
     if (result.briefing.askProblems.length > 0) {
       await ctx.log(
@@ -692,21 +721,6 @@ function storableRecord(runId: string, record: TranscriptMessage[]): TranscriptM
   }
 }
 
-/** An ask whose sentence the open-ask guard dropped was not delivered, so it is not a mention. */
-function withoutDroppedAsks(
-  record: BriefingAskRecord,
-  violations: readonly OpenAskViolation[],
-): BriefingAskRecord {
-  const dropped = new Set(violations.flatMap((violation) => violation.documentId ?? []));
-
-  return {
-    ...record,
-    mentions: record.mentions.filter(
-      (ask) => ask.evidence.length === 0 || !ask.evidence.every((key) => dropped.has(key)),
-    ),
-  };
-}
-
 /** One read of the instructions, and one more after a failure. Each failure is a log line. */
 async function readStandingInstructionsForCompose<State extends DailyBriefingOperationState>(
   ctx: StepContext<State>,
@@ -749,9 +763,9 @@ export async function runDailyBriefingSend<State extends DailyBriefingOperationS
   ctx: StepContext<State>,
 ): Promise<StepResult<State>> {
   const state = dailyBriefingStateSchema.parse(ctx.state);
-  const { composed, briefingId, briefingDate, untilIngestedAt } = state;
+  const { composed, briefingId, briefingDate, untilIngestedAt, timezone } = state;
 
-  if (!composed || !briefingId || !briefingDate || !untilIngestedAt) {
+  if (!composed || !briefingId || !briefingDate || !untilIngestedAt || !timezone) {
     throw new Error("[daily-briefing] send entered without composed output");
   }
 
@@ -770,8 +784,7 @@ export async function runDailyBriefingSend<State extends DailyBriefingOperationS
     closedLoops: state.closedLoops,
   });
 
-  // After a send-time downgrade, patch the row's citations to match what the user got.
-  let sendSurfacedDocumentIds: string[] | null = null;
+  let citedDocumentIds = composed.citedDocumentIds;
 
   if (sendViolations.length > 0) {
     const downgraded = downgradeOpenAsks(body, sendViolations);
@@ -787,8 +800,10 @@ export async function runDailyBriefingSend<State extends DailyBriefingOperationS
       `send: open-ask guard downgraded payload — ${describeViolations(sendViolations)}`,
     );
     body = { ...body, ...downgraded };
-    sendSurfacedDocumentIds = filterDroppedCitations(composed.citedDocumentIds, sendViolations);
+    citedDocumentIds = filterDroppedCitations(citedDocumentIds, sendViolations);
   }
+
+  const delivered = deliveredWith(body.bodyMarkdown, { asks: composed.asks, citedDocumentIds });
 
   // Dry run: skip Resend. The `composed` row is what to inspect.
   if (state.dryRun) {
@@ -806,6 +821,29 @@ export async function runDailyBriefingSend<State extends DailyBriefingOperationS
       },
     };
   }
+
+  const claimed = await claimDraftAsks({
+    userId: ctx.userId,
+    briefingId,
+    today: parseLocalDateKey(briefingDate),
+    timezone,
+    record: delivered.asks,
+  });
+
+  // Another slot used a reminder or told the news. Gather sees the same change and composes again.
+  if (!claimed) {
+    await ctx.log("send: the ask record changed after the compose; composing again");
+
+    return { kind: "next", state: ctx.state, nextStep: "gather" };
+  }
+
+  const attempt: BriefingSendAttempt = {
+    at: new Date().toISOString(),
+    headline: body.subject,
+    bodyMarkdown: body.bodyMarkdown,
+    surfacedDocumentIds: delivered.citedDocumentIds,
+    asks: delivered.asks,
+  };
 
   const idempotencyKey = `briefing:${ctx.userId}:${briefingDate}:${state.slot}`;
 
@@ -825,8 +863,8 @@ export async function runDailyBriefingSend<State extends DailyBriefingOperationS
 
   const html = await renderBriefingEmail({
     content: body.bodyMarkdown,
-    createdAt: new Date().toISOString(),
-    timezone: state.timezone,
+    createdAt: attempt.at,
+    timezone,
     logoUrl: emailLogoUrl(webOrigin),
     previewText: body.subject,
     // Link to the day's full briefing (ADR-0049), not to chat.
@@ -846,8 +884,9 @@ export async function runDailyBriefingSend<State extends DailyBriefingOperationS
       briefingId,
       briefingDate,
       slot: state.slot,
-      ...(state.timezone !== undefined ? { timezone: state.timezone } : {}),
+      timezone,
       reason: state.reason,
+      attempt,
     },
   });
 
@@ -859,9 +898,21 @@ export async function runDailyBriefingSend<State extends DailyBriefingOperationS
   );
 
   if (result.status === "failed") {
-    await markBriefingFailed(briefingId);
+    // With no answer from the provider, the email can be out. The row stays `composed`, so a later
+    // run sends the same prose with the same key and learns what happened.
+    if (!result.outcomeUnknown) await markBriefingFailed(briefingId);
     throw new Error(`[daily-briefing] send failed: ${result.error}`);
   }
+
+  if (result.accepted === null) {
+    throw new Error(
+      "[daily-briefing] another request sends this briefing now; no delivery is proved",
+    );
+  }
+
+  // The provider can have accepted an earlier request of this briefing. Record that version.
+  const stored = acceptedPayloadSchema.safeParse(result.accepted);
+  const accepted = stored.success ? stored.data.attempt : attempt;
 
   const gateReason =
     state.slot === "evening"
@@ -875,16 +926,7 @@ export async function runDailyBriefingSend<State extends DailyBriefingOperationS
     emailSendId: result.emailSendId,
     watermarkAt: new Date(untilIngestedAt),
     gateReason,
-    asks: withoutDroppedAsks(composed.asks, sendViolations),
-    ...(sendSurfacedDocumentIds
-      ? {
-          downgraded: {
-            breakingSummary: body.bodyMarkdown,
-            headline: body.subject,
-            surfacedDocumentIds: sendSurfacedDocumentIds,
-          },
-        }
-      : {}),
+    accepted,
   });
 
   return {

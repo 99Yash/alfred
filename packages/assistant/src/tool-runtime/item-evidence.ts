@@ -14,6 +14,9 @@ import {
 } from "@alfred/contracts";
 import { sha256Canonical } from "@alfred/db/hash";
 
+/** The store name of a whole MCP response. */
+export const MCP_CALL_EVIDENCE_STORE = "mcp_call";
+
 /** One item that a read delivered, and the reference that names it. */
 export interface DeliveredItem {
   ref: ReadEvidenceRefDraft;
