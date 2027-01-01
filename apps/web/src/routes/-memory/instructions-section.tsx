@@ -1,6 +1,7 @@
 import type { SyncedInstruction } from "@alfred/sync";
 import { AppCard } from "~/components/ui/v2";
 import { SectionHeading } from "./section-heading";
+import { useAct } from "./use-act";
 
 /** Where an Instruction applies. Null for every mailbox, which needs no note. */
 function mailboxNote(mailbox: SyncedInstruction["mailbox"]): string | null {
@@ -15,12 +16,10 @@ function mailboxNote(mailbox: SyncedInstruction["mailbox"]): string | null {
 export function InstructionsSection({
   instructions,
   synced,
-  forgetInstruction,
 }: {
   instructions: SyncedInstruction[];
   /** False when a pull failed before any Instruction reached this device. */
   synced: boolean;
-  forgetInstruction: (instruction: SyncedInstruction) => Promise<void>;
 }) {
   return (
     <section className="space-y-3">
@@ -43,32 +42,39 @@ export function InstructionsSection({
       ) : (
         <AppCard padded={false}>
           <ul className="divide-y divide-app-bg-3">
-            {instructions.map((instruction) => {
-              const note = mailboxNote(instruction.mailbox);
-
-              return (
-                <li
-                  key={instruction.id}
-                  className="flex items-start gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-app-bg-a1"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="wrap-anywhere text-app-fg-4">{instruction.words}</p>
-                    {note ? <p className="mt-0.5 text-xs text-app-fg-3">{note}</p> : null}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void forgetInstruction(instruction)}
-                    aria-label={`Forget instruction: ${instruction.words}${note ? `. ${note}` : ""}`}
-                    className="shrink-0 text-[11.5px] text-app-fg-3 transition-colors hover:text-app-red-4"
-                  >
-                    forget
-                  </button>
-                </li>
-              );
-            })}
+            {instructions.map((instruction) => (
+              <InstructionRow key={instruction.id} instruction={instruction} />
+            ))}
           </ul>
         </AppCard>
       )}
     </section>
+  );
+}
+
+function InstructionRow({ instruction }: { instruction: SyncedInstruction }) {
+  const { act } = useAct();
+  const note = mailboxNote(instruction.mailbox);
+
+  return (
+    <li className="flex items-start gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-app-bg-a1">
+      <div className="min-w-0 flex-1">
+        <p className="wrap-anywhere text-app-fg-4">{instruction.words}</p>
+        {note ? <p className="mt-0.5 text-xs text-app-fg-3">{note}</p> : null}
+      </div>
+      <button
+        type="button"
+        onClick={() =>
+          void act(
+            (mutate) => mutate.instructionForget({ entryId: instruction.id }),
+            "Couldn't forget that. Try again.",
+          )
+        }
+        aria-label={`Forget instruction: ${instruction.words}${note ? `. ${note}` : ""}`}
+        className="shrink-0 text-[11.5px] text-app-fg-3 transition-colors hover:text-app-red-4"
+      >
+        forget
+      </button>
+    </li>
   );
 }

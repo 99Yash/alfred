@@ -1,15 +1,21 @@
 import {
   BACKGROUND_SETTING_KEY,
   BACKGROUND_TEXT_MAX,
+  isNonBlankString,
   PLACE_SETTING_KEY,
   PLACE_TEXT_MAX,
+  storedPlaceLabel,
 } from "@alfred/contracts";
+import type { PreferenceValue } from "@alfred/sync";
 import { FileText, MapPin } from "lucide-react";
 import { AppButton, AppInput, AppTextarea } from "~/components/ui/v2";
 import { SettingCard } from "./setting-card";
 import { useTextSetting } from "./use-text-setting";
 
 const BACKGROUND_SAVE_DEBOUNCE_MS = 900;
+
+const readBackground = (value: PreferenceValue | undefined): string | null =>
+  isNonBlankString(value) ? value : null;
 
 /** The stored text is not known, so an edit could replace it. */
 const LOAD_FAILED = "This didn’t load.";
@@ -24,7 +30,11 @@ function RetryButton({ onClick }: { onClick: () => void }) {
 
 /** The home place. It saves on blur only, because half a city name can match a different city. */
 export function PlaceCard() {
-  const place = useTextSetting({ key: PLACE_SETTING_KEY, name: "City" });
+  const place = useTextSetting({
+    key: PLACE_SETTING_KEY,
+    name: "City",
+    read: storedPlaceLabel,
+  });
 
   return (
     <SettingCard
@@ -62,6 +72,7 @@ export function BackgroundCard() {
   const background = useTextSetting({
     key: BACKGROUND_SETTING_KEY,
     name: "Background",
+    read: readBackground,
     debounceMs: BACKGROUND_SAVE_DEBOUNCE_MS,
   });
 

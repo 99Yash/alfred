@@ -1,10 +1,16 @@
-import { NOTE_STATEMENT_TEXT_MAX, type SyncedNote, type SyncedNoteStatement } from "@alfred/sync";
+import { assertNever, newStatementId, NOTE_STATEMENT_PROMPT_MAX } from "@alfred/contracts";
+import {
+  NOTE_STATEMENT_TEXT_MAX,
+  pinFit,
+  type SyncedNote,
+  type SyncedNoteStatement,
+} from "@alfred/sync";
 import { Pin } from "lucide-react";
 import { useState } from "react";
 import { AppButton, AppTextarea } from "~/components/ui/v2";
 import { toast } from "~/lib/toast";
 import { cn } from "~/lib/utils";
-import type { StatementActs } from "./use-memory-notes";
+import { useAct } from "./use-act";
 
 /** Who stands behind a statement (memory.md section 3.2). */
 const MARK_LINE = {
@@ -31,37 +37,59 @@ function provenanceLine({ mark, trueFrom, trueUntil }: SyncedNoteStatement): str
 const inPageOrder = (statements: readonly SyncedNoteStatement[]) =>
   statements.toReversed().toSorted((a, b) => Number(b.pinned) - Number(a.pinned));
 
-export function NoteStatements({ note, acts }: { note: SyncedNote; acts: StatementActs }) {
+export function NoteStatements({ note }: { note: SyncedNote }) {
   return (
     <ul className="divide-y divide-app-bg-3">
       {inPageOrder(note.statements).map((statement) => (
-        <StatementRow key={statement.id} note={note} statement={statement} acts={acts} />
+        <StatementRow key={statement.id} note={note} statement={statement} />
       ))}
     </ul>
   );
 }
 
-function StatementRow({
-  note,
-  statement,
-  acts,
-}: {
-  note: SyncedNote;
-  statement: SyncedNoteStatement;
-  acts: StatementActs;
-}) {
+function StatementRow({ note, statement }: { note: SyncedNote; statement: SyncedNoteStatement }) {
   const [editing, setEditing] = useState(false);
-  const { pinRoom } = note;
+  const { acting, act } = useAct();
+  const target = { noteId: note.id, statementId: statement.id };
 
-  const togglePin = () => {
-    // The server refuses the same pin, but a refused act only reverts and gives no reason.
-    if (!statement.pinned && pinRoom !== null && statement.size > pinRoom) {
-      toast.error("No room for this pin. Unpin something first.");
+  const setPinned = (pinned: boolean) =>
+    void act(
+      (mutate) => mutate.noteStatementSetPinned({ ...target, pinned }),
+      pinned ? "Couldn't pin that. Try again." : "Couldn't unpin that. Try again.",
+    );
 
-      return;
+  // The server refuses a pin with no room, but a refused act only reverts and gives no reason.
+  const pin = () => {
+    const fit = pinFit(note, statement);
+
+    switch (fit) {
+      case "fits":
+        setPinned(true);
+
+        return;
+      case "no_room":
+        toast.error("No room for this pin. Unpin something first.");
+
+        return;
+      case "not_measured":
+        toast.info("Your last change is still saving. Try again in a moment.");
+
+        return;
+      default:
+        assertNever(fit, "pin fit");
     }
+  };
 
-    acts.setPinned(note, statement, !statement.pinned);
+  const save = async (text: string) => {
+    const saved =
+      text === statement.text ||
+      (await act(
+        (mutate) => mutate.noteStatementEdit({ ...target, newStatementId: newStatementId(), text }),
+        "Couldn't save your edit. Try again.",
+      ));
+
+    // After a failure, the editor stays open with the draft.
+    if (saved) setEditing(false);
   };
 
   if (editing) {
@@ -69,12 +97,9 @@ function StatementRow({
       <li className="px-4 py-3">
         <StatementEditor
           text={statement.text}
+          saving={acting}
           onCancel={() => setEditing(false)}
-          onSave={(text) => {
-            setEditing(false);
-
-            if (text !== statement.text) acts.edit(note, statement, text);
-          }}
+          onSave={(text) => void save(text)}
         />
       </li>
     );
@@ -88,13 +113,19 @@ function StatementRow({
           {statement.pinned ? <Pin size={11} aria-label="Pinned" className="shrink-0" /> : null}
           {provenanceLine(statement)}
         </p>
+        {note.subject === "user" && statement.text.length > NOTE_STATEMENT_PROMPT_MAX ? (
+          <p className="mt-0.5 text-xs text-app-fg-3">
+            By default, Alfred reads only the first {NOTE_STATEMENT_PROMPT_MAX.toLocaleString()}{" "}
+            characters.
+          </p>
+        ) : null}
       </div>
       <div className="flex shrink-0 gap-3 sm:pt-0.5">
-        {pinRoom === null ? null : (
+        {note.pinRoom === null ? null : (
           <ActButton
             label={statement.pinned ? "unpin" : "pin"}
             statement={statement}
-            onClick={togglePin}
+            onClick={statement.pinned ? () => setPinned(false) : pin}
           />
         )}
         <ActButton label="edit" statement={statement} onClick={() => setEditing(true)} />
@@ -102,13 +133,23 @@ function StatementRow({
           label="not true"
           danger
           statement={statement}
-          onClick={() => acts.reject(note, statement)}
+          onClick={() =>
+            void act(
+              (mutate) => mutate.noteStatementReject(target),
+              "Couldn't mark that as not true. Try again.",
+            )
+          }
         />
         <ActButton
           label="forget"
           danger
           statement={statement}
-          onClick={() => acts.forget(note, statement)}
+          onClick={() =>
+            void act(
+              (mutate) => mutate.noteStatementForget(target),
+              "Couldn't forget that. Try again.",
+            )
+          }
         />
       </div>
     </li>
@@ -143,10 +184,13 @@ function ActButton({
 
 function StatementEditor({
   text,
+  saving,
   onSave,
   onCancel,
 }: {
   text: string;
+  /** While it saves, the draft stays as it is and the editor stays open. */
+  saving: boolean;
   onSave: (text: string) => void;
   onCancel: () => void;
 }) {
@@ -167,17 +211,24 @@ function StatementEditor({
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Escape") onCancel();
+          if (event.key === "Escape" && !saving) onCancel();
         }}
+        readOnly={saving}
         maxLength={NOTE_STATEMENT_TEXT_MAX}
         aria-label="Statement"
         autoFocus
       />
       <div className="flex gap-1.5">
-        <AppButton type="submit" variant="primary" size="sm" disabled={words === ""}>
+        <AppButton
+          type="submit"
+          variant="primary"
+          size="sm"
+          loading={saving}
+          disabled={words === ""}
+        >
           Save
         </AppButton>
-        <AppButton type="button" variant="ghost" size="sm" onClick={onCancel}>
+        <AppButton type="button" variant="ghost" size="sm" disabled={saving} onClick={onCancel}>
           Cancel
         </AppButton>
       </div>

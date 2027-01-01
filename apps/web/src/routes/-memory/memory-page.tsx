@@ -10,22 +10,15 @@ import { useMemoryInstructions } from "./use-memory-instructions";
 import { useMemoryNotes } from "./use-memory-notes";
 
 export function MemoryPage() {
-  const { facts, loading: factsLoading, error, retry, confirmFact, rejectFact } = useMemoryFacts();
+  const { facts, loading: factsLoading, error, retry } = useMemoryFacts();
 
   const {
     instructions,
     loading: instructionsLoading,
     synced: instructionsSynced,
-    forgetInstruction,
   } = useMemoryInstructions();
 
-  const {
-    userNote,
-    otherNotes,
-    loading: notesLoading,
-    synced: notesSynced,
-    acts,
-  } = useMemoryNotes();
+  const { userNote, otherNotes, loading: notesLoading, synced: notesSynced } = useMemoryNotes();
 
   // Every subscription decides the page: one unread list is not an empty list.
   const loading = factsLoading || instructionsLoading || notesLoading;
@@ -65,13 +58,9 @@ export function MemoryPage() {
         ) : (
           <div className="mx-auto mt-12 w-full max-w-3xl space-y-12">
             {error ? <CachedSyncNotice subject="memory" error={error} retry={retry} /> : null}
-            <UserNoteSection note={userNote} synced={notesSynced} acts={acts} />
-            <OtherNotesSection notes={otherNotes} acts={acts} />
-            <InstructionsSection
-              instructions={instructions}
-              synced={instructionsSynced}
-              forgetInstruction={forgetInstruction}
-            />
+            <UserNoteSection note={userNote} synced={notesSynced} />
+            <OtherNotesSection notes={otherNotes} />
+            <InstructionsSection instructions={instructions} synced={instructionsSynced} />
             <section className="space-y-3">
               <SectionHeading
                 title="Proposed"
@@ -96,11 +85,7 @@ export function MemoryPage() {
                 <ul className="flex flex-col gap-1.5">
                   {facts.map((fact) => (
                     <li key={fact.id}>
-                      <ProposedFactCard
-                        fact={fact}
-                        onConfirm={() => void confirmFact(fact)}
-                        onReject={() => void rejectFact(fact.id)}
-                      />
+                      <ProposedFactCard fact={fact} />
                     </li>
                   ))}
                 </ul>
