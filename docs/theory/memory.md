@@ -116,7 +116,7 @@ A **Note** is a prose page about one subject. Each statement in it cites items i
 
 - the subject, and for a thing, its keys in the context graph: an `entity_nodes` row, an `integration_objects` row, or a key from a source (resolution.md option C, owner 2026-11-24);
 - the names that no source states: the user's own words ("Rosie", "the laptop thing", an old name of a renamed repository) and the user's answer to a question;
-- for a matter: open or closed; asked (the user asked Alfred to watch it) or noticed (Alfred saw it); the lookout, if any (section 7); and the user's own words for the matter, in quotes, next to the summary (owner direction, 2026-11-24). The user later asks in the user's words ("the job hunt"), not in the model's words.
+- for a matter: open or closed; the origin, which is always noticed (Alfred saw it; no writer makes an asked matter, section 13); the lookout, if any (section 7); and the user's own words for the matter, in quotes, next to the summary (owner direction, 2026-11-24). The user later asks in the user's words ("the job hunt"), not in the model's words.
 
 **The body** is prose. Each statement:
 
@@ -305,7 +305,7 @@ The built behavior (2026-12-30):
 - **The model.** Claude Haiku 5.5. The cited-write eval gave it 0.87 (ADR-0077 amendment of 2026-12-03).
 - **The chat call gets nothing new.** No write tool and no memory-write rules go into the chat prompt.
 - **The same thread sees a correction at once,** because the correction is in its transcript. Other threads see it after the worker runs.
-- **An asked matter.** When the user says "keep an eye on this", the chat reply says what Alfred will watch for, so that the user knows the promise (2026-11-12). The worker then writes the asked matter and its lookout.
+- **No asked watch** (owner, 2027-01-01). Alfred stores no watch from words such as "keep an eye on this". These words can mean anything, and the briefing already tells the user what is important. When the user wants to know, the user asks ("did my refund come?"), and chat checks the sources in that turn. This replaces the asked matter of 2026-11-12.
 
 ### 5.2 The nightly pass
 
@@ -322,7 +322,7 @@ The built behavior (2026-12-30):
 - **The model.** GPT-6.2 Sol (`gpt-6.2-sol`) at `high` (owner choice, 2026-12-03). It is also the escalation target of the harness ([harness.md §3.7](./harness.md#37-escalation)). The research compared it with GLM 5.4 and Claude Opus 5.5 ([the model note](../research/2026-12-03-nightly-pass-model.md)). The owner chose not to pay for a three-model eval. Sol omits key facts more often than other models, so code boundaries hold that risk ([the boundaries note](../research/2026-12-03-nightly-pass-sol-boundaries.md)). The first boundaries, in build order:
   1. **Closed-set citations.** Each call gets local ids for its input items, and a strict schema accepts only those ids. Code maps each id to a row. A Note and an Alfred output have no id, so they cannot be cited.
   2. **One run is all or nothing,** and it is safe to run again. Each Note version carries its producer. A bad night writes nothing, and one bad producer can be reverted.
-  3. **A disposition for each input item, for each statement of a Note that it changes (section 3.2), and a status for each asked matter,** with one repair call for the gaps. Code sees a silent skip. A wrong dismissal stays a model judgment.
+  3. **A disposition for each input item, for each statement of a Note that it changes (section 3.2), and a status for each open matter that it read,** with one repair call for the gaps. Code sees a silent skip. A wrong dismissal stays a model judgment.
   4. **Links are records.** The rules for a security notice and the cap on the P.S. are code rules on those records.
   5. **A support check for each statement** by Haiku 5.5, which fails closed. This boundary is weak: models of different families often make the same error.
   - The route sends `high` and `store: false` explicitly. The API default is `medium`. A probe on 2026-12-03 reached Sol through the gateway, so the 401 of 2026-11-18 is gone.
@@ -495,7 +495,7 @@ Each row in the record and the state carries two times, each with one meaning (s
 
 **A remark** is a short sentence or a question, never an action. It quotes the stored pieces that it joins. Code checks that each quote occurs in the stored text.
 
-- **Silence is the default.** At most 3 remarks each day (owner, 2026-11-11). An asked lookout goes before a noticed one. The others wait, and the next pass judges them again.
+- **Silence is the default.** At most 3 remarks each day (owner, 2026-11-11). The others wait, and the next pass judges them again.
 - **Status and tone follow the impact and the certainty** (owner, 2026-11-13). A matter that observed items opened, and each uncertain join of the user's own actions, is a question: "was that you?". An impactful item that happened to the user is a plain statement of the fact and what it costs to ignore. A small one is a passing clause.
 - **A remark on a security notice asks, and it never makes the notice look safe.** Triage owns the security label (ADR-0121). A remark never changes it.
 - **Where.** In the briefing and in the next chat. Each remark is a stored record, so a reply in chat binds to it. A remark counts as content, so a quiet morning with a remark still gets its briefing.
@@ -526,7 +526,6 @@ Rejected: references only on the briefing and on chat messages (the daily cap, t
 - It lives 90 days from the last time that the user mentioned the matter, or from the last hit (owner, 2026-11-11).
 - An item-opened lookout lives 30 days from the opening or the last hit. When the user mentions the matter, it gets the normal 90 days (owner, 2026-11-14).
 - After that, the lookout is not matched. The matter stays for recall.
-- **An asked watch never ends in silence** (2026-11-11). Before its end, Alfred asks the user if it must keep watching. The question goes before every noticed item.
 
 **The user's reply.** The thread worker handles it.
 
@@ -551,7 +550,7 @@ Rejected: references only on the briefing and on chat messages (the daily cap, t
 | No Note reader gives a forgotten statement (section 4.2) | Code |
 | A Note never copies a fact that a source owns | Model; the weekly review checks it |
 | The change cap, the rules for statements that the user said, and the revert notice | Code |
-| At most 3 remarks each day, asked lookouts first; the lookout lives | Code |
+| At most 3 remarks each day; the lookout lives | Code |
 | A remark never acts and never changes a triage label | Code |
 | A concluded statement never closes a loop and never lowers a security label | Code |
 | Idle retirement from timestamps | Code |
@@ -592,7 +591,7 @@ Every signal is a Postgres row that Alfred owns. Langfuse input and output captu
 - **The use log:** each name match and each explicit read of a Note. It feeds the ranking (section 6.1).
 - **User corrections and rejections,** each linked to the statement that they correct. These are the ground truth.
 - **A capture miss.** A change that cites evidence older than the last pass shows that a writer missed it. Each one becomes an eval case.
-- **A recall miss.** When the user names a link that Alfred did not make ("by the way, the Acme refund came"), it becomes an eval case. A miss on an asked lookout is the most important case.
+- **A recall miss.** When the user names a link that Alfred did not make ("by the way, the Acme refund came"), it becomes an eval case. A wrong answer to a question of the user is the most important case, for example a "yes" when the mail says only that the refund started.
 - **The weekly review.** The owner reviews a sample of about 10 changes, with their evidence. Each answer becomes a labelled eval case.
 - **A back-test on the owner's history.** Replay months of chats, mail, and activity through the writers. Count the links that they catch, and read each matter that they open. The A56 trail is a named security fixture (owner, 2026-11-30).
 - **The cited-write eval** grades the thread worker and the nightly pass. For the nightly pass on Sol, it needs cases for omission: a fact in the day's record that a Note must keep.
@@ -606,7 +605,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 | Notes: subjects, header, cited statements with stable ids, one row for each version | Settled | Partly (2026-12-29) | Migration 0208 drops the demo table, and migration 0209 adds `notes` with one row for each version (`packages/db/src/schema/notes.ts`). The full header is on each version. A statement that no longer holds stays in each later version. `noteHeaderSchema` and `noteStatementsSchema` parse a version, and the CHECKs stop a row with a bad shape. The class of a statement or a matter has no field. `seed-notes-committed.ts` writes the first Notes, and the memory page reads and writes them (section 5). `alfred.notes.find`, `get`, and `list` read them (`knowledge/note-reads.ts`). One rule selects the statements that hold for the list, the search, and the prompt: active, and not past the end. Each reader has a limit and gives the total (section 6.1). The front that a writer selects does not exist. The thread worker and the nightly pass do not exist. The lookout, the use count, and the check that a version keeps each id come with them. `user_facts` still holds claim rows. |
 | Instructions in their own table | Settled | Built (2026-12-05) | Migration 0190 copied the rows with their ids. Migration 0191 deleted the `user_facts` copies, and a CHECK keeps the key out of `user_facts`. Every reader goes through `knowledge/standing-instructions.ts` and `knowledge/instructions-in-words.ts`. The memory page shows one entry for each Instruction, in the user's words and with its mailbox. Its forget retires every row of that Instruction. Edit stays in chat. |
 | The evidence rule for a chat thread | Settled | Not built | The ADR-0130 amendment check finds an Instruction's words in a user turn. No check reads a thread for a statement. |
-| The thread worker | Settled | Not built | The old chat extractor runs when its flag is on, and it discards its output (`chat/chat-memory-capture.ts`). The flag is off in prod. |
+| The thread worker | Settled, but stopped (owner, 2027-01-01) | Not built | It has no first slice (section 13). The old chat extractor runs when its flag is on, and it discards its output (`chat/chat-memory-capture.ts`). The flag is off in prod. |
 | The nightly pass | Settled (GPT-6.2 Sol at `high`) | Not built | Code Mode (ADR-0124) is built. The pass is not built, and no issue tracks it. A probe reached Sol through the gateway on 2026-12-03. |
 | The default context: the user Note and the ranked list | Settled | Partly (2026-12-29) | The front of the user Note (section 6.1) is in the prompt of chat, a workflow, a sub-agent, and the briefing. Chat and a workflow freeze it for the run. The ranked list and the use log are not built. `read_user_context` stays until each of its parts has a replacement (run-surface.md decision 27). It returns `feature.*` flags as preferences (`knowledge/user-context.ts`). |
 | The name lookup | Settled | Not built | Object state reads exact ids only. `selfIdentityGrounding` gives Alfred's hosts and repository (#1926). |
@@ -618,6 +617,7 @@ Until a UI exists, a script prints the weekly report and the review sample.
 
 ## 12. Not settled
 
+- **The first slice of the writers.** The asked watch was the first slice, and it is gone (section 13). Which slice of the nightly pass comes first is open. What handles a correction from chat while the thread worker is stopped is open too. Today the user corrects a statement on the memory page.
 - **What stays open after the Sol boundaries:** a wrong statement that the checker also accepts, an item that Sol dismisses in error, a link that a split by subject cuts, the words of a security remark, and a security notice that triage did not label.
 - **When the nightly pass runs** in relation to the morning briefing, and whether the evening briefing gets a read-only match of the lookouts.
 - **A review section on the memory page.** Chat explains and checks a conclusion on request (section 3.4). Which Notes to show together on the memory page remains open.
@@ -638,14 +638,18 @@ Until a UI exists, a script prints the weekly report and the review sample.
 
 The joined order of work, with the harness and the run surface, is in [harness.md §11](./harness.md#11-order-of-work) (2026-12-07). The steps below keep their order inside it.
 
-**An asked transaction proves the loop first** (owner, 2026-11-30). The first slice of the writers is one matter that the user asked Alfred to watch: a refund or an order. Later evidence joins it. A passed date or silence does not close it. Positive credit or delivery evidence closes it. A retry and a concurrent capture make one matter. A user stop fences a late run. The A56 trail is its security fixture. Item-opened matters, wide link search, and remarks come after this slice works.
+**No asked watch, and the thread worker stops** (owner, 2027-01-01). This replaces "an asked transaction proves the loop first" (owner, 2026-11-30). The user asks a question, and Alfred checks the sources. Chat does this today with its reads, so it needs no stored matter and no writer.
+
+- **The test** (2027-01-01). Seven questions of this type ran on a copy of the local database with live Gmail. All seven answers were useful, and none was a false "yes". One answer called a processed refund "initiated".
+- **The thread worker has no first slice.** It stops until the owner gives it a use. Production had 40 user messages in chat in total, and the last one was of 2026-11-23.
+- **The rules for evidence stay.** A passed date or silence does not close a matter. Positive credit or delivery evidence closes it. A retry and a concurrent capture make one matter. The A56 trail stays the security fixture of the nightly pass.
 
 1. This page and ADR-0137.
 2. The `instructions` table. Move the standing instructions, and give every reader one door to them. Built on 2026-12-05.
 3. The `notes` table, after the demo table and the `/notes` page go. Seed the first Notes from the rows that the user said or confirmed. The `links` table (section 6.2) comes with it, because its rows cite Note statements or provider facts. The tables and the seed script were built on 2026-12-29.
 4. The readers: the user Note in the cached prompt, the ranked list, the name lookup, and Code Mode search over Notes. The user Note and the search were built on 2026-12-29. `alfred.record.find` still reads `memory_chunks`, so that read is open.
    - **The memory page reads and writes Notes, with the pin** (owner, 2026-12-30; built 2027-01-01). The user sees and corrects what the model reads. The pin exists before the thread worker fills a Note.
-5. The thread worker on Haiku 5.5, with the cited-write eval as its gate.
+5. Stopped (owner, 2027-01-01): the thread worker on Haiku 5.5, with the cited-write eval as its gate.
 6. The nightly pass on GPT-6.2 Sol, with the boundaries of section 5.2, the back-test, the omission cases, and the A56 fixture as gates.
 7. Remarks, lookouts, and the P.S. in the briefing and the next chat.
 8. The deletes, with the page snapshots first (section 9): the extraction cron, the old chat capture, `user_facts`, `memory_chunks`, `rejected_inferences`, and the ADR-0127 tables.

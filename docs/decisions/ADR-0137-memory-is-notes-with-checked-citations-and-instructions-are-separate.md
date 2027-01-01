@@ -120,3 +120,17 @@ Owner decision, 2027-01-01. Decision 3 makes a statement plain words with no key
 Rejected: a key on a statement. It brings back the fixed fields that decision 3 removes, and each reader by key then needs a rule for a statement that the user edited.
 
 Detail: [memory.md §3.3](../theory/memory.md#33-the-rules), rule 10, and [memory.md §5](../theory/memory.md#5-the-writers).
+
+## Amendment 2027-01-01: no asked watch, and the thread worker stops
+
+Owner decision, 2027-01-01. The theory let the user ask Alfred to watch a matter, and that watch was the first slice of the thread worker of decision 6.
+
+- Alfred stores no watch from a request such as "keep an eye on this". The words can mean anything, and the briefing already tells the user what is important.
+- The user asks a question, for example "did my refund come?", and chat checks the sources in that turn.
+- The thread worker stops, because it has no first slice. The nightly pass stays the next writer.
+
+Rejected: the asked watch with a lookout that matches new items. It needs a stored promise, a match over each source, and a question before it ends. A question from the user gives the same answer with the reads that exist.
+
+Residual risk: Alfred does not tell the user when the awaited item comes, unless the briefing judges it important.
+
+Detail: [memory.md §13](../theory/memory.md#13-order-of-work).
