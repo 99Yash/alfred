@@ -556,16 +556,8 @@ export interface ReadUserContextResult {
   readonly profile: {
     readonly name: string;
     readonly email: string;
-    readonly currentCompany: string | null;
-    readonly currentRole: string | null;
-    readonly currentWork: string | null;
     readonly currentLocation: string | null;
     readonly bioSummary: string | null;
-    readonly identityFacts: readonly {
-      readonly key: string;
-      readonly value: string;
-      readonly confidence: number;
-    }[];
   } | null;
   readonly activeIntegrations: readonly {
     readonly provider: string;

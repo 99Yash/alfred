@@ -156,6 +156,7 @@ Rejected: the position of a statement in its version (no link to the next versio
     - When the user confirms a claim with such a value, the confirm writes the setting. A city replaces the full place. A country only completes the confirmed city that the setting holds, and it replaces an earlier confirmed country of that city.
     - When the setting cannot take the value, the confirm is refused and changes nothing. The two cases are a text that is too long, and a country with no confirmed city in the setting. The proposal stays on the page and says why (agent decision under principle 6, 2027-01-01).
     - A prompt that gets the front of the user Note gets these values too, with the mark `set_by_user` (section 6.1).
+    - The employer, the job title, and the work summary are not such values. They are a part of the bio (owner, 2027-01-01). They stay words, in the Background text or in a statement. No reader gives one of them a field of its own, because a fixed list of fields fits only some people.
 
 ### 3.4 The use rule for a concluded statement
 

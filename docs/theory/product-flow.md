@@ -171,7 +171,7 @@ The model judges what is pressing, settled, or idle (principle 4). Code owns the
 
 **What chat can read** (the todo tools verified 2026-10-31 at `4b9b0d256`).
 
-- `read_user_context` (`knowledge/user-context.ts:285`): profile, the Note statements that hold, the proposals in `user_facts` with a label, the legacy `entities` and their relations, and recent memory.
+- `read_user_context` (`knowledge/user-context.ts:127`): profile, the Note statements that hold, the proposals in `user_facts` with a label, the legacy `entities` and their relations, and recent memory.
 - `record.find` (`context-search/default-sources.ts:13`): documents, memory chunks, object state, and Drive.
 - `system.list_todos` (`tool-runtime/internal/tools/system.ts:620`, task `tasks/list.ts:46`), after a load: the user's todos with their ids. The default filter is the live todos, `suggested` and `open` (`:49-50`). The limit is 20 by default and 50 at most (`contracts/src/tool-schemas.ts:1599`).
 - `system.resolve_todo` with kind `todo_ids` (`system.ts:645`, task `tasks/resolve.ts:282`) dismisses the todos that chat chose by id, for example from `system.list_todos`. The write changes only the live todos of the user. The result is `dismissed` if the write changed one or more todos, `not_live` if it changed none and one or more ids are todos of the user that are not live, and `not_found` if no id is a todo of the user (`:326-332`). Each id that did not change is under `skipped`, with its reason.

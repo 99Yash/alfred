@@ -294,76 +294,14 @@ describe("readUserContext (DB-backed)", { skip: SKIP }, () => {
     assert.ok(facts.every(({ label }) => label === undefined));
   });
 
-  test("surfaces identity in profile even when facts are omitted (issue #329)", async () => {
+  test("the profile gives the Background text even when facts are omitted (issue #329)", async () => {
     const userId = await seedUser();
-    await seedFacts(userId, [
-      {
-        key: "employer",
-        value: "Oliv AI",
-        confidence: 1.0,
-        ageMinutes: 10,
-        author: "user",
-      },
-      {
-        key: "work_summary",
-        value: "building Alfred",
-        confidence: 1.0,
-        ageMinutes: 9,
-        author: "user",
-      },
-    ]);
     await settings({ userId }).set(BACKGROUND_SETTING_KEY, "Yash works on Alfred at Oliv AI");
 
     const ctx = await readUserContext(userId, { include: ["profile", "integrations"] });
 
     assert.equal(ctx.facts.length, 0, "facts section stays omitted when not requested");
-    // Storage keys `employer`/`work_summary` map to DTO fields `currentCompany`/`currentWork`.
-    assert.equal(ctx.profile.currentCompany, "Oliv AI");
-    assert.equal(ctx.profile.currentWork, "building Alfred");
     assert.equal(ctx.profile.bioSummary, "Yash works on Alfred at Oliv AI");
-  });
-
-  test("profile identity prefers trusted user facts over newer document noise", async () => {
-    const userId = await seedUser();
-    await seedFacts(userId, [
-      {
-        key: "employer",
-        value: "AirBills",
-        confidence: 1.0,
-        ageMinutes: 1,
-        author: "agent",
-      },
-      {
-        key: "job_title",
-        value: { title: "not a string" },
-        confidence: 1.0,
-        ageMinutes: 1,
-        author: "user",
-      },
-      {
-        key: "job_title",
-        value: "Software Engineer",
-        confidence: 0.95,
-        ageMinutes: 20,
-        author: "user",
-      },
-      {
-        key: "employer",
-        value: "Oliv AI",
-        confidence: 1.0,
-        ageMinutes: 10_000,
-        author: "user",
-      },
-    ]);
-
-    const ctx = await readUserContext(userId);
-
-    assert.equal(ctx.profile.currentCompany, "Oliv AI");
-    assert.equal(ctx.profile.currentRole, "Software Engineer");
-    assert.deepEqual(
-      ctx.profile.identityFacts.map((fact) => fact.key),
-      ["employer", "job_title"],
-    );
   });
 
   test("the place comes from Settings, and never from a claim", async () => {
@@ -392,22 +330,14 @@ describe("readUserContext (DB-backed)", { skip: SKIP }, () => {
       .update(notes)
       .set({ statements: statements.map((one, i) => (i === 0 ? { ...one, trueFrom } : one)) })
       .where(eq(notes.noteId, noteId));
-    await seedFacts(userId, [
-      { key: "employer", value: "Newco", confidence: 1, ageMinutes: 1, author: "user" },
-    ]);
-    await db()
-      .update(userFacts)
-      .set({ validFrom: new Date(trueFrom) })
-      .where(eq(userFacts.userId, userId));
 
-    const { facts, profile } = await readUserContext(userId);
+    const { facts } = await readUserContext(userId);
     const [pet, manager] = facts;
     assert.equal(facts.length, 2);
     assert.deepEqual(pet, { about: null, text: "Pet: zebrafish." });
     assert.equal(manager?.text, "Manager: Ana.");
     assert.equal(manager.notTrueYet, true);
     assert.match(manager.trueFrom ?? "", /^2140-05-02 /);
-    assert.equal(profile.currentCompany, null);
 
     const lines = await readConfirmedLines(userId, 10);
     assert.equal(lines[0], "Pet: zebrafish.");

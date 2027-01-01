@@ -113,6 +113,7 @@ Detail: [memory.md §6.1](../theory/memory.md#61-the-default-context).
 Owner decision, 2027-01-01. Decision 3 makes a statement plain words with no key. Code still looked up the city, the country, and the Background text by key in `user_facts`, which goes away (decision 9).
 
 - A value about the user that code looks up by its name lives in Settings. No Note copies it. The place has the key `location`, and the Background text has the key `background`.
+- The employer, the job title, and the work summary are a part of the bio, and not values with a name. They stay words. `read_user_context` has no field for them: the model reads the Background text and `facts`.
 - The memory page reads Notes. Each act of the user on a statement writes the next version at once. The sync from `user_facts` stays only for the confirm and the reject of a proposal.
 - The pins are a nullable column of `notes`, and not a field of a statement (agent decision under principle 6).
 
