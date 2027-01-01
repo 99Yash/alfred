@@ -68,6 +68,8 @@ The cheap model makes the first decision on each mail. A stronger model makes a 
 
 > Amended 2026-11-14. The second decision is a gather, not one bigger call. A read-only Code Mode program reads the activity record of every integration near the arrival time, the thread and the user's words in it, the sender facts, and the built stores of chats, claims, and journal notes. Then the model decides again. A third trigger is added: a keyed fact contradicts the first decision, for example the activity record shows that the user already acted on the same thread or thing. Alfred's own past labels are never part of that comparison. On a day over budget, the first decision stands. See [`triage.md` § Cost](../theory/triage.md#cost).
 
+> Amended 2027-01-01 (owner). The known acts are in the first decision, not in the gather: what the user did in Alfred, and what Alfred did. Code reads them by user and time, with a cap. This is not a search, so the rule of decision 6 holds. See [`triage.md` § Known acts](../theory/triage.md#known-acts).
+
 ### 11. The prompt is the theory
 
 The prompt is rewritten from the theory page. A past error becomes an eval case with its expected label, not a prompt rule.

@@ -4,7 +4,7 @@ This page states what email triage is for and the rules that follow from that. I
 
 Each triage ADR, plan, and prompt change must agree with this page. If a change does not agree, update this page first, or do not make the change.
 
-Last verified: 2026-11-19 (the newsletter-shape decided case from the DeepInfra scoped-keys mail; previous: 2026-11-17).
+Last verified: 2027-01-01 (the known acts, from the Sentry access notice; previous: 2026-11-19).
 
 ---
 
@@ -77,6 +77,26 @@ A sign-in confirmation, a new-device notice, an OTP mail, and a backup-code mail
 
 **Eval cases.** The nine echoes of 2026-11-12 and 11-13 have the label FYI. The trail around them is the eval case for the **join**: the Flipkart order of the Galaxy A56 (11-08), the setup prompt, the Wallet registration, and the delivery notice (11-13). All four sat under quiet labels while five echoes went Urgent. The deck also needs a sign-in by another person, with a loud label, so that it guards the worst error too.
 
+### Known acts
+
+A **known act** is an act that Alfred has its own record of. There are two kinds:
+
+- Yash did it in Alfred: he connected, reconnected, or disconnected a service.
+- Alfred did it: a write to another service, with its authority ([ADR-0115](../decisions/ADR-0115-every-state-change-names-its-actor-and-authority.md)).
+
+An access notice is loud because nobody knows who caused it. A known act gives that answer, so the alarm ends. (Owner decision, 2027-01-01. Yash reconnected Sentry in Alfred. Alfred stored the consent, and seven seconds later triage gave the notice from Sentry the label Urgent, for "an unfamiliar app".)
+
+- **The join is the service, the account, and the time together.** Code supplies the act as a fact, and the model judges the match. A near time alone never makes a notice safe. A fact in the mail that does not fit the act, such as another app or another account, keeps the loud question open.
+- **A known act answers only "who did this?".** The loud question still applies to the rest of the mail. A write by Alfred that failed, money that is owed, or a service that stops is loud, whoever started it.
+- **No known act means "not known".** It is never proof that another person did it. The echo rules above then apply.
+- **The mail can be older than the record.** Sentry dated its mail about three seconds before Alfred stored the consent. Thus Alfred records an act when it starts, and the time match accepts both sides.
+- **The record outlives the connection.** A disconnect also causes a notice, and it deletes the credential.
+- **It applies to every service**, also to an MCP server that Alfred has never seen. No list of services or senders exists (principle 8).
+
+The known acts are in the first call, because they need no search ([Cost](#cost)). The briefing reads the same acts. An act that Alfred records after the label does not change the label, but the briefing knows it.
+
+**Eval cases.** The Sentry notice with its known act is FYI. The same notice with no known act, from a device and a place that do not fit, is loud. A notice near the time of an act on a different service gets no help from that act. A failure of an act that Alfred did is loud.
+
 ## What counts as an error
 
 - A real matter under a quiet label is the worst error.
@@ -92,6 +112,7 @@ The model weighs these:
 - The **triage profile** (see [The profile](#the-profile)): who Yash is, who matters to him, what is noise to him, and what is live in his life right now. Triage only reads it.
 - Claims about the sender, when Alfred has them. They are global claims in memory ([memory.md](./memory.md)), not a triage store. A sender claim is one part of what Alfred can infer from mail.
 - What Yash did, for example a reply to this sender.
+- The [known acts](#known-acts) near the arrival time.
 - The mail itself.
 
 The evidence has no fixed rank. The model uses these principles:
@@ -157,6 +178,7 @@ A label that Yash changes in Gmail is a correction. The correction stays on that
 The limit is a daily amount of money, not a model tier. A decision has the shape **judge → gather → judge**. It is never one stateless call (owner decision, 2026-11-14). Cost buys depth, not shape.
 
 - The cheap model makes the first decision on each mail. It reads the profile and the facts in hand. It searches nothing.
+- The known acts are facts in hand (owner decision, 2027-01-01). Code reads them by user and time, with a fixed cap, beside the other small reads. This adds no search and no model call. Acts from every other source stay in the gather, because they are many.
 - When the first decision hits a trigger, code starts the **gather**. The gather is a read-only Code Mode program (ADR-0124). It reads the stores below, and then the model decides again. The sources:
   - Yash's own acts near the arrival time, from every integration, in time order (the activity record, ADR-0118). This gives the chronology at almost no cost.
   - The thread, and Yash's own words in it.
