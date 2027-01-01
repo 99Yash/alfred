@@ -51,6 +51,8 @@ A reducer for each source writes these rows, with the ADR-0067 dedup (`family_ke
 
 `event_receipts` still keeps every verified delivery (ADR-0097 item 9). The record keeps only the two kinds of rows above. A `workflow_job` delivery is state on its object, not an activity row. Alfred's own writes stay in the ADR-0115 ledgers. A reader can join them, but they are not activity rows.
 
+> Amended 2027-01-01 (owner). `readActivity` must join them, because a notice about an act of Alfred is not news from another person. The join also gives the connects, reconnects, and disconnects that the user does in Alfred. These are user acts with the authority `user_direct`, and Alfred is their source, so they have no provider receipt. The rows stay in their own store, and nothing is copied into `observations`. ADR-0140 decision 3 still applies: a provider event that matches a write by Alfred is the echo of that write, never a user act. See [`triage.md` § Known acts](../theory/triage.md#known-acts). Not built.
+
 ### 2. One typed identity names each source
 
 ```ts
@@ -112,7 +114,7 @@ The kind is scoped by the server, so two custom servers can each have a kind nam
 
 - One local reader in `@alfred/assistant/knowledge`, beside `readUserContext`: `readActivity({ userId, window, subjects?, sources? })`. It uses no embedding, no model, and no provider call. It returns events in time order and the coverage of decision 4. A Context Search source adapter calls it, as the claims plan does for claims.
 - The briefing, meeting prep, and todo closure read their window from it. Chat reads it at the start of a turn, within a local cost budget, so a turn does not wait for a live source.
-- The triage tag path does not read it (ADR-0113, alternative (d)).
+- The triage tag path does not read it (ADR-0113, alternative (d)). *Amended 2027-01-01: the first decision reads the known acts only, by user and time. The gather of ADR-0121 decision 10 reads the rest.*
 - The stored record never changes because of an instruction. A reader applies the user's current standing instructions when it reads, as `deriveEffectiveTriage` does for mail. An instruction can demote an event. It never deletes the event.
 
 ### 7. The rhythm view tells a routine from an exception
@@ -250,7 +252,7 @@ The same change gives each `list_activity` item `occurredAtLocal`, the act time 
 - The existing observation sources, reducer ranks, dedup, and supersession do not change.
 - An activity row is evidence, not state. Only a deterministic reducer sets object state, and only a positive provider signal closes a loop (ADR-0062, ADR-0109).
 - A custom MCP row cannot override a built-in provider's verdict, and the owner still reviews each mapping. *Replaced 2026-12-10 by [ADR-0141](./ADR-0141-alfred-writes-its-own-source-handlers.md) decision 9. A generated handler replaces the reviewed mapping (ADR-0141 decision 4).*
-- The triage tag path reads no embeddings and no activity search (ADR-0113, alternative (d)).
+- The triage tag path reads no embeddings and no activity search (ADR-0113, alternative (d)). *Amended 2027-01-01: see decision 6.*
 - Postgres stays the only store (ADR-0058).
 
 ## Residual risk

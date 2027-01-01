@@ -1,5 +1,5 @@
 {
-  "id": "22c5c2c6-9765-4ddb-b2de-fac511cb0fbb",
+  "id": "fe82d15c-fa21-4696-8ea5-cd9e6ed951ba",
   "prevId": "602851ea-779f-4f37-b663-a5cc453d69af",
   "version": "7",
   "dialect": "postgresql",
@@ -2151,295 +2151,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.briefing_ask_ledgers": {
-      "name": "briefing_ask_ledgers",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "deadlines_read_at": {
-          "name": "deadlines_read_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false,
-          "default": "current_timestamp"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "briefing_ask_ledgers_user_id_user_id_fk": {
-          "name": "briefing_ask_ledgers_user_id_user_id_fk",
-          "tableFrom": "briefing_ask_ledgers",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.briefing_ask_mentions": {
-      "name": "briefing_ask_mentions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "ask_id": {
-          "name": "ask_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "briefing_id": {
-          "name": "briefing_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "mentioned_at": {
-          "name": "mentioned_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "briefing_ask_mentions_ask_briefing_idx": {
-          "name": "briefing_ask_mentions_ask_briefing_idx",
-          "columns": [
-            {
-              "expression": "ask_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "briefing_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "briefing_ask_mentions_briefing_idx": {
-          "name": "briefing_ask_mentions_briefing_idx",
-          "columns": [
-            {
-              "expression": "briefing_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "briefing_ask_mentions_ask_id_briefing_asks_id_fk": {
-          "name": "briefing_ask_mentions_ask_id_briefing_asks_id_fk",
-          "tableFrom": "briefing_ask_mentions",
-          "tableTo": "briefing_asks",
-          "columnsFrom": [
-            "ask_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "briefing_ask_mentions_briefing_id_briefings_id_fk": {
-          "name": "briefing_ask_mentions_briefing_id_briefings_id_fk",
-          "tableFrom": "briefing_ask_mentions",
-          "tableTo": "briefings",
-          "columnsFrom": [
-            "briefing_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "briefing_ask_mentions_reason_valid": {
-          "name": "briefing_ask_mentions_reason_valid",
-          "value": "\"briefing_ask_mentions\".\"reason\" IN ('carried', 'changed', 'new', 'reminder')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.briefing_asks": {
-      "name": "briefing_asks",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "summary": {
-          "name": "summary",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "evidence": {
-          "name": "evidence",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "deadline": {
-          "name": "deadline",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ended_at": {
-          "name": "ended_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "news_as_of": {
-          "name": "news_as_of",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reminder_briefing_id": {
-          "name": "reminder_briefing_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false,
-          "default": "current_timestamp"
-        }
-      },
-      "indexes": {
-        "briefing_asks_user_created_idx": {
-          "name": "briefing_asks_user_created_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "briefing_asks_user_id_user_id_fk": {
-          "name": "briefing_asks_user_id_user_id_fk",
-          "tableFrom": "briefing_asks",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "briefing_asks_reminder_briefing_id_briefings_id_fk": {
-          "name": "briefing_asks_reminder_briefing_id_briefings_id_fk",
-          "tableFrom": "briefing_asks",
-          "tableTo": "briefings",
-          "columnsFrom": [
-            "reminder_briefing_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.briefings": {
       "name": "briefings",
       "schema": "",
@@ -4210,6 +3921,183 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.connection_acts": {
+      "name": "connection_acts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "service": {
+          "name": "service",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mcp_server_id": {
+          "name": "mcp_server_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mcp_connection_id": {
+          "name": "mcp_connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "account_label": {
+          "name": "account_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "connection_acts_user_started_idx": {
+          "name": "connection_acts_user_started_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "connection_acts_mcp_server_idx": {
+          "name": "connection_acts_mcp_server_idx",
+          "columns": [
+            {
+              "expression": "mcp_server_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"connection_acts\".\"mcp_server_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "connection_acts_user_id_user_id_fk": {
+          "name": "connection_acts_user_id_user_id_fk",
+          "tableFrom": "connection_acts",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "connection_acts_mcp_server_owner_fk": {
+          "name": "connection_acts_mcp_server_owner_fk",
+          "tableFrom": "connection_acts",
+          "tableTo": "mcp_servers",
+          "columnsFrom": [
+            "mcp_server_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "connection_acts_kind_valid": {
+          "name": "connection_acts_kind_valid",
+          "value": "\"connection_acts\".\"kind\" IN ('connect', 'disconnect')"
+        },
+        "connection_acts_service_valid": {
+          "name": "connection_acts_service_valid",
+          "value": "\"connection_acts\".\"service\" IN ('calendar', 'clickup', 'contacts', 'custom_mcp', 'docs', 'drive', 'github', 'gmail', 'google', 'imessage', 'linear', 'notion', 'polylane', 'railway', 'sentry', 'sheets', 'slack', 'slides', 'vercel')"
+        },
+        "connection_acts_service_server": {
+          "name": "connection_acts_service_server",
+          "value": "(\"connection_acts\".\"service\" = 'custom_mcp') = (\"connection_acts\".\"mcp_server_id\" IS NOT NULL)"
+        },
+        "connection_acts_account_one": {
+          "name": "connection_acts_account_one",
+          "value": "num_nonnulls(\"connection_acts\".\"account_id\", \"connection_acts\".\"mcp_connection_id\") <= 1"
+        },
+        "connection_acts_outcome_valid": {
+          "name": "connection_acts_outcome_valid",
+          "value": "(\"connection_acts\".\"outcome\" IS NULL) OR (\"connection_acts\".\"outcome\" IN ('done', 'failed', 'refused'))"
+        },
+        "connection_acts_end_pair": {
+          "name": "connection_acts_end_pair",
+          "value": "(\"connection_acts\".\"ended_at\" IS NULL) = (\"connection_acts\".\"outcome\" IS NULL)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.document_asks": {

@@ -20,6 +20,7 @@ import {
   isMcpEndpointRefusal,
   McpApiKeyRejectedError,
 } from "./errors";
+import { recordMcpConnectionAct } from "../connection-acts";
 import { hostedEndpointKey } from "../hosted-endpoint";
 import { ensureConnection } from "./persistence";
 import { getMcpConnectionManager } from "./runtime";
@@ -65,6 +66,7 @@ export interface AddUserMcpServerInput {
 export async function addUserMcpServer(
   input: AddUserMcpServerInput,
 ): Promise<AddUserMcpServerResult> {
+  const startedAt = new Date();
   const endpoint = canonicalEndpoint(validatePublicHttpsEndpoint(input.endpointUrl));
   const resource = hostedEndpointKey(endpoint);
   // Check the key, not the href: the registry ignores URLs with a query.
@@ -116,6 +118,7 @@ export async function addUserMcpServer(
     await getMcpConnectionManager().invalidateLiveClient(connection.id);
   }
 
+  await recordMcpConnectionAct({ kind: "connect", connection, startedAt }, "own");
   await getMcpConnectionManager().openForOwner(connection.id);
 
   return { outcome: "connected", connectionId: connection.id };

@@ -6,6 +6,7 @@ import type {
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
 import { credentialBinding, credentialVault } from "@alfred/db/credential-vault";
+import type { DbRunner } from "@alfred/db/helpers";
 import { integrationCredentials, type IntegrationCredential } from "@alfred/db/schemas";
 import { and, desc, eq } from "drizzle-orm";
 import { upsertIntegrationCredential } from "./credential-upsert";
@@ -56,12 +57,15 @@ export async function upsertBearerCredential(
  * Returns `null` when nothing matched, so callers can 404.
  * Takes any {@link CredentialProvider}, not only {@link BearerSlug}: all providers share this table.
  */
-export async function deleteIntegrationCredential(args: {
-  userId: string;
-  provider: CredentialProvider;
-  id: string;
-}): Promise<{ id: string } | null> {
-  const deleted = await db()
+export async function deleteIntegrationCredential(
+  args: {
+    userId: string;
+    provider: CredentialProvider;
+    id: string;
+  },
+  runner: DbRunner,
+): Promise<Pick<IntegrationCredential, "id" | "accountId" | "accountLabel"> | null> {
+  const deleted = await runner
     .delete(integrationCredentials)
     .where(
       and(
@@ -70,7 +74,11 @@ export async function deleteIntegrationCredential(args: {
         eq(integrationCredentials.provider, args.provider),
       ),
     )
-    .returning({ id: integrationCredentials.id });
+    .returning({
+      id: integrationCredentials.id,
+      accountId: integrationCredentials.accountId,
+      accountLabel: integrationCredentials.accountLabel,
+    });
 
   return deleted[0] ?? null;
 }

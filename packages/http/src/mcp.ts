@@ -34,7 +34,12 @@ import { getGoogleMcpAccount } from "@alfred/integrations/google";
 import { serverEnv } from "@alfred/env/server";
 import { Elysia, t, type Context } from "elysia";
 import { z } from "zod";
-import { oauthHandshake } from "@alfred/assistant/connections";
+import {
+  oauthHandshake,
+  openConnect,
+  recordMcpConnectionAct,
+  settleConnect,
+} from "@alfred/assistant/connections";
 import {
   addUserMcpServer,
   boundedMcpErrorText,
@@ -55,6 +60,7 @@ import {
   mcpConsentAsk,
   mcpOAuthClientConfiguration,
   mcpOAuthProviderForConnection,
+  mcpServerSource,
   readMcpConnectionAlerts,
   readOwnedConnection,
   searchMcpToolsLocal,
@@ -319,6 +325,11 @@ async function beginAuthorization(input: ConsentInput): Promise<URL | null> {
           userId: connection.userId,
           authorization: authorized.oauth,
           ...(input.returnTo === undefined ? {} : { returnTo: input.returnTo }),
+          openConnect: async () => {
+            const service = mcpServerSource({ ...connection.server, id: connection.serverId });
+
+            return service ? openConnect({ userId: connection.userId, service }) : undefined;
+          },
         });
 
         await provider.authorize({
@@ -421,6 +432,19 @@ interface ConsentInput {
 }
 
 /**
+ * The user connects a disconnected connection, and it opens with no consent screen. A connection
+ * that was not disconnected only reopens on its stored grant, so that is not an act.
+ */
+async function recordReopen(
+  before: NonNullable<Awaited<ReturnType<typeof readOwnedConnection>>>,
+  startedAt: Date,
+): Promise<void> {
+  if (before.status !== "disconnected") return;
+
+  await recordMcpConnectionAct({ kind: "connect", connection: before, startedAt }, "own");
+}
+
+/**
  * The one consent door: close the live client, then redirect to the consent screen or open the
  * client. The close is in here so that no route can omit it (ADR-0093 rule 3).
  */
@@ -428,7 +452,11 @@ async function navigateToConsent(set: Context["set"], input: ConsentInput): Prom
   const manager = getMcpConnectionManager();
 
   try {
-    if (!(await manager.closeForConsent(input.connectionId, input.userId))) {
+    const startedAt = new Date();
+    // Read it before the close, which moves the status.
+    const before = await readOwnedConnection(input.connectionId, input.userId);
+
+    if (!before || !(await manager.closeForConsent(input.connectionId, input.userId))) {
       throw Errors.NotFoundError("MCP connection not found");
     }
 
@@ -442,6 +470,7 @@ async function navigateToConsent(set: Context["set"], input: ConsentInput): Prom
     }
 
     await manager.getReadyClient(input.connectionId);
+    await recordReopen(before, startedAt);
   } catch (error) {
     // A missing row has no card to show the reason, so it stays a 404.
     if (isApiError(error, "NOT_FOUND")) throw error;
@@ -601,11 +630,18 @@ export const mcpIntegrationRoutes = new Elysia({
       .post(
         "/connections/:id/reconnect",
         async ({ params, user }) => {
+          const startedAt = new Date();
+          const before = await readOwnedConnection(params.id, user.id);
+
+          if (!before) throw Errors.NotFoundError("MCP connection not found");
+
           // The manager keeps the published catalog if the remote is down between close and open.
           const reconnected = await getMcpConnectionManager().reconnect(params.id, user.id);
 
           switch (reconnected.outcome) {
             case "connected":
+              await recordReopen(before, startedAt);
+
               return { status: "connected" as const };
             // Not a failure: the row is `auth_required` and the card now offers consent.
             case "auth_required":
@@ -632,9 +668,14 @@ export const mcpIntegrationRoutes = new Elysia({
             );
           }
 
-          const disconnected = await getMcpConnectionManager().disconnect(params.id, user.id);
+          const owned = await readOwnedConnection(params.id, user.id);
 
-          if (!disconnected) throw Errors.NotFoundError("MCP connection not found");
+          if (!owned || !(await getMcpConnectionManager().disconnect(params.id, user.id))) {
+            throw Errors.NotFoundError("MCP connection not found");
+          }
+
+          // A retry disconnects again, so an error here does not lose the act.
+          await recordMcpConnectionAct({ kind: "disconnect", connection: owned }, "own");
 
           return { status: "disconnected" as const };
         },
@@ -871,40 +912,66 @@ export const mcpIntegrationRoutes = new Elysia({
     const parsed = callbackParamsSchema.safeParse({ state: params.get("state") });
 
     if (!parsed.success) throw Errors.BadRequestError("Missing or invalid OAuth state");
-    const { userId, connectionId, returnTo } = await handshake.complete(parsed.data.state);
-    const connection = await readOwnedConnection(connectionId, userId);
 
-    if (!connection) throw Errors.BadRequestError("MCP connection no longer exists");
+    const { userId, connectionId, returnTo, connectionActId } = await handshake.complete(
+      parsed.data.state,
+    );
 
-    try {
-      await completeMcpOAuthCallback({
-        connection,
-        state: parsed.data.state,
-        // URLSearchParams lets the SDK validate `iss` before it reads errors or redeems the code.
-        params,
-        dependencies: {
-          endpointAuthorizer,
-          providerForConnection: mcpOAuthProviderForConnection,
-          connectionManager: getMcpConnectionManager(),
-        },
-      });
-    } catch (error) {
-      if (
-        !(error instanceof McpOAuthAuthorizationRequiredError) &&
-        !(error instanceof McpPostConsentHandshakeError && isMcpAuthorizationChallenge(error))
-      ) {
-        await updateConnectionUnlessDisconnected(connection.id, {
-          status:
-            error instanceof McpPostConsentHandshakeError && isMcpTransportFailure(error)
-              ? "connecting"
-              : "failed",
-          lastError: boundedMcpErrorText(error),
-          lastErrorCode: mcpErrorCode(error),
+    return settleConnect({ id: connectionActId, userId }, async () => {
+      const connection = await readOwnedConnection(connectionId, userId);
+
+      if (!connection) throw Errors.BadRequestError("MCP connection no longer exists");
+
+      const account = {
+        account: { kind: "mcp_connection", connectionId: connection.id },
+        accountLabel: connection.label,
+      } as const;
+
+      try {
+        await completeMcpOAuthCallback({
+          connection,
+          state: parsed.data.state,
+          // URLSearchParams lets the SDK validate `iss` before it reads errors or redeems the code.
+          params,
+          dependencies: {
+            endpointAuthorizer,
+            providerForConnection: mcpOAuthProviderForConnection,
+            connectionManager: getMcpConnectionManager(),
+          },
         });
+      } catch (error) {
+        if (
+          !(error instanceof McpOAuthAuthorizationRequiredError) &&
+          !(error instanceof McpPostConsentHandshakeError && isMcpAuthorizationChallenge(error))
+        ) {
+          await updateConnectionUnlessDisconnected(connection.id, {
+            status:
+              error instanceof McpPostConsentHandshakeError && isMcpTransportFailure(error)
+                ? "connecting"
+                : "failed",
+            lastError: boundedMcpErrorText(error),
+            lastErrorCode: mcpErrorCode(error),
+          });
+        }
+
+        // The provider made the grant before the handshake with the server failed.
+        return {
+          end: {
+            outcome:
+              error instanceof McpPostConsentHandshakeError
+                ? "done"
+                : params.has("error")
+                  ? "refused"
+                  : "failed",
+            ...account,
+          },
+          value: redirectToIntegrations(set),
+        };
       }
 
-      return redirectToIntegrations(set);
-    }
-
-    return redirectToIntegrations(set, returnTo);
+      return {
+        end: { outcome: "done", ...account },
+        value: redirectToIntegrations(set, returnTo),
+      };
+    });
   });

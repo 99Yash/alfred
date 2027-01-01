@@ -133,6 +133,8 @@ export * from "./source-manifest";
 
 export * from "./source-identity";
 
+export * from "./connection-acts";
+
 export * from "./attachments";
 
 export * from "./weather";
