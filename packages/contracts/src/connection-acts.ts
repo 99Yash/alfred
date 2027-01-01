@@ -1,5 +1,6 @@
 import type { CredentialProvider } from "./integrations";
 import {
+  parseStoredSourceIdentity,
   sourceIdentityColumns,
   STORED_SOURCES,
   type McpServerId,
@@ -61,4 +62,21 @@ export function connectionActServiceColumns(
   const { source, mcpServerId } = sourceIdentityColumns(service);
 
   return { service: source, mcpServerId };
+}
+
+/** The parser of the two stored columns. A value that the union does not hold throws. */
+export function parseConnectionActService(columns: {
+  service: string;
+  mcpServerId: string | null;
+}): ConnectionActService {
+  if (columns.service === "google") return { kind: "google_account" };
+
+  const source = parseStoredSourceIdentity({
+    source: columns.service,
+    mcpServerId: columns.mcpServerId,
+  });
+
+  if (!source) throw new Error("[connection-acts] a stored act names no service");
+
+  return source;
 }
