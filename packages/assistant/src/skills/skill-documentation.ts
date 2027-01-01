@@ -33,13 +33,8 @@ const skillDocumentationContextSchema = z.object({
     currentRevisionId: z.string(),
     currentBody: z.string(),
   }),
-  facts: z.array(
-    z.object({
-      key: z.string(),
-      value: z.unknown(),
-      confidence: z.number(),
-    }),
-  ),
+  // The default lets a run resume that started before this field.
+  confirmed: z.array(z.string()).default([]),
   // Stored opaquely: zod round-trips buy nothing. The hits are already model-facing
   // (`ModelFacingHit`), so no credential identity enters the run store.
   documentHits: z.array(z.custom<SkillDocumentationContext["documentHits"][number]>()),
@@ -126,7 +121,7 @@ export const skillDocumentationWorkflow: Workflow<
         });
 
         await ctx.log(
-          `gather-context: facts=${context.facts.length} docHits=${context.documentHits.length} memHits=${context.memoryHits.length} sources=${Object.keys(context.sourceCounts).join(",") || "none"}`,
+          `gather-context: confirmed=${context.confirmed.length} docHits=${context.documentHits.length} memHits=${context.memoryHits.length} sources=${Object.keys(context.sourceCounts).join(",") || "none"}`,
         );
 
         return {

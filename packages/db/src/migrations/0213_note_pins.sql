@@ -1,0 +1,2 @@
+ALTER TABLE "notes" ADD COLUMN "pinned_statement_ids" jsonb;--> statement-breakpoint
+ALTER TABLE "notes" ADD CONSTRAINT "notes_pins_shape" CHECK ("notes"."pinned_statement_ids" IS NULL OR (jsonb_path_exists("notes"."pinned_statement_ids", 'strict $ ? (@.type() == "array" && !exists(@[*] ? (!exists(@ ? (@ like_regex "^st_[0-9a-z]{12}$")))))') AND ("notes"."subject" = 'user' OR "notes"."pinned_statement_ids" = '[]'::jsonb)));

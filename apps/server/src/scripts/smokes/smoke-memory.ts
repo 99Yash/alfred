@@ -8,7 +8,6 @@ import type { ClaimProvenance } from "@alfred/contracts";
 import {
   claimProducer,
   confirmFact,
-  editFact,
   getSupersessionChain,
   listFactsByStatus,
   proposeFact,
@@ -110,27 +109,15 @@ async function main() {
   assert(confirmed.rowVersion > proposed.rowVersion, "confirmFact should bump rowVersion");
   console.log(`[smoke] 3. confirmed ${proposed.id}`);
 
-  // 4. editFact creates a second generation
-  const edited = await editFact({
-    factId: confirmed.id,
-    userId,
-    newValue: { name: "Alice Q. Doe", email: "alice.doe@example.com" },
-    exec: "own",
-  });
-
-  assert(edited, "editFact returned null");
-  assert(edited.status === "confirmed", `edited row should be confirmed`);
-  assert(edited.confidence === 1, `user-edits land at full confidence`);
-  console.log(`[smoke] 4. edited ${confirmed.id} → ${edited.id}`);
-
-  const chain = await getSupersessionChain(userId, edited.id);
-  assert(chain.length === 3, `supersession chain should be 3 deep, got ${chain.length}`);
-  console.log(`[smoke]    chain: ${chain.map((c) => `${c.id}(${c.status})`).join(" → ")}`);
+  // 4. the supersession chain of the claim
+  const chain = await getSupersessionChain(userId, confirmed.id);
+  assert(chain.length >= 1, `supersession chain should have the claim, got ${chain.length}`);
+  console.log(`[smoke] 4. chain: ${chain.map((c) => `${c.id}(${c.status})`).join(" → ")}`);
 
   // 5. recall returns the latest active row
   const latest = await recallLatestByKey(userId, managerKey);
   assert(latest, "recallLatestByKey returned null");
-  assert(latest.id === edited.id, `expected latest=${edited.id}, got ${latest.id}`);
+  assert(latest.id === confirmed.id, `expected latest=${confirmed.id}, got ${latest.id}`);
   const all = await recallActiveByKey(userId, managerKey);
   assert(all.length === 1, `only one row should be active for ${managerKey}, got ${all.length}`);
   console.log(`[smoke] 5. recall returned latest ${latest.id}`);

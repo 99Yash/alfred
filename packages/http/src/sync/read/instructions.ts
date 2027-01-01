@@ -1,6 +1,6 @@
 import { readActiveInstructions, type ActiveInstruction } from "@alfred/assistant/knowledge";
-import { sha256Canonical } from "@alfred/db/hash";
 import { SYNC_MODEL } from "@alfred/sync";
+import { contentVersion } from "./entity-row";
 import { syncEntity } from "./sync-entity";
 
 /**
@@ -8,13 +8,11 @@ import { syncEntity } from "./sync-entity";
  * for equality only, so a change to the words, the date, or the mailbox puts the entry again.
  */
 function versionOf(instruction: ActiveInstruction): number {
-  const digest = sha256Canonical({
+  return contentVersion({
     words: instruction.words,
     since: instruction.since.toISOString(),
     mailbox: instruction.mailbox,
   });
-
-  return Number.parseInt(digest.slice("sha256:".length, "sha256:".length + 12), 16);
 }
 
 /**

@@ -1,6 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
 import {
-  FileText,
   LogOut,
   Mail,
   MonitorSmartphone,
@@ -10,22 +9,19 @@ import {
   Trash2,
   User,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   AppButton,
   AppInput,
   AppSegmented,
   AppSwitch,
-  AppTextarea,
   type AppSegmentedItem,
 } from "~/components/ui/v2";
 import { authClient } from "~/lib/auth/auth-client";
 import { IntegrationGlyph } from "~/lib/integrations/integration-icons";
-import { useBioFact } from "~/lib/replicache/use-bio-fact";
 import { toast } from "~/lib/toast";
+import { BackgroundCard, PlaceCard } from "./about-you-cards";
 import { SettingCard } from "./setting-card";
-
-const BIO_SAVE_DEBOUNCE_MS = 900;
 
 type CommunicationChannel = "email" | "slack" | "imessage" | "mobile";
 
@@ -70,72 +66,6 @@ export function UserSection() {
   const [signingOut, setSigningOut] = useState(false);
   const [revokingOthers, setRevokingOthers] = useState(false);
   const navigate = useNavigate();
-
-  // `draft === null` mirrors the synced value; once the user types, a pull cannot clobber it.
-  const { value: bio, loading: bioLoading, saveBio } = useBioFact();
-  const [bioDraft, setBioDraft] = useState<string | null>(null);
-  const [bioSaving, setBioSaving] = useState(false);
-  const bioValue = bioDraft ?? bio;
-
-  // The edit the debounce has not saved yet, for the unmount flush.
-  const unsavedBioRef = useRef<string | null>(null);
-  // `saveBio` changes on every pull. As an effect dependency it restarted the
-  // debounce on every poke, so read it through a ref.
-  const saveBioRef = useRef(saveBio);
-
-  useEffect(() => {
-    saveBioRef.current = saveBio;
-  }, [saveBio]);
-
-  useEffect(() => {
-    if (bioDraft === null) return;
-
-    const next = bioDraft.trim();
-
-    if (next === bio.trim()) {
-      unsavedBioRef.current = null;
-
-      return;
-    }
-
-    if (next === "") return; // a transient empty must not wipe the bio
-
-    unsavedBioRef.current = next;
-
-    const save = async () => {
-      setBioSaving(true);
-
-      try {
-        await saveBioRef.current(next);
-        unsavedBioRef.current = null;
-        toast.success("Background saved");
-      } catch {
-        toast.error("Couldn't save background");
-      } finally {
-        setBioSaving(false);
-      }
-    };
-
-    const timer = setTimeout(() => void save(), BIO_SAVE_DEBOUNCE_MS);
-
-    return () => clearTimeout(timer);
-  }, [bioDraft, bio]);
-
-  // Flush on unmount, or an edit inside the debounce window is lost.
-  // The mutator writes locally first, so it lands after unmount.
-  useEffect(
-    () => () => {
-      const pending = unsavedBioRef.current;
-
-      if (pending === null) return;
-
-      unsavedBioRef.current = null;
-      saveBioRef.current(pending).catch(() => {
-        toast.error("Couldn't save background");
-      });
-    },
-    [],
-  );
 
   const onSignOut = async () => {
     setSigningOut(true);
@@ -226,22 +156,9 @@ export function UserSection() {
         }
       />
 
-      <SettingCard
-        title="Background"
-        description="Tell Alfred about yourself. Alfred uses it to ground every response."
-        icon={FileText}
-        tone="pink"
-        footer={bioSaving ? "Saving…" : "Alfred drafts this from research. Edits save as you type."}
-      >
-        <AppTextarea
-          rows={5}
-          value={bioValue}
-          onChange={(e) => setBioDraft(e.target.value)}
-          placeholder="A few sentences about who you are, how you work, and what context you'd like Alfred to keep in mind."
-          disabled={bioLoading}
-          aria-label="Background"
-        />
-      </SettingCard>
+      <PlaceCard />
+
+      <BackgroundCard />
 
       <SettingCard
         title="Logout from this account"

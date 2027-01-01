@@ -1,5 +1,4 @@
 import { UNTRUSTED_TEXT_RULE, route, meteredGenerateText, untrustedText } from "@alfred/ai";
-import { toDisplayText } from "@alfred/contracts";
 import { documentText } from "@alfred/assistant/knowledge";
 import type { SkillDocumentationContext } from "./skill-documentation-context";
 
@@ -58,15 +57,15 @@ function buildUserPrompt(ctx: SkillDocumentationContext): string {
   lines.push("");
   lines.push(`## Confirmed user facts`);
 
-  if (ctx.facts.length === 0) {
+  if (ctx.confirmed.length === 0) {
     lines.push(`(none)`);
   } else {
     lines.push(
       untrustedText(
         { source: "model", field: "memory_facts" },
-        ctx.facts
+        ctx.confirmed
           .slice(0, 60)
-          .map((f) => `- ${f.key}: ${toDisplayText(f.value)}`)
+          .map((line) => `- ${line}`)
           .join("\n"),
       ),
     );

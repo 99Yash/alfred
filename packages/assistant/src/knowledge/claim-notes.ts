@@ -2,7 +2,7 @@ import {
   canonicalizeFactKey,
   RELATIONSHIP_FACT_PREFIX,
   splitEmail,
-  type ClaimProducer,
+  toDisplayText,
 } from "@alfred/contracts";
 import {
   FORGOTTEN_REASON,
@@ -12,11 +12,12 @@ import {
   type NoteStatement,
 } from "@alfred/contracts/notes";
 import { registrableDomain, thingKey, type ThingKey } from "@alfred/contracts/thing-key";
-import { rowsFromExecute, type DbTransaction } from "@alfred/db";
+import type { DbTransaction } from "@alfred/db";
 import { createId } from "@alfred/db/helpers";
-import { notes, userFacts, type NewNote, type UserFact } from "@alfred/db/schemas";
+import { notes, userFacts, type NewNote, type Note, type UserFact } from "@alfred/db/schemas";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
+import { isSettingClaimKey } from "./claim-settings";
 import { isSingleValuedKey } from "./fact-policy";
 import {
   readAccountRelations,
@@ -25,12 +26,14 @@ import {
   type CitedSource,
   type CitedSourceProblem,
 } from "./note-sources";
+import { latestPins, livePins, lockNotes, readWriteTime, type NoteVersions } from "./note-versions";
 
 /**
  * Carry the claims that the user said or confirmed into Notes (ADR-0137 decision 9,
- * docs/theory/memory.md section 9). The seed script and each write of the memory page use this one
- * rule, so a correction on the page reaches the Note in the same transaction (owner decision,
- * 2026-12-29). It goes away with `user_facts`.
+ * docs/theory/memory.md section 9). The seed script uses this rule, and so does a confirm or a
+ * reject of a proposal on the memory page. An act on a statement goes to `note-writes.ts`, which
+ * also ends the claim of that statement, so this rule never brings it back. It goes away with
+ * `user_facts`.
  *
  * A statement keeps the id of its claim, so an act of the user on a claim reaches exactly the
  * statement of that claim. The words cannot do it: a user can say A, then B, then A again. A
@@ -66,7 +69,7 @@ interface ClaimWords {
 
 type ClaimDisposition =
   | { kind: "blocked"; reason: ClaimBlockReason }
-  /** A connected account holds the value, so no Note copies it (memory.md section 3.3 rule 1). */
+  /** A connected account or a setting holds the value, so no Note copies it (memory.md section 3.3). */
   | { kind: "source_owned" }
   /** An active statement of a current Note carries it already. */
   | { kind: "kept"; about: string | null; statement: NoteStatement }
@@ -79,9 +82,7 @@ export interface DisposedClaim {
   sameTextAsAccount: boolean;
 }
 
-export interface ClaimNotesPlan {
-  userId: string;
-  writtenAt: Date;
+export interface ClaimNotesPlan extends NoteVersions {
   /** One for each present claim. */
   claims: DisposedClaim[];
   /** The confirmed claims that are past their end. They do not move. */
@@ -91,8 +92,6 @@ export interface ClaimNotesPlan {
    * statement that ended before is here again when the user tells Alfred to forget it.
    */
   ended: NoteStatement["id"][];
-  /** The next version of each Note that changes. */
-  versions: Omit<NewNote, "producer">[];
 }
 
 const textSchema = z.string().trim().min(1);
@@ -142,7 +141,9 @@ function personOf(key: string): Person | null {
 export const RELATIONSHIP_LABEL = "Relationship to the user: ";
 
 /** The claim in words. It adds nothing to the value. */
-function claimWords(claim: UserFact): ClaimWords | { reason: ClaimBlockReason } {
+function claimWords(
+  claim: Pick<UserFact, "key" | "value" | "author">,
+): ClaimWords | { reason: ClaimBlockReason } {
   const mark = claim.author === "user" ? "user_said" : "confirmed";
 
   if (claim.key.startsWith(RELATIONSHIP_FACT_PREFIX)) {
@@ -175,6 +176,18 @@ function claimWords(claim: UserFact): ClaimWords | { reason: ClaimBlockReason } 
   };
 }
 
+/** A claim that waits for the user, in the words that its statement would have. */
+export function proposalText(claim: Pick<UserFact, "key" | "value" | "author">): {
+  about: string | null;
+  text: string;
+} {
+  const words = claimWords(claim);
+
+  return "reason" in words
+    ? { about: null, text: `${claim.key}: ${toDisplayText(claim.value)}` }
+    : { about: words.about?.address ?? null, text: words.text };
+}
+
 /** The words as the message writes them, as whole words. The case and the spaces can differ. */
 function quoteOf(message: string, words: string): string | null {
   const pattern = words
@@ -191,7 +204,8 @@ type ResolveSource = (item: CitableItem) => CitedSource;
 
 /**
  * The evidence of a claim that its statement cites, or the reason that the claim cannot move. This
- * is the one rule for the two kinds of link that a Note has no citation for (memory.md section 4.1):
+ * is the one rule for the two kinds of link that a Note has no citation for (memory.md section 4.1).
+ * {@link statementOf} has the rule for a link whose item is gone.
  *
  * - A web page drops out, because the record holds no snapshot of it yet. The confirm of the user
  *   stands behind the statement, so the claim still moves. The row of the claim keeps the page.
@@ -228,7 +242,11 @@ function citationsOf(
     : { reason: "quote_not_in_message" };
 }
 
-/** The new statement of a claim that no current Note carries. */
+/**
+ * The new statement of a claim that no current Note carries. An item that is gone drops out, as a
+ * web page does, when the confirm of the user stands behind the statement (owner, 2027-01-01). Else
+ * the user loses the control of a value that readers by key still give.
+ */
 function statementOf(
   resolve: ResolveSource,
   claim: UserFact,
@@ -242,7 +260,12 @@ function statementOf(
   for (const item of items) {
     const found = citationsOf(resolve, item, words.parts);
 
-    if ("reason" in found) return found;
+    if ("reason" in found) {
+      if (found.reason === "source_missing" && words.mark === "confirmed") continue;
+
+      return found;
+    }
+
     citations.push(...found);
   }
 
@@ -263,14 +286,18 @@ function statementOf(
 /** One current Note, or the first version of a new one, with the statements of the next version. */
 interface Draft {
   about: Person | null;
-  current: typeof notes.$inferSelect | null;
+  current: Note | null;
   statements: NoteStatement[];
   changed: boolean;
 }
 
 function nextVersion(
   draft: Draft,
-  { userId, writtenAt }: { userId: string; writtenAt: Date },
+  {
+    userId,
+    writtenAt,
+    pins,
+  }: { userId: string; writtenAt: Date; pins: readonly NoteStatement["id"][] },
 ): Omit<NewNote, "producer"> {
   const { about, current } = draft;
 
@@ -287,34 +314,10 @@ function nextVersion(
     userId,
     version: (current?.version ?? 0) + 1,
     statements: noteStatementsSchema.parse(draft.statements),
+    pinnedStatementIds: livePins(pins, draft.statements),
     // The start of the transaction can be older than an edit that a lock waited for.
     createdAt: writtenAt,
   };
-}
-
-/**
- * The time of the versions of one plan: the latest of the database clock, the clock of this process,
- * and the times of the current Notes. The clocks can differ. A cited row has a time of the first
- * one, and an edit has a time of the second one, so neither looks newer than the Note. The third
- * time keeps a next version from an earlier time than the version that it replaces.
- */
-async function readWriteTime(tx: DbTransaction, userId: string): Promise<Date> {
-  const result = await tx.execute(sql`
-    select greatest(
-      clock_timestamp(),
-      ${new Date().toISOString()}::timestamptz,
-      (
-        select max(${notes.createdAt}) from ${notes}
-        where ${notes.userId} = ${userId} and ${notes.supersededAt} is null
-      )
-    ) as "at"
-  `);
-
-  const [row] = rowsFromExecute(result, z.object({ at: z.coerce.date() }));
-
-  if (!row) throw new Error("the database gave no time");
-
-  return row.at;
 }
 
 /**
@@ -326,9 +329,7 @@ async function readWriteTime(tx: DbTransaction, userId: string): Promise<Date> {
  * user. A deadlock with a different writer fails the push, and the client sends it again.
  */
 export async function planClaimNotes(tx: DbTransaction, userId: string): Promise<ClaimNotesPlan> {
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`claim-notes:${userId}`}, 0))`,
-  );
+  await lockNotes(tx, userId);
 
   const writtenAt = await readWriteTime(tx, userId);
   const all = await readClaims(tx, userId);
@@ -410,8 +411,11 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
     const words = claimWords(claim);
 
     // An account belongs to the user, so it says nothing about a different person.
-    const account =
-      "reason" in words || words.about ? "none" : accountRelation(claim.key, words.parts.join(" "));
+    const account = isSettingClaimKey(claim.key)
+      ? "owned"
+      : "reason" in words || words.about
+        ? "none"
+        : accountRelation(claim.key, words.parts.join(" "));
 
     return { claim, words, account };
   });
@@ -465,15 +469,20 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
     }
   }
 
+  const versions: ClaimNotesPlan["versions"] = [];
+
+  for (const draft of drafts.filter(({ changed }) => changed)) {
+    const pins = draft.current ? await latestPins(tx, draft.current) : [];
+    versions.push(nextVersion(draft, { userId, writtenAt, pins }));
+  }
+
   return {
     userId,
     writtenAt,
     claims,
     expired: confirmed.length - present.length,
     ended,
-    versions: drafts
-      .filter((draft) => draft.changed)
-      .map((draft) => nextVersion(draft, { userId, writtenAt })),
+    versions,
   };
 }
 
@@ -496,7 +505,8 @@ function endOf(
   if (claim.status === "rejected") {
     const forgotten = state.status === "retired" && state.reason === FORGOTTEN_REASON;
 
-    if (forgotten || state.status === "superseded") return null;
+    // The user said that a rejected statement is not true. That act stays.
+    if (forgotten || state.status === "superseded" || state.status === "rejected") return null;
 
     return {
       status: "retired",
@@ -516,8 +526,8 @@ function endOf(
     return draft.statements.findLast((one) => one.claimId !== undefined && ids.has(one.claimId));
   };
 
-  // An edit that also replaces a conflicting claim links to that claim only. A single-valued key
-  // has one confirmed claim, so the key is the second way to the claim that replaces this one.
+  // A claim links to one claim that it replaced, and it can replace more than one. A single-valued
+  // key has one confirmed claim, so the key is the second way to the claim that replaces this one.
   const by =
     carried((one) => one.supersedesId === claim.id) ??
     (isSingleValuedKey(key)
@@ -527,29 +537,4 @@ function endOf(
   return by
     ? { status: "superseded", by: by.id }
     : { status: "retired", reason: `claim_${claim.status}`, at: writtenAt.toISOString() };
-}
-
-/** Write the versions of a plan, in the transaction that made it. */
-export async function writeClaimNotes(
-  tx: DbTransaction,
-  { userId, writtenAt, versions }: ClaimNotesPlan,
-  producer: ClaimProducer,
-): Promise<void> {
-  if (versions.length === 0) return;
-
-  await tx
-    .update(notes)
-    .set({ supersededAt: writtenAt })
-    .where(
-      and(
-        eq(notes.userId, userId),
-        isNull(notes.supersededAt),
-        inArray(
-          notes.noteId,
-          versions.map((version) => version.noteId),
-        ),
-      ),
-    );
-
-  await tx.insert(notes).values(versions.map((version) => ({ ...version, producer })));
 }

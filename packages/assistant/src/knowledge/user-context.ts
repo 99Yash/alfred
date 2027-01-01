@@ -17,6 +17,8 @@ import {
 } from "@alfred/assistant/settings";
 import { USER_FACING_MEMORY_CHUNK_KINDS } from "./chunks";
 import { readCorrespondents } from "./correspondents";
+import { proposalText } from "./claim-notes";
+import { readBackground, readHeldStatements } from "./note-reads";
 import { readUserLocation, statedLocationLabel } from "./location";
 import { logger } from "@alfred/logging";
 
@@ -60,13 +62,14 @@ export interface UserContext {
     accountLabel: string | null;
   }>;
   /**
-   * Confirmed claims first, then claims that the user has not confirmed. An unconfirmed claim is
-   * weak evidence and carries `label` (docs/theory/memory.md §9 Q6).
+   * The statements of the Notes that hold now, what the user said or confirmed first. Then the
+   * claims that wait for the user. What the user has not confirmed is weak evidence and carries
+   * `label` (docs/theory/memory.md §9 Q6).
    */
   facts: Array<{
-    key: string;
-    value: unknown;
-    confidence: number;
+    /** The person or the thing that the text is about. Null for the user. */
+    about: string | null;
+    text: string;
     label?: typeof UNCONFIRMED_CLAIM_LABEL;
   }>;
   preferences: Array<{
@@ -88,32 +91,12 @@ const FACT_LIMIT = 30;
 const PREF_LIMIT = 50;
 
 /**
- * Identity keys always in the fact slice, so per-email facts cannot evict who
- * the user is (#329). Keep this list tight.
+ * The keys of the profile that a confirmed claim gives. The place and the background text come from
+ * Settings (memory.md section 3.3 rule 10).
  */
-const IDENTITY_FACT_KEYS = [
-  "employer",
-  "work_summary",
-  "job_title",
-  "bio_summary",
-  "first_name",
-  "last_name",
-  "full_name",
-  "user_nickname",
-  "location",
-] as const;
+const IDENTITY_FACT_KEYS = ["employer", "work_summary", "job_title"] as const;
 
 type IdentityFactKey = (typeof IDENTITY_FACT_KEYS)[number];
-
-/** No `location`: `currentLocation` comes from the one place reader (ADR-0117 decision 3). */
-const PROFILE_IDENTITY_FACT_KEYS = [
-  "employer",
-  "work_summary",
-  "job_title",
-  "bio_summary",
-] as const satisfies readonly IdentityFactKey[];
-
-const profileIdentityFactKeys = new Set<string>(PROFILE_IDENTITY_FACT_KEYS);
 
 const MEMORY_LIMIT = 6;
 
@@ -181,7 +164,7 @@ function sortIdentityFacts<T extends FactContextRow>(rows: T[]): T[] {
 function profileIdentityFacts(rows: FactContextRow[]): StringFactContextRow[] {
   const candidates = rows.filter(
     (row): row is StringFactContextRow =>
-      profileIdentityFactKeys.has(row.key) && typeof row.value === "string" && !!row.value.trim(),
+      isIdentityFactKey(row.key) && typeof row.value === "string" && !!row.value.trim(),
   );
 
   return bestIdentityFacts(candidates);
@@ -229,6 +212,8 @@ export interface UserContextItem {
   item: unknown;
 }
 
+type FactItem = UserContextItem & { item: UserContext["facts"][number] };
+
 export async function readUserContext(
   userId: string,
   options: ReadUserContextOptions = {},
@@ -252,12 +237,14 @@ export async function readUserContextItems(
   const [
     identity,
     integrationRows,
-    rankedFactRows,
+    heldRows,
+    proposalRows,
     identityFactRowsRaw,
     prefRows,
     people,
     memoryRows,
     currentLocation,
+    bioSummary,
   ] = await Promise.all([
     userIdentity({ userId }),
     wants("integrations")
@@ -276,26 +263,19 @@ export async function readUserContextItems(
           )
           .orderBy(asc(integrationCredentials.provider), asc(integrationCredentials.accountLabel))
       : Promise.resolve([]),
+    wants("facts") ? readHeldStatements(userId, FACT_LIMIT) : Promise.resolve([]),
     wants("facts")
       ? db()
-          .select({
-            ...FACT_COLUMNS,
-          })
+          .select(FACT_COLUMNS)
           .from(userFacts)
           .where(
             and(
               eq(userFacts.userId, userId),
-              inArray(userFacts.status, ["confirmed", "proposed"]),
+              eq(userFacts.status, "proposed"),
               or(isNull(userFacts.validUntil), gt(userFacts.validUntil, now)),
             ),
           )
-          // Confirmed first (`confirmed` sorts before `proposed`), then confidence (#329).
-          .orderBy(
-            asc(userFacts.status),
-            desc(userFacts.confidence),
-            desc(userFacts.updatedAt),
-            desc(userFacts.createdAt),
-          )
+          .orderBy(desc(userFacts.confidence), desc(userFacts.updatedAt), desc(userFacts.createdAt))
           .limit(FACT_LIMIT)
       : Promise.resolve([]),
     // Not gated on `facts`: `profile` must hold identity even when only profile is requested (#329).
@@ -341,24 +321,10 @@ export async function readUserContextItems(
           .limit(MEMORY_LIMIT)
       : Promise.resolve([]),
     readCurrentLocation(userId, userSettings),
+    readBackground(userSettings),
   ]);
 
-  const identityFactRows = bestIdentityFacts(identityFactRowsRaw);
   const profileIdentityRows = profileIdentityFacts(identityFactRowsRaw);
-
-  // Identity facts first; the ranked rest fills up to FACT_LIMIT, deduped by id.
-  const mergedFacts: FactContextRow[] = [];
-  const seenFactIds = new Set<string>();
-
-  if (wants("facts")) {
-    for (const row of [...identityFactRows, ...rankedFactRows]) {
-      if (mergedFacts.length >= FACT_LIMIT) break;
-
-      if (seenFactIds.has(row.id)) continue;
-      seenFactIds.add(row.id);
-      mergedFacts.push(row);
-    }
-  }
 
   const profile = {
     name: identity.name,
@@ -368,7 +334,7 @@ export async function readUserContextItems(
     currentRole: stringIdentityValue(profileIdentityRows, "job_title"),
     currentWork: stringIdentityValue(profileIdentityRows, "work_summary"),
     currentLocation,
-    bioSummary: stringIdentityValue(profileIdentityRows, "bio_summary"),
+    bioSummary,
     identityFacts: profileIdentityRows.map((row) => ({
       key: row.key,
       value: row.value,
@@ -381,12 +347,33 @@ export async function readUserContextItems(
     accountLabel: row.accountLabel,
   }));
 
-  const facts = mergedFacts.map((row): UserContext["facts"][number] => ({
-    key: row.key,
-    value: row.value,
-    confidence: row.confidence,
-    ...(row.status === "confirmed" ? {} : { label: UNCONFIRMED_CLAIM_LABEL }),
-  }));
+  // What the user stands behind goes first, so a flood of proposals never evicts it (#329).
+  const factItems = [
+    ...heldRows.map(
+      ({ noteId, writtenAt, about, statement }): FactItem => ({
+        store: "notes",
+        id: noteId,
+        depth: "hit",
+        version: writtenAt.toISOString(),
+        item: {
+          about,
+          text: statement.text,
+          ...(statement.mark === "concluded" ? { label: UNCONFIRMED_CLAIM_LABEL } : {}),
+        },
+      }),
+    ),
+    ...proposalRows.map(
+      (row): FactItem => ({
+        store: "user_fact",
+        id: row.id,
+        depth: "body",
+        ...(row.updatedAt ? { version: row.updatedAt.toISOString() } : {}),
+        item: { ...proposalText(row), label: UNCONFIRMED_CLAIM_LABEL },
+      }),
+    ),
+  ].slice(0, FACT_LIMIT);
+
+  const facts = factItems.map(({ item }) => item);
 
   const preferences = prefRows.map((row) => ({ key: row.key, value: row.value }));
 
@@ -423,15 +410,7 @@ export async function readUserContextItems(
         item: activeIntegrations[i],
       }),
     ),
-    ...mergedFacts.map(
-      (row, i): UserContextItem => ({
-        store: "user_fact",
-        id: row.id,
-        depth: "body",
-        ...(row.updatedAt ? { version: row.updatedAt.toISOString() } : {}),
-        item: facts[i],
-      }),
-    ),
+    ...factItems,
     ...preferences.map(
       (row): UserContextItem => ({ store: "user_setting", id: row.key, depth: "body", item: row }),
     ),

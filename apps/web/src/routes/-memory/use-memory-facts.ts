@@ -19,7 +19,7 @@ const scanFacts = (tx: ReadTransaction) => SYNC_MODEL.fact.scan(tx);
 const newestFirst = (facts: SyncedFact[]) =>
   facts.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-/** Live, schema-validated facts used only by the memory review surface. */
+/** The claims that wait for the user. A confirmed one is a statement of a Note. */
 export function useMemoryFacts(): MemoryFactsState {
   const rep = useReplicache();
 

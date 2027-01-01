@@ -3,6 +3,8 @@ import {
   getStringPath,
   httpErrorFromResponse,
   isRecord,
+  PLACE_SETTING_KEY,
+  PLACE_TEXT_MAX,
   weatherFallbackFor,
   type IanaTimezone,
   type Place,
@@ -11,47 +13,32 @@ import {
 import type { UserSettings } from "@alfred/assistant/settings";
 import { logger } from "@alfred/logging";
 import { z } from "zod";
-import { recallActiveByKey, type FactRow } from "./facts";
-
-/** A confirmed fact that names the user's place, in the user's words. */
-export interface StatedPlace {
-  readonly key: "home_city" | "location";
-  /** At most `PLACE_TEXT_MAX` characters. */
-  readonly text: string;
-}
 
 /**
  * The user's place (ADR-0117 decision 3). This is the one reader for every server consumer, as
- * `settings({ userId }).timezone()` is for the zone. A default never wins over a confirmed fact:
+ * `settings({ userId }).timezone()` is for the zone. A default never wins over what the user stated:
  *
- * 1. `preference`: the `location` preference that the user set.
- * 2. `home_fact`: the confirmed `home_city` fact, geocoded and checked against `home_country`.
- * 3. `location_fact`: the confirmed free-text `location` fact ("City / region they're based in"),
- *    geocoded. It is after `home_city` because it is free text, and `home_city` names a city.
- * 4. `timezone_default`: the city that `weatherFallbackFor` maps the zone to. A consumer must
+ * 1. `preference`: the `location` setting. It holds coordinates with a label, or the user's own
+ *    words ("Pune, India"), which the reader geocodes. `stated` is those words, or null.
+ * 2. `timezone_default`: the city that `weatherFallbackFor` maps the zone to. A consumer must
  *    mark a value from this place as a fallback.
- * 5. `none`: Alfred knows no place.
+ * 3. `none`: Alfred knows no place.
  *
- * A confirmed fact that the geocode does not match goes on to the next step. Then `unplaced` names
- * the first such fact: the default won over a confirmed fact, which is a defect for the operator
- * log (decision 3), not "no city". `fault`: a fact read or a geocode failed. That is temporary, so
- * the reader does not go on to a default.
+ * Words that the geocode does not match go on to the next step. Then `unplaced` holds them: the
+ * default won over the user's own place, which is a defect for the operator log (decision 3), not
+ * "no city". `fault`: the setting read or the geocode failed. That is temporary, so the reader does
+ * not go on to a default.
  */
 export type UserLocation =
-  | { readonly basis: "preference"; readonly place: Place }
-  | {
-      readonly basis: "home_fact" | "location_fact";
-      readonly place: Place;
-      readonly stated: StatedPlace;
-    }
+  | { readonly basis: "preference"; readonly place: Place; readonly stated: string | null }
   | {
       readonly basis: "timezone_default";
       readonly place: Place;
-      readonly unplaced: StatedPlace | null;
+      readonly unplaced: string | null;
     }
-  | { readonly basis: "none"; readonly unplaced: StatedPlace | null }
-  | { readonly basis: "fault"; readonly step: "fact_read" }
-  | { readonly basis: "fault"; readonly step: "geocode"; readonly stated: StatedPlace };
+  | { readonly basis: "none"; readonly unplaced: string | null }
+  | { readonly basis: "fault"; readonly step: "setting_read" }
+  | { readonly basis: "fault"; readonly step: "geocode"; readonly stated: string };
 
 /**
  * `signal`: the caller's deadline. The geocode also stops at `GEOCODE_TIMEOUT_MS`. The reader
@@ -63,35 +50,31 @@ export async function readUserLocation(args: {
   timezone: IanaTimezone;
   signal?: AbortSignal | undefined;
 }): Promise<UserLocation> {
-  let preference: Place | null;
-  let queries: readonly GeocodeQuery[];
+  let stored: unknown;
 
   try {
-    [preference, queries] = await Promise.all([
-      args.settings.get("location").then((row) => parseStoredLocation(row?.value)),
-      readPlaceFacts(args.userId),
-    ]);
+    stored = (await args.settings.get(PLACE_SETTING_KEY))?.value;
   } catch (err) {
-    logger.warn({ err, userId: args.userId }, "[location] place facts read failed");
+    logger.warn({ err, userId: args.userId }, "[location] place setting read failed");
 
-    return { basis: "fault", step: "fact_read" };
+    return { basis: "fault", step: "setting_read" };
   }
 
-  if (preference) return { basis: "preference", place: preference };
+  const coordinates = parseStoredLocation(stored);
 
-  let unplaced: StatedPlace | null = null;
+  if (coordinates) return { basis: "preference", place: coordinates, stated: null };
+  const stated = statedPlaceText(args.userId, stored);
 
-  for (const query of queries) {
-    const found = await geocode(args.userId, query, args.signal);
+  if (stated !== null) {
+    const found = await geocode(args.userId, geocodeQueryOf(stated), args.signal);
 
     switch (found.kind) {
       case "placed":
-        return { basis: query.basis, place: found.place, stated: query.stated };
-      case "no_match":
-        unplaced ??= query.stated;
-        break;
+        return { basis: "preference", place: found.place, stated };
       case "fault":
-        return { basis: "fault", step: "geocode", stated: query.stated };
+        return { basis: "fault", step: "geocode", stated };
+      case "no_match":
+        break;
       default:
         return assertNever(found, "geocode result");
     }
@@ -100,30 +83,40 @@ export async function readUserLocation(args: {
   const fallback = weatherFallbackFor(args.timezone);
 
   return fallback
-    ? { basis: "timezone_default", place: fallback, unplaced }
-    : { basis: "none", unplaced };
+    ? { basis: "timezone_default", place: fallback, unplaced: stated }
+    : { basis: "none", unplaced: stated };
 }
 
 /**
  * The user's place in the user's own words, for a consumer that needs a name and not
- * coordinates (chat). A time-zone default is not the user's place, so it gives `null`. A
- * confirmed fact that Alfred could not place is still the user's word, so it gives the fact.
+ * coordinates (chat). A time-zone default is not the user's place, so it gives `null`. Words that
+ * Alfred could not place are still the user's own, so it gives them.
  */
 export function statedLocationLabel(located: UserLocation): string | null {
   switch (located.basis) {
     case "preference":
-      return located.place.label;
-    case "home_fact":
-    case "location_fact":
-      return located.stated.text;
+      return located.stated ?? located.place.label;
     case "fault":
-      return located.step === "geocode" ? located.stated.text : null;
+      return located.step === "geocode" ? located.stated : null;
     case "timezone_default":
     case "none":
-      return located.unplaced?.text ?? null;
+      return located.unplaced;
     default:
       return assertNever(located, "user location basis");
   }
+}
+
+/**
+ * The name of the place for a prompt, with no geocode: a prompt does not wait for the network.
+ * Null when the user set no place.
+ */
+export async function readStatedPlace(
+  userId: string,
+  userSettings: UserSettings,
+): Promise<string | null> {
+  const stored = (await userSettings.get(PLACE_SETTING_KEY))?.value;
+
+  return parseStoredLocation(stored)?.label ?? statedPlaceText(userId, stored);
 }
 
 /** A stored coordinate: a number, or a string `parseFloat` reads. `z.number()` rejects NaN and Infinity. */
@@ -147,21 +140,11 @@ function parseStoredLocation(value: unknown): Place | null {
   return { lat: lat.data, lng: lng.data, label };
 }
 
-/**
- * Longest fact text that the reader treats as a place. The longest official place name has 85
- * characters, and "city, region, country" fits in 100. A longer value is not a place name (a cold
- * start fact can hold 2,000 characters), and the text goes into a bounded provenance reason.
- */
-const PLACE_TEXT_MAX = 100;
-
-const factTextSchema = z.string().trim().min(1);
-
-/** Rows to read for one key. The newest row that the user stated wins. */
-const PLACE_FACT_CANDIDATES = 10;
+const placeTextSchema = z.string().trim().min(1);
 
 /**
  * Open-Meteo answers a name search in well under a second. Five seconds covers a slow network,
- * and a chat turn waits for it at most one time in each process for each fact value.
+ * and a chat turn waits for it at most one time in each process for each place.
  */
 const GEOCODE_TIMEOUT_MS = 5_000;
 
@@ -187,72 +170,33 @@ const geocodeResponseSchema = z.object({
 type GeocodeCandidate = NonNullable<z.infer<typeof geocodeResponseSchema>["results"]>[number];
 
 /**
- * One name to geocode. `country`: the `home_country` fact; a match must be in that country.
- * `qualifiers`: the parts after the first comma of a free-text fact; a match must have one of
- * them as its country or its first-level region.
+ * One name to geocode. `qualifiers`: the parts after the first comma of the user's words; a match
+ * must have one of them as its country or its first-level region.
  */
 interface GeocodeQuery {
-  readonly basis: "home_fact" | "location_fact";
-  readonly stated: StatedPlace;
   readonly name: string;
-  readonly country: string | null;
   readonly qualifiers: readonly string[];
 }
 
-/** The confirmed place facts, in the order of decision 3. A DB fault throws to the reader. */
-async function readPlaceFacts(userId: string): Promise<GeocodeQuery[]> {
-  const [cityRows, countryRows, locationRows] = await Promise.all([
-    recallActiveByKey(userId, "home_city", { limit: PLACE_FACT_CANDIDATES }),
-    recallActiveByKey(userId, "home_country", { limit: PLACE_FACT_CANDIDATES }),
-    recallActiveByKey(userId, "location", { limit: PLACE_FACT_CANDIDATES }),
-  ]);
+function geocodeQueryOf(stated: string): GeocodeQuery {
+  const [name = stated, ...qualifiers] = stated
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
 
-  const city = statedFactText(userId, "home_city", cityRows);
-  const country = statedFactText(userId, "home_country", countryRows);
-  const location = statedFactText(userId, "location", locationRows);
-  const queries: GeocodeQuery[] = [];
-
-  if (city) {
-    queries.push({
-      basis: "home_fact",
-      stated: { key: "home_city", text: city },
-      name: city,
-      country,
-      qualifiers: [],
-    });
-  }
-
-  if (location) {
-    const [name = location, ...qualifiers] = location
-      .split(",")
-      .map((part) => part.trim())
-      .filter((part) => part.length > 0);
-
-    queries.push({
-      basis: "location_fact",
-      stated: { key: "location", text: location },
-      name,
-      country: null,
-      qualifiers,
-    });
-  }
-
-  return queries;
+  return { name, qualifiers };
 }
 
-/**
- * The newest confirmed row, as text inside `PLACE_TEXT_MAX`. A confirmed claim is the user's own
- * word, or an agent claim that the user confirmed (ADR-0123).
- */
-function statedFactText(userId: string, key: string, rows: readonly FactRow[]): string | null {
-  const text = factTextSchema.safeParse(rows[0]?.value);
+/** The words of the place setting inside `PLACE_TEXT_MAX`. Longer text is not a place name. */
+function statedPlaceText(userId: string, stored: unknown): string | null {
+  const text = placeTextSchema.safeParse(stored);
 
   if (!text.success) return null;
 
   if (text.data.length > PLACE_TEXT_MAX) {
     logger.warn(
-      { userId, key, length: text.data.length },
-      "[location] place fact is too long to be a place name; not read",
+      { userId, length: text.data.length },
+      "[location] place setting is too long to be a place name; not read",
     );
 
     return null;
@@ -267,9 +211,8 @@ type GeocodeResult =
   | { readonly kind: "fault" };
 
 /**
- * The place of each query that this process has geocoded; `null` is a miss. The ADR asks to keep
- * the geocode with the fact. `user_facts` has no column for it, and a preference row would show
- * on the Preferences page, so the process keeps it. A restart costs one more request.
+ * The place of each query that this process has geocoded; `null` is a miss. The setting keeps the
+ * user's own words, so the process keeps the geocode. A restart costs one more request.
  */
 const geocoded = new Map<string, Place | null>();
 
@@ -278,7 +221,7 @@ async function geocode(
   query: GeocodeQuery,
   signal: AbortSignal | undefined,
 ): Promise<GeocodeResult> {
-  const key = [query.name, query.country ?? "", ...query.qualifiers].join("|").toLowerCase();
+  const key = [query.name, ...query.qualifiers].join("|").toLowerCase();
   const cached = geocoded.get(key);
 
   if (cached !== undefined)
@@ -305,13 +248,13 @@ async function geocode(
 
     const place = match ? placeOf(match) : null;
 
-    // Keep a miss too: the same fact gives the same miss until the fact changes.
+    // Keep a miss too: the same words give the same miss.
     geocoded.set(key, place);
 
     if (!place) {
       logger.warn(
-        { userId, key: query.stated.key, name: query.name, country: query.country },
-        "[location] place fact has no geocode match",
+        { userId, name: query.name, qualifiers: query.qualifiers },
+        "[location] place setting has no geocode match",
       );
 
       return { kind: "no_match" };
@@ -320,7 +263,7 @@ async function geocode(
     return { kind: "placed", place };
   } catch (err) {
     // Not kept: a network fault can pass, so the next read tries again.
-    logger.warn({ err, userId, key: query.stated.key }, "[location] place fact geocode failed");
+    logger.warn({ err, userId }, "[location] place setting geocode failed");
 
     return { kind: "fault" };
   }
@@ -348,12 +291,10 @@ function placeOf(match: GeocodeCandidate): Place {
 }
 
 /**
- * With no country and no qualifier, Open-Meteo's top-ranked match counts. Otherwise the first
- * candidate in the stated country, or with a qualifier as its country or first-level region.
+ * With no qualifier, Open-Meteo's top-ranked match counts. Otherwise the first candidate with a
+ * qualifier as its country or first-level region.
  */
 function matchesQuery(candidate: GeocodeCandidate, query: GeocodeQuery): boolean {
-  if (query.country !== null) return inCountry(candidate, query.country);
-
   if (query.qualifiers.length === 0) return true;
 
   return query.qualifiers.some(

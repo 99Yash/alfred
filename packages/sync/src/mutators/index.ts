@@ -2,10 +2,6 @@ import type { ZodType } from "zod";
 import {
   factConfirmArgsSchema,
   factConfirmClient,
-  factCreateArgsSchema,
-  factCreateClient,
-  factEditArgsSchema,
-  factEditClient,
   factRejectArgsSchema,
   factRejectClient,
 } from "./facts";
@@ -57,17 +53,35 @@ import {
 } from "./chat";
 import { triageTagOverrideArgsSchema, triageTagOverrideClient } from "./triage-tags";
 import { instructionForgetArgsSchema, instructionForgetClient } from "./instructions";
+import {
+  noteStatementEditArgsSchema,
+  noteStatementEditClient,
+  noteStatementForgetArgsSchema,
+  noteStatementForgetClient,
+  noteStatementRejectArgsSchema,
+  noteStatementRejectClient,
+  noteStatementSetPinnedArgsSchema,
+  noteStatementSetPinnedClient,
+} from "./notes";
 
 export {
   factConfirmArgsSchema,
   type FactConfirmArgs,
   factRejectArgsSchema,
   type FactRejectArgs,
-  factCreateArgsSchema,
-  type FactCreateArgs,
-  factEditArgsSchema,
-  type FactEditArgs,
 } from "./facts";
+
+export {
+  NOTE_STATEMENT_TEXT_MAX,
+  noteStatementEditArgsSchema,
+  type NoteStatementEditArgs,
+  noteStatementForgetArgsSchema,
+  type NoteStatementForgetArgs,
+  noteStatementRejectArgsSchema,
+  type NoteStatementRejectArgs,
+  noteStatementSetPinnedArgsSchema,
+  type NoteStatementSetPinnedArgs,
+} from "./notes";
 
 export {
   prefSetArgsSchema,
@@ -154,8 +168,6 @@ export {
 export const clientMutators = {
   factConfirm: factConfirmClient,
   factReject: factRejectClient,
-  factCreate: factCreateClient,
-  factEdit: factEditClient,
   prefSet: prefSetClient,
   prefDelete: prefDeleteClient,
   policySetIntegrationMode: policySetIntegrationModeClient,
@@ -180,6 +192,10 @@ export const clientMutators = {
   chatThreadDelete: chatThreadDeleteClient,
   triageTagOverride: triageTagOverrideClient,
   instructionForget: instructionForgetClient,
+  noteStatementEdit: noteStatementEditClient,
+  noteStatementForget: noteStatementForgetClient,
+  noteStatementReject: noteStatementRejectClient,
+  noteStatementSetPinned: noteStatementSetPinnedClient,
 };
 
 export type ClientMutators = typeof clientMutators;
@@ -190,8 +206,6 @@ export type MutatorName = keyof ClientMutators;
 export const mutatorArgsSchemas = {
   factConfirm: factConfirmArgsSchema,
   factReject: factRejectArgsSchema,
-  factCreate: factCreateArgsSchema,
-  factEdit: factEditArgsSchema,
   prefSet: prefSetArgsSchema,
   prefDelete: prefDeleteArgsSchema,
   policySetIntegrationMode: policySetIntegrationModeArgsSchema,
@@ -216,6 +230,10 @@ export const mutatorArgsSchemas = {
   chatThreadDelete: chatThreadDeleteArgsSchema,
   triageTagOverride: triageTagOverrideArgsSchema,
   instructionForget: instructionForgetArgsSchema,
+  noteStatementEdit: noteStatementEditArgsSchema,
+  noteStatementForget: noteStatementForgetArgsSchema,
+  noteStatementReject: noteStatementRejectArgsSchema,
+  noteStatementSetPinned: noteStatementSetPinnedArgsSchema,
 } satisfies {
   [N in MutatorName]: ZodType<Parameters<ClientMutators[N]>[1]>;
 };

@@ -5,13 +5,14 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { SerializationError } from "./entity-row";
 import { syncEntity } from "./sync-entity";
 
+// A confirmed claim reaches the page as a statement of a Note (`./notes`).
 const syncsToClient = (userId: string) =>
-  and(eq(userFacts.userId, userId), inArray(userFacts.status, ["proposed", "confirmed"]));
+  and(eq(userFacts.userId, userId), eq(userFacts.status, "proposed"));
 
 // Hide proposed relationship facts nobody can review (no-reply senders, empty values).
 // Both stages run it, in case the value changes during the pull.
-const isSyncedFact = (f: Pick<UserFact, "status" | "key" | "value">) =>
-  !(f.status === "proposed" && isUninformativeRelationshipFact(f.key, f.value));
+const isSyncedFact = (f: Pick<UserFact, "key" | "value">) =>
+  !isUninformativeRelationshipFact(f.key, f.value);
 
 export const fetchFacts = syncEntity(SYNC_MODEL.fact, {
   versionQuery: async (tx, userId) => {
@@ -19,7 +20,6 @@ export const fetchFacts = syncEntity(SYNC_MODEL.fact, {
       .select({
         id: userFacts.id,
         rowVersion: userFacts.rowVersion,
-        status: userFacts.status,
         key: userFacts.key,
         value: userFacts.value,
       })
@@ -47,7 +47,7 @@ export const fetchFacts = syncEntity(SYNC_MODEL.fact, {
     return rows.filter(isSyncedFact);
   },
   map: (f: UserFact) => {
-    if (f.status !== "proposed" && f.status !== "confirmed") {
+    if (f.status !== "proposed") {
       throw new SerializationError(`cannot sync fact with status '${f.status}'`);
     }
 

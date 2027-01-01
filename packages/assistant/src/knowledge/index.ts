@@ -72,10 +72,8 @@ export {
   listFactsByStatus,
   getSupersessionChain,
   proposeFact,
-  createFact,
   confirmFact,
   rejectFact,
-  editFact,
   holdFactWrites,
   type FactRow,
   type ProposeFactArgs,
@@ -88,14 +86,28 @@ export {
 export { findUserWordsInThread, readUserTurnOfRun, userApprovedStaging } from "./claim-evidence";
 
 // The claims that the user said or confirmed, as Notes (ADR-0137). The seed script calls it.
-export {
-  planClaimNotes,
-  writeClaimNotes,
-  type ClaimNotesPlan,
-  type DisposedClaim,
-} from "./claim-notes";
+export { planClaimNotes, type ClaimNotesPlan, type DisposedClaim } from "./claim-notes";
 
-export { findNotes, getNote, listNotes, readUserNoteGrounding } from "./note-reads";
+export { writeNoteVersions } from "./note-versions";
+
+export {
+  findNotes,
+  getNote,
+  listNotes,
+  readConfirmedLines,
+  readPageNotes,
+  readUserNoteGrounding,
+  type PageNote,
+} from "./note-reads";
+
+// The acts of the user on a statement, from the memory page.
+export {
+  editNoteStatement,
+  forgetNoteStatement,
+  rejectNoteStatement,
+  setNoteStatementPinned,
+  type StatementTarget,
+} from "./note-writes";
 
 // recall (chunks) + the cold-start write door.
 export {
@@ -129,7 +141,7 @@ export {
   type UserContextItem,
 } from "./user-context";
 
-export { readUserLocation, type StatedPlace, type UserLocation } from "./location";
+export { readUserLocation, type UserLocation } from "./location";
 
 // The activity record (ADR-0118 decision 6): events in time order and the coverage of each source.
 export {

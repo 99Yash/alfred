@@ -1,14 +1,13 @@
-import { toDisplayText } from "@alfred/contracts";
-import type { SyncedFact } from "@alfred/sync";
-import { Brain, Sparkles } from "lucide-react";
-import { useMemo } from "react";
+import { Sparkles } from "lucide-react";
 import { AppCard } from "~/components/ui/v2";
 import { CachedSyncNotice } from "~/components/cached-sync-notice";
 import { InstructionsSection } from "./instructions-section";
+import { OtherNotesSection, UserNoteSection } from "./notes-sections";
 import { ProposedFactCard } from "./proposed-fact-card";
 import { SectionHeading } from "./section-heading";
 import { useMemoryFacts } from "./use-memory-facts";
 import { useMemoryInstructions } from "./use-memory-instructions";
+import { useMemoryNotes } from "./use-memory-notes";
 
 export function MemoryPage() {
   const { facts, loading: factsLoading, error, retry, confirmFact, rejectFact } = useMemoryFacts();
@@ -20,21 +19,19 @@ export function MemoryPage() {
     forgetInstruction,
   } = useMemoryInstructions();
 
-  // Both subscriptions decide the page: one unread list is not an empty list.
-  const loading = factsLoading || instructionsLoading;
-  const hasCachedMemory = facts.length > 0 || instructions.length > 0;
+  const {
+    userNote,
+    otherNotes,
+    loading: notesLoading,
+    synced: notesSynced,
+    acts,
+  } = useMemoryNotes();
 
-  const { proposed, confirmed } = useMemo(() => {
-    const p: SyncedFact[] = [];
-    const c: SyncedFact[] = [];
+  // Every subscription decides the page: one unread list is not an empty list.
+  const loading = factsLoading || instructionsLoading || notesLoading;
 
-    for (const f of facts) {
-      if (f.status === "proposed") p.push(f);
-      else c.push(f);
-    }
-
-    return { proposed: p, confirmed: c };
-  }, [facts]);
+  const hasCachedMemory =
+    facts.length > 0 || instructions.length > 0 || userNote !== null || otherNotes.length > 0;
 
   return (
     <div className="scroll-stable min-w-0 flex-1 overflow-y-auto">
@@ -68,6 +65,8 @@ export function MemoryPage() {
         ) : (
           <div className="mx-auto mt-12 w-full max-w-3xl space-y-12">
             {error ? <CachedSyncNotice subject="memory" error={error} retry={retry} /> : null}
+            <UserNoteSection note={userNote} synced={notesSynced} acts={acts} />
+            <OtherNotesSection notes={otherNotes} acts={acts} />
             <InstructionsSection
               instructions={instructions}
               synced={instructionsSynced}
@@ -76,10 +75,10 @@ export function MemoryPage() {
             <section className="space-y-3">
               <SectionHeading
                 title="Proposed"
-                count={proposed.length}
-                hint="Lower-confidence facts waiting for your review."
+                count={facts.length}
+                hint="What Alfred concluded. Nothing counts as confirmed until you say so."
               />
-              {proposed.length === 0 ? (
+              {facts.length === 0 ? (
                 <AppCard className="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
                   <span
                     className="grid size-10 place-items-center rounded-control bg-app-bg-2 text-app-fg-3"
@@ -95,7 +94,7 @@ export function MemoryPage() {
                 </AppCard>
               ) : (
                 <ul className="flex flex-col gap-1.5">
-                  {proposed.map((fact) => (
+                  {facts.map((fact) => (
                     <li key={fact.id}>
                       <ProposedFactCard
                         fact={fact}
@@ -105,58 +104,6 @@ export function MemoryPage() {
                     </li>
                   ))}
                 </ul>
-              )}
-            </section>
-
-            <section className="space-y-3">
-              <SectionHeading
-                title="Confirmed"
-                count={confirmed.length}
-                hint={
-                  confirmed.length === 0
-                    ? undefined
-                    : "Acts as background context on every Alfred run."
-                }
-              />
-              {confirmed.length === 0 ? (
-                <AppCard className="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
-                  <span
-                    className="grid size-10 place-items-center rounded-control bg-app-bg-2 text-app-fg-3"
-                    aria-hidden
-                  >
-                    <Brain size={18} />
-                  </span>
-                  <p className="text-sm font-medium text-app-fg-4">No confirmed facts yet</p>
-                  <p className="max-w-[28rem] text-xs leading-5 text-app-fg-3">
-                    What you tell Alfred lands here. So does what Alfred learns, once you confirm
-                    it.
-                  </p>
-                </AppCard>
-              ) : (
-                <AppCard padded={false}>
-                  <ul className="divide-y divide-app-bg-3">
-                    {confirmed.map((fact) => (
-                      <li
-                        key={fact.id}
-                        className="flex items-center gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-app-bg-a1"
-                      >
-                        <code className="shrink-0 font-mono text-[12px] text-app-fg-3">
-                          {fact.key}
-                        </code>
-                        <span className="flex-1 truncate font-mono text-[12px] text-app-fg-4">
-                          {toDisplayText(fact.value)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => void rejectFact(fact.id)}
-                          className="text-[11.5px] text-app-fg-3 transition-colors hover:text-app-red-4"
-                        >
-                          forget
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </AppCard>
               )}
             </section>
           </div>

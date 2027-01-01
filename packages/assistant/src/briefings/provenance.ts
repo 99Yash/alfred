@@ -37,7 +37,7 @@ import type {
   GithubMergedReadOutcome,
   VerifiedPullOutcome,
 } from "@alfred/assistant/connections/verified-pull";
-import type { StatedPlace, UserLocation } from "../knowledge";
+import type { UserLocation } from "../knowledge";
 import type { BriefingActivityWindow } from "./read";
 
 export function live(input: GatherInput): GatherProvenance {
@@ -719,9 +719,9 @@ export function officialWarningsFallback(
  * How a provenance statement names the user's place, with the author of each part kept apart
  * (docs/theory/untrusted-text.md).
  *
- * - `name`: words that code or the owner wrote, for the sentence: the `location` preference label,
- *   the confirmed fact in quotes, or the default city of the zone.
- * - `geocodedPlace`: the geocoder's label of a confirmed fact, or `null`. Open-Meteo writes it, so
+ * - `name`: words that code or the owner wrote, for the sentence: the place from Settings
+ *   (in quotes when Alfred geocoded it), or the default city of the zone.
+ * - `geocodedPlace`: the geocoder's label of a place from Settings, or `null`. Open-Meteo writes it, so
  *   it is web text. It stays out of the sentence, and the composer renders it in its untrusted
  *   element.
  */
@@ -751,10 +751,11 @@ const FALLBACK_SUBJECT = {
  * Otherwise the input reads `place`, and `statement` is the `fallback` entry that goes beside the
  * read, or `null` for the user's own place.
  *
- * - `fault`: `read_failed` with `retry`. A failed fact read or geocode is temporary, so Alfred
+ * - `fault`: `read_failed` with `retry`. A failed setting read or geocode is temporary, so Alfred
  *   does not put a default city in place of the user's place.
  * - `none`: `no_place`. Alfred has no place, and the zone has no default city.
- * - `timezone_default`: `fallback` with recovery `none`. No surface can set the city yet.
+ * - `timezone_default`: `fallback` with recovery `none`. The city field in Settings is not a
+ *   recovery of the briefing yet (#1664).
  *
  * `naming` is how a later statement about the read place names it (`PlaceNaming`).
  */
@@ -773,17 +774,13 @@ export function placeProvenance(
     case "preference":
       return {
         place: located.place,
-        naming: { name: provenanceName(located.place.label), geocodedPlace: null },
-        statement: null,
-      };
-    case "home_fact":
-    case "location_fact":
-      return {
-        place: located.place,
-        naming: {
-          name: `the confirmed ${STATED_PLACE_NAME[located.stated.key]} "${provenanceName(located.stated.text)}"`,
-          geocodedPlace: provenanceName(located.place.label),
-        },
+        naming:
+          located.stated === null
+            ? { name: provenanceName(located.place.label), geocodedPlace: null }
+            : {
+                name: `the city in Settings "${provenanceName(located.stated)}"`,
+                geocodedPlace: provenanceName(located.place.label),
+              },
         statement: null,
       };
     case "timezone_default":
@@ -819,9 +816,9 @@ export function placeProvenance(
         statement: readFailed(
           input,
           provenanceText(
-            located.step === "fact_read"
-              ? "Alfred could not read the facts that give the user's place."
-              : `Alfred could not look up the place of the confirmed ${STATED_PLACE_NAME[located.stated.key]} "${located.stated.text}".`,
+            located.step === "setting_read"
+              ? "Alfred could not read the setting that gives the user's place."
+              : `Alfred could not look up the city in Settings "${located.stated}".`,
           ),
         ),
       };
@@ -881,25 +878,20 @@ export function officialWarningsProvenance(args: {
   return first === undefined ? [live("official_warnings")] : [first, ...rest];
 }
 
-const STATED_PLACE_NAME = {
-  home_city: "home city",
-  location: "location",
-} as const satisfies Record<StatedPlace["key"], string>;
-
 /**
- * Why the weather does not use the user's own place. A confirmed fact that the geocode did not
- * match is a different fact from no fact: the default won over a confirmed fact (decision 3).
+ * Why the weather does not use the user's own place. A city that the geocode did not match is not
+ * the same as no city: the default won over what the user stated (decision 3).
  */
-function noUserPlaceSentence(unplaced: StatedPlace | null): string {
+function noUserPlaceSentence(unplaced: string | null): string {
   return unplaced === null
     ? "Alfred knows no place for the user."
-    : `Alfred could not place the confirmed ${STATED_PLACE_NAME[unplaced.key]} "${unplaced.text}".`;
+    : `Alfred could not place the city in Settings "${unplaced}".`;
 }
 
 /**
  * Longest name that a provenance sentence holds (a place label). Each sentence that holds one name
  * has fewer than `GATHER_PROVENANCE_TEXT_MAX - PROVENANCE_NAME_MAX` fixed characters, so the name
- * is cut, and the sentence is not. The place reader keeps a fact inside `PLACE_TEXT_MAX` (100), so
+ * is cut, and the sentence is not. The place reader keeps the words inside `PLACE_TEXT_MAX` (100), so
  * only a long `location` preference label meets this cut.
  */
 const PROVENANCE_NAME_MAX = 100;
@@ -911,7 +903,7 @@ function provenanceName(name: string): string {
 
 /**
  * A sentence inside `GATHER_PROVENANCE_TEXT_MAX`, so a long name cannot fail the parse of the
- * stored gather. The place reader keeps a fact inside `PLACE_TEXT_MAX`, so the cut is a backstop.
+ * stored gather. The place reader keeps the words inside `PLACE_TEXT_MAX`, so the cut is a backstop.
  */
 function provenanceText(text: string): string {
   return clip(text, GATHER_PROVENANCE_TEXT_MAX);

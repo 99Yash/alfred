@@ -571,11 +571,13 @@ export interface ReadUserContextResult {
     readonly provider: string;
     readonly accountLabel: string | null;
   }[];
-  /** Confirmed claims first. An unconfirmed claim is weak evidence and carries `label`. */
+  /**
+   * What the user said or confirmed first. What the user has not confirmed is weak evidence and
+   * carries `label`. `about` is null for the user.
+   */
   readonly facts: readonly {
-    readonly key: string;
-    readonly value: unknown;
-    readonly confidence: number;
+    readonly about: string | null;
+    readonly text: string;
     readonly label?: typeof UNCONFIRMED_CLAIM_LABEL;
   }[];
   readonly preferences: readonly { readonly key: string; readonly value: unknown }[];

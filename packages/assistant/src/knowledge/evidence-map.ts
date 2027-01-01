@@ -173,7 +173,7 @@ const EVIDENCE_MAP = defineEvidenceMap([
     tables: [notes],
     reach:
       "what the user said or confirmed on the memory page, and later what Alfred concludes; `alfred.notes.find`, `list`, and `get` read them",
-    gaps: "Alfred wrote them, so read the items that a statement cites; most of what Alfred knows is still in the memory facts",
+    gaps: "Alfred wrote them, so read the items that a statement cites; what the user has not confirmed is still in the memory facts",
     answers: "not evidence",
     lineage: { adr: "ADR-0137", change: "a Note replaces the memory facts, step by step" },
   },

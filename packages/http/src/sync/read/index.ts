@@ -7,6 +7,7 @@ import { fetchChatAttachments, fetchChatMessages, fetchChatThreads } from "./cha
 import type { EntityFetcher } from "./entity-row";
 import { fetchFacts } from "./facts";
 import { fetchInstructions } from "./instructions";
+import { fetchNotes } from "./notes";
 import { fetchPreferences } from "./preferences";
 import { fetchSkillRevisions, fetchSkillRuns, fetchSkills } from "./skills";
 import { fetchTodos } from "./todos";
@@ -35,6 +36,7 @@ export const ENTITY_FETCHERS = {
   artifact: fetchArtifacts,
   triagetag: fetchTriageTags,
   instruction: fetchInstructions,
+  note: fetchNotes,
 } satisfies EntityFetchers;
 
 // Order is patch order, so build from `IDB_KEY_NAMES`, not `Object.entries`.

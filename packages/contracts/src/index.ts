@@ -145,6 +145,17 @@ export * from "./usage";
 
 export * from "./memory";
 
+export * from "./user-settings";
+
+// The rest of a Note stays at `@alfred/contracts/notes`: it reads the Public Suffix List.
+export {
+  newStatementId,
+  NOTE_SUBJECTS,
+  STATEMENT_MARKS,
+  statementIdSchema,
+  type StatementId,
+} from "./note-kinds";
+
 export * from "./sender-observation";
 
 export * from "./event-triggers";

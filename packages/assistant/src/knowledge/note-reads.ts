@@ -1,6 +1,9 @@
 import { untrustedText } from "@alfred/ai";
 import {
+  BACKGROUND_SETTING_KEY,
+  BACKGROUND_TEXT_MAX,
   formatNoteCursor,
+  isNonBlankString,
   MODEL_RESULT_MAX_BYTES,
   parseNoteCursor,
   sanitizeErrorMessage,
@@ -15,16 +18,25 @@ import {
   type NoteOutput,
   type NotePage,
 } from "@alfred/contracts";
-import { FORGOTTEN_REASON, noteStatementSchema, type NoteStatement } from "@alfred/contracts/notes";
+import {
+  FORGOTTEN_REASON,
+  noteStatementSchema,
+  type NoteStatement,
+  type StatementId,
+} from "@alfred/contracts/notes";
+import { settings, type UserSettings } from "@alfred/assistant/settings";
 import { formatDay, inZone, type ZoneClock } from "@alfred/assistant/time";
 import type { UserNoteGrounding } from "@alfred/assistant/tool-runtime/history-reads";
-import { db } from "@alfred/db";
-import { notes } from "@alfred/db/schemas";
+import { db, type DbTransaction } from "@alfred/db";
+import { notes, userFacts, type Note } from "@alfred/db/schemas";
 import { logger } from "@alfred/logging";
 import { and, desc, eq, getTableColumns, isNull, sql, type SQL } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { RELATIONSHIP_LABEL } from "./claim-notes";
+import { SETTING_CLAIM_KEYS } from "./claim-settings";
+import { readStatedPlace } from "./location";
+import { latestPins } from "./note-versions";
 
 /**
  * The readers of Notes (docs/theory/run-surface.md section 3, memory.md section 6). Each one reads
@@ -32,8 +44,6 @@ import { RELATIONSHIP_LABEL } from "./claim-notes";
  * statement goes out with its mark. Only {@link getNote} gives the citations and the history. No
  * reader gives a statement that the user told Alfred to forget (memory.md section 4.2).
  */
-
-type NoteRow = typeof notes.$inferSelect;
 
 /** The mark in the words that the model reads (memory.md section 3.2). */
 const MARKS = {
@@ -92,6 +102,19 @@ const statementsWhere = (statements: AnyPgColumn, condition: SQL): SQL => sql`(
 
 const IS_ACTIVE = sql`one.value #>> '{state,status}' = 'active'`;
 
+/**
+ * Settings holds the value of these claims, so no reader gives their statement (memory.md section
+ * 3.3 rule 10). A Note from before that rule can still have one. It goes away with `user_facts`.
+ */
+const NOT_IN_SETTINGS = sql`not exists (
+  select 1 from ${userFacts} as claim
+   where claim.id = one.value ->> 'claimId'
+     and claim.key in (${sql.join(
+       SETTING_CLAIM_KEYS.map((key) => sql`${key}`),
+       sql`, `,
+     )})
+)`;
+
 const FORGOTTEN = JSON.stringify({ state: { status: "retired", reason: FORGOTTEN_REASON } });
 
 /**
@@ -102,21 +125,26 @@ const FORGOTTEN = JSON.stringify({ state: { status: "retired", reason: FORGOTTEN
 const givenStatements = (statements: AnyPgColumn): SQL =>
   statementsWhere(
     statements,
-    sql`${IS_ACTIVE} or one.value ->> 'text' not in (
+    sql`${NOT_IN_SETTINGS} and (${IS_ACTIVE} or one.value ->> 'text' not in (
       select gone.value ->> 'text' from jsonb_array_elements(${statements}) as gone
        where gone.value @> ${FORGOTTEN}::jsonb
-    )`,
+    ))`,
   );
 
 const HOLDS = sql`${IS_ACTIVE}
-  and (one.value ->> 'trueUntil' is null or (one.value ->> 'trueUntil')::timestamptz > now())`;
+  and (one.value ->> 'trueUntil' is null or (one.value ->> 'trueUntil')::timestamptz > now())
+  and ${NOT_IN_SETTINGS}`;
 
 /**
- * The statements that hold, in their order: active, and not past the end. It is the one rule for
- * the list, the search, and the prompt, so a match and the text that a reader sees agree. A
- * statement that starts in the future stays in, and its reader gives the start.
+ * The statements that hold, in their order: active, not past the end, and not in Settings. It is the
+ * one rule for the list, the search, and the prompt, so a match and the text that a reader sees
+ * agree. A statement that starts in the future stays in, and its reader gives the start.
  */
 const heldStatements = (statements: AnyPgColumn): SQL => statementsWhere(statements, HOLDS);
+
+/** {@link HOLDS} for a statement that code has read already. */
+const holdsAt = ({ state, trueUntil }: NoteStatement, now: Date): boolean =>
+  state.status === "active" && (trueUntil === null || new Date(trueUntil) > now);
 
 /** The statements that a reader selects. They can be a part of a version, or none. */
 const readStatementsSchema = z.array(noteStatementSchema);
@@ -152,7 +180,7 @@ function localInstant(zone: ZoneClock, instant: Date | string): string {
 }
 
 const noteHead = (
-  row: NoteRow,
+  row: Note,
   zone: ZoneClock,
 ): Omit<NoteOutput, "statements" | "statementsCurrent" | "statementsMatched" | "keys"> => ({
   ref: row.noteId,
@@ -168,7 +196,7 @@ const noteHead = (
 
 /** A Note with its first statements. `matchRanks` is null when the read is not a search. */
 function noteOutput(
-  row: NoteRow,
+  row: Note,
   stored: { held: unknown; matchRanks: unknown },
   zone: ZoneClock,
 ): NoteOutput {
@@ -502,17 +530,50 @@ const USER_NOTE_MAX_CHARS = 12_000;
  */
 const USER_NOTE_STATEMENT_MAX_CHARS = 1_000;
 
+/** The line of a statement in the prompt. The marks and the dates are outside the element. */
+function statementLine(one: NoteStatement, { zone, now }: { zone: ZoneClock; now: Date }): string {
+  const day = (instant: string) => formatDay(zone.day(new Date(instant)), "long");
+  // The cut comes before the escape, so it cannot split an escaped character.
+  const words = sanitizeErrorMessage(one.text, USER_NOTE_STATEMENT_MAX_CHARS);
+
+  const facts = [
+    MARKS[one.mark],
+    ...(one.trueFrom === null
+      ? []
+      : [
+          `${new Date(one.trueFrom) > now ? "not true yet, starts" : "true from"} ${day(one.trueFrom)}`,
+        ]),
+    ...(one.trueUntil === null ? [] : [`true until ${day(one.trueUntil)}`]),
+    ...(one.text.length > USER_NOTE_STATEMENT_MAX_CHARS
+      ? [`cut, the first ${words.length} of ${one.text.length} characters`]
+      : []),
+  ];
+
+  return `- (${facts.join("; ")}) ${untrustedText({ source: "model", field: "note statement" }, words)}`;
+}
+
 /**
- * The front of the user Note: the lines that fit in the prompt, in the order of the Note. What the
- * user said or confirmed goes in first, and then the newest. The first line that does not fit ends
- * the front, so a weaker statement never takes the place of a stronger one. The Note keeps each
- * statement that stays out.
+ * The front of the user Note: the lines that fit in the prompt, in the order of the Note. A pinned
+ * statement goes in first, then what the user said or confirmed, and then the newest. The first
+ * line that does not fit ends the front, so a weaker statement never takes the place of a stronger
+ * one. The Note keeps each statement that stays out.
  */
-function frontOf(held: readonly NoteStatement[], lineOf: (statement: NoteStatement) => string) {
-  const lines = new Map<NoteStatement["id"], string>();
+function frontOf(
+  held: readonly NoteStatement[],
+  pins: readonly StatementId[],
+  lineOf: (statement: NoteStatement) => string,
+) {
+  const pinned = new Set(pins);
+  const lines = new Map<StatementId, string>();
   let room = USER_NOTE_MAX_CHARS;
 
-  for (const one of inRank(held, (statement) => (isFromUser(statement) ? 0 : 1))) {
+  const inOrder = inRank(
+    held,
+    ({ id }) => (pinned.has(id) ? 0 : 1),
+    (statement) => (isFromUser(statement) ? 0 : 1),
+  );
+
+  for (const one of inOrder) {
     const line = lineOf(one);
 
     if (line.length > room) break;
@@ -521,56 +582,222 @@ function frontOf(held: readonly NoteStatement[], lineOf: (statement: NoteStateme
   }
 
   return {
-    front: held.flatMap(({ id }) => lines.get(id) ?? []).join("\n"),
+    lines: held.flatMap(({ id }) => lines.get(id) ?? []),
     hidden: held.filter(({ id }) => !lines.has(id)),
   };
 }
 
+/** The room in the front for one more pin, in the characters of the prompt lines. */
+interface UserNoteRoom {
+  /** What the pinned statements that hold now leave. It is below zero when an edit made one longer. */
+  left: number;
+  sizeOf: (statement: NoteStatement) => number;
+}
+
+/** The {@link UserNoteRoom} of a version. */
+function roomIn(
+  { statements, pins }: { statements: readonly NoteStatement[]; pins: readonly StatementId[] },
+  clock: { zone: ZoneClock; now: Date },
+): UserNoteRoom {
+  const sizeOf = (one: NoteStatement): number => statementLine(one, clock).length;
+
+  const left = statements
+    .filter((one) => pins.includes(one.id) && holdsAt(one, clock.now))
+    .reduce((room, one) => room - sizeOf(one), USER_NOTE_MAX_CHARS);
+
+  return { left, sizeOf };
+}
+
+/** The clock of the prompt lines, in the zone of the user. */
+const clockOf = async (tx: DbTransaction, userId: string) => ({
+  zone: inZone(await settings({ userId, exec: tx }).timezone()),
+  now: new Date(),
+});
+
+/** The room that the write of a pin checks. The memory page shows the same room. */
+export async function userNoteRoom(
+  tx: DbTransaction,
+  {
+    userId,
+    ...version
+  }: { userId: string; statements: readonly NoteStatement[]; pins: readonly StatementId[] },
+): Promise<UserNoteRoom> {
+  return roomIn(version, await clockOf(tx, userId));
+}
+
+/** A current Note as the memory page shows it. */
+export interface PageNote {
+  /** The id of the Note, not of a version. */
+  id: string;
+  subject: Note["subject"];
+  title: string;
+  /** The room in the front for one more pin. Null on a Note that cannot have pins. */
+  pinRoom: number | null;
+  /** The statements that hold now, in the order of the Note. */
+  statements: (Pick<NoteStatement, "id" | "text" | "mark" | "trueFrom" | "trueUntil"> & {
+    pinned: boolean;
+    /** The characters that the statement takes in the front. */
+    size: number;
+  })[];
+}
+
+/** The current Notes for the memory page. A Note with no statement that holds is not one of them. */
+export async function readPageNotes(tx: DbTransaction, userId: string): Promise<PageNote[]> {
+  const rows = await tx
+    .select({
+      noteId: notes.noteId,
+      subject: notes.subject,
+      title: notes.title,
+      held: heldStatements(notes.statements),
+    })
+    .from(notes)
+    .where(and(eq(notes.userId, userId), isNull(notes.supersededAt)))
+    .orderBy(notes.noteId);
+
+  const page: PageNote[] = [];
+  const clock = await clockOf(tx, userId);
+
+  for (const { noteId, subject, title, held } of rows) {
+    const statements = readStatementsSchema.parse(held);
+
+    if (statements.length === 0) continue;
+    const pins = await latestPins(tx, { userId, noteId, subject });
+    const room = roomIn({ statements, pins }, clock);
+
+    page.push({
+      id: noteId,
+      subject,
+      title,
+      pinRoom: subject === "user" ? room.left : null,
+      statements: statements.map((one) => ({
+        id: one.id,
+        text: one.text,
+        mark: one.mark,
+        pinned: pins.includes(one.id),
+        size: room.sizeOf(one),
+        trueFrom: one.trueFrom,
+        trueUntil: one.trueUntil,
+      })),
+    });
+  }
+
+  return page;
+}
+
+/** The Background text of the user, or null when the user set none. */
+export async function readBackground(userSettings: UserSettings): Promise<string | null> {
+  const value = (await userSettings.get(BACKGROUND_SETTING_KEY))?.value;
+
+  return isNonBlankString(value) ? sanitizeErrorMessage(value.trim(), BACKGROUND_TEXT_MAX) : null;
+}
+
+/** The values in Settings that replace a statement (memory.md section 3.3 rule 10). */
+async function settingValues(userId: string): Promise<{ field: string; text: string }[]> {
+  const userSettings = settings({ userId });
+
+  const values = [
+    { field: "home place", text: await readStatedPlace(userId, userSettings) },
+    { field: "background", text: await readBackground(userSettings) },
+  ];
+
+  return values.flatMap(({ field, text }) => (text === null ? [] : { field, text }));
+}
+
+/** A statement that holds now, with the Note that it is in. */
+export interface HeldStatement {
+  noteId: string;
+  /** When the version that the read gave was written. */
+  writtenAt: Date;
+  /** The title of the Note. Null for the user Note. */
+  about: string | null;
+  statement: NoteStatement;
+}
+
 /**
- * The user Note for a prompt. The caller freezes the text with the prompt. The marks and the dates are
- * outside the element, so the words of a statement cannot give them. The words go in an element:
- * the row does not prove that the user typed them (docs/theory/untrusted-text.md section 4), so the
+ * The statements that hold now over all the current Notes: the ones that the user said or confirmed
+ * first, and then the ones of the last changed Note.
+ */
+export async function readHeldStatements(userId: string, limit: number): Promise<HeldStatement[]> {
+  const rows = await db()
+    .select({
+      noteId: notes.noteId,
+      writtenAt: notes.createdAt,
+      subject: notes.subject,
+      title: notes.title,
+      held: heldStatements(notes.statements),
+    })
+    .from(notes)
+    .where(and(eq(notes.userId, userId), isNull(notes.supersededAt)))
+    .orderBy(desc(notes.createdAt), desc(notes.id));
+
+  return rows
+    .flatMap(({ noteId, writtenAt, subject, title, held }) =>
+      readStatementsSchema.parse(held).map((statement) => ({
+        noteId,
+        writtenAt,
+        about: subject === "user" ? null : title,
+        statement,
+      })),
+    )
+    .toSorted((a, b) => Number(isFromUser(b.statement)) - Number(isFromUser(a.statement)))
+    .slice(0, limit);
+}
+
+/**
+ * What the user said, confirmed, or set, one line each, for a prompt that needs the words only. The
+ * caller puts the lines in an untrusted element.
+ */
+export async function readConfirmedLines(userId: string, limit: number): Promise<string[]> {
+  const [held, fromSettings] = await Promise.all([
+    readHeldStatements(userId, limit),
+    settingValues(userId),
+  ]);
+
+  return [
+    ...fromSettings.map(({ field, text }) => `${field}: ${text}`),
+    ...held
+      .filter(({ statement }) => isFromUser(statement))
+      .map(({ about, statement }) =>
+        about === null ? statement.text : `${about}: ${statement.text}`,
+      ),
+  ].slice(0, limit);
+}
+
+/**
+ * The user Note for a prompt, with the values about the user that live in Settings. The caller
+ * freezes the text with the prompt. The marks and the dates are outside the element, so the words of
+ * a statement cannot give them. The words go in an element: the row does not prove that the user typed them (docs/theory/untrusted-text.md section 4), so the
  * prompt also needs `UNTRUSTED_TEXT_RULE`. The days are in the zone of the user. The block names no
  * tool, because a run can lack it. When the Note is too large, the last line counts the statements
- * that are not shown, and gives the `ref` that reads them.
+ * that are not shown, and gives the `ref` that reads them. The settings have their own length
+ * limits, so they take no room from the statements.
  */
 export async function readUserNoteGrounding(
   userId: string,
   timezone: IanaTimezone,
 ): Promise<UserNoteGrounding> {
-  const [row] = await db()
-    .select({ ref: notes.noteId, held: heldStatements(notes.statements) })
-    .from(notes)
-    .where(and(currentNotesOf(userId), eq(notes.subject, "user")));
+  const [[row], values] = await Promise.all([
+    db()
+      .select({ ref: notes.noteId, held: heldStatements(notes.statements) })
+      .from(notes)
+      .where(and(currentNotesOf(userId), eq(notes.subject, "user"))),
+    settingValues(userId),
+  ]);
 
   const held = readStatementsSchema.parse(row?.held ?? []);
 
-  if (!row || held.length === 0) return { front: "", text: "" };
+  if (held.length === 0 && values.length === 0) return { front: "", text: "" };
 
-  const now = new Date();
-  const day = (instant: string) => formatDay(inZone(timezone).day(new Date(instant)), "long");
+  const pins = row ? await latestPins(db(), { userId, noteId: row.ref, subject: "user" }) : [];
+  const clock = { zone: inZone(timezone), now: new Date() };
+  const { lines, hidden } = frontOf(held, pins, (one) => statementLine(one, clock));
 
-  const lineOf = (one: NoteStatement): string => {
-    // The cut comes before the escape, so it cannot split an escaped character.
-    const words = sanitizeErrorMessage(one.text, USER_NOTE_STATEMENT_MAX_CHARS);
+  const fromSettings = values.map(
+    ({ field, text }) =>
+      `- (set_by_user; ${field}) ${untrustedText({ source: "model", field }, text)}`,
+  );
 
-    const facts = [
-      MARKS[one.mark],
-      ...(one.trueFrom === null
-        ? []
-        : [
-            `${new Date(one.trueFrom) > now ? "not true yet, starts" : "true from"} ${day(one.trueFrom)}`,
-          ]),
-      ...(one.trueUntil === null ? [] : [`true until ${day(one.trueUntil)}`]),
-      ...(one.text.length > USER_NOTE_STATEMENT_MAX_CHARS
-        ? [`cut, the first ${words.length} of ${one.text.length} characters`]
-        : []),
-    ];
-
-    return `- (${facts.join("; ")}) ${untrustedText({ source: "model", field: "note statement" }, words)}`;
-  };
-
-  const { front, hidden } = frontOf(held, lineOf);
+  const front = [...fromSettings, ...lines].join("\n");
   const hiddenFromUser = hidden.filter(isFromUser).length;
 
   if (hidden.length > 0) {
@@ -589,9 +816,9 @@ export async function readUserNoteGrounding(
   return {
     front,
     text: [
-      "The user Note: what Alfred knows about the user that no connected service owns. The mark before each statement says who stands behind it. `unconfirmed` is a conclusion of Alfred, so it is weak evidence. When the user says something different, the user is right.",
+      "The user Note: what Alfred knows about the user that no connected service owns. The mark before each statement says who stands behind it. `set_by_user` is a value that the user set in Settings. `unconfirmed` is a conclusion of Alfred, so it is weak evidence. When the user says something different, the user is right.",
       front,
-      ...(hidden.length === 0
+      ...(!row || hidden.length === 0
         ? []
         : [
             `This is part of the user Note, \`ref\` ${row.ref}. Current statements that are not shown: ${hidden.length}. The user said or confirmed ${hiddenFromUser} of them. Do not conclude that something is unknown because it is absent here.`,

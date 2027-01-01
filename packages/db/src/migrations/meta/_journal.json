@@ -1492,6 +1492,20 @@
       "when": 1798774458996,
       "tag": "0212_briefing_asks",
       "breakpoints": true
+    },
+    {
+      "idx": 213,
+      "version": "7",
+      "when": 1798797411675,
+      "tag": "0213_note_pins",
+      "breakpoints": true
+    },
+    {
+      "idx": 214,
+      "version": "7",
+      "when": 1798797708136,
+      "tag": "0214_settings_from_claims",
+      "breakpoints": true
     }
   ]
 }
