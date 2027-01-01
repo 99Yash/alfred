@@ -1,28 +1,43 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { after, describe, test } from "node:test";
 
 import type { TranscriptMessage } from "@alfred/ai";
-import { ianaTimezoneSchema, MODEL_RESULT_MAX_BYTES, type NotePage } from "@alfred/contracts";
+import {
+  BACKGROUND_SETTING_KEY,
+  ianaTimezoneSchema,
+  memoryPageEdit,
+  MODEL_RESULT_MAX_BYTES,
+  newStatementId,
+  PLACE_SETTING_KEY,
+  type NotePage,
+} from "@alfred/contracts";
 import { FORGOTTEN_REASON, type NoteStatement } from "@alfred/contracts/notes";
 import { closeConnections, db, type DbTransaction } from "@alfred/db";
 import { closeRedis } from "@alfred/db/redis";
-import { notes, user } from "@alfred/db/schemas";
+import { notes, user, userFacts } from "@alfred/db/schemas";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import {
   claimProducer,
   confirmFact,
-  createFact,
-  editFact,
+  editNoteStatement,
   findNotes,
+  forgetNoteStatement,
   getNote,
   listNotes,
+  planClaimNotes,
   proposeFact,
+  readPageNotes,
   readUserNoteGrounding,
   recallActiveByKey,
   rejectFact,
+  rejectNoteStatement,
+  setNoteStatementPinned,
+  writeNoteVersions,
 } from "@alfred/assistant/knowledge";
+import { settings } from "@alfred/assistant/settings";
 import { isSystemNote, withUserNoteChange } from "../../src/execution/transcript-notes";
 import { dbBackedSkip } from "../support/db-backed";
 
@@ -37,6 +52,12 @@ const ID_PREFIX = "test-claim-notes-";
 
 const TIMEZONE = ianaTimezoneSchema.parse("Asia/Kolkata");
 
+/** The migration that copies the confirmed place and Background text to Settings. */
+const SETTINGS_MIGRATION = new URL(
+  "../../../db/src/migrations/0214_settings_from_claims.sql",
+  import.meta.url,
+);
+
 const createdUserIds: string[] = [];
 
 async function seedUser(): Promise<string> {
@@ -49,12 +70,77 @@ async function seedUser(): Promise<string> {
   return userId;
 }
 
-async function create(userId: string, key: string, value: unknown) {
-  const fact = await createFact({ id: randomUUID(), userId, key, value, exec: "own" });
+/** Seed a claim that the user said, with no statement in a Note. */
+async function seedClaim(
+  tx: DbTransaction,
+  userId: string,
+  key: string,
+  value: unknown,
+  status: "confirmed" | "proposed" = "confirmed",
+) {
+  const [fact] = await tx
+    .insert(userFacts)
+    .values({
+      userId,
+      key,
+      value,
+      confidence: 1,
+      status,
+      author: "user",
+      evidence: [memoryPageEdit("create", new Date().toISOString())],
+      producer: claimProducer({ pipeline: "test" }),
+    })
+    .returning();
+
   assert.ok(fact);
 
   return fact;
 }
+
+/** Seed a claim that the user said, and carry it into the Notes, as the seed script does. */
+async function createIn(tx: DbTransaction, userId: string, key: string, value: unknown) {
+  const fact = await seedClaim(tx, userId, key, value);
+  const plan = await planClaimNotes(tx, userId);
+  await writeNoteVersions(tx, plan, claimProducer({ pipeline: "test" }));
+
+  return fact;
+}
+
+const create = (userId: string, key: string, value: unknown) =>
+  db().transaction((tx) => createIn(tx, userId, key, value));
+
+/** The active statement of the user Note with these words, as the target of an act. */
+async function targetOf(userId: string, words: string) {
+  const note = await storedUserNote(userId);
+
+  const statement = note.statements.find(
+    ({ text, state }) => state.status === "active" && text.includes(words),
+  );
+
+  assert.ok(statement, `no active statement has the words ${words}`);
+
+  return { userId, noteId: note.noteId, statementId: statement.id };
+}
+
+/** Replace the words of the active statement that has `words`. */
+async function edit(userId: string, words: string, text: string) {
+  const act = { ...(await targetOf(userId, words)), text, newStatementId: newStatementId() };
+  await db().transaction((tx) => editNoteStatement(tx, act));
+
+  return act;
+}
+
+/** Extraction finds a value. It gives no proposal when the user ended that value before. */
+const proposeFound = (userId: string, key: string, value: string) =>
+  proposeFact({
+    userId,
+    key,
+    value,
+    confidence: 0.9,
+    author: "agent",
+    evidence: [{ kind: "observation", id: "obs_test" }],
+    producer: claimProducer({ pipeline: "test" }),
+  });
 
 function itemsOf(page: NotePage) {
   assert.ok(page.status === "listed");
@@ -145,22 +231,141 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
 
   test("an edit supersedes the old statement, and the prompt holds only the new value", async () => {
     const userId = await seedUser();
-    const old = await create(userId, "employer", "Oldco");
+    await create(userId, "employer", "Oldco");
     assert.match((await readUserNoteGrounding(userId, TIMEZONE)).text, /Oldco/);
 
-    await editFact({ factId: old.id, userId, newValue: "Newco", exec: "own" });
+    const act = await edit(userId, "Oldco", "Works at Newco.");
 
     const { statements } = await userNote(userId);
     const [now, before] = statements;
     assert.deepEqual(
-      statements.map((one) => one.status),
-      ["active", "superseded"],
+      statements.map((one) => [one.status, one.mark]),
+      [
+        ["active", "said_by_user"],
+        ["superseded", "said_by_user"],
+      ],
     );
-    assert.equal(before?.supersededBy, now?.id);
+    assert.equal(now?.id, act.newStatementId);
+    assert.equal(before?.supersededBy, now.id);
 
+    // A reader by key finds nothing, and never the old value.
+    assert.deepEqual(await recallActiveByKey(userId, "employer"), []);
+    assert.equal(await proposeFound(userId, "employer", "Oldco"), null);
+
+    // A later sync of the claims does not bring the old words back.
+    await create(userId, "relationship:ana@acme.com", "manager");
     const prompt = (await readUserNoteGrounding(userId, TIMEZONE)).text;
     assert.match(prompt, /Newco/);
     assert.doesNotMatch(prompt, /Oldco/);
+  });
+
+  test("forget and not true both end a statement, and only forget hides its words", async () => {
+    const userId = await seedUser();
+    await create(userId, "employer", "Oldco");
+    await create(userId, "allergy", "peanut");
+    const [employer, allergy] = [await targetOf(userId, "Oldco"), await targetOf(userId, "peanut")];
+
+    await db().transaction(async (tx) => {
+      await forgetNoteStatement(tx, employer);
+      await rejectNoteStatement(tx, allergy);
+      // A repeat of each act, and a different act on an ended statement, change nothing.
+      await forgetNoteStatement(tx, allergy);
+      await rejectNoteStatement(tx, employer);
+    });
+
+    // A later sync of the claims keeps both ends.
+    await create(userId, "pet", "zebrafish");
+
+    assert.deepEqual(
+      (await storedUserNote(userId)).statements.map(({ state }) =>
+        state.status === "retired" ? state.reason : state.status,
+      ),
+      [FORGOTTEN_REASON, "rejected", "active"],
+    );
+    assert.deepEqual(
+      (await userNote(userId)).statements.map((one) => [one.text, one.status]),
+      [
+        ["Pet: zebrafish.", "active"],
+        ["Allergy: peanut.", "rejected"],
+      ],
+    );
+    assert.doesNotMatch((await readUserNoteGrounding(userId, TIMEZONE)).text, /Oldco|peanut/);
+    assert.deepEqual(await recallActiveByKey(userId, "allergy"), []);
+
+    assert.equal(await proposeFound(userId, "allergy", "peanut"), null);
+  });
+
+  test("an act on a Note of another user changes nothing", async () => {
+    const [owner, other] = [await seedUser(), await seedUser()];
+    await create(owner, "employer", "Ownerco");
+    const target = { ...(await targetOf(owner, "Ownerco")), userId: other };
+
+    await db().transaction((tx) => forgetNoteStatement(tx, target));
+
+    assert.equal((await storedUserNote(owner)).version, 1);
+  });
+
+  test("a pinned statement goes in the front first, and a pin that does not fit is refused", async () => {
+    const userId = await seedUser();
+    await create(userId, "allergy", "peanut");
+
+    // Newer, from the user, and together larger than the front.
+    await growUserNote(userId, 40, (index) => ({ text: `Item ${index}: ${"word ".repeat(190)}` }));
+    assert.doesNotMatch((await readUserNoteGrounding(userId, TIMEZONE)).front, /peanut/);
+
+    const pin = async (words: string, pinned = true) => {
+      const target = await targetOf(userId, words);
+      await db().transaction((tx) => setNoteStatementPinned(tx, { ...target, pinned }));
+    };
+
+    const page = async () => {
+      const [note] = await db().transaction((tx) => readPageNotes(tx, userId));
+      assert.ok(note && note.pinRoom !== null);
+
+      return { ...note, pinRoom: note.pinRoom };
+    };
+
+    await pin("peanut");
+    const { front } = await readUserNoteGrounding(userId, TIMEZONE);
+    assert.match(front, /peanut/);
+    // The output keeps the order of the Note, so the oldest statement is the first line.
+    assert.match(front.split("\n")[0] ?? "", /peanut/);
+
+    // The pin moves to the new words of an edit, and a write of a claim keeps it.
+    await edit(userId, "peanut", "Allergic to cashew nuts.");
+    await create(userId, "pet", "zebrafish");
+    assert.match((await readUserNoteGrounding(userId, TIMEZONE)).front, /cashew/);
+
+    // Each pin takes its size from the room that the page shows, and the server refuses at the same point.
+    let pinned = 0;
+
+    for (let index = 0; index < 40; index += 1) {
+      const { pinRoom, statements } = await page();
+      const next = statements.find(({ text }) => text.startsWith(`Item ${index}:`));
+      assert.ok(next);
+
+      if (next.size > pinRoom) {
+        await assert.rejects(pin(`Item ${index}:`), /do not fit/);
+        break;
+      }
+
+      await pin(`Item ${index}:`);
+      assert.equal((await page()).pinRoom, pinRoom - next.size);
+      pinned += 1;
+    }
+
+    assert.ok(pinned > 5 && pinned < 40, `${pinned} statements are pinned`);
+
+    // One pin less gives the room back.
+    await pin("Item 0:", false);
+    await pin(`Item ${pinned}:`);
+
+    // A statement that ends loses its pin.
+    const cashew = await targetOf(userId, "cashew");
+    await db().transaction((tx) => forgetNoteStatement(tx, cashew));
+    const { pinnedStatementIds } = await storedUserNote(userId);
+    assert.equal(pinnedStatementIds?.length, pinned);
+    assert.ok(!pinnedStatementIds.includes(cashew.statementId));
   });
 
   test("a rejection leaves the prompt and stays in the Note", async () => {
@@ -203,11 +408,11 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
 
     const proposal = await proposeFact({
       userId,
-      key: "location",
-      value: "Pune",
+      key: "allergy",
+      value: { food: "peanut" },
       confidence: 0.9,
       author: "agent",
-      evidence: [{ kind: "observation", id: "obs_that_does_not_exist" }],
+      evidence: [{ kind: "web_page", url: "https://me.example.test" }],
       producer: claimProducer({ pipeline: "test" }),
     });
 
@@ -222,6 +427,151 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
 
     assert.equal(confirmed?.status, "confirmed");
     assert.deepEqual(itemsOf(await listNotes(userId, TIMEZONE, { limit: 10 })), []);
+  });
+
+  test("a confirmed claim whose source is gone cites the confirm, and the user can forget it", async () => {
+    const userId = await seedUser();
+    // No row has the id of this observation.
+    const proposal = await proposeFound(userId, "employer", "Acme");
+    assert.ok(proposal);
+    const { id: factId, rowVersion: seenRowVersion } = proposal;
+    await confirmFact({ factId, userId, seenRowVersion, exec: "own" });
+
+    const [statement] = (await userNote(userId)).statements;
+    assert.equal(statement?.mark, "confirmed_by_user");
+    assert.deepEqual(
+      statement.citations.map((one) => one.kind === "user_edit" && one.action),
+      ["confirm"],
+    );
+
+    const target = await targetOf(userId, "Acme");
+    await db().transaction((tx) => forgetNoteStatement(tx, target));
+    assert.deepEqual(await recallActiveByKey(userId, "employer"), []);
+  });
+
+  test("a confirmed place and background go to Settings, and no Note gets a copy", async () => {
+    const userId = await seedUser();
+
+    const confirm = async (key: string, value: string) => {
+      const proposal = await proposeFact({
+        userId,
+        key,
+        value,
+        confidence: 0.9,
+        author: "agent",
+        evidence: [{ kind: "web_page", url: "https://me.example.test" }],
+        producer: claimProducer({ pipeline: "test" }),
+      });
+
+      assert.ok(proposal, key);
+      const { id: factId, rowVersion: seenRowVersion } = proposal;
+      await confirmFact({ factId, userId, seenRowVersion, exec: "own" });
+    };
+
+    const place = async () => (await settings({ userId }).get(PLACE_SETTING_KEY))?.value;
+
+    // A country alone is not a place. It completes the city that the setting holds.
+    await confirm("home_country", "Nepal");
+    assert.equal(await place(), undefined);
+    await confirm("home_city", "Pune");
+    assert.equal(await place(), "Pune");
+    await confirm("home_country", "India");
+    assert.equal(await place(), "Pune, India");
+    await confirm("bio_summary", "Builds Alfred.");
+
+    assert.deepEqual(itemsOf(await listNotes(userId, TIMEZONE, { limit: 10 })), []);
+    const before = await readUserNoteGrounding(userId, TIMEZONE);
+    assert.equal(
+      before.front,
+      [
+        '- (set_by_user; home place) <untrusted source="model" field="home place">Pune, India</untrusted>',
+        '- (set_by_user; background) <untrusted source="model" field="background">Builds Alfred.</untrusted>',
+      ].join("\n"),
+    );
+
+    // A run that started before a change in Settings gets the new place.
+    await settings({ userId }).set(PLACE_SETTING_KEY, "Goa");
+
+    const { transcript } = withUserNoteChange(
+      [{ role: "user", content: before.text }],
+      { pinned: before.front, told: before.front },
+      await readUserNoteGrounding(userId, TIMEZONE),
+    );
+
+    assert.match(lastNoteOf(transcript), /Goa/);
+
+    // A country never changes a place that the user set after the confirm of the city.
+    await confirm("home_country", "Portugal");
+    assert.equal(await place(), "Goa");
+  });
+
+  test("no reader gives an older statement whose value is in Settings now", async () => {
+    const userId = await seedUser();
+    await create(userId, "employer", "Oldco");
+    const city = await db().transaction((tx) => seedClaim(tx, userId, "home_city", "Pune"));
+    // A Note from before the rule holds the city.
+    await growUserNote(userId, 1, () => ({ claimId: city.id, text: "Home city: Pune." }));
+
+    const given = async () =>
+      JSON.stringify([
+        await readUserNoteGrounding(userId, TIMEZONE),
+        await db().transaction((tx) => readPageNotes(tx, userId)),
+        itemsOf(await listNotes(userId, TIMEZONE, { limit: 10 })),
+        itemsOf(await findNotes(userId, TIMEZONE, { query: "Pune Oldco", limit: 10 })),
+        await userNote(userId),
+      ]);
+
+    const before = await given();
+    assert.match(before, /Oldco/);
+    assert.doesNotMatch(before, /Pune/);
+
+    // The next write of a claim ends the statement, and its history stays out too.
+    await create(userId, "pet", "zebrafish");
+    assert.deepEqual(
+      (await storedUserNote(userId)).statements.map(({ state }) =>
+        state.status === "retired" ? state.reason : state.status,
+      ),
+      ["active", "source_owned", "active"],
+    );
+    assert.doesNotMatch(await given(), /Pune/);
+  });
+
+  test("the migration copies the confirmed values to Settings, and keeps what the user set", async () => {
+    const [full, set, partial] = [await seedUser(), await seedUser(), await seedUser()];
+    const migration = sql.raw(readFileSync(SETTINGS_MIGRATION, "utf8"));
+    const rollback = new Error("roll back");
+
+    // The migration reads each user of the database, so the test keeps none of its writes.
+    const run = db().transaction(async (tx) => {
+      const valuesOf = async (userId: string) => {
+        const store = settings({ userId, exec: tx });
+
+        return [
+          (await store.get(PLACE_SETTING_KEY))?.value,
+          (await store.get(BACKGROUND_SETTING_KEY))?.value,
+        ];
+      };
+
+      await seedClaim(tx, full, "home_city", " Pune ");
+      await seedClaim(tx, full, "home_country", "India");
+      await seedClaim(tx, full, "bio_summary", "Builds Alfred.");
+      await seedClaim(tx, set, "home_city", "Pune");
+      await settings({ userId: set, exec: tx }).set(PLACE_SETTING_KEY, "Goa");
+      await seedClaim(tx, partial, "home_country", "India");
+      await seedClaim(tx, partial, "home_city", "Pune", "proposed");
+      await seedClaim(tx, partial, "bio_summary", "x".repeat(2001));
+
+      await tx.execute(migration);
+      // A second run changes nothing.
+      await tx.execute(migration);
+
+      assert.deepEqual(await valuesOf(full), ["Pune, India", "Builds Alfred."]);
+      assert.deepEqual(await valuesOf(set), ["Goa", undefined]);
+      assert.deepEqual(await valuesOf(partial), [undefined, undefined]);
+      throw rollback;
+    });
+
+    await assert.rejects(run, (error) => error === rollback);
   });
 
   test("a confirmed web claim replaces the old value and cites the confirm", async () => {
@@ -334,7 +684,7 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
 
     await assert.rejects(
       db().transaction(async (tx) => {
-        await createFact({ id: randomUUID(), userId, key: "employer", value: "Ghostco", exec: tx });
+        await createIn(tx, userId, "employer", "Ghostco");
         throw undo;
       }),
       undo,
@@ -358,35 +708,24 @@ describe("the memory page keeps the Notes current (DB-backed)", { skip: SKIP }, 
 
   test("a repeated edit with the id of an earlier one changes nothing", async () => {
     const userId = await seedUser();
-    const first = await create(userId, "employer", "First");
-    const newFactId = randomUUID();
-    const edit = { factId: first.id, userId, newValue: "Second", newFactId, exec: "own" as const };
-    assert.ok(await editFact(edit));
-    await editFact({ factId: newFactId, userId, newValue: "Third", exec: "own" });
+    await create(userId, "employer", "First");
+    const second = await edit(userId, "First", "Works at Second.");
+    await edit(userId, "Second", "Works at Third.");
+    const { version } = await storedUserNote(userId);
 
-    assert.equal(await editFact(edit), null);
+    await db().transaction((tx) => editNoteStatement(tx, second));
 
-    const confirmed = await recallActiveByKey(userId, "employer");
-    assert.deepEqual(
-      confirmed.map((fact) => fact.value),
-      ["Third"],
-    );
+    assert.equal((await storedUserNote(userId)).version, version);
     assert.match((await readUserNoteGrounding(userId, TIMEZONE)).text, /Third/);
   });
 
-  test("a rejection of a repeated value ends the statement of that claim", async () => {
+  test("a forgotten value that the user said two times goes from every reader", async () => {
     const userId = await seedUser();
-    // One transaction gives each claim the same time, and the ids sort against the order of the acts.
-    const [a, b, again] = [randomUUID(), randomUUID(), randomUUID()].toSorted().toReversed();
-    assert.ok(a && b && again);
-
-    await db().transaction(async (tx) => {
-      const act = { userId, exec: tx };
-      await createFact({ ...act, id: a, key: "employer", value: "Aco" });
-      await editFact({ ...act, factId: a, newFactId: b, newValue: "Bco" });
-      await editFact({ ...act, factId: b, newFactId: again, newValue: "Aco" });
-      await rejectFact({ ...act, factId: again });
-    });
+    await create(userId, "employer", "Aco");
+    await edit(userId, "Aco", "Employer: Bco.");
+    await edit(userId, "Bco", "Employer: Aco.");
+    const target = await targetOf(userId, "Aco");
+    await db().transaction((tx) => forgetNoteStatement(tx, target));
 
     const { statements } = await storedUserNote(userId);
     assert.deepEqual(

@@ -2,8 +2,15 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
+import {
+  BACKGROUND_SETTING_KEY,
+  memoryPageEdit,
+  newStatementId,
+  PLACE_SETTING_KEY,
+  UNCONFIRMED_CLAIM_LABEL,
+} from "@alfred/contracts";
 import { closeConnections, db } from "@alfred/db";
-import { memoryChunks, user, userFacts } from "@alfred/db/schemas";
+import { memoryChunks, notes, user, userFacts } from "@alfred/db/schemas";
 import { inArray, like } from "drizzle-orm";
 
 import {
@@ -11,12 +18,13 @@ import {
   readUserContext,
   reduceGmailDocument,
 } from "@alfred/assistant/knowledge";
+import { settings } from "@alfred/assistant/settings";
 import { dbBackedSkip } from "../support/db-backed";
 
 /**
  * `readUserContext` bounded slice. Needs a migrated `DATABASE_URL`.
- * The people section ranks the recently mailed addresses, or reads a focus. Identity facts
- * always fit, so per-email noise cannot evict them.
+ * The people section ranks the recently mailed addresses, or reads a focus. What the user stands
+ * behind always fits, so a flood of proposals cannot evict it.
  */
 const SKIP = dbBackedSkip("database");
 
@@ -200,29 +208,49 @@ describe("readUserContext (DB-backed)", { skip: SKIP }, () => {
     assert.deepEqual(addresses(byQuery), ["subject@example.test"]);
   });
 
-  test("guarantees canonical identity facts survive a flood of recent noise (issue #329)", async () => {
+  test("what the user stands behind survives a flood of proposals (issue #329)", async () => {
     const userId = await seedUser();
 
-    // Fill the cap (FACT_LIMIT = 30) with newer, equally confident noise.
-    // Neither recency nor confidence ordering can save identity; only the whitelist can.
+    // Newer proposals fill the cap of 30.
     const noise: SeedFact[] = Array.from({ length: 30 }, (_, i) => ({
       key: `txn_field_${String(i).padStart(2, "0")}`,
       value: `noise-${i}`,
       confidence: 1.0,
-      ageMinutes: i + 1, // all newer than the identity fact below
+      ageMinutes: i + 1,
+      status: "proposed",
     }));
 
     await seedFacts(userId, [
       ...noise,
-      // Ranks about 31st by recency. The storage key is `employer`; `current_company` is a read label.
-      { key: "employer", value: "Oliv AI", confidence: 1.0, ageMinutes: 10_000 },
+      { key: "employer", value: "Oliv AI", confidence: 1.0, ageMinutes: 10_000, author: "agent" },
     ]);
+    await db()
+      .insert(notes)
+      .values({
+        userId,
+        noteId: `note_${randomUUID()}`,
+        version: 1,
+        subject: "user",
+        title: "The user",
+        statements: [
+          {
+            id: newStatementId(),
+            text: "Works at Oliv AI.",
+            mark: "user_said",
+            state: { status: "active" },
+            citations: [memoryPageEdit("create", new Date().toISOString())],
+            trueFrom: null,
+            trueUntil: null,
+          },
+        ],
+        producer: TEST_PRODUCER,
+      });
 
-    const ctx = await readUserContext(userId);
-    const company = ctx.facts.find((f) => f.key === "employer");
-    assert.ok(company, "employer must survive the cap even when buried by recent noise");
-    assert.equal(company.value, "Oliv AI");
-    assert.equal(ctx.facts.length, 30, "merged fact slice stays bounded at FACT_LIMIT");
+    const { facts } = await readUserContext(userId);
+    assert.deepEqual(facts[0], { about: null, text: "Works at Oliv AI." });
+    assert.equal(facts.length, 30);
+    // The confirmed claim is not in the list a second time. The rest wait for the user.
+    assert.ok(facts.slice(1).every(({ label }) => label === UNCONFIRMED_CLAIM_LABEL));
   });
 
   test("surfaces identity in profile even when facts are omitted (issue #329)", async () => {
@@ -242,14 +270,8 @@ describe("readUserContext (DB-backed)", { skip: SKIP }, () => {
         ageMinutes: 9,
         author: "user",
       },
-      {
-        key: "bio_summary",
-        value: "Yash works on Alfred at Oliv AI",
-        confidence: 1.0,
-        ageMinutes: 8,
-        author: "user",
-      },
     ]);
+    await settings({ userId }).set(BACKGROUND_SETTING_KEY, "Yash works on Alfred at Oliv AI");
 
     const ctx = await readUserContext(userId, { include: ["profile", "integrations"] });
 
@@ -301,52 +323,24 @@ describe("readUserContext (DB-backed)", { skip: SKIP }, () => {
       ctx.profile.identityFacts.map((fact) => fact.key),
       ["employer", "job_title"],
     );
-    assert.ok(
-      ctx.facts.some((fact) => fact.key === "employer"),
-      "per-key identity rescue must include employer despite newer document noise",
-    );
   });
 
-  test("the place reader skips a place claim that the user has not confirmed", async () => {
+  test("the place comes from Settings, and never from a claim", async () => {
     const userId = await seedUser();
     await seedFacts(userId, [
-      {
-        key: "location",
-        value: "Wrong City",
-        confidence: 1.0,
-        ageMinutes: 1,
-        author: "agent",
-        status: "proposed",
-      },
-      {
-        key: "location",
-        value: "Bengaluru",
-        confidence: 0.95,
-        ageMinutes: 20,
-        author: "user",
-      },
+      { key: "location", value: "Wrong City", confidence: 1.0, ageMinutes: 1, author: "user" },
     ]);
 
-    const ctx = await readUserContext(userId, { include: ["profile"] });
+    const place = async () =>
+      (await readUserContext(userId, { include: ["profile"] })).profile.currentLocation;
 
-    assert.equal(ctx.profile.currentLocation, "Bengaluru");
-  });
-
-  test("orders confirmed facts by confidence before recency", async () => {
-    const userId = await seedUser();
-    await seedFacts(userId, [
-      // Recent but low confidence: must not outrank the older, confident fact.
-      { key: "rumor", value: "maybe", confidence: 0.86, ageMinutes: 1 },
-      { key: "settled", value: "yes", confidence: 0.99, ageMinutes: 500 },
-    ]);
-
-    const ctx = await readUserContext(userId);
-    const keys = ctx.facts.map((f) => f.key);
-    assert.deepEqual(
-      keys,
-      ["settled", "rumor"],
-      "higher-confidence fact ranks first despite being older",
-    );
+    assert.equal(await place(), null);
+    await settings({ userId }).set(PLACE_SETTING_KEY, {
+      lat: 12.97,
+      lng: 77.59,
+      label: "Bengaluru",
+    });
+    assert.equal(await place(), "Bengaluru");
   });
 
   test("recent_memory excludes operational extraction_run telemetry (#1052)", async () => {

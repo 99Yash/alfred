@@ -92,39 +92,4 @@ describe("serverMutators fact invariants (DB-backed, #330)", { skip: SKIP }, () 
     assert.equal(confirmed?.status, "confirmed");
     assert.equal(confirmed.supersedesId, oldId);
   });
-
-  test("factCreate canonicalizes aliases and supersedes conflicting active truth", async () => {
-    const userId = await seedUser();
-    const oldId = `${ID_PREFIX}old-${randomUUID()}`;
-    const newId = `${ID_PREFIX}new-${randomUUID()}`;
-    await db()
-      .insert(userFacts)
-      .values({
-        id: oldId,
-        userId,
-        key: "employer",
-        value: "Oliv AI",
-        confidence: 1,
-        status: "confirmed",
-        author: "user",
-        evidence: [{ kind: "chat_message", id: "msg_test" }],
-        producer: TEST_PRODUCER,
-      });
-
-    await db().transaction((tx) =>
-      serverMutators.factCreate.run(
-        tx,
-        { id: newId, userId, key: "company", value: "NewCo" },
-        userId,
-      ),
-    );
-
-    const rows = await rowsForKey(userId, "employer");
-    const old = rows.find((row) => row.id === oldId);
-    const created = rows.find((row) => row.id === newId);
-    assert.equal(old?.status, "superseded");
-    assert.equal(created?.key, "employer");
-    assert.equal(created.status, "confirmed");
-    assert.equal(created.supersedesId, oldId);
-  });
 });
