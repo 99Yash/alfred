@@ -7,7 +7,12 @@ import {
   userEditEvidenceSchema,
   type UserEditAction,
 } from "./memory";
-import { MATTER_STATUSES } from "./note-kinds";
+import {
+  MATTER_STATUSES,
+  STATEMENT_MARKS,
+  statementIdSchema,
+  type StatementId,
+} from "./note-kinds";
 import { parseStoredThingKey, type ThingKey } from "./thing-key";
 
 /**
@@ -17,7 +22,15 @@ import { parseStoredThingKey, type ThingKey } from "./thing-key";
  * entry does not export this file.
  */
 
-export { MATTER_STATUSES, NOTE_SUBJECTS, type MatterStatus, type NoteSubject } from "./note-kinds";
+export {
+  MATTER_STATUSES,
+  NOTE_SUBJECTS,
+  STATEMENT_ID_PATTERN,
+  STATEMENT_MARKS,
+  type MatterStatus,
+  type NoteSubject,
+  type StatementId,
+} from "./note-kinds";
 
 // ---------------------------------------------------------------------------
 // Patterns
@@ -39,10 +52,6 @@ export const NONBLANK_PATTERN = `^${NAME_START}`;
 export const OTHER_KIND_PATTERN = `^other: ${NAME_START}`;
 
 export const WORDS_KEY_PATTERN = `^words:${NAME_START}`;
-
-const STATEMENT_ID_SUFFIX = "[0-9a-z]{12}";
-
-export const STATEMENT_ID_PATTERN = `^st_${STATEMENT_ID_SUFFIX}$`;
 
 /**
  * The name after a prefix. A template literal must match to its end, so the pattern reads the full
@@ -144,16 +153,6 @@ export const USER_CITATION_KINDS = [
 /** The edits that supply the user's words. A `confirm` keeps the words of another author. */
 export const USER_WORDS_ACTIONS = ["create", "edit"] as const satisfies readonly UserEditAction[];
 
-/** Who stands behind a statement: `concluded` means "concluded, not confirmed by you". */
-export const STATEMENT_MARKS = ["user_said", "concluded", "confirmed"] as const;
-
-const statementIdSchema = z.templateLiteral([
-  "st_",
-  z.string().regex(new RegExp(STATEMENT_ID_SUFFIX)),
-]);
-
-export type StatementId = z.infer<typeof statementIdSchema>;
-
 /**
  * The act that rejected a statement: "you said X is not true [cite]" (memory.md §4.2). It is apart
  * from the citations of the statement, which support the words. An act on the memory page has no
@@ -230,6 +229,11 @@ export const noteStatementSchema = z
   );
 
 export type NoteStatement = z.infer<typeof noteStatementSchema>;
+
+/** The stored pins of a version: the ids, with no repeat. */
+export const pinnedStatementIdsSchema = z
+  .array(statementIdSchema)
+  .refine((ids) => new Set(ids).size === ids.length, { message: "a pin occurs two times" });
 
 /** True when no chain of `superseded.by` comes back to a statement that it left. */
 function supersessionEnds(all: readonly NoteStatement[]): boolean {

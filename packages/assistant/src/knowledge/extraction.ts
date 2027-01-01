@@ -42,8 +42,8 @@ export interface ExtractDocumentArgs {
   userId: string;
   /** Picked from `Document`, so it cannot drift from the schema. */
   document: Pick<Document, "id" | "title" | "content" | "source" | "authoredAt">;
-  /** Confirmed facts, so the model avoids duplicates. */
-  existingFacts?: Array<{ key: string; value: unknown }>;
+  /** What the user said, confirmed, or set, so the model avoids duplicates. */
+  existingFacts?: string[];
   /** Forwarded to the metering log and Langfuse trace. */
   runId?: string;
   stepId?: string;
@@ -138,7 +138,7 @@ function extractionPromptInput(args: ExtractDocumentArgs): ExtractionPromptInput
       facts.length > 0
         ? untrustedText(
             { source: "model", field: "memory_facts" },
-            facts.map((f) => `- ${f.key} = ${JSON.stringify(f.value)}`).join("\n"),
+            facts.map((line) => `- ${line}`).join("\n"),
           )
         : null,
     content: documentText(source, "content", content),

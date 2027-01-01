@@ -191,6 +191,20 @@ export function formatVectorFloat32(values: number[]): string {
   return `[${values.map(formatFloat32).join(",")}]`;
 }
 
+/**
+ * A `jsonb` column that gives the value as Postgres holds it. node-postgres parses the JSON, and the
+ * `jsonb` column of Drizzle then parses a string again, so the text "1990" reads as a number. Use it
+ * for a value that can be a string.
+ */
+export const jsonbValueColumn = customType<{ data: unknown; driverData: unknown }>({
+  dataType() {
+    return "jsonb";
+  },
+  toDriver(value: unknown): string {
+    return JSON.stringify(value);
+  },
+});
+
 /** pgvector column that reads and writes `number[]`. */
 export const vectorColumn = (name: string, dimensions: number) =>
   customType<{ data: number[]; driverData: string }>({

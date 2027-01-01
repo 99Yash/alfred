@@ -33,8 +33,10 @@ import {
   lte,
   or,
   sql,
+  type SQL,
 } from "drizzle-orm";
 import { z } from "zod";
+import { settings } from "@alfred/assistant/settings";
 import { publishEvent } from "@alfred/assistant/triggers";
 import { emitReplicachePokes } from "@alfred/assistant/triggers";
 import {
@@ -43,7 +45,9 @@ import {
   isUninformativeRelationshipFact,
   validateFactValueForKey,
 } from "./fact-policy";
-import { planClaimNotes, writeClaimNotes } from "./claim-notes";
+import { noteStopsProposal, planClaimNotes } from "./claim-notes";
+import { readClaimSettings } from "./claim-settings";
+import { lockNotes, writeNoteVersions } from "./note-versions";
 import { valueSignature } from "./signature";
 import { logger } from "@alfred/logging";
 
@@ -95,15 +99,6 @@ export function claimColumns(
   return { author: parsed.author, evidence: parsed.evidence, producer: parsed.producer };
 }
 
-/** The provenance of the user's own act on the memory page, at `at`. */
-function memoryPageProvenance(action: "create" | "edit", at: Date): ClaimProvenance {
-  return {
-    author: "user",
-    evidence: [memoryPageEdit(action, at.toISOString())],
-    producer: claimProducer({ pipeline: "memory-page" }),
-  };
-}
-
 // --- schemas ---
 
 const proposeFactFieldsSchema = userFactInsertSchema
@@ -132,30 +127,17 @@ const proposeFactFieldsSchema = userFactInsertSchema
  */
 export type ProposeFactArgs = z.input<typeof proposeFactFieldsSchema> & ClaimProvenance;
 
-const createFactArgsSchema = z.object({
-  /** A Replicache client mints it, so the optimistic row and the server row share one key. */
-  id: z.string().min(1),
-  userId: z.string().min(1),
-  key: z.string().min(1).max(200),
-  value: z.unknown(),
-});
-
-type CreateFactArgs = z.infer<typeof createFactArgsSchema>;
-
-const editFactArgsSchema = z.object({
-  factId: z.string().min(1),
-  userId: z.string().min(1),
-  newValue: z.unknown(),
-  /** The id of the replacement row. A Replicache client mints it; absent, the server does. */
-  newFactId: z.string().min(1).optional(),
-});
-
-export type EditFactArgs = z.infer<typeof editFactArgsSchema>;
-
-const rejectFactArgsSchema = z.object({
+const rejectClaimArgsSchema = z.object({
   factId: z.string().min(1),
   userId: z.string().min(1),
   reason: z.unknown().optional(),
+});
+
+type RejectClaimArgs = z.infer<typeof rejectClaimArgsSchema>;
+
+const rejectFactArgsSchema = rejectClaimArgsSchema.extend({
+  /** The `rowVersion` that the user saw. A tab from before this field sends none. */
+  seenRowVersion: z.number().int().min(0).optional(),
 });
 
 export type RejectFactArgs = z.infer<typeof rejectFactArgsSchema>;
@@ -208,8 +190,17 @@ function statusAtWrite(author: ClaimAuthor): FactStatus {
  */
 type FactExec = { exec: DbTransaction | "own" };
 
+/**
+ * Wait for {@link holdFactWrites} before this transaction holds a different lock. A write of a claim
+ * takes this same table lock, but later, when it can already hold a lock that the other side needs.
+ */
+export async function joinFactWrites(tx: DbTransaction): Promise<void> {
+  await tx.execute(sql`lock table ${userFacts} in row exclusive mode`);
+}
+
 /** Serialize writes per `(userId, canonical key)`, or two writers can both add a confirmed single-valued row. */
 async function lockFactKey(tx: DbTransaction, userId: string, key: string): Promise<void> {
+  await joinFactWrites(tx);
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${userId}:${key}`}, 0))`);
 }
 
@@ -223,20 +214,6 @@ async function lockFactKey(tx: DbTransaction, userId: string, key: string): Prom
  */
 export async function holdFactWrites(tx: DbTransaction): Promise<void> {
   await tx.execute(sql`lock table ${userFacts} in share mode`);
-}
-
-/**
- * True when a claim has the id. A page write asks before it changes a row, so a repeat with the id
- * of an earlier write changes nothing. The id is unique across users, so the read is too.
- */
-async function claimIdExists(tx: DbTransaction, id: string): Promise<boolean> {
-  const [row] = await tx
-    .select({ id: userFacts.id })
-    .from(userFacts)
-    .where(eq(userFacts.id, id))
-    .limit(1);
-
-  return row !== undefined;
 }
 
 /** The canonical key. An unknown key stays as is. */
@@ -355,7 +332,7 @@ async function inPageTransaction(
 
     if (!row) return null;
     const plan = await planClaimNotes(tx, userId);
-    await writeClaimNotes(tx, plan, claimProducer({ pipeline: "memory-page" }));
+    await writeNoteVersions(tx, plan, claimProducer({ pipeline: "memory-page" }));
 
     const blocked = plan.claims.flatMap(({ claim, disposition }) =>
       disposition.kind === "blocked" ? [{ claimId: claim.id, reason: disposition.reason }] : [],
@@ -380,7 +357,8 @@ async function inPageTransaction(
  *  0a. Drop relationship junk from any source (#492).
  *  1. Documents: reject `not_writable` keys and bad values. Authorship is the
  *     workflow gate's job.
- *  2. Skip a value the user already rejected.
+ *  2. Skip a value the user already rejected, and an agent claim whose words a Note holds or the
+ *     user ended there (`noteStopsProposal`).
  *  3. Skip an active duplicate.
  *  4. Single-valued conflict: a user claim supersedes the confirmed value; an agent claim is
  *     held as `proposed` beside it. Code cannot tell "the user moved" from a leaked contact
@@ -419,6 +397,17 @@ export async function proposeFact(args: ProposeFactArgs): Promise<FactRow | null
 
   return inFactTransaction("own", parsed.userId, async (tx) => {
     await lockFactKey(tx, parsed.userId, key);
+
+    // The locks go in the order of a page write: the claims, and then the Notes. A page write holds the
+    // Notes until it commits, so each check below sees all of an act or nothing of it. Extraction
+    // writes few claims for each item, so the lock and the one read of a Note cost little.
+    if (!userDriven) {
+      await lockNotes(tx, parsed.userId);
+
+      if (await noteStopsProposal(tx, parsed.userId, { key, value: parsed.value, author })) {
+        return null;
+      }
+    }
 
     // (2) Already rejected.
     const [rejectedHit] = await tx
@@ -495,60 +484,6 @@ function previewValue(value: unknown): string {
   return s.length > 280 ? s.slice(0, 277) + "…" : s;
 }
 
-// --- create (user-driven) ---
-
-/**
- * A user's own claim from the memory page: `confirmed` at confidence 1. It supersedes the prior
- * confirmed value of a single-valued key, and a proposal of the same value (the user's assertion
- * is not lost to an agent proposal). `null` when a confirmed row already holds the value, or `id`
- * exists. The start of validity is unknown: the user says it now, not since when.
- */
-export async function createFact(args: CreateFactArgs & FactExec): Promise<FactRow | null> {
-  const parsed = createFactArgsSchema.parse(args);
-  const { key } = canonicalKeyOf(parsed.key);
-  const sig = valueSignature(parsed.value);
-
-  return inPageTransaction(args.exec, parsed.userId, async (tx) => {
-    await lockFactKey(tx, parsed.userId, key);
-
-    if (await claimIdExists(tx, parsed.id)) return null;
-
-    const active = await activeFactsForKey(tx, parsed.userId, key);
-    const same = sameValueHolders(active, sig, "user");
-
-    if (same.kind === "skip") return null;
-
-    const now = new Date();
-    const conflicts = confirmedConflicts(active, key, sig);
-
-    await supersedeFacts(
-      tx,
-      parsed.userId,
-      [...same.supersede, ...conflicts].map((r) => r.id),
-      now,
-    );
-
-    const [row] = await tx
-      .insert(userFacts)
-      .values({
-        id: parsed.id,
-        userId: parsed.userId,
-        key,
-        value: parsed.value,
-        confidence: 1,
-        status: "confirmed",
-        ...claimColumns(memoryPageProvenance("create", now)),
-        validFrom: null,
-        validUntil: null,
-        supersedesId: same.supersede[0]?.id ?? conflicts[0]?.id ?? null,
-      })
-      // The older claims changed already, so an id that a race took must throw and roll them back.
-      .returning();
-
-    return rowToFact(requireRow(row, "createFact"));
-  });
-}
-
 // --- confirm ---
 
 /**
@@ -556,7 +491,9 @@ export async function createFact(args: CreateFactArgs & FactExec): Promise<FactR
  * user's confirm. The confirm binds to the row that the user saw: `seenRowVersion` must equal the
  * row's `rowVersion`, or nothing changes (the next pull shows the current row). A repeat is a
  * no-op. An alias key moves to its canonical form, and the prior confirmed value of a
- * single-valued key is superseded.
+ * single-valued key is superseded. A claim with its home in Settings also writes the setting. When
+ * the setting cannot take the value, nothing changes and the proposal stays, so the claim and the
+ * setting never disagree (memory.md section 3.3 rule 10).
  */
 export async function confirmFact({
   factId,
@@ -593,6 +530,16 @@ export async function confirmFact({
     const old = await readProposed();
 
     if (!old) return null;
+    const setting = (await readClaimSettings(tx, userId, [old])).get(old.id);
+
+    if (setting && !setting.ok) {
+      logger.warn(
+        { userId, claimId: old.id, key, problem: setting.problem },
+        "[memory.facts] a setting cannot take the value, so the confirm is refused",
+      );
+
+      return null;
+    }
 
     const conflicts = confirmedConflicts(
       await activeFactsForKey(tx, userId, key),
@@ -633,117 +580,107 @@ export async function confirmFact({
       // The older claims changed already, so a row that moved must throw and roll them back.
       .returning();
 
-    return rowToFact(requireRow(row, "confirmFact"));
+    const confirmed = rowToFact(requireRow(row, "confirmFact"));
+
+    if (setting) await settings({ userId, exec: tx }).set(setting.key, setting.value);
+
+    return confirmed;
   });
 }
 
 // --- reject ---
 
-/** Mark `rejected` and record the signature, so extraction does not propose it again. Idempotent. */
-export async function rejectFact(args: RejectFactArgs & FactExec): Promise<FactRow | null> {
-  const parsed = rejectFactArgsSchema.parse(args);
-
-  return inPageTransaction(args.exec, parsed.userId, async (tx) => {
-    const [old] = await tx
-      .select()
-      .from(userFacts)
-      .where(and(eq(userFacts.id, parsed.factId), eq(userFacts.userId, parsed.userId)))
-      .limit(1);
-
-    if (!old) return null;
-
-    const [row] = await tx
-      .update(userFacts)
-      .set({
-        status: "rejected",
-        validUntil: new Date(),
-        rowVersion: sql`${userFacts.rowVersion} + 1`,
-      })
-      .where(eq(userFacts.id, parsed.factId))
-      .returning();
-
-    await tx
-      .insert(rejectedInferences)
-      .values({
-        userId: parsed.userId,
-        key: old.key,
-        valueSignature: valueSignature(old.value),
-        proposedFactId: old.id,
-        reason: parsed.reason ?? null,
-      })
-      .onConflictDoNothing();
-
-    return rowToFact(requireRow(row, "rejectFact.update"));
-  });
+/** Record the value of a claim that the user ended, so extraction does not propose it again. */
+async function recordRejected(
+  tx: DbTransaction,
+  claim: Pick<UserFact, "id" | "userId" | "key" | "value">,
+  reason?: RejectClaimArgs["reason"],
+): Promise<void> {
+  await tx
+    .insert(rejectedInferences)
+    .values({
+      userId: claim.userId,
+      key: claim.key,
+      valueSignature: valueSignature(claim.value),
+      proposedFactId: claim.id,
+      reason: reason ?? null,
+    })
+    .onConflictDoNothing();
 }
 
-// --- edit (user-driven supersession) ---
+/**
+ * The claim part of a reject: no reader gives the claim, and extraction does not propose it again.
+ * An act on a statement ends its claim with this. `only` limits the rows that it can end.
+ */
+export async function rejectClaim(
+  tx: DbTransaction,
+  { factId, userId, reason }: RejectClaimArgs,
+  only?: SQL,
+): Promise<FactRow | null> {
+  const [row] = await tx
+    .update(userFacts)
+    .set({
+      status: "rejected",
+      validUntil: new Date(),
+      rowVersion: sql`${userFacts.rowVersion} + 1`,
+    })
+    .where(and(eq(userFacts.id, factId), eq(userFacts.userId, userId), only))
+    .returning();
+
+  if (!row) return null;
+
+  await recordRejected(tx, row, reason);
+
+  return rowToFact(row);
+}
 
 /**
- * A user edit: the old row becomes `edited`; a new confirmed user claim at confidence 1.0
- * supersedes it, and the prior confirmed value of a single-valued key. `null` when `newFactId` exists.
+ * The user edited the statement of this claim. The new words are in the Note and have no key, so a
+ * reader by key finds nothing, and never the old value. Extraction does not propose that value again.
  */
-export async function editFact(args: EditFactArgs & FactExec): Promise<FactRow | null> {
-  const parsed = editFactArgsSchema.parse(args);
+export async function closeEditedClaim(
+  tx: DbTransaction,
+  { factId, userId }: { factId: string; userId: string },
+): Promise<void> {
+  const [row] = await tx
+    .update(userFacts)
+    .set({
+      status: "edited",
+      validUntil: new Date(),
+      rowVersion: sql`${userFacts.rowVersion} + 1`,
+    })
+    .where(
+      and(
+        eq(userFacts.id, factId),
+        eq(userFacts.userId, userId),
+        eq(userFacts.status, "confirmed"),
+      ),
+    )
+    .returning();
 
-  return inPageTransaction(args.exec, parsed.userId, async (tx) => {
-    const [old] = await tx
-      .select()
-      .from(userFacts)
-      .where(and(eq(userFacts.id, parsed.factId), eq(userFacts.userId, parsed.userId)))
-      .limit(1);
+  if (row) await recordRejected(tx, row);
+}
 
-    if (!old) return null;
+/**
+ * The user rejects a `proposed` claim: mark it `rejected` and record the signature, so extraction
+ * does not propose it again. It acts only on the row that the user saw, as {@link confirmFact} does,
+ * so a late reject never ends a claim that the user confirmed. A repeat is a no-op.
+ *
+ * It is one guarded update and takes no key lock, because it changes one row. When a confirm holds
+ * that row, the update waits, and Postgres then checks the guard on the row that the confirm wrote.
+ */
+export async function rejectFact({
+  exec,
+  ...args
+}: RejectFactArgs & FactExec): Promise<FactRow | null> {
+  const { seenRowVersion, ...claim } = rejectFactArgsSchema.parse(args);
 
-    const { key } = canonicalKeyOf(old.key);
-    await lockFactKey(tx, parsed.userId, key);
+  const asSeen = and(
+    eq(userFacts.status, "proposed"),
+    seenRowVersion === undefined ? undefined : eq(userFacts.rowVersion, seenRowVersion),
+  );
 
-    if (parsed.newFactId !== undefined && (await claimIdExists(tx, parsed.newFactId))) return null;
-
-    const now = new Date();
-
-    const conflicts = confirmedConflicts(
-      await activeFactsForKey(tx, parsed.userId, key),
-      key,
-      valueSignature(parsed.newValue),
-      old.id,
-    );
-
-    await supersedeFacts(
-      tx,
-      parsed.userId,
-      conflicts.map((r) => r.id),
-      now,
-    );
-
-    await tx
-      .update(userFacts)
-      .set({
-        status: "edited",
-        validUntil: now,
-        rowVersion: sql`${userFacts.rowVersion} + 1`,
-      })
-      .where(eq(userFacts.id, parsed.factId));
-
-    const [row] = await tx
-      .insert(userFacts)
-      .values({
-        id: parsed.newFactId,
-        userId: parsed.userId,
-        key,
-        value: parsed.newValue,
-        confidence: 1,
-        status: "confirmed",
-        ...claimColumns(memoryPageProvenance("edit", now)),
-        validFrom: null,
-        validUntil: null,
-        supersedesId: conflicts[0]?.id ?? old.id,
-      })
-      // The older claims changed already, so an id that a race took must throw and roll them back.
-      .returning();
-
-    return rowToFact(requireRow(row, "editFact"));
-  });
+  return inPageTransaction(exec, claim.userId, (tx) => rejectClaim(tx, claim, asSeen));
 }
 
 // --- recall ---

@@ -7,7 +7,7 @@
  * value), or the reason that blocks it. One blocked claim stops the user, so no import is partial.
  * The work for one user is one transaction, and fact writes wait for it.
  *
- * `planClaimNotes` holds the rule, and each write of the memory page uses it too. So a second run
+ * `planClaimNotes` holds the rule, and each act of the memory page on a proposal uses it too. So a second run
  * finds nothing to write, unless a claim changed by a different path. A blocked claim or an error
  * gives exit code 1.
  *
@@ -27,7 +27,7 @@ import {
   claimProducer,
   holdFactWrites,
   planClaimNotes,
-  writeClaimNotes,
+  writeNoteVersions,
   type DisposedClaim,
 } from "@alfred/assistant/knowledge";
 import { assertNever, toDisplayText } from "@alfred/contracts";
@@ -107,7 +107,7 @@ async function seedUser(tx: DbTransaction, userId: string): Promise<boolean> {
     return false;
   }
 
-  if (COMMIT) await writeClaimNotes(tx, plan, claimProducer({ pipeline: PIPELINE }));
+  if (COMMIT) await writeNoteVersions(tx, plan, claimProducer({ pipeline: PIPELINE }));
   console.log(`  ${COMMIT ? "wrote" : "[dry] would write"} ${plan.versions.length} Note versions`);
 
   return true;

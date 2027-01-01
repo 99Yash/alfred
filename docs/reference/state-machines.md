@@ -502,16 +502,16 @@ Invariants: DB-enforced: one row per (credential, stream). Code-enforced: the cu
 
 `user_facts.status` has the states proposed, confirmed, rejected, edited, superseded. There is no CHECK and no partial unique index for "one confirmed fact per single-valued key". That rule is code-only, through a per-key advisory lock.
 
-| From                           | To                     | Trigger                                                      | Guard                                                                        | Where                                                       |
-| ------------------------------ | ---------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| none                           | proposed, confirmed    | `proposeFact`                                                | key lock; rejected-signature check (agent claim only); duplicate check       | `packages/assistant/src/knowledge/facts.ts`                 |
-| none                           | confirmed              | `createFact`                                                 | key lock; a confirmed row with the same value makes it a no-op               | `packages/assistant/src/knowledge/facts.ts`                 |
-| proposed                       | superseded             | a user claim of the same value (`createFact`, `proposeFact`) | key lock                                                                     | `packages/assistant/src/knowledge/facts.ts`                 |
-| proposed                       | confirmed              | `confirmFact`                                                | key lock, re-read, CAS on proposed and on the `rowVersion` that the user saw | `packages/assistant/src/knowledge/facts.ts`                 |
-| confirmed                      | superseded             | single-valued conflict                                       | key lock                                                                     | `packages/assistant/src/knowledge/facts.ts`                 |
-| any                            | rejected               | `rejectFact`                                                 | none                                                                         | `packages/assistant/src/knowledge/facts.ts`                 |
-| any                            | edited (new confirmed) | `editFact`                                                   | key lock; the old row is updated by id with no status guard                  | `packages/assistant/src/knowledge/facts.ts`                 |
-| confirmed standing instruction | rejected, edited       | `forgetStandingInstruction`, edit                            | capture lock, per-fact lock, CAS on confirmed, observation append            | `packages/assistant/src/knowledge/standing-instructions.ts` |
+| From                           | To                  | Trigger                                                                      | Guard                                                                                                                                 | Where                                                       |
+| ------------------------------ | ------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| none                           | proposed, confirmed | `proposeFact`                                                                | table lock, key lock; for an agent claim also the Notes lock, the rejected signature, and the same words in the Note; duplicate check | `packages/assistant/src/knowledge/facts.ts`                 |
+| proposed                       | superseded          | a user claim of the same value (`proposeFact`)                               | key lock                                                                                                                              | `packages/assistant/src/knowledge/facts.ts`                 |
+| proposed                       | confirmed           | `confirmFact`                                                                | table lock, key lock, re-read, CAS on proposed and on the `rowVersion` that the user saw; refused when Settings cannot take the value | `packages/assistant/src/knowledge/facts.ts`                 |
+| confirmed                      | superseded          | single-valued conflict                                                       | key lock                                                                                                                              | `packages/assistant/src/knowledge/facts.ts`                 |
+| proposed                       | rejected            | `rejectFact`                                                                 | one guarded update: CAS on proposed and on the `rowVersion` that the user saw (an old tab sends none)                                 | `packages/assistant/src/knowledge/facts.ts`                 |
+| confirmed, proposed            | rejected            | `rejectClaim`, when the user forgets or rejects a statement with these words | table lock, row locks, and then the Notes lock; no status guard; records a rejected signature in the same tx                          | `packages/assistant/src/knowledge/facts.ts`                 |
+| confirmed                      | edited              | `closeEditedClaim`, when the user edits the statement                        | row lock, CAS on confirmed; records a rejected signature in the same tx; the new words are only in the Note                           | `packages/assistant/src/knowledge/facts.ts`                 |
+| confirmed standing instruction | rejected, edited    | `forgetStandingInstruction`, edit                                            | capture lock, per-fact lock, CAS on confirmed, observation append                                                                     | `packages/assistant/src/knowledge/standing-instructions.ts` |
 
 `projection_runs.status` (running, completed, failed) is well guarded. DB CHECKs pair status with the completion time and checksum, and (user, name, version) is unique. `startProjectionRun` reuses a running or failed run and refuses a completed one. The only production caller runs start, fold, and complete in one transaction, so a crash cannot leave a run stuck running.
 
@@ -920,7 +920,7 @@ Status: open (not yet verified independently)
 - Interleaving: the memory page in `apps/web/src/routes/-memory/memory-page.tsx` offers forget on every confirmed fact, including standing instructions. The push in `packages/http/src/sync/write/facts.ts` calls the generic `rejectFact`, not `forgetStandingInstruction`. This skips the capture lock, the CAS on confirmed, and the observation append.
 - Impact: the audit chain misses the forget, and a concurrent revision of that row can be overwritten to rejected.
 
-Status: open (not yet verified independently)
+Status: fixed in #1945. Instructions moved to their own table, and a forget of one takes `forgetStandingInstruction`. The memory page now shows Notes and proposals only.
 
 ### SM-26 A background MCP refresh clears the required scopes of an auth_required row
 
@@ -1063,7 +1063,7 @@ Status: open (not yet verified independently)
 - Interleaving: `rejectFact` takes no key lock. `proposeFact` runs its rejected check and its duplicate check as two separate statements. A reject that commits between them lets the extractor insert the rejected value again, as `proposed` (ADR-0123: only the user confirms an agent claim).
 - Impact: the user sees again a proposal they just rejected.
 
-Status: open (not yet verified independently)
+Status: fixed in #2067. For an agent claim, `proposeFact` takes the Notes lock before its checks. A reject holds that lock until it commits, so the checks see all of it or nothing of it.
 
 ### SM-40 Two overlapping extraction runs can fold the same documents twice
 

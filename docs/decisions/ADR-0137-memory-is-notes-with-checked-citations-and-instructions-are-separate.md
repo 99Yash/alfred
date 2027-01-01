@@ -107,3 +107,16 @@ Owner decision, 2026-12-30. Decision 5 puts the user Note in the cached prompt a
 - The user can pin a statement to the front. The pin comes with the move of the memory page.
 
 Detail: [memory.md §6.1](../theory/memory.md#61-the-default-context).
+
+## Amendment 2027-01-01: the memory page is on Notes, and a value with a name lives in Settings
+
+Owner decision, 2027-01-01. Decision 3 makes a statement plain words with no key. Code still looked up the city, the country, and the Background text by key in `user_facts`, which goes away (decision 9).
+
+- A value about the user that code looks up by its name lives in Settings. No Note copies it. The place has the key `location`, and the Background text has the key `background`.
+- The employer, the job title, and the work summary are a part of the bio, and not values with a name. They stay words. `read_user_context` has no field for them: the model reads the Background text and `facts`.
+- The memory page reads Notes. Each act of the user on a statement writes the next version at once. The sync from `user_facts` stays only for the confirm and the reject of a proposal.
+- The pins are a nullable column of `notes`, and not a field of a statement (agent decision under principle 6).
+
+Rejected: a key on a statement. It brings back the fixed fields that decision 3 removes, and each reader by key then needs a rule for a statement that the user edited.
+
+Detail: [memory.md §3.3](../theory/memory.md#33-the-rules), rule 10, and [memory.md §5](../theory/memory.md#5-the-writers).

@@ -1,9 +1,10 @@
 import { db } from "@alfred/db";
-import { integrationCredentials, skills, user, userFacts } from "@alfred/db/schemas";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { integrationCredentials, skills, user } from "@alfred/db/schemas";
+import { asc, eq } from "drizzle-orm";
+import { readConfirmedLines } from "@alfred/assistant/knowledge";
 
 /**
- * Read-only context for the distill step: user, active facts, connected integrations,
+ * Read-only context for the distill step: user, confirmed statements, connected integrations,
  * and skill slugs. Gathered apart from the LLM call, so retries do not re-query.
  * No memory search here; `skill-documentation` does that later.
  */
@@ -13,12 +14,8 @@ export interface SkillLearnContext {
     name: string;
     email: string;
   };
-  /** Confirmed facts with an open validity window. */
-  facts: Array<{
-    key: string;
-    value: unknown;
-    confidence: number;
-  }>;
+  /** What the user said, confirmed, or set: the statements that hold now. */
+  confirmed: string[];
   /** E.g. gmail, github. */
   connectedIntegrations: string[];
   /** Drives `@skill:<slug>` validation. */
@@ -36,17 +33,8 @@ export async function collectSkillLearnContext(userId: string): Promise<SkillLea
     throw new Error(`[learn-skill] user not found: ${userId}`);
   }
 
-  // Confirmed facts only. Capped at 200; past that the model drops trailing items.
-  const facts = await db()
-    .select({
-      key: userFacts.key,
-      value: userFacts.value,
-      confidence: userFacts.confidence,
-    })
-    .from(userFacts)
-    .where(and(eq(userFacts.userId, userId), eq(userFacts.status, "confirmed")))
-    .orderBy(desc(userFacts.updatedAt))
-    .limit(200);
+  // Capped at 200; past that the model drops trailing items.
+  const confirmed = await readConfirmedLines(userId, 200);
 
   // Distinct, so two Google accounts list `google` once.
   const integrationRows = await db()
@@ -64,7 +52,7 @@ export async function collectSkillLearnContext(userId: string): Promise<SkillLea
   return {
     userId,
     user: { name: userRow.name, email: userRow.email },
-    facts,
+    confirmed,
     connectedIntegrations: integrationRows.map((r) => r.provider),
     existingSkillSlugs: skillRows.map((r) => r.slug),
   };

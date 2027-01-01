@@ -1,9 +1,13 @@
 import { embed } from "@alfred/ai/embeddings";
 import { db } from "@alfred/db";
-import { skillRevisions, skills, user, userFacts } from "@alfred/db/schemas";
+import { skillRevisions, skills, user } from "@alfred/db/schemas";
 import { corpus, type ModelFacingHit } from "@alfred/corpus";
-import { and, desc, eq } from "drizzle-orm";
-import { recallMemory, type RecallMemoryHit } from "@alfred/assistant/knowledge";
+import { and, eq } from "drizzle-orm";
+import {
+  readConfirmedLines,
+  recallMemory,
+  type RecallMemoryHit,
+} from "@alfred/assistant/knowledge";
 
 /**
  * Context for the doc-compose step: the skill and its live body, the user, confirmed
@@ -21,7 +25,8 @@ export interface SkillDocumentationContext {
     currentRevisionId: string;
     currentBody: string;
   };
-  facts: Array<{ key: string; value: unknown; confidence: number }>;
+  /** What the user said, confirmed, or set: the statements that hold now. */
+  confirmed: string[];
   /** The corpus returns hits without `record`, so the run store holds no credential identity. */
   documentHits: ModelFacingHit[];
   memoryHits: RecallMemoryHit[];
@@ -76,16 +81,7 @@ export async function collectSkillDocumentationContext(args: {
     throw new Error(`[skill-doc] revision not found: ${skillRow.currentRevisionId}`);
   }
 
-  const facts = await db()
-    .select({
-      key: userFacts.key,
-      value: userFacts.value,
-      confidence: userFacts.confidence,
-    })
-    .from(userFacts)
-    .where(and(eq(userFacts.userId, userId), eq(userFacts.status, "confirmed")))
-    .orderBy(desc(userFacts.updatedAt))
-    .limit(200);
+  const confirmed = await readConfirmedLines(userId, 200);
 
   // Embed once: the call is billable, so do not repeat it inside Promise.all.
   const queryEmbedding = await embed(revRow.body, {
@@ -124,7 +120,7 @@ export async function collectSkillDocumentationContext(args: {
       currentRevisionId: skillRow.currentRevisionId,
       currentBody: revRow.body,
     },
-    facts,
+    confirmed,
     documentHits,
     memoryHits,
     sourceCounts,

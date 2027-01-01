@@ -132,6 +132,12 @@ export const notes = pgTable(
     matterWords: text("matter_words"),
     /** Parse with `noteStatementsSchema`. A statement that no longer holds stays in the list. */
     statements: jsonb("statements").$type<NoteStatement[]>().notNull(),
+    /**
+     * The statements that the user pinned to the front of the user Note (memory.md section 6.1). It is
+     * not a field of a statement, because the parser of an older build drops an unknown field. Null:
+     * the writer of this version did not know the pins. Read it with `latestPins`.
+     */
+    pinnedStatementIds: jsonb("pinned_statement_ids").$type<StatementId[]>(),
     /** The pipeline, the run, the deployed commit, and the model that wrote this version. */
     producer: jsonb("producer").$type<ClaimProducer>().notNull(),
     ...lifecycle_dates,
@@ -191,6 +197,11 @@ export const notes = pgTable(
         t.statements,
         `@.mark == "concluded" || (@.mark == "confirmed" && exists(@.citations[*] ? ${pathIn("@.kind", USER_CITATION_KINDS)})) || (@.mark == "user_said" && exists(@.citations[*] ? (@.kind == "chat_message" || (@.kind == "user_edit" && ${pathIn("@.action", USER_WORDS_ACTIONS)}))))`,
       ),
+    ),
+    // Only the user Note has a front.
+    check(
+      "notes_pins_shape",
+      sql`${t.pinnedStatementIds} IS NULL OR (${eachElement(t.pinnedStatementIds, `@ like_regex "${STATEMENT_ID_PATTERN}"`)} AND (${t.subject} = 'user' OR ${t.pinnedStatementIds} = '[]'::jsonb))`,
     ),
     check(
       "notes_producer_shape",

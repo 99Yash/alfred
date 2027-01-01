@@ -34,13 +34,8 @@ const distillStateSchema = distillResultSchema.extend({
 const skillLearnContextSchema = z.object({
   userId: z.string(),
   user: z.object({ name: z.string(), email: z.string() }),
-  facts: z.array(
-    z.object({
-      key: z.string(),
-      value: z.unknown(),
-      confidence: z.number(),
-    }),
-  ),
+  // The default lets a run resume that started before this field.
+  confirmed: z.array(z.string()).default([]),
   connectedIntegrations: z.array(z.string()),
   existingSkillSlugs: z.array(z.string()),
 }) satisfies z.ZodType<SkillLearnContext>;
@@ -115,7 +110,7 @@ export const learnSkillWorkflow: Workflow<
 
         const context = await collectSkillLearnContext(ctx.userId);
         await ctx.log(
-          `gather: facts=${context.facts.length} integrations=${context.connectedIntegrations.length} skills=${context.existingSkillSlugs.length}`,
+          `gather: confirmed=${context.confirmed.length} integrations=${context.connectedIntegrations.length} skills=${context.existingSkillSlugs.length}`,
         );
 
         return {

@@ -1,5 +1,4 @@
 import { UNTRUSTED_TEXT_RULE, route, meteredGenerateObject, untrustedText } from "@alfred/ai";
-import { toDisplayText } from "@alfred/contracts";
 import { z } from "zod";
 import type { SkillLearnContext } from "./context";
 import { parseMentions, resolveMentions } from "./mentions";
@@ -73,13 +72,13 @@ function buildUserPrompt(args: { context: SkillLearnContext; prompt: string }): 
   lines.push("");
   lines.push(`# Existing memory`);
 
-  if (args.context.facts.length === 0) {
+  if (args.context.confirmed.length === 0) {
     lines.push(`(empty)`);
   } else {
     lines.push(
       untrustedText(
         { source: "model", field: "memory_facts" },
-        args.context.facts.map((f) => `- ${f.key}: ${toDisplayText(f.value)}`).join("\n"),
+        args.context.confirmed.map((line) => `- ${line}`).join("\n"),
       ),
     );
   }

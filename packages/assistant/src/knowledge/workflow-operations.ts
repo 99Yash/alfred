@@ -1,7 +1,8 @@
 import { writeMemoryChunk } from "./chunks";
 import { extractFactsFromDocument, type FactProposal } from "./extraction";
 import { gateDocumentFact } from "./fact-policy";
-import { claimProducer, listFactsByStatus, proposeFact } from "./facts";
+import { claimProducer, proposeFact } from "./facts";
+import { readConfirmedLines } from "./note-reads";
 import {
   describeMemoryExtractionOutcome,
   summarizeMemoryExtractionRun,
@@ -91,11 +92,8 @@ export async function runMemoryProcess<State extends MemoryExtractionOperationSt
   let proposed = 0;
   let blocked = 0;
 
-  // Confirmed facts, passed as hints so the extractor does not re-propose them.
-  const existing =
-    ctx.state.mode === "auto" ? await listFactsByStatus(ctx.userId, "confirmed", 50) : [];
-
-  const existingForPrompt = existing.map((f) => ({ key: f.key, value: f.value }));
+  // What the user said or confirmed, passed as hints so the extractor does not re-propose it.
+  const existingFacts = ctx.state.mode === "auto" ? await readConfirmedLines(ctx.userId, 50) : [];
 
   // Team-graph capture (ADR-0059 P4a) rides this loop, header-only. It has its own
   // `captured_into_graph_at` marker, independent of extraction. Auto mode only.
@@ -148,7 +146,7 @@ export async function runMemoryProcess<State extends MemoryExtractionOperationSt
         ({ proposals, model } = await extractFactsFromDocument({
           userId: ctx.userId,
           document: doc,
-          existingFacts: existingForPrompt,
+          existingFacts,
           runId: ctx.runId,
           stepId: "process",
           idempotencyKey: `${ctx.idempotencyKey}:${docId}`,

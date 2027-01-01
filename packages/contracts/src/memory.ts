@@ -78,14 +78,16 @@ export const userClaimEvidenceSchema = z.discriminatedUnion("kind", [
 
 export type UserClaimEvidence = z.infer<typeof userClaimEvidenceSchema>;
 
-/** The user's own act on the memory page. `at` is an ISO time. The server and the sync client share it. */
-export function memoryPageEdit(action: UserEditAction, at: string) {
-  return {
-    kind: "user_edit",
-    surface: "memory_page",
-    action,
-    at,
-  } as const satisfies UserClaimEvidence;
+/**
+ * The user's own act on the memory page. `at` is an ISO time. The server and the sync client share
+ * it. `reject` is not in {@link USER_EDIT_ACTIONS}: it says that a statement is not true, so it is
+ * never evidence for one (memory.md section 4.2).
+ */
+export function memoryPageEdit<const Action extends UserEditAction | "reject">(
+  action: Action,
+  at: string,
+) {
+  return { kind: "user_edit", surface: "memory_page", action, at } as const;
 }
 
 /** One link from a claim to an item in the raw record. */

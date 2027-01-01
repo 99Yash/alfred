@@ -8,8 +8,6 @@ import {
   chatThreadSetApprovalModeArgsSchema,
   chatThreadSetPinnedArgsSchema,
   factConfirmArgsSchema,
-  factCreateArgsSchema,
-  factEditArgsSchema,
   factRejectArgsSchema,
   type mutatorArgsSchemas,
   policySetDefaultModeArgsSchema,
@@ -28,6 +26,10 @@ import {
   todoReopenArgsSchema,
   triageTagOverrideArgsSchema,
   instructionForgetArgsSchema,
+  noteStatementEditArgsSchema,
+  noteStatementForgetArgsSchema,
+  noteStatementRejectArgsSchema,
+  noteStatementSetPinnedArgsSchema,
   workflowUpdateArgsSchema,
   type MutatorName,
 } from "@alfred/sync";
@@ -40,7 +42,7 @@ import {
   chatThreadSetApprovalMode,
   chatThreadSetPinned,
 } from "./chat";
-import { factConfirm, factCreate, factEdit, factReject } from "./facts";
+import { factConfirm, factReject } from "./facts";
 import type { RegisteredServerMutator } from "./mutator";
 import {
   policySetDefaultMode,
@@ -61,6 +63,12 @@ import {
 } from "./todos";
 import { triageTagOverride } from "./triage-tags";
 import { instructionForget } from "./instructions";
+import {
+  noteStatementEdit,
+  noteStatementForget,
+  noteStatementReject,
+  noteStatementSetPinned,
+} from "./notes";
 import { workflowUpdate } from "./workflows";
 
 export type { MutatorFollowUp, MutatorResult } from "./mutator";
@@ -75,9 +83,7 @@ export type ServerMutatorsRegistry = {
 
 export const serverMutators: ServerMutatorsRegistry = {
   factConfirm: { args: factConfirmArgsSchema, run: factConfirm },
-  factCreate: { args: factCreateArgsSchema, run: factCreate },
   factReject: { args: factRejectArgsSchema, run: factReject },
-  factEdit: { args: factEditArgsSchema, run: factEdit },
   prefSet: { args: prefSetArgsSchema, run: prefSet },
   prefDelete: { args: prefDeleteArgsSchema, run: prefDelete },
   // The policy gate runs server-side, so a pull alone does not refresh it (ADR-0034 amendment).
@@ -138,4 +144,8 @@ export const serverMutators: ServerMutatorsRegistry = {
     followUp: (_userId, args) => [{ kind: "relabelThread", sourceThreadId: args.threadId }],
   },
   instructionForget: { args: instructionForgetArgsSchema, run: instructionForget },
+  noteStatementEdit: { args: noteStatementEditArgsSchema, run: noteStatementEdit },
+  noteStatementForget: { args: noteStatementForgetArgsSchema, run: noteStatementForget },
+  noteStatementReject: { args: noteStatementRejectArgsSchema, run: noteStatementReject },
+  noteStatementSetPinned: { args: noteStatementSetPinnedArgsSchema, run: noteStatementSetPinned },
 };

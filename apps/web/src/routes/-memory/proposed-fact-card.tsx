@@ -1,8 +1,11 @@
-import { toDisplayText } from "@alfred/contracts";
+import { toDisplayText, type SettingClaimProblem } from "@alfred/contracts";
 import type { SyncedFact } from "@alfred/sync";
 import { Check, X } from "lucide-react";
+import { useId } from "react";
 import { AppButton, AppCard } from "~/components/ui/v2";
 import { ConfidenceChip } from "./confidence-chip";
+import { SettingsLink } from "./settings-link";
+import { useAct } from "./use-act";
 
 const CONFIRM_LEADING = <Check size={12} />;
 
@@ -16,6 +19,12 @@ const EVIDENCE_KIND_LABEL = {
   observation: "an activity event",
   web_page: "a web page",
 } as const satisfies Record<SyncedFact["evidence"][number]["kind"], string>;
+
+/** Why the user cannot confirm the claim, and what to do. "Settings" ends each line. */
+const SETTING_PROBLEM_LINE = {
+  too_long: "This is too long to confirm. Write a shorter one in",
+  no_city: "A country needs a city. Confirm your city first, or set both in",
+} as const satisfies Record<SettingClaimProblem, string>;
 
 /** Who made the claim (ADR-0123). */
 function authorLine(fact: SyncedFact): string {
@@ -52,15 +61,14 @@ function otherEvidence(fact: SyncedFact): string[] {
   ];
 }
 
-export function ProposedFactCard({
-  fact,
-  onConfirm,
-  onReject,
-}: {
-  fact: SyncedFact;
-  onConfirm: () => void;
-  onReject: () => void;
-}) {
+export function ProposedFactCard({ fact }: { fact: SyncedFact }) {
+  const { acting, act } = useAct();
+  const problemId = useId();
+  const { settingProblem } = fact;
+
+  // Both acts carry the version of the row that the user saw, so they bind to that claim.
+  const seen = { factId: fact.id, seenRowVersion: fact.claimVersion };
+
   return (
     <AppCard className="space-y-2.5 px-4 py-3">
       <div className="flex items-baseline justify-between gap-3">
@@ -93,11 +101,33 @@ export function ProposedFactCard({
           </ul>
         ) : null}
       </div>
+      {settingProblem ? (
+        <p id={problemId} className="text-xs text-app-fg-3">
+          {SETTING_PROBLEM_LINE[settingProblem]} <SettingsLink />.
+        </p>
+      ) : null}
       <div className="flex flex-wrap gap-1.5 pt-0.5">
-        <AppButton variant="primary" size="sm" onClick={onConfirm} leading={CONFIRM_LEADING}>
+        <AppButton
+          variant="primary"
+          size="sm"
+          disabled={acting || settingProblem !== null}
+          aria-describedby={settingProblem ? problemId : undefined}
+          onClick={() =>
+            void act((mutate) => mutate.factConfirm(seen), "Couldn't confirm that. Try again.")
+          }
+          leading={CONFIRM_LEADING}
+        >
           Confirm
         </AppButton>
-        <AppButton variant="ghost" size="sm" onClick={onReject} leading={REJECT_LEADING}>
+        <AppButton
+          variant="ghost"
+          size="sm"
+          disabled={acting}
+          onClick={() =>
+            void act((mutate) => mutate.factReject(seen), "Couldn't reject that. Try again.")
+          }
+          leading={REJECT_LEADING}
+        >
           Reject
         </AppButton>
       </div>

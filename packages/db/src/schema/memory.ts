@@ -22,8 +22,8 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { createInsertSchema } from "drizzle-zod";
-import { createId, inList, lifecycle_dates, vectorColumn } from "../helpers";
+import { createInsertSchema, jsonSchema } from "drizzle-zod";
+import { createId, inList, jsonbValueColumn, lifecycle_dates, vectorColumn } from "../helpers";
 import { user } from "./auth";
 import { documents } from "./documents";
 
@@ -70,7 +70,7 @@ export const userFacts = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     /** For example `manager`, `relationship:alice@oliv.ai`, `pref:tone`. */
     key: text("key").notNull(),
-    value: jsonb("value").notNull(),
+    value: jsonbValueColumn("value").notNull(),
     /** The producer's own confidence, 0 to 1. It is not evidence and confirms nothing (ADR-0123). */
     confidence: real("confidence").notNull(),
     status: text("status").notNull().default("proposed"),
@@ -119,6 +119,7 @@ export const userFacts = pgTable(
 );
 
 export const userFactInsertSchema = createInsertSchema(userFacts, {
+  value: jsonSchema,
   author: claimAuthorSchema,
   evidence: claimEvidenceListSchema,
   producer: claimProducerSchema,
@@ -229,7 +230,7 @@ export const userPreferences = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     key: text("key").notNull(),
-    value: jsonb("value").notNull(),
+    value: jsonbValueColumn("value").notNull(),
     source: jsonb("source")
       .$type<MemorySource>()
       .notNull()
@@ -244,6 +245,7 @@ export const userPreferences = pgTable(
 );
 
 export const userPreferenceInsertSchema = createInsertSchema(userPreferences, {
+  value: jsonSchema,
   source: memorySourceSchema.optional(),
 });
 

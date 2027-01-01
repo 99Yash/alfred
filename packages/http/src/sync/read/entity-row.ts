@@ -1,5 +1,6 @@
 import { logger } from "@alfred/logging";
 import type { DbTransaction } from "@alfred/db";
+import { sha256Canonical } from "@alfred/db/hash";
 import type { IDBKeys, SyncedValueFor, SyncModelFor } from "@alfred/sync";
 import { ZodError } from "zod";
 import type { ClientViewMap } from "../cvr";
@@ -18,6 +19,16 @@ export type EntityVersion = ReturnType<SyncModelFor<IDBKeys>["parsePullVersion"]
 export type VersionInputFor<Slug extends IDBKeys> = Parameters<
   SyncModelFor<Slug>["storageKeyForId"]
 >[0] & { rowVersion: number };
+
+/**
+ * The `rowVersion` of an entity with no stored version: a hash of what the client shows. The CVR
+ * compares versions for equality only, so each change of `shown` puts the entry again.
+ */
+export function contentVersion(shown: unknown): number {
+  const digest = sha256Canonical(shown);
+
+  return Number.parseInt(digest.slice("sha256:".length, "sha256:".length + 12), 16);
+}
 
 /** A changed row that fails to load or parse is in neither list, so the next pull retries it. */
 type EntityReadResult<Slug extends IDBKeys> = {

@@ -18,6 +18,7 @@ import {
   syncedTriageTagSchema,
   syncedWorkflowSchema,
   syncedInstructionSchema,
+  syncedNoteSchema,
 } from "./schemas";
 
 /**
@@ -42,8 +43,10 @@ import {
  * A client abandons its cached `note/` rows, and an old tab reloads.
  * 8 (2026-12-28, ADR-0136 decision 1): a skill revision has `review`, `baseRevisionId`, and
  * `proposedName`. A cached row from before has no `review`, so the client must sync again.
+ * 9 (2027-01-01, ADR-0137 decision 9): the `note` entity holds the statements of the memory page, and
+ * `fact` holds proposals only. `factCreate` and `factEdit` go.
  */
-export const REPLICACHE_SCHEMA_VERSION = "8";
+export const REPLICACHE_SCHEMA_VERSION = "9";
 
 /**
  * One synced entity: its key prefix, its schema, and its key builders.
@@ -234,6 +237,7 @@ const syncModels = {
   artifact: model("artifact", syncedArtifactSchema, { key: ["id"] }),
   triagetag: model("triagetag", syncedTriageTagSchema, { key: ["threadId"] }),
   instruction: model("instruction", syncedInstructionSchema, { key: ["id"] }),
+  note: model("note", syncedNoteSchema, { key: ["id"] }),
 };
 
 export const SYNC_MODEL = syncModels satisfies {

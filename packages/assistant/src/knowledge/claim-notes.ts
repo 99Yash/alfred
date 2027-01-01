@@ -1,22 +1,26 @@
 import {
+  assertNever,
   canonicalizeFactKey,
   RELATIONSHIP_FACT_PREFIX,
   splitEmail,
-  type ClaimProducer,
+  toDisplayText,
+  wordsKey,
 } from "@alfred/contracts";
 import {
   FORGOTTEN_REASON,
   noteHeaderSchema,
   noteStatementSchema,
   noteStatementsSchema,
+  type NoteHeader,
   type NoteStatement,
 } from "@alfred/contracts/notes";
 import { registrableDomain, thingKey, type ThingKey } from "@alfred/contracts/thing-key";
-import { rowsFromExecute, type DbTransaction } from "@alfred/db";
+import type { DbTransaction } from "@alfred/db";
 import { createId } from "@alfred/db/helpers";
-import { notes, userFacts, type NewNote, type UserFact } from "@alfred/db/schemas";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { notes, userFacts, type NewNote, type Note, type UserFact } from "@alfred/db/schemas";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
+import { isSettingClaimKey } from "./claim-settings";
 import { isSingleValuedKey } from "./fact-policy";
 import {
   readAccountRelations,
@@ -25,12 +29,21 @@ import {
   type CitedSource,
   type CitedSourceProblem,
 } from "./note-sources";
+import {
+  latestPins,
+  livePins,
+  lockNotes,
+  readWriteTime,
+  unlessInvalid,
+  type NoteVersions,
+} from "./note-versions";
 
 /**
  * Carry the claims that the user said or confirmed into Notes (ADR-0137 decision 9,
- * docs/theory/memory.md section 9). The seed script and each write of the memory page use this one
- * rule, so a correction on the page reaches the Note in the same transaction (owner decision,
- * 2026-12-29). It goes away with `user_facts`.
+ * docs/theory/memory.md section 9). The seed script uses this rule, and so does a confirm or a
+ * reject of a proposal on the memory page. An act on a statement goes to `note-writes.ts`, which
+ * also ends the claim of that statement, so this rule never brings it back. It goes away with
+ * `user_facts`.
  *
  * A statement keeps the id of its claim, so an act of the user on a claim reaches exactly the
  * statement of that claim. The words cannot do it: a user can say A, then B, then A again. A
@@ -50,7 +63,9 @@ type ClaimBlockReason =
   | "address_not_valid"
   | "quote_not_in_message"
   | "tool_approval_not_citable"
-  | "statement_not_valid";
+  | "statement_not_valid"
+  /** The current Note of the subject does not parse, so no next version can start from it. */
+  | "note_not_valid";
 
 /** The person that a `relationship:<email>` claim is about. */
 type Person = { address: string; key: ThingKey };
@@ -66,9 +81,9 @@ interface ClaimWords {
 
 type ClaimDisposition =
   | { kind: "blocked"; reason: ClaimBlockReason }
-  /** A connected account holds the value, so no Note copies it (memory.md section 3.3 rule 1). */
+  /** A connected account or a setting holds the value, so no Note copies it (memory.md section 3.3). */
   | { kind: "source_owned" }
-  /** An active statement of a current Note carries it already. */
+  /** An active statement of a current Note carries it already. Its citations can change. */
   | { kind: "kept"; about: string | null; statement: NoteStatement }
   | { kind: "added"; about: string | null; statement: NoteStatement };
 
@@ -79,9 +94,7 @@ export interface DisposedClaim {
   sameTextAsAccount: boolean;
 }
 
-export interface ClaimNotesPlan {
-  userId: string;
-  writtenAt: Date;
+export interface ClaimNotesPlan extends NoteVersions {
   /** One for each present claim. */
   claims: DisposedClaim[];
   /** The confirmed claims that are past their end. They do not move. */
@@ -91,8 +104,6 @@ export interface ClaimNotesPlan {
    * statement that ended before is here again when the user tells Alfred to forget it.
    */
   ended: NoteStatement["id"][];
-  /** The next version of each Note that changes. */
-  versions: Omit<NewNote, "producer">[];
 }
 
 const textSchema = z.string().trim().min(1);
@@ -102,18 +113,10 @@ const relationshipSchema = z.union([
   z.strictObject({ role: textSchema, since: textSchema.optional() }),
 ]);
 
-/**
- * Each claim of the user, oldest first, with its value as Postgres holds it: Drizzle parses a JSON
- * string a second time, so it reads the text "1990" as a number.
- */
+/** Each claim of the user that has or had a statement, oldest first. */
 async function readClaims(tx: DbTransaction, userId: string): Promise<UserFact[]> {
-  const rows = await tx
-    .select({
-      claim: userFacts,
-      text: sql<
-        string | null
-      >`case jsonb_typeof(${userFacts.value}) when 'string' then ${userFacts.value} #>> '{}' end`,
-    })
+  return tx
+    .select()
     .from(userFacts)
     .where(
       and(
@@ -122,8 +125,6 @@ async function readClaims(tx: DbTransaction, userId: string): Promise<UserFact[]
       ),
     )
     .orderBy(asc(userFacts.createdAt), asc(userFacts.id));
-
-  return rows.map(({ claim, text }) => ({ ...claim, value: text ?? claim.value }));
 }
 
 /** The person of a relationship key, or null for an address that the parsers refuse. */
@@ -142,7 +143,9 @@ function personOf(key: string): Person | null {
 export const RELATIONSHIP_LABEL = "Relationship to the user: ";
 
 /** The claim in words. It adds nothing to the value. */
-function claimWords(claim: UserFact): ClaimWords | { reason: ClaimBlockReason } {
+function claimWords(
+  claim: Pick<UserFact, "key" | "value" | "author">,
+): ClaimWords | { reason: ClaimBlockReason } {
   const mark = claim.author === "user" ? "user_said" : "confirmed";
 
   if (claim.key.startsWith(RELATIONSHIP_FACT_PREFIX)) {
@@ -175,6 +178,119 @@ function claimWords(claim: UserFact): ClaimWords | { reason: ClaimBlockReason } 
   };
 }
 
+/** A claim that waits for the user, in the words that its statement would have. */
+export function proposalText(claim: Pick<UserFact, "key" | "value" | "author">): {
+  about: string | null;
+  text: string;
+} {
+  const words = claimWords(claim);
+
+  return "reason" in words
+    ? { about: null, text: `${claim.key}: ${toDisplayText(claim.value)}` }
+    : { about: words.about?.address ?? null, text: words.text };
+}
+
+/** True when the Note is about the same subject as a claim: the user, or the person. */
+const isNoteAbout = (note: Pick<Note, "subject" | "thingKeys">, about: Person | null): boolean =>
+  about
+    ? note.thingKeys.some((key) => key.domain === about.key.domain && key.key === about.key.key)
+    : note.subject === "user";
+
+/**
+ * True when the Note of the subject has the words of this claim as a statement that stops a proposal.
+ * The user can edit a statement, and the new words have no claim. So `rejected_inferences` does not
+ * know them, and the words are the only identity that stays. These statements stop a proposal:
+ *
+ * - one that holds: the proposal is a duplicate;
+ * - one that the user rejected, or told Alfred to forget;
+ * - one that the user replaced with an edit.
+ *
+ * A statement that a newer claim replaced does not stop one: the old value can be true again. A Note
+ * that is not valid stops each proposal about its subject, because it can hold such an act. Hold
+ * {@link lockNotes}, so no act of the user comes between this read and the write.
+ */
+export async function noteStopsProposal(
+  tx: DbTransaction,
+  userId: string,
+  claim: Pick<UserFact, "key" | "value" | "author">,
+): Promise<boolean> {
+  const words = claimWords(claim);
+
+  if ("reason" in words) return false;
+
+  const current = await tx
+    .select()
+    .from(notes)
+    .where(
+      and(
+        eq(notes.userId, userId),
+        isNull(notes.supersededAt),
+        eq(notes.subject, words.about ? "thing" : "user"),
+      ),
+    );
+
+  const note = current.find((row) => isNoteAbout(row, words.about));
+
+  if (!note) return false;
+  const statements = await unlessInvalid(note, () => noteStatementsSchema.parse(note.statements));
+
+  if (!statements) return true;
+  const now = new Date();
+
+  const isEdit = (id: NoteStatement["id"]): boolean =>
+    statements.some(
+      (one) =>
+        one.id === id &&
+        one.citations.some((cited) => cited.kind === "user_edit" && cited.action === "edit"),
+    );
+
+  const stops = ({ state, trueUntil }: NoteStatement): boolean => {
+    switch (state.status) {
+      case "active":
+        return trueUntil === null || new Date(trueUntil) > now;
+      case "rejected":
+        return true;
+      case "retired":
+        return state.reason === FORGOTTEN_REASON;
+      case "superseded":
+        return isEdit(state.by);
+      default:
+        return assertNever(state, "statement state");
+    }
+  };
+
+  const key = wordsKey(words.text);
+
+  return statements.some((one) => wordsKey(one.text) === key && stops(one));
+}
+
+/** The ids of the proposals with the words of this statement, about the subject of its Note. */
+export async function proposalsWithWords(
+  tx: DbTransaction,
+  note: Pick<Note, "userId" | "subject" | "thingKeys">,
+  text: string,
+): Promise<UserFact["id"][]> {
+  const proposals = await tx
+    .select({
+      id: userFacts.id,
+      key: userFacts.key,
+      value: userFacts.value,
+      author: userFacts.author,
+    })
+    .from(userFacts)
+    .where(and(eq(userFacts.userId, note.userId), eq(userFacts.status, "proposed")));
+
+  const key = wordsKey(text);
+
+  return proposals.flatMap((proposal) => {
+    const words = claimWords(proposal);
+
+    return "reason" in words || !isNoteAbout(note, words.about) || wordsKey(words.text) !== key
+      ? []
+      : [proposal.id];
+  });
+}
+
 /** The words as the message writes them, as whole words. The case and the spaces can differ. */
 function quoteOf(message: string, words: string): string | null {
   const pattern = words
@@ -191,7 +307,8 @@ type ResolveSource = (item: CitableItem) => CitedSource;
 
 /**
  * The evidence of a claim that its statement cites, or the reason that the claim cannot move. This
- * is the one rule for the two kinds of link that a Note has no citation for (memory.md section 4.1):
+ * is the one rule for the two kinds of link that a Note has no citation for (memory.md section 4.1).
+ * {@link statementOf} has the rule for a link whose item is gone.
  *
  * - A web page drops out, because the record holds no snapshot of it yet. The confirm of the user
  *   stands behind the statement, so the claim still moves. The row of the claim keeps the page.
@@ -228,7 +345,11 @@ function citationsOf(
     : { reason: "quote_not_in_message" };
 }
 
-/** The new statement of a claim that no current Note carries. */
+/**
+ * The new statement of a claim that no current Note carries. An item that is gone drops out, as a
+ * web page does, when the confirm of the user stands behind the statement (owner, 2027-01-01). Else
+ * the user loses the control of a value that readers by key still give.
+ */
 function statementOf(
   resolve: ResolveSource,
   claim: UserFact,
@@ -242,7 +363,12 @@ function statementOf(
   for (const item of items) {
     const found = citationsOf(resolve, item, words.parts);
 
-    if ("reason" in found) return found;
+    if ("reason" in found) {
+      if (found.reason === "source_missing" && words.mark === "confirmed") continue;
+
+      return found;
+    }
+
     citations.push(...found);
   }
 
@@ -263,58 +389,35 @@ function statementOf(
 /** One current Note, or the first version of a new one, with the statements of the next version. */
 interface Draft {
   about: Person | null;
-  current: typeof notes.$inferSelect | null;
+  current: Note | null;
+  header: NoteHeader;
   statements: NoteStatement[];
+  pins: readonly NoteStatement["id"][];
   changed: boolean;
 }
 
-function nextVersion(
-  draft: Draft,
-  { userId, writtenAt }: { userId: string; writtenAt: Date },
-): Omit<NewNote, "producer"> {
-  const { about, current } = draft;
-
-  const header = noteHeaderSchema.parse(
-    current ??
-      (about
-        ? { subject: "thing", title: about.address, thingKind: "person", thingKeys: [about.key] }
-        : { subject: "user", title: "The user" }),
+/** The header of the first version of a Note. */
+const newHeader = (about: Person | null): NoteHeader =>
+  noteHeaderSchema.parse(
+    about
+      ? { subject: "thing", title: about.address, thingKind: "person", thingKeys: [about.key] }
+      : { subject: "user", title: "The user" },
   );
 
+function nextVersion(
+  { current, header, statements, pins }: Draft,
+  { userId, writtenAt }: { userId: string; writtenAt: Date },
+): Omit<NewNote, "producer"> {
   return {
     ...header,
     noteId: current?.noteId ?? createId("note"),
     userId,
     version: (current?.version ?? 0) + 1,
-    statements: noteStatementsSchema.parse(draft.statements),
+    statements: noteStatementsSchema.parse(statements),
+    pinnedStatementIds: livePins(pins, statements),
     // The start of the transaction can be older than an edit that a lock waited for.
     createdAt: writtenAt,
   };
-}
-
-/**
- * The time of the versions of one plan: the latest of the database clock, the clock of this process,
- * and the times of the current Notes. The clocks can differ. A cited row has a time of the first
- * one, and an edit has a time of the second one, so neither looks newer than the Note. The third
- * time keeps a next version from an earlier time than the version that it replaces.
- */
-async function readWriteTime(tx: DbTransaction, userId: string): Promise<Date> {
-  const result = await tx.execute(sql`
-    select greatest(
-      clock_timestamp(),
-      ${new Date().toISOString()}::timestamptz,
-      (
-        select max(${notes.createdAt}) from ${notes}
-        where ${notes.userId} = ${userId} and ${notes.supersededAt} is null
-      )
-    ) as "at"
-  `);
-
-  const [row] = rowsFromExecute(result, z.object({ at: z.coerce.date() }));
-
-  if (!row) throw new Error("the database gave no time");
-
-  return row.at;
 }
 
 /**
@@ -326,9 +429,7 @@ async function readWriteTime(tx: DbTransaction, userId: string): Promise<Date> {
  * user. A deadlock with a different writer fails the push, and the client sends it again.
  */
 export async function planClaimNotes(tx: DbTransaction, userId: string): Promise<ClaimNotesPlan> {
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`claim-notes:${userId}`}, 0))`,
-  );
+  await lockNotes(tx, userId);
 
   const writtenAt = await readWriteTime(tx, userId);
   const all = await readClaims(tx, userId);
@@ -336,28 +437,34 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
   // A claim that starts in the future moves too: `trueFrom` keeps its start.
   const present = confirmed.filter((claim) => !claim.validUntil || claim.validUntil > writtenAt);
 
-  const drafts: Draft[] = (
-    await tx
-      .select()
-      .from(notes)
-      .where(and(eq(notes.userId, userId), isNull(notes.supersededAt)))
-  ).map((current) => ({
-    about: null,
-    current,
-    statements: noteStatementsSchema.parse(current.statements),
-    changed: false,
-  }));
+  const stored = await tx
+    .select()
+    .from(notes)
+    .where(and(eq(notes.userId, userId), isNull(notes.supersededAt)));
+
+  const drafts: Draft[] = [];
+  // These stay as they are. Only the claims about their subjects are blocked, so no second Note of a
+  // subject starts.
+  const invalid: Note[] = [];
+
+  for (const current of stored) {
+    const draft = await unlessInvalid(current, async () => ({
+      about: null,
+      current,
+      header: noteHeaderSchema.parse(current),
+      statements: noteStatementsSchema.parse(current.statements),
+      pins: await latestPins(tx, current),
+      changed: false,
+    }));
+
+    if (draft) drafts.push(draft);
+    else invalid.push(current);
+  }
 
   const draftOf = (about: Person | null): Draft | undefined =>
-    drafts.find((draft) => {
-      if (!draft.current) return draft.about?.address === about?.address;
-
-      return about
-        ? draft.current.thingKeys.some(
-            (key) => key.domain === about.key.domain && key.key === about.key.key,
-          )
-        : draft.current.subject === "user";
-    });
+    drafts.find((draft) =>
+      draft.current ? isNoteAbout(draft.current, about) : draft.about?.address === about?.address,
+    );
 
   /** The active statement that carries the claim, with its Note. */
   const activeOf = (claimId: string): { draft: Draft; statement: NoteStatement } | undefined => {
@@ -396,7 +503,14 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
     let draft = draftOf(about);
 
     if (!draft) {
-      draft = { about, current: null, statements: [], changed: true };
+      draft = {
+        about,
+        current: null,
+        header: newHeader(about),
+        statements: [],
+        pins: [],
+        changed: true,
+      };
       drafts.push(draft);
     }
 
@@ -410,8 +524,11 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
     const words = claimWords(claim);
 
     // An account belongs to the user, so it says nothing about a different person.
-    const account =
-      "reason" in words || words.about ? "none" : accountRelation(claim.key, words.parts.join(" "));
+    const account = isSettingClaimKey(claim.key)
+      ? "owned"
+      : "reason" in words || words.about
+        ? "none"
+        : accountRelation(claim.key, words.parts.join(" "));
 
     return { claim, words, account };
   });
@@ -421,12 +538,46 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
     userId,
     writtenAt,
     items: read.flatMap(({ claim, words, account }) => {
-      if ("reason" in words || account === "owned" || activeOf(claim.id)) return [];
+      if ("reason" in words || account === "owned") return [];
+      const active = activeOf(claim.id);
+
+      if (active) return active.statement.mark === "confirmed" ? active.statement.citations : [];
       const items = citableItems(claim);
 
       return "reason" in items ? [] : items;
     }),
   });
+
+  /**
+   * The statement of a claim that stays. When the user confirmed it, a citation whose source is gone
+   * drops out, as in {@link statementOf}. The next write of the page or the seed script does it, so
+   * until then the statement can cite an item that is gone. The parse keeps the last citation of the
+   * user: with none, it refuses the statement, and nothing changes.
+   */
+  const keep = ({
+    draft,
+    statement,
+  }: {
+    draft: Draft;
+    statement: NoteStatement;
+  }): NoteStatement => {
+    if (statement.mark !== "confirmed") return statement;
+
+    const citations = statement.citations.filter((item) => {
+      const cited = resolve(item);
+
+      return cited.ok || cited.reason !== "source_missing";
+    });
+
+    if (citations.length === statement.citations.length) return statement;
+    const next = noteStatementSchema.safeParse({ ...statement, citations }).data;
+
+    if (!next) return statement;
+    draft.statements = draft.statements.map((one) => (one.id === next.id ? next : one));
+    draft.changed = true;
+
+    return next;
+  };
 
   const dispose = ({ claim, words, account }: (typeof read)[number]): ClaimDisposition => {
     if ("reason" in words) return { kind: "blocked", reason: words.reason };
@@ -441,10 +592,14 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
       return { kind: "source_owned" };
     }
 
+    if (invalid.some((note) => isNoteAbout(note, words.about))) {
+      return { kind: "blocked", reason: "note_not_valid" };
+    }
+
     const about = words.about?.address ?? null;
     const active = activeOf(claim.id);
 
-    if (active) return { kind: "kept", about, statement: active.statement };
+    if (active) return { kind: "kept", about, statement: keep(active) };
     const statement = statementOf(resolve, claim, words);
 
     if ("reason" in statement) return { kind: "blocked", reason: statement.reason };
@@ -472,7 +627,7 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
     expired: confirmed.length - present.length,
     ended,
     versions: drafts
-      .filter((draft) => draft.changed)
+      .filter(({ changed }) => changed)
       .map((draft) => nextVersion(draft, { userId, writtenAt })),
   };
 }
@@ -496,7 +651,8 @@ function endOf(
   if (claim.status === "rejected") {
     const forgotten = state.status === "retired" && state.reason === FORGOTTEN_REASON;
 
-    if (forgotten || state.status === "superseded") return null;
+    // The user said that a rejected statement is not true. That act stays.
+    if (forgotten || state.status === "superseded" || state.status === "rejected") return null;
 
     return {
       status: "retired",
@@ -516,8 +672,8 @@ function endOf(
     return draft.statements.findLast((one) => one.claimId !== undefined && ids.has(one.claimId));
   };
 
-  // An edit that also replaces a conflicting claim links to that claim only. A single-valued key
-  // has one confirmed claim, so the key is the second way to the claim that replaces this one.
+  // A claim links to one claim that it replaced, and it can replace more than one. A single-valued
+  // key has one confirmed claim, so the key is the second way to the claim that replaces this one.
   const by =
     carried((one) => one.supersedesId === claim.id) ??
     (isSingleValuedKey(key)
@@ -527,29 +683,4 @@ function endOf(
   return by
     ? { status: "superseded", by: by.id }
     : { status: "retired", reason: `claim_${claim.status}`, at: writtenAt.toISOString() };
-}
-
-/** Write the versions of a plan, in the transaction that made it. */
-export async function writeClaimNotes(
-  tx: DbTransaction,
-  { userId, writtenAt, versions }: ClaimNotesPlan,
-  producer: ClaimProducer,
-): Promise<void> {
-  if (versions.length === 0) return;
-
-  await tx
-    .update(notes)
-    .set({ supersededAt: writtenAt })
-    .where(
-      and(
-        eq(notes.userId, userId),
-        isNull(notes.supersededAt),
-        inArray(
-          notes.noteId,
-          versions.map((version) => version.noteId),
-        ),
-      ),
-    );
-
-  await tx.insert(notes).values(versions.map((version) => ({ ...version, producer })));
 }

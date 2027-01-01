@@ -21,6 +21,9 @@ import {
   isIntegrationSlug,
   isRecord,
   isToolName,
+  pageNoteSchema,
+  pageNoteStatementSchema,
+  SETTING_CLAIM_PROBLEMS,
   jsonObjectSchema,
   jsonValueSchema,
   memorySourceSchema,
@@ -213,13 +216,14 @@ export const syncedActionStagingSchema = z.object({
 
 export type SyncedActionStaging = z.infer<typeof syncedActionStagingSchema>;
 
+/** A claim that waits for the user. A confirmed one is a statement of a {@link syncedNoteSchema}. */
 export const syncedFactSchema = z.object({
   id: z.string(),
   userId: z.string(),
   key: z.string(),
   value: z.unknown(),
   confidence: z.number(),
-  status: z.enum(["proposed", "confirmed"]),
+  status: z.literal("proposed"),
   /** The user said it, or the agent concluded it (ADR-0123). */
   author: claimAuthorSchema,
   /** The links to the raw record. */
@@ -228,12 +232,45 @@ export const syncedFactSchema = z.object({
   validFrom: isoDateTimeStringSchema.nullable(),
   validUntil: isoDateTimeStringSchema.nullable(),
   supersedesId: z.string().nullable(),
+  /**
+   * Why Settings cannot take the value now, so the server refuses the confirm (memory.md section 3.3
+   * rule 10). Null when a confirm works.
+   */
+  settingProblem: z.enum(SETTING_CLAIM_PROBLEMS).nullable().default(null).catch(null),
+  /** The version of the stored claim. A confirm and a reject carry it as `seenRowVersion`. */
+  claimVersion: z.number(),
+  /**
+   * The version of this entry. It is not always {@link claimVersion}, because `settingProblem` can
+   * change when the claim does not.
+   */
   rowVersion: z.number(),
   createdAt: isoDateTimeStringSchema,
   updatedAt: isoDateTimeStringSchema.nullable(),
 });
 
 export type SyncedFact = z.infer<typeof syncedFactSchema>;
+
+/**
+ * A current Note (ADR-0137), as the memory page shows it: the {@link pageNoteSchema} of the server. A
+ * statement that the user told Alfred to forget never syncs.
+ */
+export const syncedNoteSchema = pageNoteSchema.extend({
+  userId: z.string(),
+  statements: z.array(
+    pageNoteStatementSchema.extend({
+      /**
+       * Null in the browser only, after a local edit, until the server measures the new words. The
+       * page does not estimate it.
+       */
+      size: pageNoteStatementSchema.shape.size.nullable(),
+    }),
+  ),
+  rowVersion: z.number(),
+});
+
+export type SyncedNote = z.infer<typeof syncedNoteSchema>;
+
+export type SyncedNoteStatement = SyncedNote["statements"][number];
 
 /**
  * An Instruction in force (ADR-0137 decision 4), as the memory page shows it: one entry for each

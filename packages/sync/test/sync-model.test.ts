@@ -144,6 +144,7 @@ describe("SYNC_MODEL storage keys", () => {
       "artifact",
       "triagetag",
       "instruction",
+      "note",
     ]);
     assert.equal(SYNC_MODEL.fact.storageKeyForId({ id: "f1" }), "fact/f1");
     assert.equal(
@@ -173,6 +174,7 @@ describe("SYNC_MODEL storage keys", () => {
       "triagetag/thread1",
     );
     assert.equal(SYNC_MODEL.instruction.storageKeyForId({ id: "i1" }), "instruction/i1");
+    assert.equal(SYNC_MODEL.note.storageKeyForId({ id: "n1" }), "note/n1");
   });
 });
 
