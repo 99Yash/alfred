@@ -26,7 +26,11 @@ export type RouteReasoning = NonNullable<LanguageModelV4CallOptions["reasoning"]
 /** The factory's model-id literals without the `(string & {})` escape, so a typo fails to compile. */
 type KnownModelId<T> = T extends string ? (string extends T ? never : T) : never;
 
-type AnthropicModelId = KnownModelId<Parameters<AnthropicProvider>[0]>;
+/**
+ * The pinned `@ai-sdk/anthropic` (4.0.112) does not list Sonnet 5.6, and it gives the model the
+ * limits of its `claude-sonnet-5` row by prefix. Drop the second arm when the package lists it.
+ */
+type AnthropicModelId = KnownModelId<Parameters<AnthropicProvider>[0]> | "claude-sonnet-5-6";
 
 type GoogleModelId = KnownModelId<Parameters<GoogleProvider>[0]>;
 

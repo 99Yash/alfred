@@ -37,6 +37,14 @@ export function vercelCredentialMetadata(args: {
   };
 }
 
+/** The installation (`icfg_…`) that a token request names. `null`: the row stored none. */
+export function readVercelInstallationId(metadata: unknown): string | null {
+  const stored = parsePersistedMetadata(storedVercelCredentialMetadataSchema, metadata);
+
+  // The callback and the code exchange name the same installation.
+  return stored.installation_id ?? stored.configuration_id ?? null;
+}
+
 /**
  * `null` for a personal install, which must send no `teamId`.
  * Takes `unknown`: older rows can hold any shape.

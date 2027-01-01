@@ -51,7 +51,7 @@ The CC BY-NC sources are permitted only while Alfred is not commercial. Items fr
 | A step over the escalation cap runs on Haiku and the record says why | The escalation route reads the month's spend before it chooses the model |
 | A background run calls a high-risk tool only when its revision approved that exact descriptor (decision 23) | Dispatch reads the approval on the revision and compares the descriptor hash before the call |
 
-## 2. Owner decisions, 2026-12-02 to 2026-12-26
+## 2. Owner decisions, 2026-12-02 to 2027-01-01
 
 1. **Workflows and the harness come first.** They go before triage, the journal, and memory in the README order. This lifts core-agent.md's "not now".
 2. **The read-only Context layer is on by default for every run**, including the workflows the owner writes. Fine-grained permission composition comes later. Alfred has one user, so scopes are not a concern now.
@@ -116,6 +116,21 @@ Owner direction, 2026-12-25 (principles 4, 5 and 8).
 Owner rule, 2026-12-26 (principles 4 and 8).
 
 32. **Alfred queries a connected source again when its state now can change the answer.** The owner's words: "if any integration activity can be re queried or investigated at runtime then it should." A mail, a notification or a stored event starts the check. The source gives the state now. This covers each connected service, also an MCP server with no built-in reader. The rule is one text that rides the list of connected services (`packages/assistant/src/execution/connected-summary.ts`), so chat, a workflow, a sub-agent and the briefing get the same rule. It names no integration. Alfred makes no read when the answer would not change. After a failed read, he says what he last knew, from when, and that he could not confirm it now. The class of the source still decides what a read can store ([ADR-0141 decision 9](../decisions/ADR-0141-alfred-writes-its-own-source-handlers.md)). The eval case is `briefing-live-source`.
+
+Owner decision, 2027-01-01 (principles 4 and 8).
+
+33. **An access check is a read-only try, and it has four results.** A list of granted permissions does not prove what works. Example: on 2027-01-01 the Railway `get-bill` tool answered, although the granted scope looked too small for it. So Alfred tries the read, and the answer of the service is the fact, in the words of the service.
+
+    | Who can fix it | What Alfred says |
+    | --- | --- |
+    | Alfred, alone | Nothing. He fixes it |
+    | The user | What it costs the user, and the one step that fixes it |
+    | Another person, for example the owner of a team account | What Alfred cannot see, and who must act. A new sign-in does not help, so he does not ask for one |
+    | Nobody | One mention, and only when it matters to the user |
+
+    - **A healthy connection can still refuse one read.** A role, a plan, or a box that the user did not tick can cause it. The refusal is a fact for the run (decision 29), and the model names who can fix it.
+    - **A refusal that costs the user nothing today stays out.**
+    - **Decision 30 does not change.** The check makes no record of a repair, and no sub-agent owns one. It is one of the reads of the run.
 
 ## 3. The harness
 

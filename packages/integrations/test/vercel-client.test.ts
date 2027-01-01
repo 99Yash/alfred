@@ -73,6 +73,7 @@ describe("vercel credential metadata", () => {
       tokens: {
         accessToken: "vercel_secret_token",
         tokenType: "Bearer",
+        expiresAt: null,
         installationId: "icfg_1",
         userId: "usr_1",
         teamId: "team_abc",
@@ -88,6 +89,7 @@ describe("vercel credential metadata", () => {
       tokens: {
         accessToken: "t",
         tokenType: "Bearer",
+        expiresAt: null,
         installationId: null,
         userId: "usr_1",
         teamId: null,

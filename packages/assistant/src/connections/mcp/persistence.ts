@@ -7,6 +7,7 @@ import { BUILT_IN_MCP_CATALOG, summarizeBody, type McpRefusedTool } from "@alfre
 import { db, rowsFromExecute, type DbTransaction } from "@alfred/db";
 import { requireRow, runAtomic, type DbRunner } from "@alfred/db/helpers";
 import {
+  integrationCredentials,
   mcpCatalogRevisions,
   mcpConnections,
   mcpOauthCredentials,
@@ -23,6 +24,7 @@ import type { Tool } from "@modelcontextprotocol/client";
 import {
   and,
   asc,
+  countDistinct,
   desc,
   eq,
   exists,
@@ -544,6 +546,40 @@ export async function ensureBuiltInConnection(
     },
     runner,
   );
+}
+
+/**
+ * The users with an active Google credential and no connection for one or more of `endpoints`, the
+ * Google Workspace servers that borrow it. Any row counts, also a `disconnected` one.
+ */
+export async function listGoogleUsersWithoutConnections(
+  endpoints: readonly string[],
+  runner: DbRunner = db(),
+): Promise<string[]> {
+  const connected = runner
+    .select({ servers: countDistinct(mcpServers.endpointUrl) })
+    .from(mcpConnections)
+    .innerJoin(mcpServers, eq(mcpConnections.serverId, mcpServers.id))
+    .where(
+      and(
+        eq(mcpConnections.userId, integrationCredentials.userId),
+        inArray(mcpServers.endpointUrl, [...endpoints]),
+      ),
+    );
+
+  const rows = await runner
+    .selectDistinct({ userId: integrationCredentials.userId })
+    .from(integrationCredentials)
+    .where(
+      and(
+        eq(integrationCredentials.provider, "google"),
+        eq(integrationCredentials.status, "active"),
+        isNotNull(integrationCredentials.refreshToken),
+        sql`(${connected}) < ${endpoints.length}`,
+      ),
+    );
+
+  return rows.map((row) => row.userId);
 }
 
 export async function readOwnedConnection(

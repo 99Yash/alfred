@@ -90,7 +90,7 @@ function briefingWorkflow(slot: BriefingSlot): BriefingWorkflow {
     slug: BRIEFING_WORKFLOW_SLUGS[slot],
     name: own.name,
     description: own.description,
-    definitionVersion: 7,
+    definitionVersion: 8,
     definitionTools: [
       CODE_RUN_TOOL,
       "alfred.notes.find",

@@ -25,6 +25,7 @@ export { MAX_TRANSCRIBE_AUDIO_BYTES, type TranscribeAudioResult } from "./transc
 
 export {
   isStepCount,
+  pruneMessages,
   streamText,
   tool,
   type LanguageModel,

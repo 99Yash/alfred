@@ -1,6 +1,7 @@
 /**
- * Two bounded background passes over MCP connections that hold a stored grant:
- * - recovery: re-probe stalled connections;
+ * Two bounded background passes over MCP connections:
+ * - recovery: create the Google Workspace connections that are missing, then re-probe the stalled
+ *   connections that hold a stored grant;
  * - keep-alive: refresh each OAuth grant at least once a day, because some servers end a grant
  *   that is not used. The owner decision of 2026-10-22 (product-direction.md, "Custody") says
  *   Alfred refreshes MCP OAuth at intervals and shows when a session needs the user again.
@@ -9,6 +10,7 @@ import { PeriodicTask } from "@alfred/assistant/realtime/periodic-task";
 import { logger } from "@alfred/logging";
 import { MCP_DEFAULT_REQUEST_TIMEOUT_MS, MCP_RECONNECT_MESSAGE } from "./client";
 import { getMcpEndpointAuthorizer, withMcpEndpointAuthorization } from "./endpoint-authorization";
+import { createMissingGoogleWorkspaceConnections } from "./google-workspace";
 import { mcpOAuthProviderForConnection, type McpOAuthRefreshOutcome } from "./oauth";
 import {
   claimRecoverableConnection,
@@ -48,6 +50,8 @@ const recovery = new PeriodicTask({
   name: "mcp-connection-recovery",
   intervalMs: RECOVERY_INTERVAL_MS,
   async pass(signal) {
+    await createMissingGoogleWorkspaceConnections(signal);
+
     const ids = await listRecoverableConnectionIds(new Date(), RECOVERY_PAGE_SIZE);
 
     for (const id of ids) {

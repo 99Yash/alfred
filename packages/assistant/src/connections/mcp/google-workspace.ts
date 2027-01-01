@@ -5,8 +5,17 @@
 
 import { getGoogleMcpAccessToken } from "@alfred/integrations/google";
 import { logger } from "@alfred/logging";
-import { builtInBorrowsGoogleCredential, GOOGLE_WORKSPACE_BUILT_INS } from "./built-ins";
-import { ensureBuiltInConnection, listOwnedConnections } from "./persistence";
+import {
+  builtInBorrowsGoogleCredential,
+  builtInEndpointHref,
+  GOOGLE_WORKSPACE_BUILT_INS,
+  type BuiltInProvider,
+} from "./built-ins";
+import {
+  ensureBuiltInConnection,
+  listGoogleUsersWithoutConnections,
+  listOwnedConnections,
+} from "./persistence";
 import { getMcpConnectionManager } from "./runtime";
 
 /**
@@ -18,9 +27,8 @@ import { getMcpConnectionManager } from "./runtime";
 export async function syncGoogleWorkspaceConnections(
   userId: string,
 ): Promise<"synced" | "no_credential"> {
-  const manager = getMcpConnectionManager();
-
   if ((await getGoogleMcpAccessToken(userId)) === null) {
+    const manager = getMcpConnectionManager();
     const owned = await listOwnedConnections(userId);
 
     await Promise.allSettled(
@@ -32,8 +40,48 @@ export async function syncGoogleWorkspaceConnections(
     return "no_credential";
   }
 
+  await connectWorkspaceServers(userId, GOOGLE_WORKSPACE_BUILT_INS);
+
+  return "synced";
+}
+
+/**
+ * Create and connect the Google Workspace connections that do not exist yet, for each user with a
+ * usable Google credential. A credential from before a server was added (the first were added on
+ * 2026-11-13) has none until its next sign-in, so no run could read live Gmail. It touches only a missing
+ * row: a row that the user disconnected, or that failed, stays as it is, so nothing repeats after
+ * the one try. The token read comes first, so a failed refresh creates no row and the next pass
+ * can try.
+ */
+export async function createMissingGoogleWorkspaceConnections(signal: AbortSignal): Promise<void> {
+  const endpoints = GOOGLE_WORKSPACE_BUILT_INS.map(builtInEndpointHref);
+
+  for (const userId of await listGoogleUsersWithoutConnections(endpoints)) {
+    if (signal.aborted) return;
+
+    try {
+      if ((await getGoogleMcpAccessToken(userId)) === null) continue;
+      const owned = new Set((await listOwnedConnections(userId)).map((c) => c.server.endpointUrl));
+
+      await connectWorkspaceServers(
+        userId,
+        GOOGLE_WORKSPACE_BUILT_INS.filter((provider) => !owned.has(builtInEndpointHref(provider))),
+      );
+    } catch (err) {
+      logger.warn({ err, userId }, "[mcp.google] could not create the missing connections");
+    }
+  }
+}
+
+/** Ensure and open each server. Each one settles alone, and a failure stays on its row. */
+async function connectWorkspaceServers(
+  userId: string,
+  providers: readonly BuiltInProvider[],
+): Promise<void> {
+  const manager = getMcpConnectionManager();
+
   const results = await Promise.allSettled(
-    GOOGLE_WORKSPACE_BUILT_INS.map(async (provider) => {
+    providers.map(async (provider) => {
       const connection = await ensureBuiltInConnection(userId, provider);
 
       return { provider, outcome: await manager.reconnect(connection.id, userId) };
@@ -50,6 +98,4 @@ export async function syncGoogleWorkspaceConnections(
       );
     }
   }
-
-  return "synced";
 }

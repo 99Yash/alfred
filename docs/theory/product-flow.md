@@ -113,13 +113,28 @@ The target model is [`triage.md`](./triage.md) (ADR-0121, proposed). This sectio
 
 **The runtime agent check.** This is the ADR-0109 runtime closure verifier: the model selects reads and cites values, and code checks identity, time, and state. It is designed and deferred. The trigger to build it is the `[briefing.gather] soft-edge loops with no hard edge` log line (`briefings/gather.ts:415-442`). The 2026-10-20 replay found 35 such loops: 23 have no object state, and 12 are GitHub CI mails blocked by the Checks permission. The App has that permission since 2026-11-26 (ADR-0134).
 
-**Who did it.** Before the composer reports an access notice as a risk, it finds who did the act, from the known acts, the activity record, and its Code Mode reads. Triage does not do this check, because a check at run time makes each label slow (owner, 2027-01-01; [triage.md § Known acts](./triage.md#known-acts)). Not built: the prompt does not ask for the check, and Alfred does not record a connect (#2061).
+**Who did it.** Before the composer reports an access notice as a risk, it finds who did the act, from the known acts, the activity record, and its Code Mode reads. Triage does not do this check, because a check at run time makes each label slow (owner, 2027-01-01; [triage.md § Known acts](./triage.md#known-acts)). The briefing request lists the known acts of the window (#2061).
 
 **Gaps.**
 
 - Object state feeds briefings and chat (`alfred.record.find`) only. Triage and todos do not read it.
 - The open-ask guard covers GitHub PRs only.
 - The `projectReceipt` half of ADR-0103 is not built.
+
+### 4.1 What a briefing says
+
+Settled by the owner, 2027-01-01. The job: the user reads it at the door and knows what to do, what is finished, and what Alfred cannot see. The worst error is a pressing thing that the briefing leaves out. The second is a briefing that the user stops reading, because it repeats, doubts, or reports work that is over.
+
+1. **The order is fixed.** What is pressing comes first. Then comes what the user got done. Then comes a connected service that cannot do its job. Weather is last, in its own paragraph. A person who is not technical understands each word. So the briefing has no hash, id, branch name, IP address, or permission name.
+2. **140 words at most.** A quiet day gets two or three sentences. Code counts the words and asks for a shorter draft. A draft that stays a little too long still goes out.
+3. **What is settled stays out.** An item that the user just did, paid, or approved is over. Its receipt or notice is not news, and it does not come back as a thing to do or to check. Finished work is a different thing, and rule 5 gives it a place.
+4. **Silence proves nothing where Alfred cannot see the answer.** The user can answer a LinkedIn message, a call, or a chat in another app, and no source shows it to Alfred. Then silence does not show that the user owes something. The briefing mentions such a message one time, when it is new, and again only if the person writes again. One exception exists: when its stated deadline is near, the one reminder of [ADR-0139 decision 10](../decisions/ADR-0139-the-unit-is-the-ask-and-evidence-joins-it-by-a-ladder.md) can name it. With no stated deadline, no reminder brings it back. This is a rule for each such source, not a list of senders.
+5. **Finished work is acknowledged by default.** The briefing says what is different now, not which change merged. A standing instruction can turn this off.
+6. **A failed read is as loud as its stakes.** When little depends on it (the weather, a hazard feed), it gets about eight words at most. When much depends on it (money, a deadline, safety today), the briefing says what is at risk and suggests a step.
+7. **Importance is the cost to the user, not the volume of the mail.** Cleanup with no deadline, in a project that the user no longer works on, stays out. A stated day on which something stops, pauses, or is deleted is a deadline, so it gets one short mention, also in an old project. Small signs that build up can matter more than one loud mail: a bill that climbs, a second warning, or an old mail with a deadline that is now close. A label such as `fyi` does not settle it.
+8. **A broken access names who can fix it.** The access check of [harness.md decision 33](./harness.md#2-owner-decisions-2026-12-02-to-2027-01-01) has four results, and the briefing says only what its result needs.
+
+The model judges what is pressing, settled, or idle (principle 4). Code owns the word limit, the ask record, and the facts of the request. One model gathers, and a stronger model writes the final text from the same transcript ([ADR-0077](../decisions/ADR-0077-interactive-chat-tier-table-and-boss-charter.md), amendment 2027-01-01).
 
 ---
 
