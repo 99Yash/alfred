@@ -67,7 +67,7 @@ A sign-in confirmation, a new-device notice, an OTP mail, and a backup-code mail
   - the account that got the mail: a work account or a personal account;
   - the arrival time in Yash's zone, against his usual hours from the profile, in the shape that his week has;
   - Yash's own acts near that time, from every integration. The gather reads them ([Cost](#cost)).
-- **When the facts point to another person, the mail is a security notice, not an echo.** The loud question then applies, as for any other mail.
+- **When the facts point to another person, the mail is a security notice, not an echo.** The loud question then applies, as for any other mail. [Known acts](#known-acts) tells Action from Urgent.
 - No rule turns one fact into a label. An odd hour alone does not make a mail loud. The reason names the facts that decided it.
 - An OTP in the inbox is **not** the exposed-secret case of "what code decides". The model weighs an OTP mail like the other echoes.
 - Every echo starts the gather, because it is quiet and carries an access signal ([Cost](#cost)). Echoes are few each day, so this cost is small.
@@ -79,7 +79,7 @@ A sign-in confirmation, a new-device notice, an OTP mail, and a backup-code mail
 
 ### Known acts
 
-A **known act** is an act that Alfred has its own record of. There are two kinds:
+A **known act** is an act that Alfred has its own record of. The rule is about responsibility, not about connections: it covers each act that Alfred did, and each act that Yash did through Alfred. Two kinds exist today:
 
 - Yash did it in Alfred: he connected, reconnected, or disconnected a service.
 - Alfred did it: a write to another service, with its authority ([ADR-0115](../decisions/ADR-0115-every-state-change-names-its-actor-and-authority.md)).
@@ -95,7 +95,13 @@ An access notice is loud because nobody knows who caused it. A known act gives t
 
 The known acts are in the first call, because they need no search ([Cost](#cost)). The briefing reads the same acts. An act that Alfred records after the label does not change the label, but the briefing knows it.
 
-**Eval cases.** The Sentry notice with its known act is FYI. The same notice with no known act, from a device and a place that do not fit, is loud. A notice near the time of an act on a different service gets no help from that act. A failure of an act that Alfred did is loud.
+**Triage labels, and the briefing checks.** (Owner decision, 2027-01-01.) A check at run time makes each label slow, so the first call never does one. The work is divided in this way:
+
+- **Triage.** When no known act explains the notice and the facts do not fit an echo, the label is **Action**: Yash must look at it. The label is **Urgent** only when the mail states a cost today: a password that someone changed, money that moved, or access that stopped. An unknown actor alone is not that cost.
+- **The briefing.** Before it reports such a notice, the composer finds who did the act. It reads the known acts, the activity record, and the connected services with its Code Mode reads. This check covers each source that Alfred can read, for example a deploy, a merge, or a new token, and not only a connection.
+- **The result of the check.** When a source shows that Yash or Alfred did the act, the briefing does not present the notice as a risk. When no source shows it, the briefing says what the mail states and that Alfred could not confirm who did it. A check that finds nothing never makes the notice look safe.
+
+**Eval cases.** The Sentry notice with its known act is FYI. The same notice with no known act, from a device and a place that do not fit, is loud. A notice near the time of an act on a different service gets no help from that act. A failure of an act that Alfred did is loud. A notice with an unknown actor and no stated cost today is Action, not Urgent.
 
 ## What counts as an error
 

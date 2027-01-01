@@ -113,6 +113,8 @@ The target model is [`triage.md`](./triage.md) (ADR-0121, proposed). This sectio
 
 **The runtime agent check.** This is the ADR-0109 runtime closure verifier: the model selects reads and cites values, and code checks identity, time, and state. It is designed and deferred. The trigger to build it is the `[briefing.gather] soft-edge loops with no hard edge` log line (`briefings/gather.ts:415-442`). The 2026-10-20 replay found 35 such loops: 23 have no object state, and 12 are GitHub CI mails blocked by the Checks permission. The App has that permission since 2026-11-26 (ADR-0134).
 
+**Who did it.** Before the composer reports an access notice as a risk, it finds who did the act, from the known acts, the activity record, and its Code Mode reads. Triage does not do this check, because a check at run time makes each label slow (owner, 2027-01-01; [triage.md § Known acts](./triage.md#known-acts)). Not built: the prompt does not ask for the check, and Alfred does not record a connect (#2061).
+
 **Gaps.**
 
 - Object state feeds briefings and chat (`alfred.record.find`) only. Triage and todos do not read it.
