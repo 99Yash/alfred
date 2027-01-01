@@ -1,4 +1,4 @@
-import { redacted, type Redacted } from "@alfred/contracts";
+import type { Redacted } from "@alfred/contracts";
 import { z } from "zod";
 
 import { getActiveBearerCredential } from "../shared/credentials";
@@ -6,6 +6,7 @@ import type { ProviderBindOptions } from "../shared/provider";
 import { defineProviderClient, type ProviderRequestContext } from "../shared/provider-client";
 import { restPassthroughCapability } from "../shared/rest-passthrough";
 import type { RetryPolicy } from "../shared/retry";
+import { vercelAccessToken } from "./access-token";
 import { readVercelTeamId } from "./credential";
 
 /**
@@ -246,14 +247,14 @@ export function createVercelClient(options: VercelClientOptions) {
 
 export type VercelClient = ReturnType<typeof createVercelClient>;
 
-/** Reads the credential per request, so a rotated token applies on the next call. */
+/** Reads the credential per request, so a reconnect or a new token applies on the next call. */
 export function vercelClientForUser(options: ProviderBindOptions): VercelClient {
   const { userId, retry } = options;
 
   const resolveAuth = async () => {
     const cred = await getActiveBearerCredential(userId, "vercel", options.accountRef);
 
-    return { token: redacted(cred.accessToken), teamId: readVercelTeamId(cred.metadata) };
+    return { token: await vercelAccessToken(cred), teamId: readVercelTeamId(cred.metadata) };
   };
 
   return createVercelClient({ resolveAuth, retry });

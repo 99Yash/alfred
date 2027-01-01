@@ -24,7 +24,7 @@ import { authMacro } from "../middleware/auth";
 import { requireOnboarded } from "../middleware/onboarding";
 import { failedCallbackUrl, returnToQuery, returnToState, webUrl } from "./return-to";
 
-/** Vercel install flow. The `code` becomes a non-expiring bearer token. */
+/** Vercel install flow. The `code` becomes the stored token, and API calls ask for short-lived ones. */
 const PROVIDER = "vercel" satisfies CredentialProvider;
 
 const handshake = oauthHandshake(PROVIDER);
@@ -118,6 +118,7 @@ export const vercelIntegrationRoutes = new Elysia({
           accountId,
           accountLabel,
           accessToken: tokens.accessToken,
+          expiresAt: tokens.expiresAt,
           // The integrations package owns both the writer and the reader of this shape.
           metadata: vercelCredentialMetadata({
             tokens,

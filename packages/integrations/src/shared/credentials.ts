@@ -12,7 +12,8 @@ import { and, desc, eq } from "drizzle-orm";
 import { upsertIntegrationCredential } from "./credential-upsert";
 
 /**
- * Storage for single long-lived bearer tokens (Vercel). Tokens are
+ * Storage for single bearer tokens (Vercel, which keeps its short-lived tokens in
+ * `vercel/access-token.ts`). Tokens are
  * sealed on write and opened only where a caller needs a usable token (#453).
  *
  * Known gap: a token revoked at the provider stays `active` until a call fails.
@@ -85,7 +86,7 @@ export async function deleteIntegrationCredential(
 
 export type ActiveBearerCredential = Pick<
   IntegrationCredential,
-  "id" | "accountId" | "accountLabel" | "metadata"
+  "id" | "accountId" | "accountLabel" | "metadata" | "expiresAt"
 > & {
   /** The opened token. The column holds a sealed envelope, so this type is not derived from it. */
   accessToken: string;
@@ -108,6 +109,7 @@ function selectActiveBearerRows(
       accountId: integrationCredentials.accountId,
       accountLabel: integrationCredentials.accountLabel,
       metadata: integrationCredentials.metadata,
+      expiresAt: integrationCredentials.expiresAt,
     })
     .from(integrationCredentials)
     .where(

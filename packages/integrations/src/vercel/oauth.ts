@@ -5,7 +5,9 @@ import { INTEGRATION_FETCH_TIMEOUT_MS } from "../shared/authed-fetch";
 
 /**
  * Vercel integration OAuth (https://vercel.com/docs/integrations/sign-in). The install URL
- * is the authorize step. Tokens never expire. A team install returns `team_id`.
+ * is the authorize step. A team install returns `team_id`. The code exchange gives a token with no
+ * expiry until the owner turns on "Expire Long-Lived Access Tokens"; after that it gives one that
+ * lives for an hour. API calls use {@link requestVercelInstallationToken}, not that token.
  */
 
 const VERCEL_TOKEN_URL = "https://api.vercel.com/v2/oauth/access_token";
@@ -61,6 +63,8 @@ export function buildVercelInstallUrl(state: string): string {
 export interface VercelTokenResult {
   accessToken: string;
   tokenType: string;
+  /** `null` for a token with no expiry. */
+  expiresAt: Date | null;
   installationId: string | null;
   userId: string | null;
   teamId: string | null;
@@ -72,16 +76,41 @@ const tokenResponseSchema = z.object({
   installation_id: z.string().nullish(),
   user_id: z.string().nullish(),
   team_id: z.string().nullish(),
+  expires_in: z.number().positive().nullish(),
 });
 
 export async function exchangeVercelCode(code: string): Promise<VercelTokenResult> {
+  return requestVercelToken("token exchange", {
+    code,
+    redirect_uri: getVercelOAuthConfig().redirectUri,
+  });
+}
+
+/**
+ * A short-lived token of one installation (`icfg_…`), with the scopes that the user approved.
+ * Vercel gives no refresh token: a new token is the same request again. The request does not change
+ * the stored long-lived token.
+ * https://vercel.com/docs/integrations/create-integration/short-lived-access-tokens
+ */
+export async function requestVercelInstallationToken(
+  installationId: string,
+): Promise<VercelTokenResult> {
+  return requestVercelToken("installation token", {
+    grant_type: "client_credentials",
+    installation_id: installationId,
+  });
+}
+
+async function requestVercelToken(
+  label: string,
+  fields: Record<string, string>,
+): Promise<VercelTokenResult> {
   const cfg = getVercelOAuthConfig();
 
   const form = new URLSearchParams({
     client_id: cfg.clientId,
     client_secret: cfg.clientSecret,
-    code,
-    redirect_uri: cfg.redirectUri,
+    ...fields,
   });
 
   const res = await fetch(VERCEL_TOKEN_URL, {
@@ -94,13 +123,13 @@ export async function exchangeVercelCode(code: string): Promise<VercelTokenResul
   if (!res.ok) {
     // oxlint-disable-next-line alfred/no-swallowed-catch -- an unreadable error body only drops detail; the thrown error keeps the status
     const body = await res.text().catch(() => "");
-    throw new Error(`[vercel.oauth] token exchange ${res.status} :: ${body.slice(0, 300)}`);
+    throw new Error(`[vercel.oauth] ${label} ${res.status} :: ${body.slice(0, 300)}`);
   }
 
   const parsed = tokenResponseSchema.safeParse(await res.json());
 
   if (!parsed.success) {
-    throw new Error("[vercel.oauth] token exchange returned an unexpected shape");
+    throw new Error(`[vercel.oauth] ${label} returned an unexpected shape`);
   }
 
   const json = parsed.data;
@@ -108,6 +137,7 @@ export async function exchangeVercelCode(code: string): Promise<VercelTokenResul
   return {
     accessToken: json.access_token,
     tokenType: json.token_type ?? "Bearer",
+    expiresAt: json.expires_in == null ? null : new Date(Date.now() + json.expires_in * 1_000),
     installationId: json.installation_id ?? null,
     userId: json.user_id ?? null,
     teamId: json.team_id ?? null,
