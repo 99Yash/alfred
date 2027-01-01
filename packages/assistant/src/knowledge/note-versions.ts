@@ -6,7 +6,7 @@ import {
 } from "@alfred/contracts/notes";
 import { rowsFromExecute, type DbRoot, type DbTransaction } from "@alfred/db";
 import { notes, type NewNote, type Note } from "@alfred/db/schemas";
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 
 /**
@@ -21,30 +21,40 @@ export interface NoteVersions {
   versions: Omit<NewNote, "producer">[];
 }
 
-/** The pins of a version. A null list comes from a writer that did not know the pins. */
-const readPins = (stored: unknown): StatementId[] =>
-  pinnedStatementIdsSchema.nullable().parse(stored ?? null) ?? [];
-
 /**
- * The pins that the next version of a Note starts from. Only the user Note has pins. A writer that
- * did not know the pins stored null, so the last version with a list has them.
+ * The pins of a version that the caller read, and what the next version starts from. Only the user
+ * Note has pins. A writer that did not know the pins stored null, so the last version before it with
+ * a list has them. A version never changes, so the statements and the pins agree with no transaction.
  */
 export async function latestPins(
   exec: DbRoot | DbTransaction,
-  { userId, noteId, subject }: Pick<Note, "userId" | "noteId" | "subject">,
+  {
+    userId,
+    noteId,
+    subject,
+    version,
+    pinnedStatementIds,
+  }: Pick<Note, "userId" | "noteId" | "subject" | "version" | "pinnedStatementIds">,
 ): Promise<StatementId[]> {
   if (subject !== "user") return [];
+
+  if (pinnedStatementIds !== null) return pinnedStatementIdsSchema.parse(pinnedStatementIds);
 
   const [row] = await exec
     .select({ pins: notes.pinnedStatementIds })
     .from(notes)
     .where(
-      and(eq(notes.userId, userId), eq(notes.noteId, noteId), isNotNull(notes.pinnedStatementIds)),
+      and(
+        eq(notes.userId, userId),
+        eq(notes.noteId, noteId),
+        lt(notes.version, version),
+        isNotNull(notes.pinnedStatementIds),
+      ),
     )
     .orderBy(desc(notes.version))
     .limit(1);
 
-  return readPins(row?.pins);
+  return pinnedStatementIdsSchema.parse(row?.pins ?? []);
 }
 
 /** A statement that ended loses its pin. A successor that a user edit made takes it first. */

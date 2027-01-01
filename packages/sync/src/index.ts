@@ -110,4 +110,6 @@ export {
   type NoteStatementRejectArgs,
   noteStatementSetPinnedArgsSchema,
   type NoteStatementSetPinnedArgs,
+  type PinFit,
+  pinFit,
 } from "./mutators/index";

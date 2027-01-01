@@ -1,4 +1,4 @@
-import { statementIdSchema } from "@alfred/contracts";
+import { statementIdSchema, wordsKey } from "@alfred/contracts";
 import type { WriteTransaction } from "replicache";
 import { z } from "zod";
 import type { SyncedNote, SyncedNoteStatement } from "../schemas";
@@ -6,6 +6,9 @@ import { SYNC_MODEL } from "../sync-model";
 
 // The acts of the user on a statement of a Note (memory.md sections 4.2, 5, and 6.1). A statement
 // that the local row does not have is a no-op; the next pull fixes it.
+
+/** The part of a transaction that these acts use. */
+type NoteTransaction = Pick<WriteTransaction, "get" | "set" | "del">;
 
 const statementTargetSchema = z.object({
   noteId: z.string().min(1).max(100),
@@ -37,25 +40,47 @@ export const noteStatementSetPinnedArgsSchema = statementTargetSchema.extend({
 
 export type NoteStatementSetPinnedArgs = z.infer<typeof noteStatementSetPinnedArgsSchema>;
 
-/** The room that `statement` takes from the pins. */
-const pinnedSize = (statement: SyncedNoteStatement | null): number =>
-  statement?.pinned ? statement.size : 0;
+/** The characters that the pins take, without a pin that the server did not measure yet. */
+const measuredPins = (statements: readonly SyncedNoteStatement[]): number =>
+  statements.reduce((sum, { pinned, size }) => (pinned ? sum + (size ?? 0) : sum), 0);
 
-/** Replace one statement of the local row, or remove it with `null`. An empty Note does not sync. */
-async function changeStatement(
-  tx: WriteTransaction,
+/** Whether the front of the user Note has room for the pin of a statement. */
+export type PinFit = "fits" | "no_room" | "not_measured";
+
+/**
+ * The one rule for a new pin on the client. `pinRoom` does not count a pin with no size, so the room
+ * is not known while the Note has one. A Note with no `pinRoom` cannot have pins.
+ *
+ * The server checks again. When two tabs pin at the same time, it can refuse the second pin, and the
+ * next pull removes that pin with no message.
+ */
+export function pinFit(
+  { pinRoom, statements }: Pick<SyncedNote, "pinRoom" | "statements">,
+  { size }: Pick<SyncedNoteStatement, "size">,
+): PinFit {
+  if (pinRoom === null) return "no_room";
+
+  if (size === null || statements.some((one) => one.pinned && one.size === null)) {
+    return "not_measured";
+  }
+
+  return size <= pinRoom ? "fits" : "no_room";
+}
+
+/** Change the statements of the local row. An empty Note does not sync, so its row goes away. */
+async function changeStatements(
+  tx: NoteTransaction,
   { noteId, statementId }: z.infer<typeof statementTargetSchema>,
-  change: (statement: SyncedNoteStatement) => SyncedNoteStatement | null,
+  change: (
+    statements: readonly SyncedNoteStatement[],
+    target: SyncedNoteStatement,
+  ) => SyncedNoteStatement[],
 ): Promise<void> {
   const note = await SYNC_MODEL.note.get(tx, { id: noteId });
-  const old = note?.statements.find(({ id }) => id === statementId);
+  const target = note?.statements.find(({ id }) => id === statementId);
 
-  if (!note || !old) return;
-  const next = change(old);
-
-  const statements: SyncedNote["statements"] = note.statements.flatMap((one) =>
-    one.id === statementId ? (next ?? []) : one,
-  );
+  if (!note || !target) return;
+  const statements = change(note.statements, target);
 
   if (statements.length === 0) {
     await SYNC_MODEL.note.del(tx, { id: noteId });
@@ -66,47 +91,70 @@ async function changeStatement(
   await SYNC_MODEL.note.put(tx, {
     ...note,
     statements,
-    pinRoom: note.pinRoom === null ? null : note.pinRoom + pinnedSize(old) - pinnedSize(next),
+    pinRoom:
+      note.pinRoom === null
+        ? null
+        : note.pinRoom + measuredPins(note.statements) - measuredPins(statements),
   });
 }
 
-/** The size is an estimate until the next pull: the server measures the line in the prompt. */
+const sameWords = (a: SyncedNoteStatement, b: SyncedNoteStatement): boolean =>
+  wordsKey(a.text) === wordsKey(b.text);
+
+/**
+ * The new words replace each statement with the old words, and they keep the pin. They have no size
+ * until the next pull: only the server measures.
+ */
 export async function noteStatementEditClient(
-  tx: WriteTransaction,
+  tx: NoteTransaction,
   args: NoteStatementEditArgs,
 ): Promise<void> {
-  await changeStatement(tx, args, (old) =>
-    old.text === args.text
-      ? old
-      : {
-          id: args.newStatementId,
-          text: args.text,
-          mark: "user_said",
-          pinned: old.pinned,
-          size: Math.max(0, old.size + args.text.length - old.text.length),
-          trueFrom: null,
-          trueUntil: null,
-        },
+  await changeStatements(tx, args, (statements, target) =>
+    target.text === args.text
+      ? [...statements]
+      : statements.flatMap((one): SyncedNoteStatement[] => {
+          if (one.id !== target.id) return sameWords(one, target) ? [] : [one];
+
+          return [
+            {
+              id: args.newStatementId,
+              text: args.text,
+              mark: "user_said",
+              pinned: statements.some((old) => old.pinned && sameWords(old, target)),
+              size: null,
+              trueFrom: null,
+              trueUntil: null,
+            },
+          ];
+        }),
   );
 }
 
+/** End each statement of the Note that has the words of the target, as the server does. */
+const withoutWords = (
+  statements: readonly SyncedNoteStatement[],
+  target: SyncedNoteStatement,
+): SyncedNoteStatement[] => statements.filter((one) => !sameWords(one, target));
+
 export async function noteStatementForgetClient(
-  tx: WriteTransaction,
+  tx: NoteTransaction,
   args: NoteStatementForgetArgs,
 ): Promise<void> {
-  await changeStatement(tx, args, () => null);
+  await changeStatements(tx, args, withoutWords);
 }
 
 export async function noteStatementRejectClient(
-  tx: WriteTransaction,
+  tx: NoteTransaction,
   args: NoteStatementRejectArgs,
 ): Promise<void> {
-  await changeStatement(tx, args, () => null);
+  await changeStatements(tx, args, withoutWords);
 }
 
 export async function noteStatementSetPinnedClient(
-  tx: WriteTransaction,
+  tx: NoteTransaction,
   args: NoteStatementSetPinnedArgs,
 ): Promise<void> {
-  await changeStatement(tx, args, (old) => ({ ...old, pinned: args.pinned }));
+  await changeStatements(tx, args, (statements, target) =>
+    statements.map((one) => (one.id === target.id ? { ...one, pinned: args.pinned } : one)),
+  );
 }

@@ -1,10 +1,10 @@
 import {
   assertNever,
-  getStringPath,
   httpErrorFromResponse,
-  isRecord,
+  parseStoredCoordinates,
   PLACE_SETTING_KEY,
   PLACE_TEXT_MAX,
+  storedPlaceLabel,
   weatherFallbackFor,
   type IanaTimezone,
   type Place,
@@ -60,7 +60,7 @@ export async function readUserLocation(args: {
     return { basis: "fault", step: "setting_read" };
   }
 
-  const coordinates = parseStoredLocation(stored);
+  const coordinates = parseStoredCoordinates(stored);
 
   if (coordinates) return { basis: "preference", place: coordinates, stated: null };
   const stated = statedPlaceText(args.userId, stored);
@@ -116,31 +116,8 @@ export async function readStatedPlace(
 ): Promise<string | null> {
   const stored = (await userSettings.get(PLACE_SETTING_KEY))?.value;
 
-  return parseStoredLocation(stored)?.label ?? statedPlaceText(userId, stored);
+  return parseStoredCoordinates(stored)?.label ?? statedPlaceText(userId, stored);
 }
-
-/** A stored coordinate: a number, or a string `parseFloat` reads. `z.number()` rejects NaN and Infinity. */
-const storedCoordSchema = z
-  .union([z.number(), z.string().transform((value) => Number.parseFloat(value))])
-  .pipe(z.number());
-
-function parseStoredLocation(value: unknown): Place | null {
-  if (!isRecord(value)) return null;
-  const lat = storedCoordSchema.safeParse(value.lat ?? value.latitude);
-  const lng = storedCoordSchema.safeParse(value.lng ?? value.lon ?? value.longitude);
-
-  if (!lat.success || !lng.success) return null;
-
-  const label =
-    getStringPath(value, "label") ??
-    getStringPath(value, "city") ??
-    getStringPath(value, "name") ??
-    `${lat.data},${lng.data}`;
-
-  return { lat: lat.data, lng: lng.data, label };
-}
-
-const placeTextSchema = z.string().trim().min(1);
 
 /**
  * Open-Meteo answers a name search in well under a second. Five seconds covers a slow network,
@@ -148,8 +125,11 @@ const placeTextSchema = z.string().trim().min(1);
  */
 const GEOCODE_TIMEOUT_MS = 5_000;
 
-/** Candidates to read for one name. Several cities share a name (Bhubaneswar is also in Bangladesh). */
-const GEOCODE_CANDIDATES = 10;
+/**
+ * Candidates to read for one name, the most that Open-Meteo permits. Many cities share a name:
+ * Springfield, New Jersey is not in the first 10. The answer has at most about 40 KB.
+ */
+const GEOCODE_CANDIDATES = 100;
 
 const geocodeResponseSchema = z.object({
   results: z
@@ -170,8 +150,8 @@ const geocodeResponseSchema = z.object({
 type GeocodeCandidate = NonNullable<z.infer<typeof geocodeResponseSchema>["results"]>[number];
 
 /**
- * One name to geocode. `qualifiers`: the parts after the first comma of the user's words; a match
- * must have one of them as its country or its first-level region.
+ * One name to geocode. `qualifiers`: the parts after the first comma of the user's words. A match must
+ * have each of them as its country or one of its regions.
  */
 interface GeocodeQuery {
   readonly name: string;
@@ -187,22 +167,25 @@ function geocodeQueryOf(stated: string): GeocodeQuery {
   return { name, qualifiers };
 }
 
-/** The words of the place setting inside `PLACE_TEXT_MAX`. Longer text is not a place name. */
+/**
+ * The words of a place setting with no coordinates, inside `PLACE_TEXT_MAX`. Longer text is not a
+ * place name.
+ */
 function statedPlaceText(userId: string, stored: unknown): string | null {
-  const text = placeTextSchema.safeParse(stored);
+  const text = storedPlaceLabel(stored);
 
-  if (!text.success) return null;
+  if (text === null) return null;
 
-  if (text.data.length > PLACE_TEXT_MAX) {
+  if (text.length > PLACE_TEXT_MAX) {
     logger.warn(
-      { userId, length: text.data.length },
+      { userId, length: text.length },
       "[location] place setting is too long to be a place name; not read",
     );
 
     return null;
   }
 
-  return text.data;
+  return text;
 }
 
 type GeocodeResult =
@@ -244,8 +227,7 @@ async function geocode(
     if (!res.ok) throw await httpErrorFromResponse("open-meteo-geocoding", res);
 
     const { results = [] } = geocodeResponseSchema.parse(await res.json());
-    const match = results.find((candidate) => matchesQuery(candidate, query));
-
+    const match = bestMatch(results, query);
     const place = match ? placeOf(match) : null;
 
     // Keep a miss too: the same words give the same miss.
@@ -291,17 +273,35 @@ function placeOf(match: GeocodeCandidate): Place {
 }
 
 /**
- * With no qualifier, Open-Meteo's top-ranked match counts. Otherwise the first candidate with a
- * qualifier as its country or first-level region.
+ * The first candidate that has each qualifier, because Open-Meteo puts the largest city first. With no
+ * qualifier that is its top match. A second-level region counts only when no candidate matches
+ * without it: "Franklin, Washington" is the one in the state, not the one in Washington Parish.
  */
-function matchesQuery(candidate: GeocodeCandidate, query: GeocodeQuery): boolean {
-  if (query.qualifiers.length === 0) return true;
+function bestMatch(
+  candidates: readonly GeocodeCandidate[],
+  { qualifiers }: GeocodeQuery,
+): GeocodeCandidate | undefined {
+  const withEach = (regionsOf: (candidate: GeocodeCandidate) => (string | undefined)[]) =>
+    candidates.find((candidate) =>
+      qualifiers.every(
+        (stated) =>
+          regionsOf(candidate).some((region) => isRegion(region, stated)) ||
+          inCountry(candidate, stated),
+      ),
+    );
 
-  return query.qualifiers.some(
-    (qualifier) =>
-      inCountry(candidate, qualifier) ||
-      (candidate.admin1 !== undefined && sameName(candidate.admin1, qualifier)),
-  );
+  return withEach(({ admin1 }) => [admin1]) ?? withEach(({ admin1, admin2 }) => [admin1, admin2]);
+}
+
+/**
+ * The stated name can leave out the kind of the region: "Brittany" is "Brittany Region", and "Delhi" is
+ * "National Capital Territory of Delhi". Other words count: "Virginia" is not "West Virginia".
+ */
+function isRegion(region: string | undefined, stated: string): boolean {
+  if (region === undefined) return false;
+  const first = region.split(/\s+/).slice(0, stated.split(/\s+/).length);
+
+  return sameName(first.join(" "), stated) || sameName(region.replace(/^.* of /, ""), stated);
 }
 
 const regionNames = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
@@ -314,18 +314,50 @@ function regionName(code: string): string | null {
   return REGION_CODE.test(code) ? (regionNames.of(code.toUpperCase()) ?? null) : null;
 }
 
-/** The stated country as a name or an ISO code, against the candidate's name and code. */
-function inCountry(candidate: GeocodeCandidate, stated: string): boolean {
-  const statedName = regionName(stated) ?? stated;
+const LETTERS = "abcdefghijklmnopqrstuvwxyz".split("");
 
-  if (candidate.country !== undefined && sameName(candidate.country, statedName)) return true;
+/** The region names of each language that ICU has, long and short. Empty before the first use. */
+const regionNamesByLanguage: Intl.DisplayNames[] = [];
 
-  const codeName = candidate.country_code ? regionName(candidate.country_code) : null;
+/**
+ * The names of a country in each language, so no list of them lives here: "USA" and "Deutschland"
+ * are German, and "U.K." is short English. The first use costs about 20 ms.
+ */
+function countryNames(code: string): string[] {
+  if (regionNamesByLanguage.length === 0) {
+    const languages = Intl.DisplayNames.supportedLocalesOf(
+      LETTERS.flatMap((first) => LETTERS.map((second) => first + second)),
+    );
 
-  return codeName !== null && sameName(codeName, statedName);
+    regionNamesByLanguage.push(
+      ...languages.flatMap((language) =>
+        (["long", "short"] as const).map(
+          (style) => new Intl.DisplayNames([language], { type: "region", style, fallback: "none" }),
+        ),
+      ),
+    );
+  }
+
+  return REGION_CODE.test(code)
+    ? regionNamesByLanguage.flatMap((names) => names.of(code) ?? [])
+    : [];
 }
 
-/** Case and accent do not count ("Sao Paulo" is "São Paulo"). */
-function sameName(a: string, b: string): boolean {
-  return a.localeCompare(b, "en", { sensitivity: "base" }) === 0;
+/**
+ * The stated country as a code or a name, against the candidate's code and name. A code is never read
+ * as a name: "SA" is Saudi Arabia, and it is also a short name of the United States in Gaelic.
+ */
+function inCountry({ country, country_code: code }: GeocodeCandidate, stated: string): boolean {
+  const statedRegion = regionName(stated);
+
+  if (statedRegion !== null) return code !== undefined && regionName(code) === statedRegion;
+
+  return [country ?? [], code === undefined ? [] : countryNames(code)]
+    .flat()
+    .some((name) => sameName(name, stated));
 }
+
+const nameCollator = new Intl.Collator("en", { sensitivity: "base", ignorePunctuation: true });
+
+/** Case, accent, and punctuation do not count ("Sao Paulo" is "São Paulo", "U.S.A." is "USA"). */
+const sameName = (a: string, b: string): boolean => nameCollator.compare(a, b) === 0;

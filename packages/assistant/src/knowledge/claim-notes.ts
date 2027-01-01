@@ -1,8 +1,10 @@
 import {
+  assertNever,
   canonicalizeFactKey,
   RELATIONSHIP_FACT_PREFIX,
   splitEmail,
   toDisplayText,
+  wordsKey,
 } from "@alfred/contracts";
 import {
   FORGOTTEN_REASON,
@@ -15,7 +17,7 @@ import { registrableDomain, thingKey, type ThingKey } from "@alfred/contracts/th
 import type { DbTransaction } from "@alfred/db";
 import { createId } from "@alfred/db/helpers";
 import { notes, userFacts, type NewNote, type Note, type UserFact } from "@alfred/db/schemas";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { isSettingClaimKey } from "./claim-settings";
 import { isSingleValuedKey } from "./fact-policy";
@@ -71,7 +73,7 @@ type ClaimDisposition =
   | { kind: "blocked"; reason: ClaimBlockReason }
   /** A connected account or a setting holds the value, so no Note copies it (memory.md section 3.3). */
   | { kind: "source_owned" }
-  /** An active statement of a current Note carries it already. */
+  /** An active statement of a current Note carries it already. Its citations can change. */
   | { kind: "kept"; about: string | null; statement: NoteStatement }
   | { kind: "added"; about: string | null; statement: NoteStatement };
 
@@ -101,18 +103,10 @@ const relationshipSchema = z.union([
   z.strictObject({ role: textSchema, since: textSchema.optional() }),
 ]);
 
-/**
- * Each claim of the user, oldest first, with its value as Postgres holds it: Drizzle parses a JSON
- * string a second time, so it reads the text "1990" as a number.
- */
+/** Each claim of the user that has or had a statement, oldest first. */
 async function readClaims(tx: DbTransaction, userId: string): Promise<UserFact[]> {
-  const rows = await tx
-    .select({
-      claim: userFacts,
-      text: sql<
-        string | null
-      >`case jsonb_typeof(${userFacts.value}) when 'string' then ${userFacts.value} #>> '{}' end`,
-    })
+  return tx
+    .select()
     .from(userFacts)
     .where(
       and(
@@ -121,8 +115,6 @@ async function readClaims(tx: DbTransaction, userId: string): Promise<UserFact[]
       ),
     )
     .orderBy(asc(userFacts.createdAt), asc(userFacts.id));
-
-  return rows.map(({ claim, text }) => ({ ...claim, value: text ?? claim.value }));
 }
 
 /** The person of a relationship key, or null for an address that the parsers refuse. */
@@ -186,6 +178,104 @@ export function proposalText(claim: Pick<UserFact, "key" | "value" | "author">):
   return "reason" in words
     ? { about: null, text: `${claim.key}: ${toDisplayText(claim.value)}` }
     : { about: words.about?.address ?? null, text: words.text };
+}
+
+/** True when the Note is about the same subject as a claim: the user, or the person. */
+const isNoteAbout = (note: Pick<Note, "subject" | "thingKeys">, about: Person | null): boolean =>
+  about
+    ? note.thingKeys.some((key) => key.domain === about.key.domain && key.key === about.key.key)
+    : note.subject === "user";
+
+/**
+ * True when the Note of the subject has the words of this claim as a statement that stops a proposal.
+ * The user can edit a statement, and the new words have no claim. So `rejected_inferences` does not
+ * know them, and the words are the only identity that stays. These statements stop a proposal:
+ *
+ * - one that holds: the proposal is a duplicate;
+ * - one that the user rejected, or told Alfred to forget;
+ * - one that the user replaced with an edit.
+ *
+ * A statement that a newer claim replaced does not stop one: the old value can be true again. Hold
+ * {@link lockNotes}, so no act of the user comes between this read and the write.
+ */
+export async function noteStopsProposal(
+  tx: DbTransaction,
+  userId: string,
+  claim: Pick<UserFact, "key" | "value" | "author">,
+): Promise<boolean> {
+  const words = claimWords(claim);
+
+  if ("reason" in words) return false;
+
+  const current = await tx
+    .select()
+    .from(notes)
+    .where(
+      and(
+        eq(notes.userId, userId),
+        isNull(notes.supersededAt),
+        eq(notes.subject, words.about ? "thing" : "user"),
+      ),
+    );
+
+  const note = current.find((row) => isNoteAbout(row, words.about));
+
+  if (!note) return false;
+  const statements = noteStatementsSchema.parse(note.statements);
+  const now = new Date();
+
+  const isEdit = (id: NoteStatement["id"]): boolean =>
+    statements.some(
+      (one) =>
+        one.id === id &&
+        one.citations.some((cited) => cited.kind === "user_edit" && cited.action === "edit"),
+    );
+
+  const stops = ({ state, trueUntil }: NoteStatement): boolean => {
+    switch (state.status) {
+      case "active":
+        return trueUntil === null || new Date(trueUntil) > now;
+      case "rejected":
+        return true;
+      case "retired":
+        return state.reason === FORGOTTEN_REASON;
+      case "superseded":
+        return isEdit(state.by);
+      default:
+        return assertNever(state, "statement state");
+    }
+  };
+
+  const key = wordsKey(words.text);
+
+  return statements.some((one) => wordsKey(one.text) === key && stops(one));
+}
+
+/** The ids of the proposals with the words of this statement, about the subject of its Note. */
+export async function proposalsWithWords(
+  tx: DbTransaction,
+  note: Pick<Note, "userId" | "subject" | "thingKeys">,
+  text: string,
+): Promise<UserFact["id"][]> {
+  const proposals = await tx
+    .select({
+      id: userFacts.id,
+      key: userFacts.key,
+      value: userFacts.value,
+      author: userFacts.author,
+    })
+    .from(userFacts)
+    .where(and(eq(userFacts.userId, note.userId), eq(userFacts.status, "proposed")));
+
+  const key = wordsKey(text);
+
+  return proposals.flatMap((proposal) => {
+    const words = claimWords(proposal);
+
+    return "reason" in words || !isNoteAbout(note, words.about) || wordsKey(words.text) !== key
+      ? []
+      : [proposal.id];
+  });
 }
 
 /** The words as the message writes them, as whole words. The case and the spaces can differ. */
@@ -350,15 +440,9 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
   }));
 
   const draftOf = (about: Person | null): Draft | undefined =>
-    drafts.find((draft) => {
-      if (!draft.current) return draft.about?.address === about?.address;
-
-      return about
-        ? draft.current.thingKeys.some(
-            (key) => key.domain === about.key.domain && key.key === about.key.key,
-          )
-        : draft.current.subject === "user";
-    });
+    drafts.find((draft) =>
+      draft.current ? isNoteAbout(draft.current, about) : draft.about?.address === about?.address,
+    );
 
   /** The active statement that carries the claim, with its Note. */
   const activeOf = (claimId: string): { draft: Draft; statement: NoteStatement } | undefined => {
@@ -425,12 +509,46 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
     userId,
     writtenAt,
     items: read.flatMap(({ claim, words, account }) => {
-      if ("reason" in words || account === "owned" || activeOf(claim.id)) return [];
+      if ("reason" in words || account === "owned") return [];
+      const active = activeOf(claim.id);
+
+      if (active) return active.statement.mark === "confirmed" ? active.statement.citations : [];
       const items = citableItems(claim);
 
       return "reason" in items ? [] : items;
     }),
   });
+
+  /**
+   * The statement of a claim that stays. When the user confirmed it, a citation whose source is gone
+   * drops out, as in {@link statementOf}. The next write of the page or the seed script does it, so
+   * until then the statement can cite an item that is gone. The parse keeps the last citation of the
+   * user: with none, it refuses the statement, and nothing changes.
+   */
+  const keep = ({
+    draft,
+    statement,
+  }: {
+    draft: Draft;
+    statement: NoteStatement;
+  }): NoteStatement => {
+    if (statement.mark !== "confirmed") return statement;
+
+    const citations = statement.citations.filter((item) => {
+      const cited = resolve(item);
+
+      return cited.ok || cited.reason !== "source_missing";
+    });
+
+    if (citations.length === statement.citations.length) return statement;
+    const next = noteStatementSchema.safeParse({ ...statement, citations }).data;
+
+    if (!next) return statement;
+    draft.statements = draft.statements.map((one) => (one.id === next.id ? next : one));
+    draft.changed = true;
+
+    return next;
+  };
 
   const dispose = ({ claim, words, account }: (typeof read)[number]): ClaimDisposition => {
     if ("reason" in words) return { kind: "blocked", reason: words.reason };
@@ -448,7 +566,7 @@ export async function planClaimNotes(tx: DbTransaction, userId: string): Promise
     const about = words.about?.address ?? null;
     const active = activeOf(claim.id);
 
-    if (active) return { kind: "kept", about, statement: active.statement };
+    if (active) return { kind: "kept", about, statement: keep(active) };
     const statement = statementOf(resolve, claim, words);
 
     if ("reason" in statement) return { kind: "blocked", reason: statement.reason };

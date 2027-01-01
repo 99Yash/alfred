@@ -573,12 +573,16 @@ export interface ReadUserContextResult {
   }[];
   /**
    * What the user said or confirmed first. What the user has not confirmed is weak evidence and
-   * carries `label`. `about` is null for the user.
+   * carries `label`. `about` is null for the user. A fact that starts later carries `notTrueYet`. No
+   * date means unknown.
    */
   readonly facts: readonly {
     readonly about: string | null;
     readonly text: string;
     readonly label?: typeof UNCONFIRMED_CLAIM_LABEL;
+    readonly notTrueYet?: true;
+    readonly trueFrom?: string;
+    readonly trueUntil?: string;
   }[];
   readonly preferences: readonly { readonly key: string; readonly value: unknown }[];
   readonly people: readonly CorrespondentHistory[];

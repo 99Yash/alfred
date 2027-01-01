@@ -28,6 +28,7 @@ export async function factConfirm(
 }
 
 /**
+ * Reject a `proposed` row at the version the user saw. A repeat or a changed row is a no-op.
  * Also record the (key, value) signature so extraction does not propose it again (ADR-0019).
  * A tab from before the Instructions move (schema version 2) can queue a reject of an Instruction.
  * That reject takes the Instruction's forget path, so the Instruction leaves force.
@@ -53,6 +54,7 @@ export async function factReject(
     factId: args.factId,
     userId,
     reason: args.reason ? { note: args.reason } : undefined,
+    seenRowVersion: args.seenRowVersion,
     exec: tx,
   });
 }

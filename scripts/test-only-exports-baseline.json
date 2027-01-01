@@ -325,7 +325,6 @@
     "AccountBridgeInput",
     "CANONICAL_FACT_KEYS",
     "ENTITY_NODE_KINDS",
-    "FACT_KEY_ALIASES",
     "IDENTITY_ANCHOR_TIER",
     "IdentityAnchorInput",
     "IdentityAnchorTier",

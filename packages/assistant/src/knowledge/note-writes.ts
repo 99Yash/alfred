@@ -1,4 +1,4 @@
-import { memoryPageEdit } from "@alfred/contracts";
+import { memoryPageEdit, wordsKey } from "@alfred/contracts";
 import {
   FORGOTTEN_REASON,
   noteHeaderSchema,
@@ -9,8 +9,9 @@ import {
 } from "@alfred/contracts/notes";
 import type { DbTransaction } from "@alfred/db";
 import { notes, userFacts, type Note } from "@alfred/db/schemas";
-import { and, eq, isNull, sql } from "drizzle-orm";
-import { claimProducer, closeEditedClaim, rejectClaim } from "./facts";
+import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { proposalsWithWords } from "./claim-notes";
+import { claimProducer, closeEditedClaim, joinFactWrites, rejectClaim } from "./facts";
 import { userNoteRoom } from "./note-reads";
 import { latestPins, livePins, lockNotes, readWriteTime, writeNoteVersions } from "./note-versions";
 
@@ -36,7 +37,7 @@ interface NoteChange {
   statement: NoteStatement;
   statements: readonly NoteStatement[];
   pins: readonly StatementId[];
-  subject: Note["subject"];
+  note: Note;
   at: Date;
 }
 
@@ -57,18 +58,57 @@ async function readCurrentNote(
   return row;
 }
 
-const activeIn = (row: Note | undefined, id: StatementId): NoteStatement | undefined =>
-  noteStatementsSchema
-    .optional()
-    .parse(row?.statements)
-    ?.find((one) => one.id === id && one.state.status === "active");
+const activeIn = (
+  statements: readonly NoteStatement[],
+  id: StatementId,
+): NoteStatement | undefined =>
+  statements.find((one) => one.id === id && one.state.status === "active");
+
+/**
+ * The active statements with the words of `statement`, and that one too. The user can edit B to the
+ * words of A, so two statements can say the same thing.
+ */
+const sameWords = (
+  statements: readonly NoteStatement[],
+  { text }: Pick<NoteStatement, "text">,
+): NoteStatement[] => {
+  const key = wordsKey(text);
+
+  return statements.filter((one) => one.state.status === "active" && wordsKey(one.text) === key);
+};
+
+/**
+ * Lock each claim that an act on this statement can end: the claims of the statements with its words,
+ * and the proposals. Each act takes the same locks, in one order.
+ */
+async function lockClaims(tx: DbTransaction, target: StatementTarget): Promise<void> {
+  const row = await readCurrentNote(tx, target);
+  const statements = noteStatementsSchema.optional().parse(row?.statements) ?? [];
+  const statement = activeIn(statements, target.statementId);
+
+  if (!statement) return;
+  const claimIds = sameWords(statements, statement).flatMap(({ claimId }) => claimId ?? []);
+
+  await tx
+    .select({ id: userFacts.id })
+    .from(userFacts)
+    .where(
+      and(
+        eq(userFacts.userId, target.userId),
+        or(inArray(userFacts.id, claimIds), eq(userFacts.status, "proposed")),
+      ),
+    )
+    .orderBy(asc(userFacts.id))
+    .for("update");
+}
 
 /**
  * Write the next version that `change` gives for an active statement. `null` writes nothing.
  *
  * The locks go in the order of a page write on a claim: the claims first, and then the Notes. So the
- * two, and the seed script, cannot deadlock. The table lock is the one that an update takes. It makes
- * this act wait for `holdFactWrites` before it holds a Note.
+ * two, and the seed script, cannot deadlock. A claim that a different writer added during the wait for
+ * the Notes has no lock from here. That is safe: only a page write changes a claim that exists, and
+ * one push at a time runs for a user.
  */
 async function changeStatement(
   tx: DbTransaction,
@@ -76,28 +116,19 @@ async function changeStatement(
   change: (now: NoteChange) => Promise<NextParts | null> | NextParts | null,
 ): Promise<void> {
   const { userId, statementId } = target;
-  await tx.execute(sql`lock table ${userFacts} in row exclusive mode`);
-
-  // The claim of a statement never changes, so this read needs no lock on the Note.
-  const claimId = activeIn(await readCurrentNote(tx, target), statementId)?.claimId;
-
-  if (claimId !== undefined) {
-    await tx
-      .select({ id: userFacts.id })
-      .from(userFacts)
-      .where(and(eq(userFacts.id, claimId), eq(userFacts.userId, userId)))
-      .for("update");
-  }
-
+  await joinFactWrites(tx);
+  await lockClaims(tx, target);
   await lockNotes(tx, userId);
   const row = await readCurrentNote(tx, target);
-  const statement = activeIn(row, statementId);
 
-  if (!row || !statement) return;
-  const at = await readWriteTime(tx, userId);
+  if (!row) return;
   const statements = noteStatementsSchema.parse(row.statements);
+  const statement = activeIn(statements, statementId);
+
+  if (!statement) return;
+  const at = await readWriteTime(tx, userId);
   const pins = await latestPins(tx, row);
-  const next = await change({ statement, statements, pins, subject: row.subject, at });
+  const next = await change({ statement, statements, pins, note: row, at });
 
   if (!next) return;
   const nextStatements = noteStatementsSchema.parse(next.statements ?? statements);
@@ -125,13 +156,27 @@ async function changeStatement(
 
 const withState = (
   statements: readonly NoteStatement[],
-  id: StatementId,
+  ended: readonly NoteStatement[],
   state: NoteStatement["state"],
-): NoteStatement[] => statements.map((one) => (one.id === id ? { ...one, state } : one));
+): NoteStatement[] => {
+  const ids = new Set(ended.map(({ id }) => id));
+
+  return statements.map((one) => (ids.has(one.id) ? { ...one, state } : one));
+};
+
+/** The proposals of the same subject with the words of `statement`. */
+async function rejectProposals(
+  tx: DbTransaction,
+  { userId, note, statement }: { userId: string; note: Note; statement: NoteStatement },
+): Promise<void> {
+  for (const factId of await proposalsWithWords(tx, note, statement.text)) {
+    await rejectClaim(tx, { factId, userId });
+  }
+}
 
 /**
- * The user gives new words. They are a new statement that the user said, and it supersedes the old
- * one (memory.md section 3.2 rule 3). It takes the pin. Its times are unknown, because the user
+ * The user gives new words. They are a new statement that the user said, and it supersedes each
+ * statement with the old words (memory.md sections 3.2 rule 3 and 4.2). It takes the pin. Its times are unknown, because the user
  * says it now, not since when.
  */
 export async function editNoteStatement(
@@ -142,14 +187,18 @@ export async function editNoteStatement(
     ...target
   }: StatementTarget & { text: string; newStatementId: StatementId },
 ): Promise<void> {
-  await changeStatement(tx, target, async ({ statement, statements, pins, at }) => {
+  await changeStatement(tx, target, async ({ statement, statements, pins, note, at }) => {
     const words = text.trim();
 
     if (words === statement.text || statements.some(({ id }) => id === newStatementId)) return null;
 
-    if (statement.claimId !== undefined) {
-      await closeEditedClaim(tx, { factId: statement.claimId, userId: target.userId });
+    const old = sameWords(statements, statement);
+
+    for (const factId of old.flatMap(({ claimId }) => claimId ?? [])) {
+      await closeEditedClaim(tx, { factId, userId: target.userId });
     }
+
+    await rejectProposals(tx, { userId: target.userId, note, statement });
 
     const added = noteStatementSchema.parse({
       id: newStatementId,
@@ -162,27 +211,33 @@ export async function editNoteStatement(
     });
 
     return {
-      statements: [
-        ...withState(statements, statement.id, { status: "superseded", by: added.id }),
-        added,
-      ],
-      pins: pins.map((id) => (id === statement.id ? added.id : id)),
+      statements: [...withState(statements, old, { status: "superseded", by: added.id }), added],
+      // A pin of an old statement goes to the new one, and two of them become one.
+      pins: [...new Set(pins.map((id) => (old.some((one) => one.id === id) ? added.id : id)))],
     };
   });
 }
 
-/** End a statement and its claim. `stateAt` says which act of the user ended it. */
+/**
+ * End a statement and its claim. `stateAt` says which act of the user ended it. The act is about the
+ * value, so it also ends each other active statement with the same words, and each proposal with them.
+ * Else the next prompt still has the value (memory.md section 4.2).
+ */
 async function endStatement(
   tx: DbTransaction,
   target: StatementTarget,
   stateAt: (at: string) => NoteStatement["state"],
 ): Promise<void> {
-  await changeStatement(tx, target, async ({ statement, statements, at }) => {
-    if (statement.claimId !== undefined) {
-      await rejectClaim(tx, { factId: statement.claimId, userId: target.userId });
+  await changeStatement(tx, target, async ({ statement, statements, note, at }) => {
+    const ended = sameWords(statements, statement);
+
+    for (const factId of ended.flatMap(({ claimId }) => claimId ?? [])) {
+      await rejectClaim(tx, { factId, userId: target.userId });
     }
 
-    return { statements: withState(statements, statement.id, stateAt(at.toISOString())) };
+    await rejectProposals(tx, { userId: target.userId, note, statement });
+
+    return { statements: withState(statements, ended, stateAt(at.toISOString())) };
   });
 }
 
@@ -213,8 +268,8 @@ export async function setNoteStatementPinned(
   tx: DbTransaction,
   { pinned, ...target }: StatementTarget & { pinned: boolean },
 ): Promise<void> {
-  await changeStatement(tx, target, async ({ statement, statements, pins, subject }) => {
-    if (subject !== "user" || pins.includes(statement.id) === pinned) return null;
+  await changeStatement(tx, target, async ({ statement, statements, pins, note }) => {
+    if (note.subject !== "user" || pins.includes(statement.id) === pinned) return null;
 
     if (!pinned) return { pins: pins.filter((id) => id !== statement.id) };
     const room = await userNoteRoom(tx, { userId: target.userId, statements, pins });

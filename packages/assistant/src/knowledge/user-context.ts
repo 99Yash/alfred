@@ -8,7 +8,7 @@ import {
   type CorrespondentHistory,
   type IanaTimezone,
 } from "@alfred/contracts";
-import { and, asc, desc, eq, gt, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
 import {
   settings,
   userIdentity,
@@ -18,8 +18,9 @@ import {
 import { USER_FACING_MEMORY_CHUNK_KINDS } from "./chunks";
 import { readCorrespondents } from "./correspondents";
 import { proposalText } from "./claim-notes";
-import { readBackground, readHeldStatements } from "./note-reads";
+import { factTimes, readBackground, readHeldStatements } from "./note-reads";
 import { readUserLocation, statedLocationLabel } from "./location";
+import { inZone } from "@alfred/assistant/time";
 import { logger } from "@alfred/logging";
 
 /** Sections `include` can select. */
@@ -71,6 +72,11 @@ export interface UserContext {
     about: string | null;
     text: string;
     label?: typeof UNCONFIRMED_CLAIM_LABEL;
+    /** On a fact that starts later, at `trueFrom`. */
+    notTrueYet?: true;
+    /** An instant in the zone of the user, as the Note tools give it. Absent when unknown. */
+    trueFrom?: string;
+    trueUntil?: string;
   }>;
   preferences: Array<{
     key: string;
@@ -104,7 +110,16 @@ const MEMORY_PREVIEW_CHARS = 900;
 
 type FactContextRow = Pick<
   UserFact,
-  "id" | "key" | "value" | "confidence" | "author" | "status" | "updatedAt" | "createdAt"
+  | "id"
+  | "key"
+  | "value"
+  | "confidence"
+  | "author"
+  | "status"
+  | "validFrom"
+  | "validUntil"
+  | "updatedAt"
+  | "createdAt"
 >;
 
 type StringFactContextRow = FactContextRow & { value: string };
@@ -116,6 +131,8 @@ const FACT_COLUMNS = {
   confidence: userFacts.confidence,
   author: userFacts.author,
   status: userFacts.status,
+  validFrom: userFacts.validFrom,
+  validUntil: userFacts.validUntil,
   updatedAt: userFacts.updatedAt,
   createdAt: userFacts.createdAt,
 } as const;
@@ -245,6 +262,7 @@ export async function readUserContextItems(
     memoryRows,
     currentLocation,
     bioSummary,
+    timezone,
   ] = await Promise.all([
     userIdentity({ userId }),
     wants("integrations")
@@ -279,7 +297,8 @@ export async function readUserContextItems(
           .limit(FACT_LIMIT)
       : Promise.resolve([]),
     // Not gated on `facts`: `profile` must hold identity even when only profile is requested (#329).
-    // Selection is in code, so the author can outrank recency.
+    // Selection is in code, so the author can outrank recency. The profile says what is current, so a
+    // claim that starts later is not in it.
     db()
       .select(FACT_COLUMNS)
       .from(userFacts)
@@ -287,6 +306,7 @@ export async function readUserContextItems(
         and(
           eq(userFacts.userId, userId),
           eq(userFacts.status, "confirmed"),
+          or(isNull(userFacts.validFrom), lte(userFacts.validFrom, now)),
           or(isNull(userFacts.validUntil), gt(userFacts.validUntil, now)),
           inArray(userFacts.key, [...IDENTITY_FACT_KEYS]),
         ),
@@ -321,7 +341,9 @@ export async function readUserContextItems(
           .limit(MEMORY_LIMIT)
       : Promise.resolve([]),
     readCurrentLocation(userId, userSettings),
+    // These two share the one load of the bind, so the zone adds no new way to fail.
     readBackground(userSettings),
+    userSettings.timezone(),
   ]);
 
   const profileIdentityRows = profileIdentityFacts(identityFactRowsRaw);
@@ -347,6 +369,8 @@ export async function readUserContextItems(
     accountLabel: row.accountLabel,
   }));
 
+  const clock = { zone: inZone(timezone), now };
+
   // What the user stands behind goes first, so a flood of proposals never evicts it (#329).
   const factItems = [
     ...heldRows.map(
@@ -359,6 +383,7 @@ export async function readUserContextItems(
           about,
           text: statement.text,
           ...(statement.mark === "concluded" ? { label: UNCONFIRMED_CLAIM_LABEL } : {}),
+          ...factTimes(statement, clock),
         },
       }),
     ),
@@ -368,7 +393,17 @@ export async function readUserContextItems(
         id: row.id,
         depth: "body",
         ...(row.updatedAt ? { version: row.updatedAt.toISOString() } : {}),
-        item: { ...proposalText(row), label: UNCONFIRMED_CLAIM_LABEL },
+        item: {
+          ...proposalText(row),
+          label: UNCONFIRMED_CLAIM_LABEL,
+          ...factTimes(
+            {
+              trueFrom: row.validFrom?.toISOString() ?? null,
+              trueUntil: row.validUntil?.toISOString() ?? null,
+            },
+            clock,
+          ),
+        },
       }),
     ),
   ].slice(0, FACT_LIMIT);

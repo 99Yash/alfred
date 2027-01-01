@@ -88,6 +88,9 @@ export { findUserWordsInThread, readUserTurnOfRun, userApprovedStaging } from ".
 // The claims that the user said or confirmed, as Notes (ADR-0137). The seed script calls it.
 export { planClaimNotes, type ClaimNotesPlan, type DisposedClaim } from "./claim-notes";
 
+// What a confirm of a claim does to Settings. The sync gives the reason of a confirm that cannot work.
+export { readClaimSettings } from "./claim-settings";
+
 export { writeNoteVersions } from "./note-versions";
 
 export {
@@ -97,7 +100,6 @@ export {
   readConfirmedLines,
   readPageNotes,
   readUserNoteGrounding,
-  type PageNote,
 } from "./note-reads";
 
 // The acts of the user on a statement, from the memory page.

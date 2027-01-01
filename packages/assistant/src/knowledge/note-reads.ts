@@ -5,6 +5,7 @@ import {
   formatNoteCursor,
   isNonBlankString,
   MODEL_RESULT_MAX_BYTES,
+  NOTE_STATEMENT_PROMPT_MAX,
   parseNoteCursor,
   sanitizeErrorMessage,
   type FindNotesInput,
@@ -17,6 +18,7 @@ import {
   type NoteMark,
   type NoteOutput,
   type NotePage,
+  type PageNote,
 } from "@alfred/contracts";
 import {
   FORGOTTEN_REASON,
@@ -32,9 +34,9 @@ import { notes, userFacts, type Note } from "@alfred/db/schemas";
 import { logger } from "@alfred/logging";
 import { and, desc, eq, getTableColumns, isNull, sql, type SQL } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
-import { z } from "zod";
+import { z, ZodError } from "zod";
 import { RELATIONSHIP_LABEL } from "./claim-notes";
-import { SETTING_CLAIM_KEYS } from "./claim-settings";
+import { SETTING_CLAIM_RAW_KEYS } from "./claim-settings";
 import { readStatedPlace } from "./location";
 import { latestPins } from "./note-versions";
 
@@ -104,29 +106,33 @@ const IS_ACTIVE = sql`one.value #>> '{state,status}' = 'active'`;
 
 /**
  * Settings holds the value of these claims, so no reader gives their statement (memory.md section
- * 3.3 rule 10). A Note from before that rule can still have one. It goes away with `user_facts`.
+ * 3.3 rule 10). A Note from before that rule can still have one, also of a claim with an old alias of
+ * the key. It goes away with `user_facts`.
  */
 const NOT_IN_SETTINGS = sql`not exists (
   select 1 from ${userFacts} as claim
    where claim.id = one.value ->> 'claimId'
-     and claim.key in (${sql.join(
-       SETTING_CLAIM_KEYS.map((key) => sql`${key}`),
+     and btrim(claim.key) in (${sql.join(
+       SETTING_CLAIM_RAW_KEYS.map((key) => sql`${key}`),
        sql`, `,
      )})
 )`;
 
 const FORGOTTEN = JSON.stringify({ state: { status: "retired", reason: FORGOTTEN_REASON } });
 
+/** `wordsKey` in SQL: two texts with equal keys have the same words. */
+const wordsKeyOf = (text: SQL): SQL => sql`btrim(lower(normalize(${text}, NFKC)))`;
+
 /**
- * The statements that a reader can give: each active one, and each older one whose text the user did
- * not tell Alfred to forget. The text decides, because a user can say A, then B, then A again. When
+ * The statements that a reader can give: each active one, and each older one whose words the user did
+ * not tell Alfred to forget. The words decide, because a user can say A, then B, then A again. When
  * the user then forgets A, the first A goes too.
  */
 const givenStatements = (statements: AnyPgColumn): SQL =>
   statementsWhere(
     statements,
-    sql`${NOT_IN_SETTINGS} and (${IS_ACTIVE} or one.value ->> 'text' not in (
-      select gone.value ->> 'text' from jsonb_array_elements(${statements}) as gone
+    sql`${NOT_IN_SETTINGS} and (${IS_ACTIVE} or ${wordsKeyOf(sql`one.value ->> 'text'`)} not in (
+      select ${wordsKeyOf(sql`gone.value ->> 'text'`)} from jsonb_array_elements(${statements}) as gone
        where gone.value @> ${FORGOTTEN}::jsonb
     ))`,
   );
@@ -154,6 +160,9 @@ const matchRanksSchema = z.record(z.string(), z.number());
 
 const isFromUser = ({ mark }: NoteStatement): boolean => FROM_USER[mark];
 
+/** The rank that puts what the user said or confirmed first. */
+const userRank = (statement: NoteStatement): number => (isFromUser(statement) ? 0 : 1);
+
 /**
  * The statements in the order that a reader with a limit takes them: the lowest rank first. A later
  * rank decides only when the ones before it are equal, and then the newest comes first. A writer
@@ -177,6 +186,47 @@ function localInstant(zone: ZoneClock, instant: Date | string): string {
   const { localDate, localTime, utcOffset, weekday } = zone.clock(new Date(instant));
 
   return `${localDate} ${localTime} ${utcOffset} (${weekday})`;
+}
+
+/** The times of a statement. A claim that waits for the user has the same ones. */
+type StatementTimes = Record<"trueFrom" | "trueUntil", string | null>;
+
+/** The clock of a read, in the zone of the user. */
+interface ReadClock {
+  zone: ZoneClock;
+  now: Date;
+}
+
+/** True when the statement starts later, so it is not a fact yet. */
+const startsLater = ({ trueFrom }: StatementTimes, now: Date): boolean =>
+  trueFrom !== null && new Date(trueFrom) > now;
+
+/** The known times of a statement for a tool result. An unknown time is absent. */
+const knownTimes = ({ trueFrom, trueUntil }: StatementTimes, zone: ZoneClock) => ({
+  ...(trueFrom === null ? {} : { trueFrom: localInstant(zone, trueFrom) }),
+  ...(trueUntil === null ? {} : { trueUntil: localInstant(zone, trueUntil) }),
+});
+
+/**
+ * {@link knownTimes} for a list of facts. The flag says that a statement starts later, so its reader
+ * does not have to compare the instants.
+ */
+export const factTimes = (times: StatementTimes, { zone, now }: ReadClock) => ({
+  ...(startsLater(times, now) ? { notTrueYet: true as const } : {}),
+  ...knownTimes(times, zone),
+});
+
+/** The known times of a statement in words, for a prompt. */
+function timeWords(times: StatementTimes, { zone, now }: ReadClock): string[] {
+  const { trueFrom, trueUntil } = times;
+  const day = (instant: string) => formatDay(zone.day(new Date(instant)), "long");
+
+  return [
+    ...(trueFrom === null
+      ? []
+      : [`${startsLater(times, now) ? "not true yet, starts" : "true from"} ${day(trueFrom)}`]),
+    ...(trueUntil === null ? [] : [`true until ${day(trueUntil)}`]),
+  ];
 }
 
 const noteHead = (
@@ -212,15 +262,14 @@ function noteOutput(
       held,
       // A high `ts_rank` is a good match, and the lowest rank goes first.
       ({ id }) => -(matchRanks?.[id] ?? 0),
-      (one) => (isFromUser(one) ? 0 : 1),
+      userRank,
     )
       .slice(0, NOTE_HIT_STATEMENTS)
-      .map(({ id, text, mark, trueFrom, trueUntil }) => ({
+      .map(({ id, text, mark, ...times }) => ({
         id,
         text,
         mark: MARKS[mark],
-        ...(trueFrom === null ? {} : { trueFrom: localInstant(zone, trueFrom) }),
-        ...(trueUntil === null ? {} : { trueUntil: localInstant(zone, trueUntil) }),
+        ...knownTimes(times, zone),
       })),
   };
 }
@@ -525,26 +574,18 @@ export async function findNotes(
 const USER_NOTE_MAX_CHARS = 12_000;
 
 /**
- * The most characters of one statement in the prompt, so a very long one cannot fill or block the
- * front. An escaped character has at most 5, so each cut line fits in {@link USER_NOTE_MAX_CHARS}.
+ * The line of a statement in the prompt. The marks and the dates are outside the element. The cut of
+ * a very long statement stops it from filling or blocking the front. An escaped character has at most
+ * 5, so each cut line fits in {@link USER_NOTE_MAX_CHARS}.
  */
-const USER_NOTE_STATEMENT_MAX_CHARS = 1_000;
-
-/** The line of a statement in the prompt. The marks and the dates are outside the element. */
-function statementLine(one: NoteStatement, { zone, now }: { zone: ZoneClock; now: Date }): string {
-  const day = (instant: string) => formatDay(zone.day(new Date(instant)), "long");
+function statementLine(one: NoteStatement, clock: ReadClock): string {
   // The cut comes before the escape, so it cannot split an escaped character.
-  const words = sanitizeErrorMessage(one.text, USER_NOTE_STATEMENT_MAX_CHARS);
+  const words = sanitizeErrorMessage(one.text, NOTE_STATEMENT_PROMPT_MAX);
 
   const facts = [
     MARKS[one.mark],
-    ...(one.trueFrom === null
-      ? []
-      : [
-          `${new Date(one.trueFrom) > now ? "not true yet, starts" : "true from"} ${day(one.trueFrom)}`,
-        ]),
-    ...(one.trueUntil === null ? [] : [`true until ${day(one.trueUntil)}`]),
-    ...(one.text.length > USER_NOTE_STATEMENT_MAX_CHARS
+    ...timeWords(one, clock),
+    ...(one.text.length > NOTE_STATEMENT_PROMPT_MAX
       ? [`cut, the first ${words.length} of ${one.text.length} characters`]
       : []),
   ];
@@ -553,10 +594,11 @@ function statementLine(one: NoteStatement, { zone, now }: { zone: ZoneClock; now
 }
 
 /**
- * The front of the user Note: the lines that fit in the prompt, in the order of the Note. A pinned
- * statement goes in first, then what the user said or confirmed, and then the newest. The first
- * line that does not fit ends the front, so a weaker statement never takes the place of a stronger
- * one. The Note keeps each statement that stays out.
+ * The front of the user Note: the lines that fit in the prompt. A pinned statement takes a place
+ * first, then what the user said or confirmed, and then the newest. The first line that does not fit
+ * ends the front, so a weaker statement never takes the place of a stronger one. The Note keeps each
+ * statement that stays out. The pinned lines come before the others, and each of the two groups has
+ * the order of the Note.
  */
 function frontOf(
   held: readonly NoteStatement[],
@@ -567,13 +609,9 @@ function frontOf(
   const lines = new Map<StatementId, string>();
   let room = USER_NOTE_MAX_CHARS;
 
-  const inOrder = inRank(
-    held,
-    ({ id }) => (pinned.has(id) ? 0 : 1),
-    (statement) => (isFromUser(statement) ? 0 : 1),
-  );
+  const pinRank = ({ id }: NoteStatement): number => (pinned.has(id) ? 0 : 1);
 
-  for (const one of inOrder) {
+  for (const one of inRank(held, pinRank, userRank)) {
     const line = lineOf(one);
 
     if (line.length > room) break;
@@ -582,7 +620,9 @@ function frontOf(
   }
 
   return {
-    lines: held.flatMap(({ id }) => lines.get(id) ?? []),
+    lines: held
+      .toSorted((a, b) => pinRank(a) - pinRank(b))
+      .flatMap(({ id }) => lines.get(id) ?? []),
     hidden: held.filter(({ id }) => !lines.has(id)),
   };
 }
@@ -597,7 +637,7 @@ interface UserNoteRoom {
 /** The {@link UserNoteRoom} of a version. */
 function roomIn(
   { statements, pins }: { statements: readonly NoteStatement[]; pins: readonly StatementId[] },
-  clock: { zone: ZoneClock; now: Date },
+  clock: ReadClock,
 ): UserNoteRoom {
   const sizeOf = (one: NoteStatement): number => statementLine(one, clock).length;
 
@@ -608,9 +648,9 @@ function roomIn(
   return { left, sizeOf };
 }
 
-/** The clock of the prompt lines, in the zone of the user. */
-const clockOf = async (tx: DbTransaction, userId: string) => ({
-  zone: inZone(await settings({ userId, exec: tx }).timezone()),
+/** The clock of a read that gets no zone from its caller. */
+const clockOf = async (userSettings: UserSettings): Promise<ReadClock> => ({
+  zone: inZone(await userSettings.timezone()),
   now: new Date(),
 });
 
@@ -622,32 +662,58 @@ export async function userNoteRoom(
     ...version
   }: { userId: string; statements: readonly NoteStatement[]; pins: readonly StatementId[] },
 ): Promise<UserNoteRoom> {
-  return roomIn(version, await clockOf(tx, userId));
+  return roomIn(version, await clockOf(settings({ userId, exec: tx })));
 }
 
-/** A current Note as the memory page shows it. */
-export interface PageNote {
-  /** The id of the Note, not of a version. */
-  id: string;
-  subject: Note["subject"];
-  title: string;
-  /** The room in the front for one more pin. Null on a Note that cannot have pins. */
-  pinRoom: number | null;
-  /** The statements that hold now, in the order of the Note. */
-  statements: (Pick<NoteStatement, "id" | "text" | "mark" | "trueFrom" | "trueUntil"> & {
-    pinned: boolean;
-    /** The characters that the statement takes in the front. */
-    size: number;
-  })[];
+/** A current Note with the statements that hold now. */
+type PageNoteRow = Pick<
+  Note,
+  "userId" | "noteId" | "version" | "subject" | "title" | "pinnedStatementIds"
+> & { held: unknown };
+
+/** One Note of the page, or null when no statement of it holds. */
+async function pageNoteOf(
+  tx: DbTransaction,
+  row: PageNoteRow,
+  clock: ReadClock,
+): Promise<PageNote | null> {
+  const statements = readStatementsSchema.parse(row.held);
+
+  if (statements.length === 0) return null;
+  const pins = await latestPins(tx, row);
+  const room = roomIn({ statements, pins }, clock);
+
+  return {
+    id: row.noteId,
+    subject: row.subject,
+    title: row.title,
+    pinRoom: row.subject === "user" ? room.left : null,
+    statements: statements.map((one) => ({
+      id: one.id,
+      text: one.text,
+      mark: one.mark,
+      pinned: pins.includes(one.id),
+      size: room.sizeOf(one),
+      trueFrom: one.trueFrom,
+      trueUntil: one.trueUntil,
+    })),
+  };
 }
 
-/** The current Notes for the memory page. A Note with no statement that holds is not one of them. */
+/**
+ * The current Notes for the memory page. A Note with no statement that holds is not one of them. A
+ * Note that does not parse is not one either: it must cost one Note, and never the pull of every
+ * entity. A database error still stops the read.
+ */
 export async function readPageNotes(tx: DbTransaction, userId: string): Promise<PageNote[]> {
   const rows = await tx
     .select({
+      userId: notes.userId,
       noteId: notes.noteId,
+      version: notes.version,
       subject: notes.subject,
       title: notes.title,
+      pinnedStatementIds: notes.pinnedStatementIds,
       held: heldStatements(notes.statements),
     })
     .from(notes)
@@ -655,30 +721,22 @@ export async function readPageNotes(tx: DbTransaction, userId: string): Promise<
     .orderBy(notes.noteId);
 
   const page: PageNote[] = [];
-  const clock = await clockOf(tx, userId);
+  const clock = await clockOf(settings({ userId, exec: tx }));
 
-  for (const { noteId, subject, title, held } of rows) {
-    const statements = readStatementsSchema.parse(held);
+  for (const row of rows) {
+    try {
+      const note = await pageNoteOf(tx, row, clock);
 
-    if (statements.length === 0) continue;
-    const pins = await latestPins(tx, { userId, noteId, subject });
-    const room = roomIn({ statements, pins }, clock);
-
-    page.push({
-      id: noteId,
-      subject,
-      title,
-      pinRoom: subject === "user" ? room.left : null,
-      statements: statements.map((one) => ({
-        id: one.id,
-        text: one.text,
-        mark: one.mark,
-        pinned: pins.includes(one.id),
-        size: room.sizeOf(one),
-        trueFrom: one.trueFrom,
-        trueUntil: one.trueUntil,
-      })),
-    });
+      if (note) page.push(note);
+    } catch (err) {
+      if (!(err instanceof ZodError)) throw err;
+      // No message: it could hold words of a statement.
+      const issues = err.issues.map(({ code, path }) => `${code} at ${path.join(".") || "<root>"}`);
+      logger.warn(
+        { userId, noteId: row.noteId, issues },
+        "[memory.notes] the page skips a Note that is not valid",
+      );
+    }
   }
 
   return page;
@@ -692,9 +750,10 @@ export async function readBackground(userSettings: UserSettings): Promise<string
 }
 
 /** The values in Settings that replace a statement (memory.md section 3.3 rule 10). */
-async function settingValues(userId: string): Promise<{ field: string; text: string }[]> {
-  const userSettings = settings({ userId });
-
+async function settingValues(
+  userId: string,
+  userSettings: UserSettings,
+): Promise<{ field: string; text: string }[]> {
   const values = [
     { field: "home place", text: await readStatedPlace(userId, userSettings) },
     { field: "background", text: await readBackground(userSettings) },
@@ -714,8 +773,10 @@ export interface HeldStatement {
 }
 
 /**
- * The statements that hold now over all the current Notes: the ones that the user said or confirmed
- * first, and then the ones of the last changed Note.
+ * The statements that hold now over all the current Notes, in the order for a place (memory.md section
+ * 6.1): the ones that the user said or confirmed first. In each group, the last changed Note comes
+ * first, and its newest statement. So the limit never drops a correction and keeps an older statement
+ * of the same Note.
  */
 export async function readHeldStatements(userId: string, limit: number): Promise<HeldStatement[]> {
   const rows = await db()
@@ -732,35 +793,44 @@ export async function readHeldStatements(userId: string, limit: number): Promise
 
   return rows
     .flatMap(({ noteId, writtenAt, subject, title, held }) =>
-      readStatementsSchema.parse(held).map((statement) => ({
+      inRank(readStatementsSchema.parse(held)).map((statement) => ({
         noteId,
         writtenAt,
         about: subject === "user" ? null : title,
         statement,
       })),
     )
-    .toSorted((a, b) => Number(isFromUser(b.statement)) - Number(isFromUser(a.statement)))
+    .toSorted((a, b) => userRank(a.statement) - userRank(b.statement))
     .slice(0, limit);
 }
 
 /**
- * What the user said, confirmed, or set, one line each, for a prompt that needs the words only. The
- * caller puts the lines in an untrusted element.
+ * What the user said, confirmed, or set, one line each, for a prompt that needs the words only. A
+ * line ends with the known times of its statement. The values from Settings take no place of a
+ * statement, so the result can have some lines more than `limit`. The caller puts the lines in an
+ * untrusted element.
  */
 export async function readConfirmedLines(userId: string, limit: number): Promise<string[]> {
-  const [held, fromSettings] = await Promise.all([
+  const userSettings = settings({ userId });
+
+  // One bind, so the values and the zone come from one read.
+  const [held, fromSettings, clock] = await Promise.all([
     readHeldStatements(userId, limit),
-    settingValues(userId),
+    settingValues(userId, userSettings),
+    clockOf(userSettings),
   ]);
 
   return [
     ...fromSettings.map(({ field, text }) => `${field}: ${text}`),
     ...held
       .filter(({ statement }) => isFromUser(statement))
-      .map(({ about, statement }) =>
-        about === null ? statement.text : `${about}: ${statement.text}`,
-      ),
-  ].slice(0, limit);
+      .map(({ about, statement }) => {
+        const words = about === null ? statement.text : `${about}: ${statement.text}`;
+        const times = timeWords(statement, clock);
+
+        return times.length === 0 ? words : `${words} (${times.join("; ")})`;
+      }),
+  ];
 }
 
 /**
@@ -778,17 +848,17 @@ export async function readUserNoteGrounding(
 ): Promise<UserNoteGrounding> {
   const [[row], values] = await Promise.all([
     db()
-      .select({ ref: notes.noteId, held: heldStatements(notes.statements) })
+      .select({ ...getTableColumns(notes), held: heldStatements(notes.statements) })
       .from(notes)
       .where(and(currentNotesOf(userId), eq(notes.subject, "user"))),
-    settingValues(userId),
+    settingValues(userId, settings({ userId })),
   ]);
 
   const held = readStatementsSchema.parse(row?.held ?? []);
 
   if (held.length === 0 && values.length === 0) return { front: "", text: "" };
 
-  const pins = row ? await latestPins(db(), { userId, noteId: row.ref, subject: "user" }) : [];
+  const pins = row ? await latestPins(db(), row) : [];
   const clock = { zone: inZone(timezone), now: new Date() };
   const { lines, hidden } = frontOf(held, pins, (one) => statementLine(one, clock));
 
@@ -821,7 +891,7 @@ export async function readUserNoteGrounding(
       ...(!row || hidden.length === 0
         ? []
         : [
-            `This is part of the user Note, \`ref\` ${row.ref}. Current statements that are not shown: ${hidden.length}. The user said or confirmed ${hiddenFromUser} of them. Do not conclude that something is unknown because it is absent here.`,
+            `This is part of the user Note, \`ref\` ${row.noteId}. Current statements that are not shown: ${hidden.length}. The user said or confirmed ${hiddenFromUser} of them. Do not conclude that something is unknown because it is absent here.`,
           ]),
     ].join("\n\n"),
   };

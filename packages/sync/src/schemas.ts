@@ -21,9 +21,9 @@ import {
   isIntegrationSlug,
   isRecord,
   isToolName,
-  NOTE_SUBJECTS,
-  STATEMENT_MARKS,
-  statementIdSchema,
+  pageNoteSchema,
+  pageNoteStatementSchema,
+  SETTING_CLAIM_PROBLEMS,
   jsonObjectSchema,
   jsonValueSchema,
   memorySourceSchema,
@@ -232,6 +232,17 @@ export const syncedFactSchema = z.object({
   validFrom: isoDateTimeStringSchema.nullable(),
   validUntil: isoDateTimeStringSchema.nullable(),
   supersedesId: z.string().nullable(),
+  /**
+   * Why Settings cannot take the value now, so the server refuses the confirm (memory.md section 3.3
+   * rule 10). Null when a confirm works.
+   */
+  settingProblem: z.enum(SETTING_CLAIM_PROBLEMS).nullable().default(null).catch(null),
+  /** The version of the stored claim. A confirm and a reject carry it as `seenRowVersion`. */
+  claimVersion: z.number(),
+  /**
+   * The version of this entry. It is not always {@link claimVersion}, because `settingProblem` can
+   * change when the claim does not.
+   */
   rowVersion: z.number(),
   createdAt: isoDateTimeStringSchema,
   updatedAt: isoDateTimeStringSchema.nullable(),
@@ -240,31 +251,18 @@ export const syncedFactSchema = z.object({
 export type SyncedFact = z.infer<typeof syncedFactSchema>;
 
 /**
- * A current Note (ADR-0137), as the memory page shows it: only the statements that hold now. A
- * statement that the user told Alfred to forget never syncs. `id` is the id of the Note, not of a
- * version.
+ * A current Note (ADR-0137), as the memory page shows it: the {@link pageNoteSchema} of the server. A
+ * statement that the user told Alfred to forget never syncs.
  */
-export const syncedNoteSchema = z.object({
-  id: z.string(),
+export const syncedNoteSchema = pageNoteSchema.extend({
   userId: z.string(),
-  subject: z.enum(NOTE_SUBJECTS),
-  title: z.string(),
-  /**
-   * The characters that the front of the user Note has left for a new pin. Null on each other Note,
-   * because only the user Note can have pins (memory.md section 6.1).
-   */
-  pinRoom: z.number().nullable(),
-  /** In the order of the Note: the newest is last. */
   statements: z.array(
-    z.object({
-      id: statementIdSchema,
-      text: z.string(),
-      mark: z.enum(STATEMENT_MARKS),
-      pinned: z.boolean(),
-      /** The characters that the statement takes in the front. */
-      size: z.number(),
-      trueFrom: isoDateTimeStringSchema.nullable(),
-      trueUntil: isoDateTimeStringSchema.nullable(),
+    pageNoteStatementSchema.extend({
+      /**
+       * Null in the browser only, after a local edit, until the server measures the new words. The
+       * page does not estimate it.
+       */
+      size: pageNoteStatementSchema.shape.size.nullable(),
     }),
   ),
   rowVersion: z.number(),

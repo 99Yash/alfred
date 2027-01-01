@@ -1,13 +1,21 @@
 /**
- * Smoke test for the memory fact lifecycle: propose, confirm, supersede, edit,
- * reject, preferences, memory chunks, and (with `VOYAGE_API_KEY`) embed and recall.
+ * Smoke test for the memory lifecycle: propose and confirm a claim, edit and forget its statement,
+ * reject a proposal, preferences, memory chunks, and (with `VOYAGE_API_KEY`) embed and recall.
  *
  *   $ pnpm --filter server tsx --env-file=.env src/scripts/smokes/smoke-memory.ts
  */
-import type { ClaimProvenance } from "@alfred/contracts";
+import {
+  memoryPageEdit,
+  newStatementId,
+  type ClaimProvenance,
+  type StatementId,
+} from "@alfred/contracts";
+import { FORGOTTEN_REASON } from "@alfred/contracts/notes";
 import {
   claimProducer,
   confirmFact,
+  editNoteStatement,
+  forgetNoteStatement,
   getSupersessionChain,
   listFactsByStatus,
   proposeFact,
@@ -28,8 +36,8 @@ import { warmPool } from "@alfred/db";
 import { embed } from "@alfred/ai/embeddings";
 import { db } from "@alfred/db";
 import { requireRow } from "@alfred/db/helpers";
-import { user as userTable } from "@alfred/db/schemas";
-import { eq } from "drizzle-orm";
+import { notes, user as userTable, userFacts } from "@alfred/db/schemas";
+import { and, eq, isNull } from "drizzle-orm";
 import { closeScriptResources } from "../script-runtime";
 
 async function findOrCreateSmokeUser(): Promise<string> {
@@ -55,6 +63,23 @@ function agentClaim(observationId: string): ClaimProvenance {
   };
 }
 
+/** The current user Note, as the table holds it. */
+async function currentUserNote(userId: string) {
+  const [note] = await db()
+    .select()
+    .from(notes)
+    .where(and(eq(notes.userId, userId), eq(notes.subject, "user"), isNull(notes.supersededAt)));
+
+  return requireRow(note, "currentUserNote");
+}
+
+/** The state of one statement of the current user Note. */
+async function statementState(userId: string, id: StatementId) {
+  const statement = (await currentUserNote(userId)).statements.find((one) => one.id === id);
+
+  return requireRow(statement, `statement ${id}`).state;
+}
+
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(`assertion failed: ${msg}`);
 }
@@ -74,7 +99,7 @@ async function main() {
   const proposed = await proposeFact({
     userId,
     key: managerKey,
-    value: { name: "Alice Doe", email: "alice@example.com" },
+    value: "Alice Doe",
     confidence: 0.6,
     ...agentClaim("obs_test_001"),
   });
@@ -96,6 +121,25 @@ async function main() {
   assert(highConfidence.status === "proposed", `expected proposed, got ${highConfidence.status}`);
   console.log(`[smoke] 2. high-confidence agent claim stays proposed ${highConfidence.id}`);
 
+  // 2b. the user's own claim of the same value supersedes the proposal
+  const said = await proposeFact({
+    userId,
+    key: companyKey,
+    value: "Acme Corp",
+    confidence: 1,
+    author: "user",
+    evidence: [memoryPageEdit("create", new Date().toISOString())],
+    producer: claimProducer({ pipeline: "smoke" }),
+  });
+
+  assert(said?.status === "confirmed", `expected confirmed, got ${said?.status}`);
+  const chain = (await getSupersessionChain(userId, said.id)).map((c) => `${c.id}(${c.status})`);
+  assert(
+    chain.join() === `${said.id}(confirmed),${highConfidence.id}(superseded)`,
+    `the chain should be the claim and then the proposal, got ${chain.join()}`,
+  );
+  console.log(`[smoke] 2b. chain: ${chain.join(" → ")}`);
+
   // 3. confirmFact transitions proposed → confirmed
   const confirmed = await confirmFact({
     factId: proposed.id,
@@ -109,18 +153,55 @@ async function main() {
   assert(confirmed.rowVersion > proposed.rowVersion, "confirmFact should bump rowVersion");
   console.log(`[smoke] 3. confirmed ${proposed.id}`);
 
-  // 4. the supersession chain of the claim
-  const chain = await getSupersessionChain(userId, confirmed.id);
-  assert(chain.length >= 1, `supersession chain should have the claim, got ${chain.length}`);
-  console.log(`[smoke] 4. chain: ${chain.map((c) => `${c.id}(${c.status})`).join(" → ")}`);
-
-  // 5. recall returns the latest active row
+  // 4. recall returns the latest active row
   const latest = await recallLatestByKey(userId, managerKey);
   assert(latest, "recallLatestByKey returned null");
   assert(latest.id === confirmed.id, `expected latest=${confirmed.id}, got ${latest.id}`);
   const all = await recallActiveByKey(userId, managerKey);
   assert(all.length === 1, `only one row should be active for ${managerKey}, got ${all.length}`);
-  console.log(`[smoke] 5. recall returned latest ${latest.id}`);
+  console.log(`[smoke] 4. recall returned latest ${latest.id}`);
+
+  // 5. an edit of its statement supersedes the old words and ends the claim; forget ends the new words
+  const note = await currentUserNote(userId);
+
+  const old = requireRow(
+    note.statements.find((one) => one.claimId === confirmed.id),
+    "the statement of the confirmed claim",
+  );
+
+  const { noteId } = note;
+  const newId = newStatementId();
+  const text = `Smoke manager ${runTag}: Bob Roe.`;
+
+  await db().transaction((tx) =>
+    editNoteStatement(tx, { userId, noteId, statementId: old.id, text, newStatementId: newId }),
+  );
+
+  const replaced = await statementState(userId, old.id);
+  assert(
+    replaced.status === "superseded" && replaced.by === newId,
+    `the edit should supersede ${old.id} with ${newId}, got ${JSON.stringify(replaced)}`,
+  );
+  assert((await statementState(userId, newId)).status === "active", "the new words should hold");
+
+  const [claim] = await db()
+    .select({ status: userFacts.status })
+    .from(userFacts)
+    .where(eq(userFacts.id, confirmed.id));
+
+  assert(claim?.status === "edited", `expected an edited claim, got ${claim?.status}`);
+  assert(
+    (await recallLatestByKey(userId, managerKey)) === null,
+    "a reader by key should not get the old value",
+  );
+
+  await db().transaction((tx) => forgetNoteStatement(tx, { userId, noteId, statementId: newId }));
+  const forgotten = await statementState(userId, newId);
+  assert(
+    forgotten.status === "retired" && forgotten.reason === FORGOTTEN_REASON,
+    `forget should retire ${newId}, got ${JSON.stringify(forgotten)}`,
+  );
+  console.log(`[smoke] 5. edited ${old.id} → ${newId}, and forgot the new words`);
 
   // 6. reject a fresh proposal → rejected_inferences write
   const toReject = await proposeFact({
@@ -136,6 +217,7 @@ async function main() {
   const rejected = await rejectFact({
     factId: toReject.id,
     userId,
+    seenRowVersion: toReject.rowVersion,
     reason: { code: "wrong-entity", note: "smoke-test rejection" },
     exec: "own",
   });
