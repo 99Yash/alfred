@@ -13,12 +13,12 @@ export type BuiltInReadToolPins = Partial<
 
 export const BUILT_IN_READ_TOOL_PINS = {
   gmail: {
-    get_draft: "sha256:fe751041e66fed74853ccb92deac857ed8685ec59caef3dc82ad85918339156d",
-    get_message: "sha256:344167971dfff2c8d45bbb27cdfd6c82578137e0281f797dc40003f13d649627",
-    get_thread: "sha256:29fd9404871ba2e5e8306ee2df75016721b7b8c8402a9f2592e9743875c3dc19",
-    list_drafts: "sha256:d8ea4dc4d862c1dfc0c8698bd6d18030cade5aafe15811847c0a29320534a0b4",
+    get_draft: "sha256:abb5df6cd76775645b011d2f2e3db281a23c6748d0c4a9b212b04eab493101a3",
+    get_message: "sha256:5b2960ac1697959c2d5a0da81125f51fc12b096d49c2e5eb440facd8e86eb5fb",
+    get_thread: "sha256:8f3983f23324c8404652cb8b2cce6b69bd7255a69204eb60ceba29cb85e9da71",
+    list_drafts: "sha256:dc9d9296e2ef6c904cdc0f4856cc08f34379ebe3177556f6c435556e756d2489",
     list_labels: "sha256:c6cbe8a06646a0988f41506fc265c4aba5d1da6ee5f4582982746e881657959b",
-    search_threads: "sha256:48b4eadea3da1e26653ba76fd4ba731540cf32b95b3f3e9f313e9936d525120d",
+    search_threads: "sha256:44b6254a8e6cb5451fd0a54cca23e4b6975650abc6925c96d691f19547eb8b71",
   },
   calendar: {
     get_event: "sha256:a235b183be128c485bc045316c8a52c24fd2e67a3a1fa6d1f11c4f47039d83da",

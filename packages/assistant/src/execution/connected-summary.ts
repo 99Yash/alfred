@@ -14,6 +14,7 @@ import {
   readMcpConnectionAlerts,
   type McpServerScope,
 } from "@alfred/assistant/connections/mcp";
+import { selfSenderEmail } from "@alfred/integrations/google";
 import { availableToolNamesByIntegration, codeRunIndexPaths } from "@alfred/assistant/tool-runtime";
 import {
   isDeclaredScriptRead,
@@ -48,6 +49,18 @@ const CONNECTED_HEADER = `You are connected to these integrations right now — 
 const CONNECTED_HEADER_CODE_RUN = `You are connected to these integrations right now. Read from them inside system.code_run, where each read tool is an async function with its own name (for example integrations.contacts.search) and mcp.read reads an MCP server's tool. Some reads are direct calls: a read that waits for the user's approval (only a direct call shows the approval card), a read that returns file content, and an MCP tool whose read effect or output kind Alfred cannot confirm. Each search hit gives its current route and approval, and a refusal names the route. Call a write directly by its full path, and an MCP server's write through mcp.call. ${CONNECTED_LIST_RULES} ${LIVE_STATE_RULE}`;
 
 const CONNECTED_READS_HEADER = `The connected services that this run can read now. ${LIVE_STATE_RULE}`;
+
+/**
+ * Alfred's own mail is not evidence (principle 5). Ingestion drops it, but a live search of a
+ * mailbox returns it, and it fills the results. Empty when the send address is not known.
+ */
+function ownMailRule(): string {
+  const address = selfSenderEmail();
+
+  return address === null
+    ? ""
+    : ` Mail from ${address} is your own earlier briefings and alerts, so it is never evidence. Leave it out of each live mail search, for example with -from:${address} in Gmail.`;
+}
 
 const NO_INTEGRATIONS_TEXT =
   "You have no integrations connected right now. If the user asks about their email, calendar, files, or other connected data, tell them they need to connect it first — never pretend to have access you do not.";
@@ -187,7 +200,9 @@ export function connectedReadsText(
     }
   }
 
-  return lines.length === 0 ? "" : [CONNECTED_READS_HEADER, ...lines].join("\n");
+  return lines.length === 0
+    ? ""
+    : [`${CONNECTED_READS_HEADER}${ownMailRule()}`, ...lines].join("\n");
 }
 
 /**
