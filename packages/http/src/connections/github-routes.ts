@@ -2,6 +2,7 @@ import type { SameOriginPath } from "@alfred/contracts/oauth-return";
 import {
   assertNever,
   builtInMCPConnectPath,
+  credentialActService,
   Errors,
   integrationRoutePrefix,
   type CredentialProvider,
@@ -23,9 +24,13 @@ import {
   listGithubCredentials,
   upsertGithubCredential,
 } from "@alfred/integrations/github";
-import { deleteIntegrationCredential } from "@alfred/integrations/shared";
 import { Elysia, t } from "elysia";
-import { oauthHandshake } from "@alfred/assistant/connections";
+import {
+  disconnectIntegrationCredential,
+  oauthHandshake,
+  openConnect,
+  settleConnect,
+} from "@alfred/assistant/connections";
 import {
   adoptGithubAppGrant,
   detachGithubAppGrant,
@@ -201,6 +206,10 @@ export const githubIntegrationRoutes = new Elysia({
         const state = await handshake.begin({
           userId: user.id,
           ...returnToState(query.returnTo),
+          connectionActId: await openConnect({
+            userId: user.id,
+            service: credentialActService(PROVIDER),
+          }),
         });
 
         set.status = 302;
@@ -216,7 +225,7 @@ export const githubIntegrationRoutes = new Elysia({
       "/:id",
       async ({ params, user }) => {
         // The App stays installed on GitHub; we only drop our credentials.
-        const deleted = await deleteIntegrationCredential({
+        const deleted = await disconnectIntegrationCredential({
           userId: user.id,
           provider: PROVIDER,
           id: params.id,
@@ -248,118 +257,134 @@ export const githubIntegrationRoutes = new Elysia({
       }
 
       // Consume the nonce first, so a refusal also spends the state.
-      const { userId, returnTo } = await handshake.complete(query.state);
+      const { userId, returnTo, connectionActId } = await handshake.complete(query.state);
 
-      // The user refused the authorization (`access_denied`). The web app shows the error, on
-      // the page where the repair started.
-      if (query.error) {
-        const code = parseOAuthCallbackErrorCode(query.error);
-        const userRow = await readOnboarding(userId);
+      return settleConnect({ id: connectionActId, userId }, async () => {
+        // The user refused the authorization (`access_denied`). The web app shows the error, on
+        // the page where the repair started.
+        if (query.error) {
+          const code = parseOAuthCallbackErrorCode(query.error);
+          const userRow = await readOnboarding(userId);
 
-        set.status = 302;
-        set.headers["Location"] =
-          userRow?.onboardedAt === null
-            ? `${origin}/onboarding?step=2&github_error=${code}`
-            : failedCallbackUrl(returnTo, { key: "github_error", value: code });
+          set.status = 302;
+          set.headers["Location"] =
+            userRow?.onboardedAt === null
+              ? `${origin}/onboarding?step=2&github_error=${code}`
+              : failedCallbackUrl(returnTo, { key: "github_error", value: code });
 
-        return null;
-      }
-
-      // `setup_action=update` sends no `code`. Then we look up the installation with the
-      // App JWT, so a lost Alfred row does not force a reinstall.
-      // The user authorization from `/connect` sends a `code` and no `installation_id`.
-      let installationId: string;
-      let accountId: string;
-      let accountLogin: string;
-      let accountEmail: string | null = null;
-      let accountName: string | null = null;
-      let scopes: string[] = [];
-      // The App user grant from this install. The GitHub MCP connection takes it.
-      let grant: GithubAppUserGrant | null = null;
-
-      if (query.code) {
-        const tokens = await exchangeUserCode(query.code);
-
-        if (query.installation_id) {
-          const installationMatchesUser = await canUserAccessInstallation({
-            accessToken: tokens.accessToken,
-            installationId: query.installation_id,
-          });
-
-          if (!installationMatchesUser) {
-            throw Errors.BadRequestError("GitHub installation is not accessible to this user");
-          }
-
-          installationId = query.installation_id;
-        } else {
-          const found = await installationForGrant({
-            userId,
-            accessToken: tokens.accessToken,
-            accountId: tokens.accountId,
-          });
-
-          // Authorized, but no stored installation that the user can reach, and the App is not on
-          // the user's own account: install it. That screen comes back with both.
-          if (!found) {
-            set.status = 302;
-            set.headers["Location"] = buildInstallUrl(
-              await handshake.begin({ userId, ...(returnTo === undefined ? {} : { returnTo }) }),
-            );
-
-            return null;
-          }
-
-          installationId = found;
+          return { end: { outcome: "refused" }, value: null };
         }
 
-        accountId = tokens.accountId;
-        accountLogin = tokens.accountLogin;
-        accountEmail = tokens.accountEmail;
-        accountName = tokens.accountName;
-        scopes = tokens.scopes;
-        grant = tokens;
-      } else {
-        if (!query.installation_id) throw Errors.BadRequestError("Missing installation_id");
-        installationId = query.installation_id;
-        const inst = await getInstallation(installationId);
+        // `setup_action=update` sends no `code`. Then we look up the installation with the
+        // App JWT, so a lost Alfred row does not force a reinstall.
+        // The user authorization from `/connect` sends a `code` and no `installation_id`.
+        let installationId: string;
+        let accountId: string;
+        let accountLogin: string;
+        let accountEmail: string | null = null;
+        let accountName: string | null = null;
+        let scopes: string[] = [];
+        // The App user grant from this install. The GitHub MCP connection takes it.
+        let grant: GithubAppUserGrant | null = null;
 
-        if (!inst) throw Errors.BadRequestError("GitHub installation not found");
-        accountId = inst.accountId;
-        accountLogin = inst.accountLogin;
-      }
+        if (query.code) {
+          const tokens = await exchangeUserCode(query.code);
 
-      const [credential, userRow] = await Promise.all([
-        upsertGithubCredential({
-          userId,
-          accountId,
-          accountLabel: accountLogin,
-          installationId,
-          scopes,
-          metadata: {
-            login: accountLogin,
-            name: accountName,
-            email: accountEmail,
-            installation_id: installationId,
-            setup_action: query.setup_action ?? null,
+          if (query.installation_id) {
+            const installationMatchesUser = await canUserAccessInstallation({
+              accessToken: tokens.accessToken,
+              installationId: query.installation_id,
+            });
+
+            if (!installationMatchesUser) {
+              throw Errors.BadRequestError("GitHub installation is not accessible to this user");
+            }
+
+            installationId = query.installation_id;
+          } else {
+            const found = await installationForGrant({
+              userId,
+              accessToken: tokens.accessToken,
+              accountId: tokens.accountId,
+            });
+
+            // Authorized, but no stored installation that the user can reach, and the App is not on
+            // the user's own account: install it. That screen comes back with both.
+            if (!found) {
+              set.status = 302;
+              set.headers["Location"] = buildInstallUrl(
+                await handshake.begin({
+                  userId,
+                  ...(returnTo === undefined ? {} : { returnTo }),
+                  // The same act goes on. Only a state from an older server names no act.
+                  connectionActId:
+                    connectionActId ??
+                    (await openConnect({ userId, service: credentialActService(PROVIDER) })),
+                }),
+              );
+
+              return { end: { outcome: "continues" }, value: null };
+            }
+
+            installationId = found;
+          }
+
+          accountId = tokens.accountId;
+          accountLogin = tokens.accountLogin;
+          accountEmail = tokens.accountEmail;
+          accountName = tokens.accountName;
+          scopes = tokens.scopes;
+          grant = tokens;
+        } else {
+          if (!query.installation_id) throw Errors.BadRequestError("Missing installation_id");
+          installationId = query.installation_id;
+          const inst = await getInstallation(installationId);
+
+          if (!inst) throw Errors.BadRequestError("GitHub installation not found");
+          accountId = inst.accountId;
+          accountLogin = inst.accountLogin;
+        }
+
+        const [credential, userRow] = await Promise.all([
+          upsertGithubCredential({
+            userId,
+            accountId,
+            accountLabel: accountLogin,
+            installationId,
+            scopes,
+            metadata: {
+              login: accountLogin,
+              name: accountName,
+              email: accountEmail,
+              installation_id: installationId,
+              setup_action: query.setup_action ?? null,
+            },
+          }),
+          readOnboarding(userId),
+        ]);
+
+        // The same App grant connects the GitHub MCP. Its failure does not fail the GitHub connect,
+        // but the redirect names it, so the page shows it.
+        const grantOutcome = grant ? await adoptGithubAppGrant({ userId, grant }) : null;
+
+        set.status = 302;
+        set.headers["Location"] = callbackTarget({
+          stillOnboarding: userRow?.onboardedAt === null,
+          accountLogin,
+          grantOutcome,
+          returnTo,
+        });
+
+        // For tests; the browser follows the redirect.
+        return {
+          end: {
+            outcome: "done",
+            account: { kind: "credential", accountId },
+            accountLabel: accountLogin,
           },
-        }),
-        readOnboarding(userId),
-      ]);
-
-      // The same App grant connects the GitHub MCP. Its failure does not fail the GitHub connect,
-      // but the redirect names it, so the page shows it.
-      const grantOutcome = grant ? await adoptGithubAppGrant({ userId, grant }) : null;
-
-      set.status = 302;
-      set.headers["Location"] = callbackTarget({
-        stillOnboarding: userRow?.onboardedAt === null,
-        accountLogin,
-        grantOutcome,
-        returnTo,
+          value: { id: credential.id },
+        };
       });
-
-      // For tests; the browser follows the redirect.
-      return { id: credential.id };
     },
     {
       query: t.Object({

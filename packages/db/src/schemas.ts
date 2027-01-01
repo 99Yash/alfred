@@ -16,6 +16,8 @@ export * from "./schema/metering";
 
 export * from "./schema/integrations";
 
+export * from "./schema/connection-acts";
+
 export * from "./schema/integration-objects";
 
 export * from "./schema/documents";
