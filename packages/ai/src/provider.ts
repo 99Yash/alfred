@@ -55,6 +55,12 @@ const MODEL_ROUTES = {
     reasoning: "high",
     providerOptions: GOOGLE_THOUGHT_SUMMARIES,
   },
+  // The final text of a briefing (ADR-0077 amendment 2027-01-01, owner decision). `boss` gathers.
+  // One leg: when this model fails, the draft of the gather pass goes out (`draftBriefing`).
+  briefingWriter: {
+    legs: [() => anthropicLeg("claude-sonnet-5-6")],
+    reasoning: "high",
+  },
   // Brief and cold-start sub-agents. Chat moved to Haiku on 2026-11-19; this route was not measured there.
   subAgent: {
     legs: [() => openAiLeg("gpt-6-luna"), () => googleLeg("gemini-3.8-flash")],

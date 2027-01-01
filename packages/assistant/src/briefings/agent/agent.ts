@@ -1,7 +1,5 @@
 import {
-  route,
   meteredGenerateText,
-  isStepCount,
   untrustedText,
   type ModelMessage,
   type TranscriptMessage,
@@ -37,8 +35,11 @@ import {
   type BrokenConnection,
 } from "@alfred/assistant/connections";
 import {
+  readKnownActs,
   renderInstructionsInWords,
   type InstructionsInWordsRead,
+  type KnownAct,
+  type KnownActsRead,
   readUserNoteGrounding,
 } from "@alfred/assistant/knowledge";
 import {
@@ -50,6 +51,7 @@ import {
   type ZoneClock,
 } from "@alfred/assistant/time";
 import { selfIdentityGrounding } from "@alfred/assistant/settings";
+import { draftBriefing } from "./draft";
 import { BRIEFING_EVIDENCE_TASK, buildSystemPrompt } from "./prompt";
 import { buildBriefingTools, type BriefingToolName, type DumpedBriefing } from "./tools";
 import { gatherCalendarContribution, gatherDayShape } from "../gather";
@@ -59,7 +61,7 @@ import type { AskStanding } from "../ask-mentions";
 import { calendarEvidenceKey, deployEvidenceKey } from "../ask-store";
 import type { OpenAskViolation } from "../open-ask-guard";
 
-/** Daily-briefing agent. Uses the AI SDK tool loop (`generateText` + `stopWhen`) in one workflow step. */
+/** Daily-briefing agent: the request, the tools, and the two model passes, in one workflow step. */
 
 export interface RunBriefingAgentArgs {
   userId: string;
@@ -129,6 +131,11 @@ export interface RunBriefingAgentArgs {
   standingInstructions: InstructionsInWordsRead;
   /** The asks that earlier briefings named (ADR-0139 decision 10). The request lists them. */
   askStandings: readonly AskStanding[];
+  /**
+   * The acts that Alfred has its own record of, for a notice in this window (triage.md, "Known
+   * acts"). Absent: the request states none.
+   */
+  knownActs?: KnownActsRead | undefined;
   /** Only on a re-prompt: earlier violations, named back verbatim so the rewrite is aimed (#1082). */
   openAskViolations?: readonly OpenAskViolation[];
   /** Only on a re-prompt: connection keys the earlier draft wrote no notice for. */
@@ -164,13 +171,12 @@ export type StandingInstructionsSent =
   | { readonly kind: "loaded"; readonly sent: number; readonly omitted: number }
   | { readonly kind: "read_failed" };
 
-const MAX_STEPS = 8;
-
 /**
- * Up to eight boss steps at medium reasoning. The value is the 600 s backstop of the metered
- * wrappers, so the deadline does not change. The workflow step has no signal to combine.
+ * The deadline of each pass. The workflow step has no signal to combine. The gather pass has the
+ * 600 s backstop of the metered wrappers. The write pass took 47 s at most in the replays of
+ * 2027-01-01, and its failure costs only the better text, so it must not hold the briefing.
  */
-const AGENT_TIMEOUT_MS = 600_000;
+const PASS_TIMEOUT_MS = { gather: 600_000, write: 240_000 } as const;
 
 /** The most characters of instruction lines in the seed. Over it, the newest that fit go in. */
 const STANDING_INSTRUCTION_FACTS_MAX_CHARS = 12_000;
@@ -260,6 +266,11 @@ interface ComposerRead {
   readonly read: BriefingToolName | ToolName | BriefingRequestPart;
   /** What a blind read hides from this briefing, as a noun phrase. */
   readonly hides: string;
+  /**
+   * Little depends on the input, so a failed read gets a few words at most (product-flow.md §4.1
+   * rule 6). Absent: the composer judges what the blind read puts at risk.
+   */
+  readonly minor?: true;
 }
 
 /**
@@ -275,7 +286,7 @@ interface ComposerRead {
 const COMPOSER_READS = {
   email: { read: "list_emails_since", hides: "your new email" },
   calendar: { read: "the calendar", hides: "your meetings" },
-  weather: { read: "the weather", hides: "the weather for your day" },
+  weather: { read: "the weather", hides: "the weather for your day", minor: true },
   github_merged: { read: "the day shape", hides: "the work that merged on GitHub" },
   loops: {
     read: "list_loops",
@@ -284,6 +295,7 @@ const COMPOSER_READS = {
   official_warnings: {
     read: "the official warnings",
     hides: "official hazard warnings for your area",
+    minor: true,
   },
   integration_activity: {
     read: "alfred.activity.list",
@@ -364,27 +376,35 @@ function composerFact(entry: GatherProvenance, read: ComposerRead): string | nul
  * the composer must not turn it into "nothing needs attention".
  */
 function inputProvenanceFacts(provenance: readonly GatherProvenance[]): string {
-  const lines = provenance.flatMap((entry) => {
+  const facts = provenance.flatMap((entry) => {
     if (!provenanceAudience(entry).composerFact) return [];
+    const read: ComposerRead = COMPOSER_READS[entry.input];
+    const fact = composerFact(entry, read);
 
-    const fact = composerFact(entry, COMPOSER_READS[entry.input]);
-
-    return fact === null ? [] : [fact];
+    return fact === null ? [] : [{ fact, minor: read.minor === true }];
   });
 
-  if (lines.length === 0) return "";
+  const part = (minor: boolean, rule: string) => {
+    const lines = facts.filter((f) => f.minor === minor).map((f) => f.fact);
+
+    return lines.length === 0 ? "" : `\n\n${rule}\n\n${lines.join("\n")}`;
+  };
 
   return (
-    `\n\nAlfred did not get a full, current read of these inputs for this briefing. ` +
-    `Each line names the tool or the part of this request, what Alfred knows, and what this briefing cannot see as a result. ` +
-    `A fresh read can fill a gap. Cite it and describe only what remains uncertain. ` +
-    `For each remaining gap, use one short clause: name the source, say what you could not read or which default you used, and say what the user cannot rely on as a result. ` +
-    `Put the clause where it matters, for example where you talk about the day ahead for the calendar. ` +
-    `For example: Calendar isn't connected, so I can't see your meetings. ` +
-    `When a connection key above names the same source, its notice already says this below the body, so do not repeat it. ` +
-    `Never say or imply that nothing needs attention, that the day is clear, that the day was quiet, or that you saw everything, on the basis of these inputs. ` +
-    `Write a connection notice only for a key listed above.\n\n` +
-    lines.join("\n")
+    part(
+      false,
+      `Alfred did not get a full, current read of these inputs. Try to fill each gap with a fresh read, and cite it. ` +
+        `For a gap that stays, judge what it hides today. When money, a deadline, safety, or a person who waits can be in it, say in one sentence what the user cannot rely on, and suggest what to do instead. When it changes nothing for the user today, leave it out. ` +
+        `When a connection key above names the same source, its notice already says this below the body, so do not repeat it. ` +
+        `Never say or imply that nothing needs attention, that the day is clear or quiet, or that you saw everything, on the basis of these inputs. ` +
+        `Write a connection notice only for a key listed above.`,
+    ) +
+    part(
+      true,
+      `Alfred did not get a full, current read of these inputs, and little depends on them. Try a fresh read one time. ` +
+        `For a gap that stays, use at most eight words at the end of the weather paragraph, for example "The official alerts didn't load." With no weather paragraph, leave it out. ` +
+        `Never say that there is no warning.`,
+    )
   );
 }
 
@@ -429,8 +449,8 @@ function officialWarningFacts(args: {
   return (
     `\n\nThe official warnings: these official hazard warnings cover ${place}. ` +
     `A geometry or district match selected each one, not a model. ` +
-    `They are something wrong or at risk, and they rank first: lead the body with them, most severe first, in this order. ` +
-    `For each one, name the issuer and what it warns of, and keep its severity word. ` +
+    `They rank first: lead the body with them, most severe first, in this order. ` +
+    `Give each one a short sentence with its issuer, what it warns of, and its severity word. ` +
     `Do not add advice that the warning does not give, and do not soften or inflate its severity.\n\n` +
     items.map((warning) => warningLine(warning, zone)).join("\n")
   );
@@ -458,8 +478,7 @@ function weatherFacts(weather: WeatherContribution | null | undefined): string {
     `(the user's place, or the default city for the user's time zone when a line below says so). ` +
     `Now: ${current.temperatureC}°C, feels like ${current.apparentTemperatureC}°C, ${current.description}. ` +
     (daily.length ? `The day: ${daily.join(", ")}. ` : "") +
-    `Use it only where it touches something real in the briefing, as one clause in the sentence about that thing. ` +
-    `Say nothing about the weather when nothing in the day's story needs it. ` +
+    `Say it only when it changes the user's day, in one or two short sentences in a last paragraph of its own. ` +
     `Never change these numbers, and never take the weather from a prior briefing.`
   );
 }
@@ -754,7 +773,7 @@ function toldAskFacts(standings: readonly AskStanding[]): string {
     part(
       "A reminder can go out now for these items. This is the last time that a briefing names one without new evidence. " +
         "First look for evidence that the matter ended. If it ended, do not remind the user: put the evidence in askNotes with ended true. " +
-        "If you find none, judge what silence costs the user. If it costs something real, give one short reminder. If not, put the id in letGo and do not name the item. Each item needs one of the three. A reminder never takes the subject or the first sentence of a body that has news.",
+        "If you find none, judge what silence costs the user. If it costs something real, give one short reminder. If not, or if it has no deadline and you cannot see the user's answer in the source (for example a LinkedIn message, a call, or a chat in another app), put the id in letGo and do not name the item. Each item needs one of the three. A reminder never takes the subject. When the body has news, a reminder never takes its first sentence.",
       due,
     ) +
     part(
@@ -762,6 +781,50 @@ function toldAskFacts(standings: readonly AskStanding[]): string {
         "A search that found nothing is not evidence, and neither is a notice that only repeats the request.",
       quiet,
     )
+  );
+}
+
+const KNOWN_ACT_OUTCOME_TEXT = {
+  done: "It worked.",
+  refused: "The sign-in was refused.",
+  failed: "It failed.",
+  unknown: "Nothing confirmed the result.",
+} as const satisfies Record<NonNullable<KnownAct["outcome"]>, string>;
+
+/**
+ * The acts that Alfred has its own record of, as seed facts. They answer "who did this?" for an
+ * access notice, so the composer does not report the user's own sign-in as a risk. The account
+ * label and the tool name are provider text.
+ */
+function knownActFacts(known: KnownActsRead | undefined, timezone: IanaTimezone): string {
+  if (known === undefined || known.acts.length === 0) return "";
+
+  const zone = inZone(timezone);
+
+  const actText = (field: string, text: string) =>
+    untrustedText({ source: "integration", field: `act_${field}` }, text);
+
+  const lines = known.acts.map((act) => {
+    const account =
+      act.accountLabel === null ? "" : ` (account ${actText("account", act.accountLabel)})`;
+
+    const what =
+      act.actor === "user"
+        ? `The user did this in Alfred: ${act.act}`
+        : `Alfred did this: ${actText("tool", act.tool)}`;
+
+    const outcome =
+      act.outcome === null ? "No end is recorded." : KNOWN_ACT_OUTCOME_TEXT[act.outcome];
+
+    return `- ${zone.format(act.startedAt)}, ${actText("service", act.serviceName)}${account}. ${what}. ${outcome}`;
+  });
+
+  return (
+    `\n\nThe known acts: what the user did on a connection in Alfred, and what Alfred wrote to another service, in the user's time zone. ` +
+    `A notice from the same service about the same account at the same time reports that act, so it is not a risk and not news. ` +
+    `A near time alone is not a match. An act answers only who did it, and an act that is not here is not known.` +
+    (known.capped ? ` This list holds only the newest acts.` : "") +
+    `\n\n${lines.join("\n")}`
   );
 }
 
@@ -791,6 +854,7 @@ export type BriefingSeedArgs = Pick<
   | "provenance"
   | "standingInstructions"
   | "askStandings"
+  | "knownActs"
   | "openAskViolations"
   | "missingConnectionNotices"
 > & {
@@ -821,7 +885,7 @@ export function buildBriefingSeed(args: BriefingSeedArgs): BriefingSeed {
           `Read your recent briefings with alfred.outputs.list({ kind: "briefing" }). ` +
           `When this run has system.code_run, each read with a name that starts with alfred., integrations., or mcp. is a function inside its script, in every step: a direct call to one fails. ` +
           BRIEFING_EVIDENCE_TASK +
-          ` Apply the three honest loop-state tiers, then end with dump_briefing.` +
+          ` End with dump_briefing.` +
           currentTimeFact({
             at: args.untilIngestedAt,
             timezone: args.timezone,
@@ -840,6 +904,7 @@ export function buildBriefingSeed(args: BriefingSeedArgs): BriefingSeed {
           (args.connectedReads === "" ? "" : `\n\n${args.connectedReads}`) +
           brokenConnectionFacts(args.brokenConnections) +
           instructionFacts.text +
+          knownActFacts(args.knownActs, args.timezone) +
           toldAskFacts(args.askStandings) +
           // No list is a gather from before this build. It states nothing, so it adds no fact.
           inputProvenanceFacts(args.provenance ?? []) +
@@ -924,55 +989,39 @@ export async function runBriefingAgent(
 
   const { seed, standingInstructions } = buildBriefingSeed({
     ...args,
+    knownActs: await readKnownActs({ userId: args.userId, window: args.activityWindow }),
     connectedReads: reads.connectedReads,
   });
 
-  const result = await meteredGenerateText(
-    {
-      model: route("boss").model(),
-      instructions: system,
-      messages: seed,
-      tools: { ...bag.tools, ...reads.tools },
-      // If `dump_briefing` is not reached in this budget, fail rather than burn tokens.
-      stopWhen: isStepCount(MAX_STEPS),
-      abortSignal: AbortSignal.timeout(AGENT_TIMEOUT_MS),
-    },
-    {
-      // `briefing` is the cost bucket (ADR-0041), not the call shape. Langfuse tags
-      // (`call_kind:llm`, `cost_kind:briefing`) split both back out.
-      kind: "briefing",
-      role: "briefing",
-      userId: args.userId,
-      runId: args.runId,
-      stepId: args.stepId,
-      name: `agent:daily-briefing:${args.slot}`,
-    },
-  );
-
-  const briefing = bag.getDumped();
-
-  if (!briefing) {
-    throw new Error(
-      `[briefing-agent] loop ended without a dump_briefing call that left prose to send. ` +
-        `finishReason=${result.finishReason} steps=${result.steps.length}`,
-    );
-  }
+  const draft = await draftBriefing({
+    system,
+    seed,
+    bag,
+    readTools: reads.tools,
+    generate: (pass, call) =>
+      meteredGenerateText(
+        { ...call, abortSignal: AbortSignal.timeout(PASS_TIMEOUT_MS[pass]) },
+        {
+          // `briefing` is the cost bucket (ADR-0041), not the call shape. Langfuse tags
+          // (`call_kind:llm`, `cost_kind:briefing`) split both back out.
+          kind: "briefing",
+          role: "briefing",
+          userId: args.userId,
+          runId: args.runId,
+          stepId: args.stepId,
+          name: `agent:daily-briefing:${args.slot}${pass === "write" ? ":write" : ""}`,
+        },
+      ),
+  });
 
   return {
-    briefing,
-    usage: {
-      inputTokens: result.usage.inputTokens,
-      outputTokens: result.usage.outputTokens,
-      totalTokens: result.usage.totalTokens,
-    },
-    // The leg that wrote the briefing: the step whose `dump_briefing` tool call actually ran.
-    // A trailing wrap-up step starts on the primary again, so `finalStep`
-    // would name a leg that did not produce the stored prose.
-    modelId: modelIdOfDumpStep(result.steps),
-    steps: result.steps.length,
+    briefing: draft.briefing,
+    usage: draft.usage,
+    modelId: draft.modelId,
+    steps: draft.steps,
     standingInstructions,
-    // The messages of every step, not only of the final step.
-    transcript: composerRecord(seed, result.responseMessages),
+    // The messages of every step of both passes.
+    transcript: composerRecord(seed, draft.messages),
     // The repairs that this compose's own reads reported (ADR-0138, decision 2).
     repairs: [...repairs.values()],
   };
@@ -1109,31 +1158,6 @@ function withTruncationNote({ value, truncation }: BoundedResult): JsonValue {
 }
 
 /**
- * The serving leg of the step whose `dump_briefing` tool call actually ran. A
- * `tool-result` part exists only when `execute` returned, and a successful
- * `execute` is the only writer of the stored briefing, so the last step with
- * that result is the step that wrote it. `toolCalls` would also match a
- * rejected or throwing call that wrote nothing. The caller already threw when
- * no dump happened, so this is always found.
- */
-function modelIdOfDumpStep(
-  steps: readonly {
-    toolResults: readonly { toolName: string }[];
-    response: { modelId: string };
-  }[],
-): string {
-  const step = steps.findLast((s) => s.toolResults.some((r) => r.toolName === "dump_briefing"));
-
-  if (!step) {
-    throw new Error(
-      `[briefing-agent] loop ended without dump_briefing call. steps=${steps.length}`,
-    );
-  }
-
-  return step.response.modelId;
-}
-
-/**
  * One finding of the guard, as the composer reads it. The object title is GitHub text, and the
  * sentence is the composer's own draft, which it wrote after it read mail. So both are in their
  * untrusted elements (docs/theory/untrusted-text.md). The log line uses `describeOpenAskViolation`.
@@ -1158,7 +1182,7 @@ function openAskCorrection(violations: readonly OpenAskViolation[]): string {
   return (
     `\n\nYour previous draft was rejected. The object-state projection proves each object below is closed, ` +
     `and your draft still framed it as work the user owes:\n${lines}\n` +
-    `Rewrite the briefing. Keep each closed object only in the past-tense closed-today recap that the loop-state tiers require. ` +
+    `Rewrite the briefing. Name a closed object only as finished work, in the past tense, or leave it out. ` +
     `Never ask the user to review, approve, merge, or follow up on it.`
   );
 }

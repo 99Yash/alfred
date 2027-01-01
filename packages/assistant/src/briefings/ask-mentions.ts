@@ -82,7 +82,8 @@ export interface AskCheckInput {
  */
 export interface AskProblem {
   readonly instruction: string;
-  readonly item: { readonly id: string | null; readonly summary: string };
+  /** Null when the problem is about the whole draft. */
+  readonly item: { readonly id: string | null; readonly summary: string } | null;
 }
 
 export interface AskCheck {

@@ -140,6 +140,8 @@ export {
   type ActivityEvent,
 } from "./activity";
 
+export { readKnownActs, type KnownAct, type KnownActsRead } from "./known-acts";
+
 // The state of each mailed loop (ADR-0120): the store first, a live read only when it is ambiguous.
 export {
   verifyLoops,

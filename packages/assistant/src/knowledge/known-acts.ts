@@ -44,7 +44,7 @@ const KNOWN_ACTS_MAX = 50;
 /** `unknown`: the call can have reached the provider, and nothing confirmed the result. */
 type KnownActOutcome = ConnectionActOutcome | "unknown";
 
-type KnownAct = {
+export type KnownAct = {
   readonly service: ConnectionActService;
   /** The name for a reader: the product name, or the host of a server that the user added. */
   readonly serviceName: string;

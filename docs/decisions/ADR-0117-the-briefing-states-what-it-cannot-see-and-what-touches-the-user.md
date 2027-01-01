@@ -202,3 +202,12 @@ Owner decision, after the evening briefing of 2026-12-26. Its subject was "Three
 - **The first check is not the start of the failure.** The request tells the composer not to use it as one.
 - **A crash is the one exception.** A deployment with the provider status `CRASHED` ran first, possibly for months, so its creation time does not date the crash. Only for that status, the first check that saw it gives the age.
 - **The composer still judges** (principle 4). The request gives the age and the rule, and code drops no entry for its age.
+
+## Amendment 2027-01-01: a blind read is as loud as its stakes
+
+Owner decision. Almost every briefing had a long sentence about a hazard feed that did not load, because the request text asked for one clause for each gap. The rule is now [product-flow.md §4.1](../theory/product-flow.md#41-what-a-briefing-says), rule 6.
+
+- **The weather and the official warnings are minor inputs.** A gap that stays gets at most eight words at the end of the weather paragraph. With no weather paragraph, the briefing leaves it out. This replaces "say, in one short clause" for these two inputs.
+- **For each other input, the composer judges what the gap hides today.** When money, a deadline, safety, or a person who waits can be in it, the briefing says what the user cannot rely on and suggests a step. Else it leaves the gap out.
+- **The ban does not change.** A briefing never says that nothing needs attention, or that no warning exists, on the basis of a blind input.
+- **The record does not change.** Each gap is still in the stored provenance and in the log.
