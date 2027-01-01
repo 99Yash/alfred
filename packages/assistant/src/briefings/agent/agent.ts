@@ -617,7 +617,7 @@ function ciTargetFacts(dayShape: DayShape | undefined, timezone: IanaTimezone): 
     `A suite that still runs is not counted. ` +
     `A branch where every suite passed is not news by itself: use its line only to judge a failure mail about it. ` +
     `A failure mail about the same branch reports an earlier event when its time is before the time here. ` +
-    `When every suite passed, the failure is not the current state: if you mention it, say that a later run passed. ` +
+    `When every suite passed, the failure is over: leave it out. ` +
     `When a suite failed, the lines do not say which workflow it was. Take that from the failure mail.\n\n` +
     lines.join("\n")
   );
@@ -752,9 +752,9 @@ function toldAskFacts(standings: readonly AskStanding[]): string {
 
   return (
     part(
-      "A reminder is due for these items. This is the last time that a briefing names one without new evidence. " +
+      "A reminder can go out now for these items. This is the last time that a briefing names one without new evidence. " +
         "First look for evidence that the matter ended. If it ended, do not remind the user: put the evidence in askNotes with ended true. " +
-        "If you find none, give one short reminder of each item, also when the body is already long: one clause is enough, and two reminders can share a sentence. It never takes the subject or the first sentence of a body that has news.",
+        "If you find none, judge what silence costs the user. If it costs something real, give one short reminder. If not, put the id in letGo and do not name the item. Each item needs one of the three. A reminder never takes the subject or the first sentence of a body that has news.",
       due,
     ) +
     part(

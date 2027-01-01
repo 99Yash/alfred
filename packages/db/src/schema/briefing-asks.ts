@@ -48,7 +48,7 @@ export const briefingAsks = pgTable(
      * briefing that is sent late does not write over them.
      */
     newsAsOf: timestamp("news_as_of", { withTimezone: true }).notNull(),
-    /** The briefing that may give the one reminder. New news clears it. */
+    /** The briefing that gives the one reminder, or that let it go. New news clears it. */
     reminderBriefingId: text("reminder_briefing_id").references(() => briefings.id, {
       onDelete: "set null",
     }),

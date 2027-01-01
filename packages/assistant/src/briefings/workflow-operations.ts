@@ -186,7 +186,7 @@ export const dailyBriefingStateSchema = z.object({
       /** The composer's notice for each broken connection. A run from before this field has none. */
       connectionNotices: z.array(briefingConnectionNoticeSchema).default([]),
       /** The asks that the prose names (ADR-0139). A run from before this field names none. */
-      asks: briefingAskRecordSchema.default({ mentions: [], notes: [] }),
+      asks: briefingAskRecordSchema.default({ mentions: [], notes: [], letGo: [] }),
     })
     .optional(),
 });
@@ -195,7 +195,7 @@ export const dailyBriefingStateSchema = z.object({
 const acceptedPayloadSchema = z.object({ attempt: briefingSendAttemptSchema });
 
 /** A briefing composed before the ask record. */
-const NO_ASKS: BriefingAskRecord = { mentions: [], notes: [] };
+const NO_ASKS: BriefingAskRecord = { mentions: [], notes: [], letGo: [] };
 
 export type DailyBriefingOperationState = z.infer<typeof dailyBriefingStateSchema>;
 
@@ -668,7 +668,7 @@ export async function runDailyBriefingCompose<State extends DailyBriefingOperati
 
   await ctx.log(
     `compose: steps=${result.steps} model=${result.modelId} ` +
-      `asks=${asks.mentions.map((ask) => `${ask.askId}:${ask.reason}`).join(",") || "none"} reminders_due=${askStandings.filter((s) => s.reminderDue).length} ` +
+      `asks=${asks.mentions.map((ask) => `${ask.askId}:${ask.reason}`).join(",") || "none"} let_go=${asks.letGo.join(",") || "none"} reminders_due=${askStandings.filter((s) => s.reminderDue).length} ` +
       `instructions=${describeInstructionsSent(result.standingInstructions)} ` +
       `in=${result.usage.inputTokens ?? 0} out=${result.usage.outputTokens ?? 0} ` +
       `subject="${body.subject}"`,

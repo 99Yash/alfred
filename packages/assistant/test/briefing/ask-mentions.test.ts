@@ -63,7 +63,7 @@ function proposed(extra: Partial<ProposedAsk> = {}): ProposedAsk {
 function check(asks: ProposedAsk[], extra: Partial<AskCheckInput> = {}, reminderDue = false) {
   return checkAskMentions({
     standings: [{ ask: known([["new", 0]]), reminderDue }],
-    proposal: { asks, notes: [] },
+    proposal: { asks, notes: [], letGo: [] },
     bodyMarkdown: "Please renew the library card.",
     received: new Set(["doc_notice", "doc_fresh"]),
     threadOf: new Map([["doc_fresh", "thread_fresh"]]),
@@ -161,6 +161,17 @@ describe("the asks that the composer proposes", () => {
       assert.equal(result.subjectBarred, true);
       assert.deepEqual([...result.barredThreadIds], ["thread_notice"]);
     }
+  });
+
+  test("a due ask needs an answer: a reminder, or a decision to let it go", () => {
+    const silent = check([], {}, true);
+
+    assert.equal(silent.problems.length, 1);
+
+    const letGo = check([], { proposal: { asks: [], notes: [], letGo: ["bask_known"] } }, true);
+
+    assert.deepEqual(letGo.problems, []);
+    assert.deepEqual(letGo.record.letGo, ["bask_known"]);
   });
 
   test("a due reminder stays, but never as the subject", () => {

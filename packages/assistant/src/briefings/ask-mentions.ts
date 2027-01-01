@@ -57,6 +57,8 @@ interface ProposedAsk extends Omit<BriefingAskMention, "askId" | "reason"> {
 export interface AskProposal {
   readonly asks: readonly ProposedAsk[];
   readonly notes: readonly BriefingAskNote[];
+  /** Due asks that the composer judged not worth a reminder. */
+  readonly letGo: readonly string[];
 }
 
 export interface AskCheckInput {
@@ -369,7 +371,10 @@ export function checkAskMentions(input: AskCheckInput): AskCheck {
     return evidence.length === 0 ? [] : [{ ...note, evidence }];
   });
 
-  // The user gets one reminder, so the composer cannot leave it out without a word.
+  // The composer judges if a due ask is worth its one reminder. It must say so: an ask that it only
+  // forgot would pass its deadline with no word.
+  const letGo: string[] = [];
+
   for (const { ask, reminderDue } of input.standings) {
     if (!reminderDue) continue;
 
@@ -377,16 +382,21 @@ export function checkAskMentions(input: AskCheckInput): AskCheck {
 
     if (notes.some((note) => note.askId === ask.id && note.ended)) continue;
 
+    if (input.proposal.letGo.includes(ask.id)) {
+      letGo.push(ask.id);
+      continue;
+    }
+
     problems.push({
       instruction:
-        "A reminder is due for this item, and the draft does not give it. Add one short reminder to the body, and declare it in asks. " +
-        "If evidence of this run shows that the matter ended, put that evidence in askNotes with ended true.",
+        "A reminder is due for this item, and the draft does not account for it. If silence costs the user something real, add one short reminder to the body and declare it in asks. " +
+        "If not, put its id in letGo. If evidence of this run shows that the matter ended, put that evidence in askNotes with ended true.",
       item: { id: ask.id, summary: ask.summary },
     });
   }
 
   return {
-    record: { mentions, notes },
+    record: { mentions, notes, letGo },
     problems,
     barredThreadIds,
     barredAsks,

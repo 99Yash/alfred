@@ -66,6 +66,11 @@ export type BriefingAskNote = z.infer<typeof briefingAskNoteSchema>;
 export const briefingAskRecordSchema = z.object({
   mentions: z.array(briefingAskMentionSchema).max(50),
   notes: z.array(briefingAskNoteSchema).max(50),
+  /**
+   * Asks whose due reminder the composer did not give, because the user's silence is the likely
+   * answer (owner, 2027-01-01). The ask stays open and goes quiet until new evidence changes it.
+   */
+  letGo: z.array(z.string().min(1)).max(200).default([]),
 });
 
 export type BriefingAskRecord = z.infer<typeof briefingAskRecordSchema>;

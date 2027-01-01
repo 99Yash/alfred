@@ -180,6 +180,13 @@ const dumpInputSchema = z
       .max(50)
       .default([])
       .describe("Evidence about a listed item that the body does not name."),
+    letGo: z
+      .array(z.string().min(1))
+      .max(200)
+      .default([])
+      .describe(
+        "The ids of due items that you judge not worth a reminder. The body does not name them.",
+      ),
   })
   .superRefine((value, ctx) => {
     const internalTerms = [
@@ -440,10 +447,11 @@ export function buildBriefingTools(args: BuildArgs): BriefingToolBag {
           // The anchor must match the body that the sanitizer wrote.
           asks: input.asks.map((ask) => ({ ...ask, anchor: sanitizeVoice(ask.anchor) })),
           askNotes: input.askNotes,
+          letGo: input.letGo,
         });
 
-        const { asks, askNotes, ...prose } = parsed;
-        const check = await checkAsks({ asks, notes: askNotes }, prose);
+        const { asks, askNotes, letGo, ...prose } = parsed;
+        const check = await checkAsks({ asks, notes: askNotes, letGo }, prose);
         const draft: DumpedBriefing = { ...prose, asks: check.record, askProblems: [] };
 
         if (check.problems.length > 0) {

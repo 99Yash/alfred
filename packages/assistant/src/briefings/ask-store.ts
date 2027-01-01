@@ -235,21 +235,23 @@ export async function claimDraftAsks(args: DraftAsks): Promise<boolean> {
   return runAtomic(db(), async (tx) => {
     if (!(await draftAsksHold({ ...args, exec: tx }))) return false;
 
-    const reminders = args.record.mentions.filter((mention) => mention.reason === "reminder");
+    const wanted = new Set([
+      ...args.record.letGo,
+      ...args.record.mentions.filter((m) => m.reason === "reminder").map((m) => m.askId),
+    ]);
 
-    if (reminders.length > 0) {
+    if (wanted.size === 0) return true;
+
+    // A reminder that another briefing already used is not due here, so its claim stays.
+    const due = (await readAskStandings({ ...args, exec: tx }))
+      .filter(({ ask, reminderDue }) => reminderDue && wanted.has(ask.id))
+      .map(({ ask }) => ask.id);
+
+    if (due.length > 0) {
       await tx
         .update(briefingAsks)
         .set({ reminderBriefingId: args.briefingId })
-        .where(
-          and(
-            eq(briefingAsks.userId, args.userId),
-            inArray(
-              briefingAsks.id,
-              reminders.map((mention) => mention.askId),
-            ),
-          ),
-        );
+        .where(and(eq(briefingAsks.userId, args.userId), inArray(briefingAsks.id, due)));
     }
 
     return true;

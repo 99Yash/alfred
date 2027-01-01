@@ -13,7 +13,7 @@
   },
   "evening-recap": {
     "definitionVersion": 7,
-    "contentHash": "sha256:1ba43d3d24c47d5487649c0502f9dfa862af20484f65f8eb7062585410739c4a"
+    "contentHash": "sha256:b5810834c4cb383aa6ba95c91076d4ac2d2b845c342a9583d274b4a43fb06470"
   },
   "learn-skill": {
     "definitionVersion": 1,
@@ -25,7 +25,7 @@
   },
   "morning-briefing": {
     "definitionVersion": 7,
-    "contentHash": "sha256:c6224e2fcae6734f2edd823b982f12e5f416518c258f7abb4c03076433e52e21"
+    "contentHash": "sha256:4ebe5ba2cd1f620885aa8120a36d7db5c293cf64b0031ef273a74ab8fe769049"
   },
   "reply-drafting": {
     "definitionVersion": 1,
