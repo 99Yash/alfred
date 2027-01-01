@@ -39,6 +39,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { z } from "zod";
+import { recordMcpConnectionAct } from "../connection-acts";
 import { MCP_DISCOVERY_SCAN_BUDGET } from "./discovery-policy";
 import { compareMcpToolNames, projectCatalogRevision } from "./hash";
 
@@ -1015,6 +1016,8 @@ export async function deleteOwnedConnection(
       return "blocked";
     }
 
+    const connection = await readOwnedConnection(input.connectionId, input.userId, tx);
+
     const deleted = await tx
       .delete(mcpConnections)
       .where(
@@ -1022,7 +1025,14 @@ export async function deleteOwnedConnection(
       )
       .returning({ id: mcpConnections.id });
 
-    return deleted.length > 0 ? "removed" : "not_found";
+    if (!connection || deleted.length === 0) return "not_found";
+
+    // Only the user removes a connection. A disconnected one already has its act.
+    if (connection.status !== "disconnected") {
+      await recordMcpConnectionAct({ kind: "disconnect", connection }, tx);
+    }
+
+    return "removed";
   });
 }
 

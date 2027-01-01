@@ -133,6 +133,14 @@ export {
   type UnsettledActivityCoverage,
 } from "./activity";
 
+export {
+  disconnectIntegrationCredential,
+  openConnect,
+  recordConnectionAct,
+  recordMcpConnectionAct,
+  settleConnect,
+} from "./connection-acts";
+
 export { oauthHandshake, type OAuthHandshake, type OAuthHandshakeState } from "./oauth-state";
 
 export { publishGoogleCallbackCompleted } from "./google-callback-events";

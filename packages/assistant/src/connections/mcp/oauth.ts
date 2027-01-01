@@ -728,6 +728,11 @@ export interface McpOAuthProviderOptions {
   clientMetadata: OAuthClientMetadata;
   /** The web path the callback returns to. The signed state carries it. */
   returnTo?: SameOriginPath;
+  /**
+   * Opens the user's connect when a consent starts, and gives its `connection_acts` id. Only the
+   * consent door passes it. A background call that finds a dead grant is not an act of the user.
+   */
+  openConnect?: () => Promise<string | undefined>;
   store?: McpOAuthCredentialStore;
   vault?: CredentialVault;
 }
@@ -793,11 +798,13 @@ export class McpOAuthProvider implements OAuthClientProvider, McpBoundOAuthSessi
 
   async state(): Promise<string> {
     const { returnTo } = this.#options;
+    const connectionActId = await this.#options.openConnect?.();
 
     const state = await handshake.begin({
       userId: this.#userId,
       connectionId: this.#connectionId,
       ...(returnTo === undefined ? {} : { returnTo }),
+      ...(connectionActId === undefined ? {} : { connectionActId }),
     });
 
     this.#attemptStateHash = sha256Hex(state);
@@ -1607,8 +1614,7 @@ function validatedHttpUrl(candidate: string): string | undefined {
 
 export type McpOAuthProviderForConnectionInput = Pick<McpConnection, "id" | "userId"> & {
   authorization: McpAuthorizedOAuth;
-  returnTo?: SameOriginPath;
-};
+} & Pick<McpOAuthProviderOptions, "returnTo" | "openConnect">;
 
 export function mcpOAuthProviderForConnection(
   input: McpOAuthProviderForConnectionInput,
@@ -1620,6 +1626,7 @@ export function mcpOAuthProviderForConnection(
     userId: input.userId,
     authorization: input.authorization,
     ...(input.returnTo === undefined ? {} : { returnTo: input.returnTo }),
+    ...(input.openConnect === undefined ? {} : { openConnect: input.openConnect }),
     redirectUrl: config.redirectUrl,
     clientMetadata: config.clientMetadata,
     // Omit the key: `exactOptionalPropertyTypes` rejects an explicit `undefined`.

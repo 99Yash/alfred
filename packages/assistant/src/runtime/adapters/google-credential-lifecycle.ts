@@ -1,9 +1,10 @@
-import { withDefaults } from "@alfred/contracts";
+import { credentialActService, withDefaults } from "@alfred/contracts";
 import { db, type DbTransaction } from "@alfred/db";
 import { integrationCredentials } from "@alfred/db/schemas";
 import { detectPersona, upsertCredential } from "@alfred/integrations/google";
 import { and, eq } from "drizzle-orm";
 import {
+  recordConnectionAct,
   registerGoogleCredentialLifecycleHandler,
   type GoogleCredentialLifecycleHandler,
 } from "@alfred/assistant/connections";
@@ -29,6 +30,7 @@ interface GoogleCredentialLifecycleAdapterDeps {
     tx: DbTransaction,
   ): Promise<DeletedGoogleCredential | null>;
   recordDisconnect: typeof recordOrgAffiliationOnDisconnect;
+  recordAct: typeof recordConnectionAct;
   retryOnConflict: typeof retryOnObservationChainConflict;
 }
 
@@ -87,6 +89,7 @@ const DEFAULT_DEPS: GoogleCredentialLifecycleAdapterDeps = {
   recordUpsert: recordOrgAffiliationOnCredentialUpsert,
   deleteCredential,
   recordDisconnect: recordOrgAffiliationOnDisconnect,
+  recordAct: recordConnectionAct,
   retryOnConflict: retryOnObservationChainConflict,
 };
 
@@ -149,6 +152,16 @@ export function createGoogleCredentialLifecycleHandler(
           if (!deleted) return { status: "already_absent" as const };
 
           await deps.recordDisconnect(deleted, request.disconnectedAt, tx);
+          await deps.recordAct(
+            {
+              userId: deleted.userId,
+              kind: "disconnect",
+              service: credentialActService("google"),
+              account: { kind: "credential", accountId: deleted.accountId },
+              accountLabel: deleted.accountEmail,
+            },
+            tx,
+          );
 
           return { status: "deleted" as const };
         }),

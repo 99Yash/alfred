@@ -1478,6 +1478,13 @@
       "when": 1798688481149,
       "tag": "0210_mcp_sign_in_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 211,
+      "version": "7",
+      "when": 1798771094454,
+      "tag": "0211_connection_acts",
+      "breakpoints": true
     }
   ]
 }

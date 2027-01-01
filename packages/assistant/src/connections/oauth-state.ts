@@ -68,6 +68,11 @@ const signedOAuthStateSchema = z.object({
    * nothing for another account (ADR-0138 amendment 2026-12-07, decision 5).
    */
   expectedAccountId: z.string().min(1).max(200).optional(),
+  /**
+   * The `connection_acts` row that the user's route opened, so the callback can close it. Absent
+   * for a consent that a background call asked for: no user started that one.
+   */
+  connectionActId: z.string().min(1).optional(),
 });
 
 type SignedOAuthState = z.infer<typeof signedOAuthStateSchema>;
@@ -110,11 +115,15 @@ export interface McpOAuthHandshakeState {
   userId: string;
   connectionId: string;
   returnTo?: SameOriginPath;
+  connectionActId?: string;
 }
 
-export interface OAuthHandshake<State = OAuthHandshakeState> {
+/** A curated sign-in starts only at a route that the user opens, so it always names its act. */
+type CuratedHandshakeStart = OAuthHandshakeState & { readonly connectionActId: string };
+
+export interface OAuthHandshake<State = OAuthHandshakeState, Start extends State = State> {
   /** Mints and remembers a one-time nonce for `state.userId`, then returns the signed `state` param. */
-  begin(state: State): Promise<string>;
+  begin(state: Start): Promise<string>;
   /**
    * Accepts a callback `state` once. In order: HMAC and shape (400 "Invalid state"), then the
    * nonce is consumed, then it must have been minted for the same user (400 "Invalid or expired
@@ -168,7 +177,9 @@ function handshake<State extends Omit<SignedOAuthState, "nonce">>(
  * signed state names (`mcp:<connectionId>`), so a callback cannot spend a nonce that was minted
  * for a different MCP connection.
  */
-export function oauthHandshake(provider: CredentialProvider): OAuthHandshake;
+export function oauthHandshake(
+  provider: CredentialProvider,
+): OAuthHandshake<OAuthHandshakeState, CuratedHandshakeStart>;
 export function oauthHandshake(flow: "mcp"): OAuthHandshake<McpOAuthHandshakeState>;
 export function oauthHandshake(
   flow: CredentialProvider | "mcp",
@@ -176,9 +187,14 @@ export function oauthHandshake(
   if (flow === "mcp") {
     return handshake<McpOAuthHandshakeState>({
       namespace: ({ connectionId }) => `mcp:${connectionId}`,
-      accept: ({ userId, connectionId, returnTo }) =>
+      accept: ({ userId, connectionId, returnTo, connectionActId }) =>
         connectionId
-          ? { userId, connectionId, ...(returnTo === undefined ? {} : { returnTo }) }
+          ? {
+              userId,
+              connectionId,
+              ...(returnTo === undefined ? {} : { returnTo }),
+              ...(connectionActId === undefined ? {} : { connectionActId }),
+            }
           : null,
       invalidMessage: "Invalid OAuth state",
       expiredMessage: "Invalid or expired OAuth state",

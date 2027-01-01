@@ -1,5 +1,6 @@
 import { logger } from "@alfred/logging";
 import {
+  credentialActService,
   Errors,
   integrationRoutePrefix,
   isGoogleFeature,
@@ -19,7 +20,9 @@ import {
   disconnectGoogleCredentialConnection,
   GoogleCredentialNotFoundError,
   oauthHandshake,
+  openConnect,
   publishGoogleCallbackCompleted,
+  settleConnect,
   type OAuthHandshakeState,
   upsertGoogleCredentialConnection,
 } from "@alfred/assistant/connections";
@@ -70,33 +73,59 @@ export async function googleCallbackLocation(
   // `complete` consumes the nonce, so a captured `state` is single-use. A refusal spends it too.
   const state = await steps.complete(query.state);
 
-  // Google sends `error` and no `code` when the user cancels the consent (RFC 6749
-  // §4.1.2.1). The page where the repair started shows the reason.
-  if (!query.code) {
-    return failedCallbackUrl(state.returnTo, {
-      key: "google_error",
-      value: parseOAuthCallbackErrorCode(query.error ?? "unknown"),
-    });
-  }
+  return settleConnect({ id: state.connectionActId, userId: state.userId }, async () => {
+    // Google sends `error` and no `code` when the user cancels the consent (RFC 6749
+    // §4.1.2.1). The page where the repair started shows the reason.
+    if (!query.code) {
+      return {
+        end: { outcome: "refused" },
+        value: failedCallbackUrl(state.returnTo, {
+          key: "google_error",
+          value: parseOAuthCallbackErrorCode(query.error ?? "unknown"),
+        }),
+      };
+    }
 
-  let tokens: GoogleTokens;
+    let tokens: GoogleTokens;
 
-  try {
-    tokens = await steps.exchangeCode(query.code);
-  } catch (err) {
-    // A timeout, or a response with no refresh token. Nothing was written, so the page where
-    // the repair started shows the reason, not an API error.
-    logger.warn({ err }, "[google.callback] the token exchange failed");
+    try {
+      tokens = await steps.exchangeCode(query.code);
+    } catch (err) {
+      // A timeout, or a response with no refresh token. Nothing was written, so the page where
+      // the repair started shows the reason, not an API error.
+      logger.warn({ err }, "[google.callback] the token exchange failed");
 
-    return failedCallbackUrl(state.returnTo, { key: "google_error", value: "exchange_failed" });
-  }
+      return {
+        end: { outcome: "failed" },
+        value: failedCallbackUrl(state.returnTo, {
+          key: "google_error",
+          value: "exchange_failed",
+        }),
+      };
+    }
 
-  // The repair named one account. Another account writes nothing, and the offer stays.
-  if (state.expectedAccountId !== undefined && tokens.accountId !== state.expectedAccountId) {
-    return failedCallbackUrl(state.returnTo, { key: "google_error", value: "wrong_account" });
-  }
+    // The repair named one account. Another account writes nothing, and the offer stays.
+    if (state.expectedAccountId !== undefined && tokens.accountId !== state.expectedAccountId) {
+      return {
+        // Google made this grant, so its notice names this account.
+        end: {
+          outcome: "failed",
+          account: { kind: "credential", accountId: tokens.accountId },
+          accountLabel: tokens.accountEmail,
+        },
+        value: failedCallbackUrl(state.returnTo, { key: "google_error", value: "wrong_account" }),
+      };
+    }
 
-  return `${serverEnv().CORS_ORIGIN}${await steps.connect(state, tokens)}`;
+    return {
+      value: `${serverEnv().CORS_ORIGIN}${await steps.connect(state, tokens)}`,
+      end: {
+        outcome: "done",
+        account: { kind: "credential", accountId: tokens.accountId },
+        accountLabel: tokens.accountEmail,
+      },
+    };
+  });
 }
 
 async function connectGoogleAccount(
@@ -210,6 +239,10 @@ export const googleIntegrationRoutes = new Elysia({
           ...(workflowRecovery ? { workflowRecovery } : {}),
           ...returnToState(query.returnTo),
           ...(query.accountId === undefined ? {} : { expectedAccountId: query.accountId }),
+          connectionActId: await openConnect({
+            userId: user.id,
+            service: credentialActService(PROVIDER),
+          }),
         });
 
         const url = buildAuthorizeUrl({
