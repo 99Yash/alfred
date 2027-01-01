@@ -6,6 +6,7 @@ import { closeConnections, db } from "@alfred/db";
 import {
   actionStagings,
   agentRuns,
+  integrationCredentials,
   mcpApiKeyCredentials,
   mcpConnections,
   mcpInvocation,
@@ -17,6 +18,10 @@ import type { Tool } from "@modelcontextprotocol/client";
 import { eq, inArray, like } from "drizzle-orm";
 
 import { persistApiKeyCredential } from "../../src/connections/mcp/api-key";
+import {
+  builtInEndpointHref,
+  GOOGLE_WORKSPACE_BUILT_INS,
+} from "../../src/connections/mcp/built-ins";
 import { GITHUB_MCP_ENDPOINT_HREF } from "../../src/connections/mcp/constants";
 import { descriptorHash } from "../../src/connections/mcp/hash";
 import {
@@ -25,6 +30,7 @@ import {
   ensureBuiltInConnection,
   ensureConnection,
   insertCatalogRevision,
+  listGoogleUsersWithoutConnections,
   publishCatalogRevision,
   readConnection,
   readCurrentRevision,
@@ -47,6 +53,7 @@ import {
 } from "../../src/tool-runtime/mcp/test-support";
 import { dbBackedSkip } from "../support/db-backed";
 import { asTestDouble } from "../support/test-double";
+import { unsealedTestSecret } from "../support/unsealed-secret";
 
 /**
  * DB-backed tests for MCP persistence: the catalog-revision publish, the ledger barrier
@@ -442,6 +449,41 @@ describe("mcp persistence (DB-backed)", { skip: SKIP }, () => {
     assert.equal(replay.status, "ready");
     assert.equal(replay.lastError, "preserved");
     assert.deepEqual(replay.grantedScopes, ["repo"]);
+  });
+
+  test("a Google user is listed only until each Workspace server has a row", async () => {
+    const userId = await seedUser();
+    const endpoints = GOOGLE_WORKSPACE_BUILT_INS.map(builtInEndpointHref);
+
+    const isListed = async () =>
+      (await listGoogleUsersWithoutConnections(endpoints)).includes(userId);
+
+    assert.equal(await isListed(), false);
+
+    await db()
+      .insert(integrationCredentials)
+      .values({
+        userId,
+        provider: "google",
+        accountId: randomUUID(),
+        accessToken: unsealedTestSecret("access-token"),
+        refreshToken: unsealedTestSecret("refresh-token"),
+        scopes: [],
+        status: "active",
+      });
+    assert.equal(await isListed(), true);
+
+    const [last, ...rest] = GOOGLE_WORKSPACE_BUILT_INS;
+    assert.ok(last);
+
+    for (const provider of rest) await ensureBuiltInConnection(userId, provider);
+    assert.equal(await isListed(), true);
+
+    // The row starts as `disconnected`, the state that a user disconnect also leaves. It counts, so
+    // the recovery pass does not connect it again.
+    const { status } = await ensureBuiltInConnection(userId, last);
+    assert.equal(status, "disconnected");
+    assert.equal(await isListed(), false);
   });
 
   test("concurrent first use reuses the GitHub row backfilled by migration 0108", async () => {
