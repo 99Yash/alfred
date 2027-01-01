@@ -468,13 +468,13 @@ _Avoid_: claim, fact (a statement from the source that owns a thing, ADR-0122), 
 **Front.** The statements of the user Note that fit in the prompt of a run, in a strict order. One more line counts the current statements that are not shown. The Note keeps every statement. A run **freezes** the front: its prompt keeps the text that it started with. The user **pins** a statement: the statement then keeps a place in the front. memory.md section 6.1.
 _Avoid_: summary, pin (for what a run does)
 
-**Matter.** A kind of Note: something that goes on in the user's life, short term or long term, for example a dispute or a new phone. It is open or closed, and it can carry a lookout. Alfred notices it from evidence; no matter comes from a request to watch something (owner, 2027-01-01). Its header keeps the user's own words for it. A matter from chat with no thing is a matter, not a loop (ADR-0122 decision 3d).
+**Matter.** A kind of Note: something that goes on in the user's life, short term or long term, for example a dispute or a new phone. It is open or closed, and it can carry a lookout. Alfred notices it from evidence; no matter comes from a request to watch something (ADR-0137). Its header keeps the user's own words for it. A matter from chat with no thing is a matter, not a loop (ADR-0122 decision 3d).
 _Avoid_: journal entry, episode, open matter, condition
 
 **Instruction.** A rule from the user to Alfred, in the user's words. The user is the authority: Alfred never infers one, never rewrites one, and never asks to confirm one. ADR-0137 moves instructions to their own table; today they are the _Standing instruction_ rows of `user_facts`.
 _Avoid_: preference (a setting, or a statement in the user Note), rule engine
 
-**Thread worker.** The writer that runs after a chat thread is quiet for a short time. It reads the full thread on the cheap chat model and edits Notes. Most runs return "no change". No classifier runs before it, and the chat call has no write tool for memory. It is not built, and the work is stopped (owner, 2027-01-01).
+**Thread worker.** The writer that runs after a chat thread is quiet for a short time. It reads the full thread on the cheap chat model and edits Notes. Most runs return "no change". No classifier runs before it, and the chat call has no write tool for memory.
 _Avoid_: chat capture, extractor, classifier
 
 **Nightly pass.** The writer that runs one time each day over the day's record from every integration. It edits Notes, opens and closes matters, matches lookouts, checks citations, and writes remark records and P.S. candidates. It runs on the escalation model of the harness, by owner choice. It replaces the extraction cron, the pre-briefing pass, the check job, and the reconciliation sweep.
