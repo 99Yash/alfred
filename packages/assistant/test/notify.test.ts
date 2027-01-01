@@ -195,6 +195,38 @@ describe("delivery.send (DB-backed)", { skip: SKIP }, () => {
     assert.equal(await rowStatus(userId, args.idempotencyKey), "sent");
   });
 
+  test("a retry reports the payload of the request that the provider accepted", async () => {
+    const userId = await seedUser();
+    const args = healthAlert(userId, "2026-07-04");
+
+    const answer = (name: "application_error" | "invalid_idempotent_request") =>
+      _setResendClientForTests(
+        asTestDouble<Resend>({
+          emails: asTestDouble<Resend["emails"]>({
+            send: async () => ({
+              data: null,
+              error: { name, message: name, statusCode: null },
+              headers: null,
+            }),
+          }),
+        }),
+      );
+
+    // The connection is lost, so nobody knows if the first request landed.
+    answer("application_error");
+    const first = await send({ ...args, payload: { version: "first" } });
+
+    assert.ok(first.status === "failed" && first.outcomeUnknown);
+    assert.equal(await rowStatus(userId, args.idempotencyKey), "queued");
+
+    // The provider then says that it did.
+    answer("invalid_idempotent_request");
+    const second = await send({ ...args, payload: { version: "second" } });
+
+    assert.ok(second.status === "sent");
+    assert.deepEqual(second.accepted, { version: "first" });
+  });
+
   test("a caller that loses at the provider cannot overwrite a sent row with failed", async () => {
     const userId = await seedUser();
     const args = healthAlert(userId, "2026-07-02");

@@ -3,9 +3,12 @@ import {
   BRIEFING_WORKFLOW_SLUGS,
   CODE_RUN_TOOL,
   type BriefingSlot,
+  isJsonObject,
+  toJsonValue,
   type ChatConnectNudge,
   type ToolName,
 } from "@alfred/contracts";
+import { sha256Canonical } from "@alfred/db/hash";
 import { readIntegrationAvailability, type ActivityWindow } from "@alfred/assistant/connections";
 import { getWorkflow } from "./registry";
 import {
@@ -16,6 +19,7 @@ import {
 import {
   codeRunIndexPaths,
   executeToolCallRound,
+  MCP_CALL_EVIDENCE_STORE,
   resolveToolSurface,
   type ToolCallRun,
 } from "@alfred/assistant/tool-runtime";
@@ -136,15 +140,22 @@ export interface BriefingReads {
   readonly connectedReads: string;
 }
 
+/** What the reads of the run tell the briefing, beside their results. */
+export interface BriefingReadNotes {
+  readonly document: (id: string) => void;
+  /** The evidence key of an MCP response (ADR-0139 decision 10). */
+  readonly evidence?: (key: string) => void;
+  /** One typed repair that a read reported, from its dispatch result (ADR-0138). */
+  readonly repair?: (repair: ChatConnectNudge) => void;
+}
+
 /**
  * The same declarations drive the index and the dispatch cap. The MCP broker stays out of the
  * direct surface: only `mcp.call` may carry a ref, and the run adds it beside `mcp.list_tools`.
  */
 export async function briefingReadTools(
   step: BriefingStep,
-  noteDocumentRead: (id: string) => void,
-  /** One typed repair that a read reported, from its dispatch result (ADR-0138). */
-  noteRepair?: (repair: ChatConnectNudge) => void,
+  note: BriefingReadNotes,
 ): Promise<BriefingReads> {
   const workflow = BRIEFING_WORKFLOW_SLUGS[step.slot];
   const revision = getWorkflow(workflow)?.definitionTools;
@@ -235,19 +246,37 @@ export async function briefingReadTools(
         throw new Error(`[briefing] Shared read unexpectedly waited: ${toolName}`);
       }
 
+      // An MCP response can hold no document and no loop, so code makes its key from the tool and
+      // the hash of the response. The same response gives the same key.
+      const evidenceKeys: { read: string; evidenceKey: string }[] = [];
+
       for (const ref of round.calls[0]?.effects.evidence?.refs ?? []) {
-        if (ref.kind === "record" && ref.store === "documents") noteDocumentRead(ref.id);
+        if (ref.kind !== "record") continue;
+
+        if (ref.store === "documents") note.document(ref.id);
+
+        if (ref.store === MCP_CALL_EVIDENCE_STORE) {
+          const evidenceKey = `read:${sha256Canonical({ id: ref.id, hash: ref.hash })}`;
+          note.evidence?.(evidenceKey);
+          evidenceKeys.push({ read: ref.id, evidenceKey });
+        }
       }
 
       // A repair that the read reported keeps its typed target, so the briefing builds the
       // account's row from it (ADR-0138 amendment 2026-12-07, decision 1).
-      for (const repair of round.calls[0]?.connectNudges ?? []) noteRepair?.(repair);
+      for (const repair of round.calls[0]?.connectNudges ?? []) note.repair?.(repair);
 
       const message = round.transcript[0];
       const part = message?.role === "tool" ? message.content[0] : undefined;
       const output = part?.type === "tool-result" ? part.output : undefined;
 
-      if (output?.type === "json" || output?.type === "error-json") return output.value;
+      if (output?.type === "json" || output?.type === "error-json") {
+        const value = toJsonValue(output.value);
+
+        return evidenceKeys.length > 0 && isJsonObject(value)
+          ? { ...value, evidenceKeys }
+          : output.value;
+      }
 
       throw new Error(`[briefing] Shared read has no result: ${toolName}`);
     };

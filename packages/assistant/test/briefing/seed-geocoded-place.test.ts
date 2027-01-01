@@ -23,6 +23,7 @@ function seedText(entry: GatherProvenance): string {
     briefingDate: parseLocalDateKey("2026-12-06"),
     timezone: parseIanaTimezone("Europe/Paris"),
     brokenConnections: [],
+    askStandings: [],
     standingInstructions: { kind: "loaded", instructions: [] },
     provenance: [entry],
     connectedReads: "",

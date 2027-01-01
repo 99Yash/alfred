@@ -29,7 +29,7 @@ import {
 } from "@alfred/contracts";
 import { STORED_RESULT_MAX_BYTES } from "../../code-mode/result-budget";
 import { resultRecipientOf } from "./passthrough";
-import { itemEvidence, type DeliveredItem } from "../../item-evidence";
+import { itemEvidence, MCP_CALL_EVIDENCE_STORE, type DeliveredItem } from "../../item-evidence";
 import { AppError, publicAppError } from "@alfred/contracts/app-errors";
 import { gmailMailboxWritesEnabled } from "@alfred/env/server";
 import {
@@ -407,7 +407,7 @@ export const mcpTools: readonly RegisteredTool[] = [
               {
                 ref: {
                   kind: "record",
-                  store: "mcp_call",
+                  store: MCP_CALL_EVIDENCE_STORE,
                   id: `${input.connectionId}/${input.remoteName}`,
                   depth: "body",
                   // Execute refuses a call with no bound revision, so a result always has one.

@@ -160,6 +160,15 @@ export function gmailThreadUrl({ threadId, mailbox }: GmailThreadLink): string {
   return `https://mail.google.com/mail/u/0/${account}#all/${encodeURIComponent(threadId)}`;
 }
 
+const GMAIL_THREAD_URL_RE = /https:\/\/mail\.google\.com\/mail\/[^\s)#]*#[a-z]+\/([^\s)\]"'?/]+)/gi;
+
+/** Each Gmail thread that a text links, one time. The inverse of `gmailThreadUrl`. */
+export function linkedGmailThreadIds(text: string): string[] {
+  const ids = [...text.matchAll(GMAIL_THREAD_URL_RE)].flatMap((match) => match[1] ?? []);
+
+  return [...new Set(ids)];
+}
+
 function buildReferenceEntityMap(gather: BriefingGather): Map<BriefingReference, ReferenceEntity> {
   const entities = new Map<BriefingReference, ReferenceEntity>();
 

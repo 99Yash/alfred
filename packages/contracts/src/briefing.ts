@@ -5,6 +5,7 @@ import { z } from "zod";
 import { credentialRepairSchema } from "./app-errors/repair";
 import { readExtentSchema } from "./read-evidence";
 import { attentionBandSchema } from "./attention";
+import { briefingAskRecordSchema } from "./briefing-ask";
 import { chatConnectNudgesSchema } from "./chat";
 import {
   DEPLOYMENT_STATUSES,
@@ -777,6 +778,8 @@ export const fullBriefingSchema = briefingComposerSchema.shape.fullBriefing.exte
   connectionNotices: z.array(briefingConnectionNoticeSchema).max(50).optional(),
   /** Repairs found while composing, including reads with no notice. Older rows have none. */
   composeRepairs: chatConnectNudgesSchema.optional(),
+  /** The asks that the prose names. Send writes them to the record. Older rows have none. */
+  asks: briefingAskRecordSchema.optional(),
 });
 
 // ─── Contributor contract ─────────────────────────────────────────────────

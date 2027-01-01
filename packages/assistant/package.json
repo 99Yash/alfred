@@ -66,6 +66,7 @@
     "./briefings/gather": "./src/briefings/gather.ts",
     "./briefings/preferences": "./src/briefings/preferences.ts",
     "./briefings/run": "./src/briefings/run.ts",
+    "./briefings/ask-mentions": "./src/briefings/ask-mentions.ts",
     "./briefings/read": "./src/briefings/read.ts",
     "./briefings/workflow-input": "./src/briefings/workflow-input.ts",
     "./chat": "./src/chat/index.ts",

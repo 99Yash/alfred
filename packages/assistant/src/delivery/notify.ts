@@ -1,7 +1,7 @@
 import { db } from "@alfred/db";
 import { emailSends, type NotificationKind } from "@alfred/db/schemas";
 import { serverEnv } from "@alfred/env/server";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import type { Attachment } from "resend";
 import { getResendClient } from "./resend-client";
 import { toMessage, type JsonObject } from "@alfred/contracts";
@@ -19,7 +19,7 @@ export interface NotifyArgs {
   html: string;
   /** Required: Resend penalizes HTML-only sends. */
   text: string;
-  /** Stored for replay and debugging, not sent. */
+  /** Stored with the request, not sent. The result gives the payload of the request that was accepted. */
   payload?: JsonObject;
   /** Defaults to the user's account email. */
   toAddress?: string;
@@ -32,10 +32,16 @@ export interface NotifyArgs {
 /** What a compose function hands to `notify`. */
 export type ComposedEmail = Pick<NotifyArgs, "subject" | "html" | "text">;
 
+/**
+ * `accepted` is the payload of the request that the provider accepted. It can be an earlier request
+ * than this call, so a caller that records what the user got must read it. On a `duplicate`, null
+ * says that another request holds the key right now, so nothing is delivered yet.
+ * `outcomeUnknown`: the provider did not answer, so the email can be out.
+ */
 export type NotifyResult =
-  | { status: "sent"; emailSendId: string; providerMessageId: string | null }
-  | { status: "duplicate"; emailSendId: string }
-  | { status: "failed"; emailSendId: string; error: string };
+  | { status: "sent"; emailSendId: string; providerMessageId: string | null; accepted: unknown }
+  | { status: "duplicate"; emailSendId: string; accepted: unknown }
+  | { status: "failed"; emailSendId: string; error: string; outcomeUnknown: boolean };
 
 /**
  * Send through Resend, idempotent in the DB and at the provider.
@@ -43,6 +49,9 @@ export type NotifyResult =
  * Resend's `Idempotency-Key` makes that retry safe if the send landed: the same body returns the
  * first response, and a re-rendered body returns `invalid_idempotent_request`, which also proves
  * the first send landed. `sent` is terminal; no later write in this function moves it.
+ *
+ * A `queued` row keeps its first payload, because the outcome of that request is not known. A
+ * `failed` row takes the new payload, because the provider refused the earlier request.
  */
 export async function notify(args: NotifyArgs): Promise<NotifyResult> {
   const env = serverEnv();
@@ -63,19 +72,21 @@ export async function notify(args: NotifyArgs): Promise<NotifyResult> {
     })
     .onConflictDoUpdate({
       target: [emailSends.userId, emailSends.idempotencyKey],
-      set: { status: "queued", error: null },
+      set: {
+        status: "queued",
+        error: null,
+        payload: sql`case when ${emailSends.status} = 'failed' then excluded.payload else ${emailSends.payload} end`,
+      },
       setWhere: ne(emailSends.status, "sent"),
     })
-    .returning({ id: emailSends.id });
+    .returning({ id: emailSends.id, payload: emailSends.payload });
 
-  let emailSendId: string;
+  const queued = upserted[0];
 
-  if (upserted[0]) {
-    emailSendId = upserted[0].id;
-  } else {
+  if (!queued) {
     // Nothing returned: the row is already `sent`.
     const existing = await db()
-      .select({ id: emailSends.id })
+      .select({ id: emailSends.id, payload: emailSends.payload })
       .from(emailSends)
       .where(
         and(eq(emailSends.userId, args.userId), eq(emailSends.idempotencyKey, args.idempotencyKey)),
@@ -88,8 +99,10 @@ export async function notify(args: NotifyArgs): Promise<NotifyResult> {
       throw new Error("[notify] idempotency-key conflict but no row found on lookup");
     }
 
-    return { status: "duplicate", emailSendId: row.id };
+    return { status: "duplicate", emailSendId: row.id, accepted: row.payload };
   }
+
+  const emailSendId = queued.id;
 
   const resend = getResendClient();
   let sendResult: Awaited<ReturnType<typeof resend.emails.send>>;
@@ -112,11 +125,11 @@ export async function notify(args: NotifyArgs): Promise<NotifyResult> {
       { idempotencyKey: args.idempotencyKey },
     );
   } catch (err) {
-    return markFailed(emailSendId, toMessage(err));
+    return markUnknown(emailSendId, toMessage(err));
   }
 
   if (sendResult.error) {
-    const { name, message } = sendResult.error;
+    const { name, message, statusCode } = sendResult.error;
 
     // Resend accepted an earlier request with this key, and this retry rendered a different body
     // (the shell stamps the render time). The first request is the email the user received, so the
@@ -124,11 +137,18 @@ export async function notify(args: NotifyArgs): Promise<NotifyResult> {
     if (name === "invalid_idempotent_request") {
       await markSent(emailSendId, null);
 
-      return { status: "sent", emailSendId, providerMessageId: null };
+      return { status: "sent", emailSendId, providerMessageId: null, accepted: queued.payload };
     }
 
     // Another caller holds this key at Resend right now and owns the outcome.
-    if (name === "concurrent_idempotent_requests") return { status: "duplicate", emailSendId };
+    if (name === "concurrent_idempotent_requests") {
+      return { status: "duplicate", emailSendId, accepted: null };
+    }
+
+    // The client reports a lost connection as `application_error`, so the request can have landed.
+    if (name === "application_error" || (statusCode !== null && statusCode >= 500)) {
+      return markUnknown(emailSendId, `${name}: ${message}`);
+    }
 
     return markFailed(emailSendId, `${name}: ${message}`);
   }
@@ -136,17 +156,24 @@ export async function notify(args: NotifyArgs): Promise<NotifyResult> {
   // Outside the send's `catch`: the email is out, so a failed write here must throw for a retry,
   // never record `failed`.
   const providerMessageId = sendResult.data.id;
-  await markSent(emailSendId, providerMessageId);
+  const accepted = args.payload ?? {};
+  await markSent(emailSendId, providerMessageId, accepted);
 
-  return { status: "sent", emailSendId, providerMessageId };
+  return { status: "sent", emailSendId, providerMessageId, accepted };
 }
 
-async function markSent(emailSendId: string, providerMessageId: string | null): Promise<void> {
+async function markSent(
+  emailSendId: string,
+  providerMessageId: string | null,
+  /** The payload of this request, when the provider accepted this one. */
+  payload?: JsonObject,
+): Promise<void> {
   await db()
     .update(emailSends)
     .set({
       status: "sent",
       ...(providerMessageId !== null ? { providerMessageId } : {}),
+      ...(payload !== undefined ? { payload } : {}),
       error: null,
       sentAt: new Date(),
     })
@@ -163,5 +190,18 @@ async function markFailed(
     .set({ status: "failed", error: message.slice(0, 1000) })
     .where(and(eq(emailSends.id, emailSendId), ne(emailSends.status, "sent")));
 
-  return { status: "failed", emailSendId, error: message };
+  return { status: "failed", emailSendId, error: message, outcomeUnknown: false };
+}
+
+/** The row stays `queued`: a retry with the same key finds out if the first request landed. */
+async function markUnknown(
+  emailSendId: string,
+  message: string,
+): Promise<Extract<NotifyResult, { status: "failed" }>> {
+  await db()
+    .update(emailSends)
+    .set({ error: message.slice(0, 1000) })
+    .where(and(eq(emailSends.id, emailSendId), ne(emailSends.status, "sent")));
+
+  return { status: "failed", emailSendId, error: message, outcomeUnknown: true };
 }

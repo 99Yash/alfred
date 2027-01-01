@@ -40,6 +40,8 @@ export * from "./schema/workflows";
 
 export * from "./schema/briefings";
 
+export * from "./schema/briefing-asks";
+
 export * from "./schema/todos";
 
 export * from "./schema/sender-priors";
