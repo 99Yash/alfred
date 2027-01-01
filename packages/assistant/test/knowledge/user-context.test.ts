@@ -15,6 +15,7 @@ import { inArray, like } from "drizzle-orm";
 
 import {
   appendObservationFamilyMember,
+  editNoteStatement,
   readUserContext,
   reduceGmailDocument,
 } from "@alfred/assistant/knowledge";
@@ -130,6 +131,33 @@ async function seedFacts(userId: string, specs: SeedFact[]): Promise<void> {
     );
 }
 
+/** Put a user Note with these statements, which the user said, from the oldest to the newest. */
+async function seedUserNote(userId: string, texts: readonly string[]) {
+  const noteId = `note_${randomUUID()}`;
+
+  const statements = texts.map((text) => ({
+    id: newStatementId(),
+    text,
+    mark: "user_said" as const,
+    state: { status: "active" as const },
+    citations: [memoryPageEdit("create", new Date().toISOString())],
+    trueFrom: null,
+    trueUntil: null,
+  }));
+
+  await db().insert(notes).values({
+    userId,
+    noteId,
+    version: 1,
+    subject: "user",
+    title: "The user",
+    statements,
+    producer: TEST_PRODUCER,
+  });
+
+  return { noteId, statements };
+}
+
 /** Insert memory chunks directly; `recent_memory` orders by `createdAt`, so no embedding is needed. */
 async function seedMemoryChunks(
   userId: string,
@@ -224,33 +252,43 @@ describe("readUserContext (DB-backed)", { skip: SKIP }, () => {
       ...noise,
       { key: "employer", value: "Oliv AI", confidence: 1.0, ageMinutes: 10_000, author: "agent" },
     ]);
-    await db()
-      .insert(notes)
-      .values({
-        userId,
-        noteId: `note_${randomUUID()}`,
-        version: 1,
-        subject: "user",
-        title: "The user",
-        statements: [
-          {
-            id: newStatementId(),
-            text: "Works at Oliv AI.",
-            mark: "user_said",
-            state: { status: "active" },
-            citations: [memoryPageEdit("create", new Date().toISOString())],
-            trueFrom: null,
-            trueUntil: null,
-          },
-        ],
-        producer: TEST_PRODUCER,
-      });
+    await seedUserNote(userId, ["Works at Oliv AI."]);
 
     const { facts } = await readUserContext(userId);
     assert.deepEqual(facts[0], { about: null, text: "Works at Oliv AI." });
     assert.equal(facts.length, 30);
     // The confirmed claim is not in the list a second time. The rest wait for the user.
     assert.ok(facts.slice(1).every(({ label }) => label === UNCONFIRMED_CLAIM_LABEL));
+  });
+
+  test("a correction survives a flood of older statements of the user (issue #329)", async () => {
+    const userId = await seedUser();
+
+    // The statements of the user alone are more than the cap of 30.
+    const { noteId, statements } = await seedUserNote(userId, [
+      "Works at AirBills.",
+      ...Array.from({ length: 40 }, (_, i) => `noise-${i}`),
+    ]);
+
+    const [employer] = statements;
+    assert.ok(employer);
+    await db().transaction((tx) =>
+      editNoteStatement(tx, {
+        userId,
+        noteId,
+        statementId: employer.id,
+        newStatementId: newStatementId(),
+        text: "Works at Oliv AI.",
+      }),
+    );
+
+    const { facts } = await readUserContext(userId);
+    // The newest comes first, and the oldest ones leave.
+    assert.deepEqual(
+      facts.map(({ text }) => text),
+      ["Works at Oliv AI.", ...Array.from({ length: 29 }, (_, i) => `noise-${39 - i}`)],
+    );
+    assert.ok(facts.every(({ label }) => label === undefined));
   });
 
   test("surfaces identity in profile even when facts are omitted (issue #329)", async () => {
