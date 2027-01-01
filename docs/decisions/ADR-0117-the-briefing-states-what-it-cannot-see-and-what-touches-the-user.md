@@ -216,7 +216,7 @@ Owner decision. Almost every briefing had a long sentence about a hazard feed th
 
 Owner decision, with [the amendment of ADR-0137](./ADR-0137-memory-is-notes-with-checked-citations-and-instructions-are-separate.md#amendment-2027-01-01-the-memory-page-is-on-notes-and-a-value-with-a-name-lives-in-settings) of the same date. It replaces step 2 of decision 3, the reader order in "Built: slices 1 and 2", and the amendment of 2026-11-23.
 
-- The `location` setting holds the place. It is the user's own words ("Pune, India") or coordinates with a label. The reader geocodes the words, and a part after a comma must name the country or the first-level region.
+- The `location` setting holds the place. It is the user's own words ("Pune, India") or coordinates with a label. The reader geocodes the words, and each part after a comma must name the country or a region of the city. So "Springfield, Illinois, United States" never gives the Springfield in Missouri. This replaces the country rule in "Built: slices 1 and 2": the reader asks for 100 candidates, and a country can have its name or a short form such as "USA".
 - The reader does not read `user_facts`. When the user confirms a city on the memory page, the confirm writes the setting. Step 3 of decision 3 stays: a proposed city is never used before the confirm.
 - The basis is `preference`, `timezone_default`, `none`, or `fault`. The rule of decision 3 stays: a default never wins over what the user stated, and a place that the geocode does not match is named in the provenance.
 - The user sets the city in Settings. The briefing does not offer that field as a recovery yet (#1664).

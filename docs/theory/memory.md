@@ -153,7 +153,8 @@ Rejected: the position of a statement in its version (no link to the next versio
 9. **Classes are an open list with a wildcard** (owner, 2026-11-30). The classes are places, people, work, possessions, weekly shape, and future dates, plus `other`. An `other` statement carries a kind name that the model writes, for example `other: subscriptions`. A class labels a statement or a matter for counting, routing, and eval. It never blocks one. Code counts the `other` kinds, and the owner promotes frequent kinds into named classes after some months of use. The class has no storage yet (2026-12-29). Its field comes with the writers (section 13, steps 5 and 6). A missing class never blocks capture.
 10. **A value about the user that code looks up by its name lives in Settings** (owner, 2027-01-01). A statement is words with no key, so code cannot find "the city" in a Note. The place and the Background text are such values.
     - No Note copies one of these values, for the same reason as rule 1. A Note from before this rule can still have a statement of a claim with such a value. No reader gives that statement.
-    - When the user confirms a claim with such a value, the confirm writes the setting. A city replaces the full place. A country only completes the confirmed city that the setting holds.
+    - When the user confirms a claim with such a value, the confirm writes the setting. A city replaces the full place. A country only completes the confirmed city that the setting holds, and it replaces an earlier confirmed country of that city.
+    - When the setting cannot take the value, the confirm is refused and changes nothing. The two cases are a text that is too long, and a country with no confirmed city in the setting. The proposal stays on the page and says why (agent decision under principle 6, 2027-01-01).
     - A prompt that gets the front of the user Note gets these values too, with the mark `set_by_user` (section 6.1).
 
 ### 3.4 The use rule for a concluded statement
@@ -252,6 +253,8 @@ A statement that the user said is the authority for its own time, not forever. "
 - No Note reader gives a forgotten statement. A Note with only forgotten statements does not appear.
 - `rejected_inferences` still stops a new proposal of the same value (built).
 - The memory page has the two acts on each statement (built 2027-01-01). Each one also ends the claim of the statement, and `rejected_inferences` gets the value. An edit does the same for the old value.
+- **The words identify the value** (agent decision under principle 6, 2027-01-01). A statement has no key, so each act reaches each active statement of that Note with the same words, and each proposal with them. The case and the Unicode form of the words do not count.
+- **The Note also stops a proposal.** Alfred does not propose words that a statement of that Note holds now, or that the user rejected, forgot, or replaced with an edit. Code compares words, not meaning: after the user rejects "I work at Newco", Alfred can still propose "Employer: Newco".
 
 **A bad producer.** When a producer version is found bad, the next nightly pass checks all statements from that version.
 
@@ -267,6 +270,7 @@ A statement that the user said is the authority for its own time, not forever. "
 
 - It shows each current Note with the statements that hold, and the mark of each one in words: "You said it", "You confirmed it", or "Alfred concluded it".
 - The acts on a statement are edit, pin, forget, and "not true". An edit makes a new statement that the user said, and it supersedes the old one.
+- The reject of a proposal acts only on a claim that is still proposed, at the version that the user saw. So an old tab cannot remove a statement that the user confirmed in a different tab.
 - The browser makes the id of the new statement, so a repeat of the same act changes nothing.
 - An act on a statement also ends its claim in `user_facts` in the same transaction. So a reader by key finds nothing, and never the old value.
 
@@ -288,7 +292,7 @@ The built behavior (2026-12-30):
 - The statement carries the id of its claim (`claimId`) until `user_facts` goes. So an act on a claim finds its statement by id, not by its words.
 - A rejection of a proposed claim leaves no statement, because the proposal never had one. `rejected_inferences` keeps the rejection. A statement for each rejection (section 4.2) stays the target for the writers.
 - A Note cannot cite a web page until the record holds a snapshot of it (section 4.1). So the statement of a confirmed web claim cites the confirmation only. The row of the claim keeps the page.
-- When a source of a confirmed claim is gone, the statement also cites the confirmation without that source (owner, 2027-01-01). So the user still sees the value, and can edit or forget it. The row of the claim keeps the id of the source.
+- When a source of a confirmed claim is gone, the statement also cites the confirmation without that source (owner, 2027-01-01). So the user still sees the value, and can edit or forget it. The row of the claim keeps the id of the source. When the source goes after the confirm, the next write of the page or the seed script drops its citation.
 - A claim that cannot move for a different reason stays in `user_facts`. It never fails the write of the user. A reader by key can still give its value, and a log line names it.
 
 ### 5.1 The thread worker
@@ -359,7 +363,7 @@ An **Instruction** is a rule from the user to Alfred, about what to do or not do
 - **A statement that the user said can leave the front with no notice** (owner, 2026-12-30). It stays in the Note and in the search. It is not superseded, so the notice of section 4.2 does not apply. The memory page shows each statement that holds ([the ADR-0137 amendment](../decisions/ADR-0137-memory-is-notes-with-checked-citations-and-instructions-are-separate.md#amendment-2026-12-30-a-run-gets-the-front-of-the-user-note)).
 - **The user can pin a statement to the front** (owner, 2026-12-30; built 2027-01-01). When the pinned statements do not fit, Alfred refuses the new pin and asks the user to remove one (owner, 2026-12-30).
   - **Where it is stored** (agent decision under principle 6, 2027-01-01): a list of statement ids in a nullable column of `notes`, on each version of the user Note. It is not a field in a statement, for the same reason as a selected front (below): the parser of an older build drops an unknown field. Null means that the writer of the version did not know the pins. Then the next writer takes the list of the last version that has one.
-  - A pinned statement goes in the front before each other statement. Only the user Note has a front, so only its statements can have a pin.
+  - A pinned statement goes in the front before each other statement, and the prompt shows it first. The limit for a very long statement also applies to a pinned one, and the page says so. Only the user Note has a front, so only its statements can have a pin.
   - When the user edits a pinned statement, the new statement takes the pin. A statement that ends, for each other reason, loses it.
   - An edit of a pinned statement never fails. So the pinned statements can become larger than the front, and then the last of them stays out.
   - Only an act of the user sets or removes a pin. The thread worker and the nightly pass copy the list.
