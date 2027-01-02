@@ -33,11 +33,11 @@ const GITHUB = declaredRegistrableDomain("github.com");
 
 const VERCEL = declaredRegistrableDomain("vercel.com");
 
-const SHARED_HEAD = "a".repeat(40);
+const SHARED_HEAD = "a1".repeat(20);
 
-const OLD_HEAD = "b".repeat(40);
+const OLD_HEAD = "b2".repeat(20);
 
-const OTHER_USERS_HEAD = "c".repeat(40);
+const OTHER_USERS_HEAD = "c3".repeat(20);
 
 const CONTEXT = toolExecuteContext({
   runId: "run_1",
@@ -66,6 +66,9 @@ describe("the keys of things", { skip: SKIP }, () => {
     provider?: "github" | "vercel";
     source?: "github" | "vercel";
     headSha?: string;
+    title?: string;
+    url?: string;
+    attributes?: Record<string, string | number>;
     /** The heads in the key table. The last pull request takes a shared one, as in the store. */
     heads?: string[];
     owner?: string;
@@ -87,7 +90,9 @@ describe("the keys of things", { skip: SKIP }, () => {
         stateCategory: "active",
         repo: row.repo,
         stateDeliveredAt: row.at,
-        ...(row.headSha ? { attributes: { head_sha: row.headSha } } : {}),
+        title: row.title,
+        url: row.url,
+        attributes: { ...row.attributes, ...(row.headSha ? { head_sha: row.headSha } : {}) },
       })
       .returning({ id: integrationObjects.id });
 
@@ -116,6 +121,7 @@ describe("the keys of things", { skip: SKIP }, () => {
       repo,
       at: day(number),
       ...row,
+      attributes: { number, ...row.attributes },
     });
 
   const seedCiTarget = (branch: string) =>
@@ -152,6 +158,14 @@ describe("the keys of things", { skip: SKIP }, () => {
     }
 
     await seedCiTarget("release");
+    await seedCiTarget("main");
+    await seedPull("acme/web", 31, { title: "fix" });
+    await seedPull("acme/web", 32, { title: "fix(tools): name the tool" });
+    await seedCiTarget("feat/search");
+    await seedPull("acme/web", 21, {
+      title: "Search the archive",
+      attributes: { head_ref: "feat/search" },
+    });
 
     await seedPull("acme/api", 11, { headSha: SHARED_HEAD, heads: [OLD_HEAD, SHARED_HEAD] });
     await seedPull("acme/api", 12, { headSha: SHARED_HEAD, heads: [OLD_HEAD, SHARED_HEAD] });
@@ -162,6 +176,13 @@ describe("the keys of things", { skip: SKIP }, () => {
     await seedDeployment("prj_Relayed", { source: "github", externalId: "acme/relayed#main#p" });
 
     for (let index = 0; index < 11; index += 1) await seedDeployment(`prj_${index}`);
+
+    await seedDeployment("prj_named", {
+      externalId: "acme/shop#main#production",
+      repo: "acme/shop",
+      title: "storefront",
+      url: "https://storefront-acme.vercel.app",
+    });
 
     await db()
       .insert(notes)
@@ -226,6 +247,75 @@ describe("the keys of things", { skip: SKIP }, () => {
     }
   });
 
+  /** The candidates of a query, as `match ref`. */
+  const matched = async (query: string): Promise<string[]> => {
+    const { items } = await matchThings(userId, query);
+
+    return items.map(({ match, thing }) => `${match} ${thing.ref}`);
+  };
+
+  test("a reference of any kind gives its thing", async () => {
+    const pull = "key github:pull_request:acme/web#21";
+    const deployment = "key vercel:deployment_target:prj_named#main#production";
+
+    for (const query of [
+      "is #21 merged?",
+      "what about PR 21",
+      "see pull request #21.",
+      "web#21",
+      "(acme/web#21)",
+      "https://github.com/acme/web/pull/21/files",
+    ]) {
+      assert.deepEqual(await matched(query), [pull], query);
+    }
+
+    assert.deepEqual(await matched("why did storefront-acme.vercel.app fail?"), [deployment]);
+    assert.deepEqual(await matched("is storefront up"), [deployment.replace("key", "exact")]);
+    assert.deepEqual((await matched("is feat/search green")).toSorted(), [
+      "key github:ci_target:acme/web#feat/search",
+      pull,
+    ]);
+  });
+
+  test("a word that is not a reference brings no row", async () => {
+    for (const query of ["is main green?", "I have 21 open todos", "what is new in 2026"]) {
+      assert.deepEqual(await matched(query), [], query);
+    }
+  });
+
+  test("the strongest match uses a word, so a full name does not bring its near names", async () => {
+    assert.deepEqual(await matched("is acme/web green?"), ["key github:repository:acme/web"]);
+    assert.deepEqual(await matched("is acme/web#1 green?"), ["key github:pull_request:acme/web#1"]);
+  });
+
+  test("a near spelling corrects a name, and not a common word of a title", async () => {
+    assert.deepEqual(await matched("is storefrnt up"), [
+      "similar vercel:deployment_target:prj_named#main#production",
+    ]);
+    assert.deepEqual(await matched("I fixed the tool that names the file"), []);
+  });
+
+  test("a number follows the repository that the query names, and a full reference does not", async () => {
+    assert.deepEqual(
+      (await matched("the acme/api PR 12")).filter((line) => line.includes("pull_request")),
+      ["key github:pull_request:acme/api#12"],
+    );
+    assert.deepEqual((await matched("compare acme/api and b/web#2")).toSorted(), [
+      "key github:pull_request:b/web#2",
+      "key github:repository:acme/api",
+    ]);
+  });
+
+  test("a short sha gives each pull request with that head, and the gap of a commit", async () => {
+    const { items, gaps } = await matchThings(userId, `did ${SHARED_HEAD.slice(0, 8)} ship`);
+
+    assert.deepEqual(items.map(({ thing }) => thing.ref).toSorted(), [
+      "github:pull_request:acme/api#11",
+      "github:pull_request:acme/api#12",
+    ]);
+    assert.match(gaps?.join() ?? "", /GitHub/);
+  });
+
   test("a branch keeps its case, and a repository does not", async () => {
     const opened = await getThing(userId, "github:ci_target:Acme/Web#release");
 
@@ -275,7 +365,7 @@ describe("the keys of things", { skip: SKIP }, () => {
     assert.ok(opened.thing.owner === "provider");
     assert.equal(opened.thing.source, "vercel");
     assert.equal(opened.thing.factSource, "github");
-    assert.equal((await listThings(userId, { source: "vercel", limit: 1 })).total, 12);
+    assert.equal((await listThings(userId, { source: "vercel", limit: 1 })).total, 13);
   });
 
   test("a shared key gives ten candidates and counts all of them", async () => {

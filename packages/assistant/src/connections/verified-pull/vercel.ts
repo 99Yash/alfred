@@ -249,6 +249,7 @@ function readProjectDeployments(
             status,
             // A state that gives a verdict is in the schema, so it is present.
             providerStatus: deployment.state ?? status,
+            targetName: deployment.name,
             attemptId: deployment.uid,
             attemptCreatedAt: parseProviderInstant(deployment.createdAt),
             url: url && !url.includes("://") ? `https://${url}` : url,

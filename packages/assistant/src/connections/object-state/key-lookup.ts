@@ -1,5 +1,6 @@
 import {
   canonicalizeGithubPullRequestUrl,
+  getObjectDef,
   integrationEntry,
   type ThingKeyOutput,
 } from "@alfred/contracts";
@@ -48,12 +49,18 @@ export function objectKeyForms(written: string): string[] {
 const headShaOfPull: SQL<string | null> =
   sql`case when ${integrationObjects.kind} = 'pull_request' then ${integrationObjects.attributes} ->> 'head_sha' end`;
 
+/** The shortest sha that names a commit. Git and GitHub print seven characters. */
+const SHORT_SHA_LENGTH = getObjectDef("github").prefixableKeys.head_sha ?? 40;
+
+const isSha = (word: string): boolean =>
+  word.length >= SHORT_SHA_LENGTH && /^(?=.*\d)(?=.*[a-f])[0-9a-f]{1,40}$/i.test(word);
+
 /**
  * What the rows cannot prove about a key. The store keeps the head commits of a pull request only, and
  * one pull request for an old head. GitHub has the full answer, so the reader asks it at run time.
  */
 export function objectKeyGaps(written: string): string[] {
-  return /^[0-9a-f]{40}$/i.test(written.trim())
+  return isSha(written.trim())
     ? [
         "Alfred does not store each pull request of a commit. Search the pull requests at GitHub for this sha before you say which ones have it.",
       ]
@@ -87,6 +94,25 @@ export const newestObjectFirst = [
   sql`${integrationObjects.id} collate "C" desc`,
 ];
 
+/** The ids of the rows that have such a key in the key table. */
+const aliasOwners = (userId: string, condition: SQL) =>
+  db()
+    .select({ id: integrationObjectKeys.objectId })
+    .from(integrationObjectKeys)
+    .where(and(eq(integrationObjectKeys.userId, userId), condition));
+
+/** A row that has one of the forms as a key, also a key that things can share. */
+const hasAnyKey = (userId: string, forms: string[]): SQL | undefined =>
+  or(
+    inArray(integrationObjects.key, forms),
+    inArray(integrationObjects.externalId, forms),
+    inArray(headShaOfPull, forms),
+    inArray(
+      integrationObjects.id,
+      aliasOwners(userId, inArray(integrationObjectKeys.keyValue, forms)),
+    ),
+  );
+
 /**
  * The rows that `forms` names, the newest first, with the count of all of them. `thing_key` reads
  * only the key of the row, which names one thing. `any` also reads the keys that things can share.
@@ -99,25 +125,7 @@ export async function findObjectsByKey(
   const values = [...forms];
 
   const named =
-    by === "thing_key"
-      ? inArray(integrationObjects.key, values)
-      : or(
-          inArray(integrationObjects.key, values),
-          inArray(integrationObjects.externalId, values),
-          inArray(headShaOfPull, values),
-          inArray(
-            integrationObjects.id,
-            db()
-              .select({ id: integrationObjectKeys.objectId })
-              .from(integrationObjectKeys)
-              .where(
-                and(
-                  eq(integrationObjectKeys.userId, userId),
-                  inArray(integrationObjectKeys.keyValue, values),
-                ),
-              ),
-          ),
-        );
+    by === "thing_key" ? inArray(integrationObjects.key, values) : hasAnyKey(userId, values);
 
   const found = await db()
     .select({ ...objectColumns, total: sql<number>`(count(*) over ())::int` })
@@ -127,6 +135,59 @@ export async function findObjectsByKey(
     .limit(limit);
 
   return { rows: found.map(({ total: _total, ...row }) => row), total: found[0]?.total ?? 0 };
+}
+
+/**
+ * The rows that one word of a sentence refers to: by a key, a URL, a short sha, or a branch. It is
+ * exact, so a word that names nothing gives no row. The caller sends only a word with a digit or a
+ * separator: a plain word such as `main` is a branch in each repository.
+ */
+export async function findObjectsByReference(userId: string, word: string): Promise<ObjectRow[]> {
+  const forms = objectKeyForms(word);
+  const startsWithSha = `${word.toLowerCase()}%`;
+
+  return db()
+    .select(objectColumns)
+    .from(integrationObjects)
+    .where(
+      and(
+        keyedObjectsOf(userId),
+        or(
+          hasAnyKey(userId, forms),
+          inArray(integrationObjects.url, forms),
+          // A target has its branch in its key, after the scope. An attempt does not, so a branch
+          // gives the current state and not the history.
+          sql`${word} = any((string_to_array(${integrationObjects.key}, '#'))[2:])`,
+          sql`${integrationObjects.attributes} ->> 'head_ref' = ${word}`,
+          isSha(word)
+            ? or(
+                sql`${headShaOfPull} like ${startsWithSha}`,
+                inArray(
+                  integrationObjects.id,
+                  aliasOwners(userId, sql`${integrationObjectKeys.keyValue} like ${startsWithSha}`),
+                ),
+              )
+            : undefined,
+        ),
+      ),
+    )
+    .orderBy(...newestObjectFirst);
+}
+
+/** The rows with one of these numbers, such as the 12 of `#12`. The caller checks the words around it. */
+export async function findObjectsByNumber(
+  userId: string,
+  numbers: readonly string[],
+): Promise<Array<ObjectRow & { number: string }>> {
+  if (numbers.length === 0) return [];
+
+  const number = sql<string>`${integrationObjects.attributes} ->> 'number'`;
+
+  return db()
+    .select({ ...objectColumns, number })
+    .from(integrationObjects)
+    .where(and(keyedObjectsOf(userId), inArray(number, [...numbers])))
+    .orderBy(...newestObjectFirst);
 }
 
 /** Each key that {@link findObjectsByKey} accepts for these rows, by row id. The thing key is first. */

@@ -79,14 +79,17 @@ export const thingTools: readonly RegisteredTool[] = [
     ...thingTool,
     name: "alfred.things.match",
     description:
-      "Start here when the user names something: find each repository, pull request, person, or other thing that the name can mean. The request decides which candidate fits. When more than one fits, ask before you read. `cut` gives the kinds with more candidates. No match does not prove that the thing does not exist. A deployment and a CI run have no name: list them by repository or by kind.",
+      "Start here when the user names something: find each thing that a name, URL, id, sha, branch, or number (`#12`) can mean. The request decides which candidate fits. When more than one fits, ask before you read. `cut` gives the kinds with more candidates. No match does not prove that the thing does not exist. A repository stands for the CI runs and deployments in it: list them by `repository`.",
     inputSchema: matchThingsInputSchema,
     execute: async ({ query }, ctx): Promise<ThingMatches> =>
       historyReaders.read().matchThings(ctx.userId, query),
-    readEvidence: ({ items, cut }) =>
+    readEvidence: ({ items, cut, gaps }) =>
       itemEvidence(
         items.map((item) => thingItem(item.thing, item, "hit")),
-        cut.length ? { truncated: true, returned: items.length } : undefined,
+        {
+          ...(cut.length ? { truncated: true, returned: items.length } : {}),
+          ...(gaps ? { gaps } : {}),
+        },
       ),
   }),
   liveTool({

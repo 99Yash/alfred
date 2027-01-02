@@ -94,6 +94,8 @@ export {
   deliveryInstantNow,
   deliveryInstantOf,
   findObjectsByKey,
+  findObjectsByNumber,
+  findObjectsByReference,
   keyedObjectsOf,
   keysOfObjects,
   newestObjectFirst,

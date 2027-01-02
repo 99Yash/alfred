@@ -8,6 +8,8 @@ export {
 
 export {
   findObjectsByKey,
+  findObjectsByNumber,
+  findObjectsByReference,
   keyedObjectsOf,
   keysOfObjects,
   newestObjectFirst,

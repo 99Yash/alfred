@@ -53,6 +53,7 @@ const KERNEL_SCHEMA_TOKENS_CEILING = 3_300;
 // that more than one read returns only once, which removed 1,333 B.
 // 2027-01-02: 22,832 B. The index prints the full description of the four reads of things, because
 // the rule to ask when more than one thing fits is not in the first sentence.
+// 2027-01-02: 22,916 B. `match` finds each reference, and `match` and `get` give `gaps`.
 const CODE_RUN_FIRST_STEP_BYTES_CEILING = 23_100;
 
 /** The context of a Code Mode chat turn (`chat-turn.ts` `chatToolRunIdentity`). */

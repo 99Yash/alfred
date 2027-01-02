@@ -33,7 +33,7 @@ export const GUEST_OUTPUT_TYPES = {
     '{ status: "found"; note: { ref: string; source: "notes"; author: "alfred"; happenedAt: string; happenedAtLocal: string; kind: "matter" | "thing" | "user"; title: string; names: string[]; matterStatus: "closed" | "open" | null; keys: { domain: string | null; key: string }[]; statementsTotal: number; thingKind: string | null; matterOrigin: "asked" | "noticed" | null; matterWords: string | null; statements: { id: string; text: string; mark: "confirmed_by_user" | "said_by_user" | "unconfirmed"; status: "active" | "rejected" | "retired" | "superseded"; supersededBy?: string; retired?: { reason: string; at: string }; rejection?: { kind: string; id?: string; quote?: string; action?: string; at?: string }; trueFrom: string | null; trueUntil: string | null; citations: { kind: string; id?: string; quote?: string; action?: string; at?: string }[]; link?: { from: { domain: string | null; key: string }; to: { domain: string | null; key: string }; kind: string } }[] }; next: string | null } | { status: "not_found" } | { status: "unknown_cursor"; message: string }',
   "alfred.notes.list": "NotePage",
   "alfred.things.match":
-    '{ items: { match: "exact" | "part" | "similar"; thing: Thing; keys: { domain: string | null; key: string }[] }[]; cut: { source: string; kind: string; total: number }[] }',
+    '{ items: { match: "exact" | "key" | "part" | "similar"; thing: Thing; keys: { domain: string | null; key: string }[] }[]; cut: { source: string; kind: string; total: number }[]; gaps?: string[] }',
   "alfred.things.kinds":
     "{ source: string; kind: string; count: number; named: number; newestFactAt: string | null }[]",
   "alfred.things.list": "{ items: Thing[]; total: number; next: string | null }",

@@ -1,6 +1,8 @@
 import {
   deliveryInstantOf,
   findObjectsByKey,
+  findObjectsByNumber,
+  findObjectsByReference,
   keyedObjectsOf,
   keysOfObjects,
   newestObjectFirst,
@@ -57,9 +59,18 @@ const MATCHES_PER_KIND = 5;
 
 /**
  * The least `strict_word_similarity` of a near spelling. "alfrd" gives 0.44 for "alfred". The
- * Postgres default for a word, 0.6, misses one wrong letter in a short name.
+ * Postgres default for a word, 0.6, misses one wrong letter in a short name. A longer name is a title
+ * with common words, such as "fix the tool", so it must have the default.
  */
 const NEAR_SPELLING = 0.4;
+
+const NEAR_TITLE = 0.6;
+
+/** The most words of a name that is not a title. */
+const NAME_WORDS = 3;
+
+/** One different letter in a shorter name gives a different word: "fix" is not "fixed". */
+const NEAR_LENGTH = 4;
 
 const GITHUB_DOMAIN = "github.com";
 
@@ -208,64 +219,216 @@ function noteThing(note: ThingNote): ThingOutput {
 // match
 // ---------------------------------------------------------------------------
 
+/** From the weakest to the strongest. */
+const MATCHES = ["similar", "part", "exact", "key"] as const;
+
+/** A thing that the query can name. The text goes into the query of a name, in one form. */
+interface Candidate {
+  thing: ThingOutput;
+  /** Null for a row, which reads its keys only when it is in the result. */
+  keys: ThingKeyOutput[] | null;
+  rowId: string | null;
+  names: string[];
+}
+
+interface Match {
+  candidate: Candidate;
+  rank: number;
+  /** In one rank, a larger value is a better match. */
+  fit: number;
+}
+
 /** The words of a text, in lower case, with one space between them. */
-const wordsOf = (text: SQL): SQL =>
-  sql`btrim(regexp_replace(lower(normalize(${text}, NFKC)), '[^[:alnum:]]+', ' ', 'g'))`;
+const wordsOf = (text: string): string =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
 
-const MATCHES = ["similar", "part", "exact"] as const;
+const holdsWords = (text: string, words: string): boolean => ` ${text} `.includes(` ${words} `);
 
-/** One name of a candidate. `candidate` is its place in the list of its store. */
-interface CandidateName {
-  candidate: number;
-  group: string;
-  name: string;
+const withoutWords = (text: string, words: string): string =>
+  ` ${text} `.replaceAll(` ${words} `, "  ").replace(/ +/g, " ").trim();
+
+const rowCandidate = (row: ObjectRow): Candidate => ({
+  thing: objectThing(row),
+  keys: null,
+  rowId: row.id,
+  names: row.title === null ? [] : [row.title],
+});
+
+/** The most references that one query reads. */
+const REFERENCES_MAX = 20;
+
+/** A word with no punctuation around it. */
+const bareWord = (word: string): string =>
+  word
+    .replace(/^[^\p{L}\p{N}#]+/u, "")
+    .replace(/(?:['’]s)?[^\p{L}\p{N}]+$/u, "")
+    .replace(/['’]s$/u, "");
+
+/**
+ * The words of a kind and a number, such as `#12`, `web#12`, `PR 12`, or `pull request #12`. The kind
+ * of the row gives its own words and their first letters. Thus "3 open todos" does not name a pull
+ * request with the number 3.
+ */
+function saysNumber(query: string, { kind, repo, number }: ObjectRow & { number: string }) {
+  const words = kind.split("_");
+  const kindWords = [words.join(" "), words.map((word) => word[0]).join("")].join("|");
+
+  const said = new RegExp(
+    `(?:(?<scope>[\\w./-]*)#|(?<![\\p{L}\\p{N}])(?:${kindWords})s?\\s*#?)${number}(?![\\p{L}\\p{N}])`,
+    "iu",
+  ).exec(query);
+
+  if (!said) return null;
+
+  const { scope = "" } = said.groups ?? {};
+
+  const inScope =
+    scope === "" || `/${repo ?? ""}`.toLowerCase().endsWith(`/${scope.toLowerCase()}`);
+
+  return inScope ? { word: said[0], scoped: scope !== "" } : null;
 }
 
 /**
- * The best names of each group for the query, with the count of each group. In one rank, the name that
- * covers more of the query comes first. Thus `acme/web` puts `acme/web` before each other repository
- * with the short name `web`. The newest comes first only after that.
+ * The things that the query refers to by a key, and the query without those words. A reference is
+ * exact or it is not there, so it brings no near candidate.
  */
-async function rankNames(names: readonly CandidateName[], query: string) {
-  const { rows } = await db().execute<{
-    candidate: number;
-    group: string;
-    rank: number;
-    total: number;
-  }>(sql`
-    with said as (
-      select one.candidate, one."group", ${wordsOf(sql`one.name`)} as words, ${wordsOf(sql`${query}::text`)} as asked
-        from jsonb_to_recordset(${JSON.stringify(names)}::jsonb) as one(candidate int, "group" text, name text)
-    ), ranked as (
-      select candidate, "group",
-             max(case
-               when position(' ' || words || ' ' in ' ' || asked || ' ') > 0 then 2
-               when position(' ' || asked || ' ' in ' ' || words || ' ') > 0 then 1
-               when strict_word_similarity(words, asked) >= ${NEAR_SPELLING} then 0
-             end) as rank,
-             max(similarity(words, asked)) as near
-        from said
-       where words <> '' and asked <> ''
-       group by candidate, "group"
-    ), placed as (
-      select candidate, "group", rank, near,
-             (row_number() over (partition by "group" order by rank desc, near desc, candidate))::int as place,
-             (count(*) over (partition by "group"))::int as total
-        from ranked
-       where rank is not null
-    )
-    select candidate, "group", rank, total from placed
-     where place <= ${MATCHES_PER_KIND}
-     order by rank desc, near desc, candidate
+async function readReferences(userId: string, query: string, known: readonly Candidate[]) {
+  const words = [...new Set(query.split(/\s+/).map(bareWord))]
+    .filter((word) => /[\d/#@._:-]/.test(word) && !/^#?\d{1,5}$/.test(word))
+    .slice(0, REFERENCES_MAX);
+
+  const [byWord, byNumber] = await Promise.all([
+    Promise.all(
+      words.map(async (word) => {
+        const forms = [...objectKeyForms(word), word.toLowerCase()];
+
+        const named = known.filter(({ keys }) =>
+          keys?.some(({ key }) => forms.includes(key) || forms.includes(key.toLowerCase())),
+        );
+
+        return {
+          word,
+          scoped: true,
+          found: [...named, ...(await findObjectsByReference(userId, word)).map(rowCandidate)],
+        };
+      }),
+    ),
+    findObjectsByNumber(userId, [...new Set(query.match(/\d{1,9}/g))]),
+  ]);
+
+  const numbered = byNumber.flatMap((row) => {
+    const said = saysNumber(query, row);
+
+    return said ? [{ ...said, found: [rowCandidate(row)] }] : [];
+  });
+
+  const hits = [...byWord, ...numbered].filter(({ found }) => found.length > 0);
+
+  // The longest first, so `acme/web#12` goes before `acme/web`.
+  const rest = hits
+    .map(({ word }) => word)
+    .toSorted((a, b) => b.length - a.length)
+    .reduce((text, word) => text.replaceAll(word, " "), query);
+
+  const gaps = [...new Set(words.flatMap(objectKeyGaps))];
+
+  return { hits, rest, gaps };
+}
+
+/** The candidates with a spelling that is near the words. `pg_trgm` compares them. */
+async function nearNames(candidates: readonly Candidate[], asked: string): Promise<Match[]> {
+  if (asked === "") return [];
+
+  const names = candidates.flatMap((candidate, place) =>
+    candidate.names
+      .map(wordsOf)
+      .filter((name) => name.length >= NEAR_LENGTH)
+      .map((name) => ({
+        place,
+        name,
+        least: name.split(" ").length > NAME_WORDS ? NEAR_TITLE : NEAR_SPELLING,
+      })),
+  );
+
+  const { rows } = await db().execute<{ place: number; fit: number }>(sql`
+    select place, max(similarity(name, ${asked}))::float8 as fit
+      from jsonb_to_recordset(${JSON.stringify(names)}::jsonb) as one(place int, name text, least float8)
+     where strict_word_similarity(name, ${asked}) >= least
+     group by place
   `);
 
-  return rows;
+  return rows.flatMap(({ place, fit }) => {
+    const candidate = candidates[place];
+
+    return candidate ? [{ candidate, rank: MATCHES.indexOf("similar"), fit }] : [];
+  });
 }
 
 /**
- * Each candidate of each kind that the query can name, the best match first. Code finds them, and
- * the model decides which one fits. A row matches on its own name only. Thus the name of a repository
- * gives the repository, not each pull request in it.
+ * The candidates that a name gives. `exact`: the words hold the full name, and the longest name is
+ * the best. `part`: the name holds all the words, and the shortest name is the best. A word that an
+ * exact name used gives no near spelling. Thus `99Yash/alfred` does not bring `99Yash/blog`.
+ */
+async function readNames(
+  candidates: readonly Candidate[],
+  { rest, hits }: Awaited<ReturnType<typeof readReferences>>,
+): Promise<Match[]> {
+  const asked = wordsOf(rest);
+
+  if (asked === "") return [];
+
+  let left = asked;
+  const others: Candidate[] = [];
+
+  const named = candidates.flatMap((candidate): Match[] => {
+    const names = candidate.names.map(wordsOf).filter((name) => name !== "");
+    const full = names.filter((name) => holdsWords(asked, name));
+    // After a reference, the other words are not a part of a name: "the" in "the web PR 12".
+    const holding = hits.length > 0 ? [] : names.filter((name) => holdsWords(name, asked));
+
+    if (full.length > 0) {
+      left = full.reduce(withoutWords, left);
+
+      return [
+        {
+          candidate,
+          rank: MATCHES.indexOf("exact"),
+          fit: Math.max(...full.map((name) => name.length)),
+        },
+      ];
+    }
+
+    if (holding.length > 0) {
+      return [
+        {
+          candidate,
+          rank: MATCHES.indexOf("part"),
+          fit: -Math.min(...holding.map((name) => name.length)),
+        },
+      ];
+    }
+
+    others.push(candidate);
+
+    return [];
+  });
+
+  return [...named, ...(await nearNames(others, left))];
+}
+
+/**
+ * Each thing that the query can mean, by a reference or by a name, the best match first. Code finds
+ * the candidates, and the model decides which one fits. These rules keep the result small:
+ *
+ * - The strongest match uses a word, and then no weaker match can use it.
+ * - A plain word is not a reference, and a reference is never near.
+ * - A repository stands for the things in it. Its name does not give each pull request.
+ * - A kind with the strongest match gives five candidates. Each other kind gives one. `cut` counts
+ *   the others, so the result never hides a kind.
  */
 export async function matchThings(userId: string, query: string): Promise<ThingMatches> {
   const [objects, repositories, thingNotes] = await Promise.all([
@@ -278,70 +441,94 @@ export async function matchThings(userId: string, query: string): Promise<ThingM
     thingNotesOf(userId),
   ]);
 
-  const candidates = [
+  const known: Candidate[] = [
     ...repositories.map(({ fullName, happenedAt }) => ({
       thing: repositoryThing(fullName, happenedAt),
       keys: repositoryKeys(fullName),
       rowId: null,
-      ...REPOSITORY,
       names: [fullName, fullName.split("/").at(-1) ?? fullName],
     })),
-    ...thingNotes.map((note) => {
-      const thing = noteThing(note);
-
-      return {
-        thing,
-        keys: note.thingKeys,
-        rowId: null,
-        source: thing.source,
-        kind: thing.kind,
-        names: [
-          note.title,
-          ...note.names,
-          ...note.thingKeys.map((key) => noteIdentity(key).identity),
-        ],
-      };
-    }),
-    ...objects.map((row) => ({
-      thing: objectThing(row),
-      keys: [],
-      rowId: row.id,
-      source: ownerOf(row),
-      kind: row.kind,
-      names: row.title === null ? [] : [row.title],
+    ...thingNotes.map((note) => ({
+      thing: noteThing(note),
+      keys: note.thingKeys,
+      rowId: null,
+      names: [
+        note.title,
+        ...note.names,
+        ...note.thingKeys.map((key) => noteIdentity(key).identity),
+      ],
     })),
   ];
 
-  const ranked = await rankNames(
-    candidates.flatMap(({ source, kind, names }, candidate) =>
-      names.map((name) => ({ candidate, group: `${source}:${kind}`, name })),
+  const references = await readReferences(userId, query, known);
+  const names = await readNames([...known, ...objects.map(rowCandidate)], references);
+
+  // "alfred PR 12" names a repository, so the PR 12 of a different repository is not a candidate.
+  const said = new Set(
+    [
+      ...references.hits.flatMap(({ found }) => found),
+      ...names.filter(({ rank }) => MATCHES[rank] === "exact").map(({ candidate }) => candidate),
+    ].flatMap(({ thing }) => (thing.kind === REPOSITORY.kind ? [thing.name] : [])),
+  );
+
+  const isInSaid = ({ thing }: Candidate): boolean =>
+    "repository" in thing && said.has(thing.repository.toLowerCase());
+
+  const loose = references.hits.flatMap(({ scoped, found }) => (scoped ? [] : found));
+  const exact = references.hits.flatMap(({ scoped, found }) => (scoped ? found : []));
+  const looseInSaid = loose.filter(isInSaid);
+  const matches = new Map<string, Match>();
+
+  for (const candidate of [...exact, ...(looseInSaid.length > 0 ? looseInSaid : loose)]) {
+    matches.set(candidate.thing.ref, { candidate, rank: MATCHES.indexOf("key"), fit: 0 });
+  }
+
+  for (const match of names.toSorted((a, b) => b.rank - a.rank || b.fit - a.fit)) {
+    if (!matches.has(match.candidate.thing.ref)) matches.set(match.candidate.thing.ref, match);
+  }
+
+  const ranked = [...matches.values()];
+  const best = ranked[0]?.rank;
+
+  const groups = Map.groupBy(ranked, ({ candidate: { thing } }) =>
+    JSON.stringify([thing.source, thing.kind]),
+  );
+
+  const shown = new Set(
+    [...groups.values()].flatMap((group) =>
+      group.slice(0, group[0]?.rank === best ? MATCHES_PER_KIND : 1),
     ),
-    query,
   );
 
   const objectKeys = await keysOfObjects(
     userId,
-    ranked.flatMap(({ candidate }) => candidates[candidate]?.rowId ?? []),
+    [...shown].flatMap(({ candidate: { rowId } }) => rowId ?? []),
   );
 
-  const totals = new Map<string, ThingMatches["cut"][number]>();
+  return {
+    items: ranked.flatMap((match) => {
+      const { thing, keys, rowId } = match.candidate;
+      const label = MATCHES[match.rank];
 
-  const items = ranked.flatMap(({ candidate, group, rank, total }) => {
-    const found = candidates[candidate];
-    const match = MATCHES[rank];
+      return shown.has(match) && label
+        ? [{ match: label, thing, keys: keys ?? objectKeys.get(rowId ?? "") ?? [] }]
+        : [];
+    }),
+    cut: [...groups.values()].flatMap((group) => {
+      const [first] = group;
 
-    if (!found || !match) return [];
-
-    if (total > MATCHES_PER_KIND) {
-      totals.set(group, { source: found.source, kind: found.kind, total });
-    }
-
-    const keys = found.rowId === null ? found.keys : (objectKeys.get(found.rowId) ?? []);
-
-    return [{ match, thing: found.thing, keys }];
-  });
-
-  return { items, cut: [...totals.values()] };
+      return first && group.some((match) => !shown.has(match))
+        ? [
+            {
+              source: first.candidate.thing.source,
+              kind: first.candidate.thing.kind,
+              total: group.length,
+            },
+          ]
+        : [];
+    }),
+    ...(references.gaps.length > 0 ? { gaps: references.gaps } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------

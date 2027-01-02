@@ -1123,18 +1123,24 @@ interface ThingCut {
 
 export interface ThingMatches {
   /**
-   * `exact`: the query holds the full name. `part`: the name holds the query. `similar`: a spelling
+   * `key`: the query holds a key or a number of the thing. `exact`: it holds the full name. `part`: the name holds the query. `similar`: a spelling
    * that is near.
    */
-  items: Array<{ match: "exact" | "part" | "similar"; thing: ThingOutput; keys: ThingKeyOutput[] }>;
+  items: Array<{
+    match: "key" | "exact" | "part" | "similar";
+    thing: ThingOutput;
+    keys: ThingKeyOutput[];
+  }>;
   cut: ThingCut[];
+  /** What the stored facts cannot prove about a key in the query, and where to read it. */
+  gaps?: string[];
 }
 
 export interface ThingKindLine {
   source: string;
   kind: string;
   count: number;
-  /** The count that `alfred.things.match` can find. The others have no name from the source. */
+  /** The count that has a name. `alfred.things.match` finds the others by a key only. */
   named: number;
   newestFactAt: string | null;
 }
