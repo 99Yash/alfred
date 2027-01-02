@@ -87,12 +87,17 @@ export function readHostBindings(args: {
     (tool): HostBinding => ({
       path: tool.name,
       legacyPaths: storedNamesOfTool(tool.name).filter((name) => name !== tool.name),
-      read: async (guestArgs, requestIndex) => {
+      read: async (guestArgs, requestIndex, scriptSignal) => {
         if (guestArgs.length > 1) {
           return refused("invalid_input", `${tool.name} takes one input object.`);
         }
 
-        return hostRead({ toolName: tool.name, input: guestArgs[0] ?? {}, requestIndex });
+        return hostRead({
+          toolName: tool.name,
+          input: guestArgs[0] ?? {},
+          requestIndex,
+          scriptSignal,
+        });
       },
     }),
   );
@@ -120,7 +125,7 @@ export function readHostBindings(args: {
 
   const mcpRead: HostBinding = {
     path: MCP_READ_PATH,
-    read: async (guestArgs, requestIndex) => {
+    read: async (guestArgs, requestIndex, scriptSignal) => {
       const parsed = mcpReadArgs.safeParse(guestArgs);
 
       if (!parsed.success) {
@@ -152,6 +157,7 @@ export function readHostBindings(args: {
           arguments: toolArgs ?? {},
         },
         requestIndex,
+        scriptSignal,
       });
     },
   };

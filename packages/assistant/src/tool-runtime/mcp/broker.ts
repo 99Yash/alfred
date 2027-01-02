@@ -80,11 +80,24 @@ const AMBIGUOUS_MESSAGE =
 const MCP_TOOL_ERROR_MESSAGE =
   "The remote MCP tool reported an error after delivery, but its effect may still have been applied.";
 
-/** Authorization and effect certainty are independent: reconnecting never clears the barrier. */
+/**
+ * The cause and effect certainty are independent: a reconnect, or a limit that clears, never
+ * clears the barrier.
+ */
 function ambiguousFailureMessage(error: unknown): string {
-  return needsMcpReauthorization(error)
-    ? `${AMBIGUOUS_MESSAGE} ${publicAppError("mcp_reauth_required").message}`
-    : AMBIGUOUS_MESSAGE;
+  if (needsMcpReauthorization(error)) {
+    return `${AMBIGUOUS_MESSAGE} ${publicAppError("mcp_reauth_required").message}`;
+  }
+
+  if (isRateLimited(error)) {
+    return `${AMBIGUOUS_MESSAGE} ${publicAppError("upstream_rate_limited", {}).message}`;
+  }
+
+  return AMBIGUOUS_MESSAGE;
+}
+
+function isRateLimited(error: unknown): error is McpClientError {
+  return error instanceof McpClientError && error.code === "rate_limited";
 }
 
 export interface McpBrokerCallInput {
@@ -110,6 +123,12 @@ export interface McpBrokerCallInput {
   /** Run trace id. Observability only; ledger correlation still copies the staging row. */
   traceId?: string;
   signal?: AbortSignal;
+  /**
+   * Aborts when nobody waits for this read any more: its script ended, or its caller stopped. It
+   * stops only the second send of a rate-limited read. It never cancels a request in flight, so
+   * it cannot make a write ambiguous.
+   */
+  retrySignal?: AbortSignal;
 }
 
 /** An owner-reviewed health read. The broker re-reads the mapping and takes the arguments from it. */
@@ -164,25 +183,35 @@ async function assertConnectionInScope(input: McpBrokerCallInput): Promise<void>
 }
 
 /**
- * The wait before the one retry of a read that a 429 refused. The Gmail MCP server sends no
- * `Retry-After`, and its limit for each minute was clear after 10 s (measured 2027-01-01).
+ * The one retry of a confirmed read whose `tools/call` got a 429. Nothing else repeats: a
+ * handshake, a `tools/list`, and a health read fail at once, and a write is ambiguous.
  */
-const RATE_LIMIT_WAIT_MS = 10_000;
+export interface ReadRateLimitRetry {
+  /** The shortest wait. */
+  waitMs: number;
+  /** A random part on top, so parallel reads that failed together do not return together. */
+  spreadMs: number;
+}
 
-/** Run a read one more time when the server refused it for its rate limit. A write never repeats. */
-async function retryRateLimitedRead<T>(
-  read: () => Promise<T>,
-  { waitMs, signal }: { waitMs: number; signal: AbortSignal | undefined },
-): Promise<T> {
+/**
+ * The Gmail MCP server sends no `Retry-After`, and its limit was clear after 10 s (measured
+ * 2027-01-01). The SDK error carries no response headers, so a server that sends one is not heard.
+ */
+export const READ_RATE_LIMIT_RETRY: ReadRateLimitRetry = { waitMs: 10_000, spreadMs: 5_000 };
+
+/** Wait before the second send. False when nobody waits for the read any more. */
+async function waitForReadRetry(
+  retry: ReadRateLimitRetry,
+  signal: AbortSignal | undefined,
+): Promise<boolean> {
   try {
-    return await read();
-  } catch (err) {
-    if (!(err instanceof McpClientError) || err.code !== "rate_limited") throw err;
+    await sleep(retry.waitMs + Math.random() * retry.spreadMs, undefined, { signal });
+
+    return true;
+  } catch (error) {
+    if (signal?.aborted) return false;
+    throw error;
   }
-
-  await sleep(waitMs, undefined, { signal });
-
-  return await read();
 }
 
 /** True only for an `McpClientError` that provably was not delivered. */
@@ -224,6 +253,13 @@ interface PreparedMcpCall {
   connection: OwnedMcpConnectionRef;
   prepared: McpPreparedToolCall;
   descriptorHash: string | undefined;
+}
+
+/** A call with the authority that the database gives it now. Each delivery needs a new one. */
+interface AuthorizedMcpCall extends PreparedMcpCall {
+  effectClass: McpEffectClass;
+  /** Set only when the live descriptor hash matches the review. */
+  policy: McpToolPolicyRow | undefined;
 }
 
 interface PendingMcpSettlementRepair {
@@ -868,15 +904,15 @@ export class McpExecutionBroker {
   #activeSettlementSlots = 0;
   #repairDrainTimer: ReturnType<typeof setTimeout> | undefined;
 
-  readonly #rateLimitWaitMs: number;
+  readonly #readRateLimitRetry: ReadRateLimitRetry | "none";
 
-  /** A test gives a short wait. */
+  /** The retry is a hazard that this seam absorbs, so each builder states it or turns it off. */
   constructor(
     manager: McpConnectionManager,
-    { rateLimitWaitMs = RATE_LIMIT_WAIT_MS }: { rateLimitWaitMs?: number } = {},
+    { readRateLimitRetry }: { readRateLimitRetry: ReadRateLimitRetry | "none" },
   ) {
     this.#manager = manager;
-    this.#rateLimitWaitMs = rateLimitWaitMs;
+    this.#readRateLimitRetry = readRateLimitRetry;
   }
 
   /** Retry one batch of queued settlement repairs. Never calls a provider; boot covers a crash. */
@@ -1433,7 +1469,11 @@ export class McpExecutionBroker {
     return outcome;
   }
 
-  async #callTool(input: McpBrokerCallInput, trace: McpTraceContext): Promise<McpBrokerOutcome> {
+  /** Scope, live descriptor, and owner review of one delivery, read from the database now. */
+  async #authorizeCall(
+    input: McpBrokerCallInput,
+    trace: McpTraceContext,
+  ): Promise<AuthorizedMcpCall> {
     const { ref } = input;
 
     await assertConnectionInScope(input);
@@ -1445,7 +1485,7 @@ export class McpExecutionBroker {
       trace,
     });
 
-    const { identity, connection, prepared, descriptorHash: hash } = preparedCall;
+    const { identity, descriptorHash: hash } = preparedCall;
 
     // Use a policy only if the live descriptor hash matches; otherwise `unknown`.
     const liveIdentity =
@@ -1460,19 +1500,59 @@ export class McpExecutionBroker {
       }
     }
 
-    const policy = liveIdentity?.policy;
-    const effectClass: McpEffectClass = liveIdentity ? mcpToolEffectClass(liveIdentity) : "unknown";
+    return {
+      ...preparedCall,
+      policy: liveIdentity?.policy,
+      effectClass: liveIdentity ? mcpToolEffectClass(liveIdentity) : "unknown",
+    };
+  }
 
-    if (effectClass === "read") {
+  /**
+   * Send a read, and send it one more time after a 429. The owner can change the review during the
+   * wait, so the second send needs the same review again, read after the wait.
+   */
+  async #deliverRead(
+    input: McpBrokerCallInput,
+    first: AuthorizedMcpCall,
+    trace: McpTraceContext,
+  ): Promise<{ call: AuthorizedMcpCall; envelope: McpCallEnvelope }> {
+    const send = async (call: AuthorizedMcpCall) => ({
+      call,
+      envelope: await call.prepared.call(input.ref, input.arguments, {
+        ...(input.signal ? { signal: input.signal } : {}),
+        trace,
+      }),
+    });
+
+    try {
+      return await send(first);
+    } catch (err) {
+      const retry = this.#readRateLimitRetry;
+
+      if (!isRateLimited(err) || retry === "none") throw err;
+
+      if (!(await waitForReadRetry(retry, input.retrySignal))) throw err;
+
+      const second = await this.#authorizeCall(input, trace);
+
+      const sameReview =
+        second.effectClass === "read" &&
+        second.policy?.id === first.policy?.id &&
+        second.policy?.policyRevision === first.policy?.policyRevision;
+
+      if (!sameReview || input.retrySignal?.aborted) throw err;
+
+      return await send(second);
+    }
+  }
+
+  async #callTool(input: McpBrokerCallInput, trace: McpTraceContext): Promise<McpBrokerOutcome> {
+    const { ref } = input;
+    const authorized = await this.#authorizeCall(input, trace);
+
+    if (authorized.effectClass === "read") {
       // Reads skip the barrier. A completed read gets an audit row for provenance.
-      const envelope = await retryRateLimitedRead(
-        () =>
-          prepared.call(ref, input.arguments, {
-            ...(input.signal ? { signal: input.signal } : {}),
-            trace,
-          }),
-        { waitMs: this.#rateLimitWaitMs, signal: input.signal },
-      );
+      const { call, envelope } = await this.#deliverRead(input, authorized, trace);
 
       const invocationId =
         envelope.outcome === "completed"
@@ -1481,10 +1561,10 @@ export class McpExecutionBroker {
               stagingId: input.stagingId,
               connectionId: ref.connectionId,
               remoteName: ref.remoteName,
-              catalogRevisionId: connection.currentCatalogRevisionId,
-              descriptorHash: hash,
+              catalogRevisionId: call.connection.currentCatalogRevisionId,
+              descriptorHash: call.descriptorHash,
               // Null for a code-owned entry: it has no review revision.
-              policyRevision: policy?.policyRevision ?? null,
+              policyRevision: call.policy?.policyRevision ?? null,
               arguments: input.arguments,
               resultProvenance: envelope.provenance,
             })
@@ -1498,11 +1578,11 @@ export class McpExecutionBroker {
     }
 
     return this.#callEffectful(input, {
-      effectClass,
-      descriptorHashValue: hash,
-      policy,
-      connection,
-      prepared,
+      effectClass: authorized.effectClass,
+      descriptorHashValue: authorized.descriptorHash,
+      policy: authorized.policy,
+      connection: authorized.connection,
+      prepared: authorized.prepared,
       trace,
     });
   }

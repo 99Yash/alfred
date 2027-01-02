@@ -6,6 +6,7 @@
 
 import {
   codeRunInput,
+  mcpCallInput,
   mergeConnectNudges,
   toReadEvidence,
   type ChatConnectNudge,
@@ -86,13 +87,17 @@ const MAX_REFUSAL_FACTS = 10;
 /**
  * One read that did not execute, named by its host path. `refused` is the catalog code of a read
  * that failed, else the host refusal kind. `fix` is the recovery to act on, and `integration` the
- * target of a `connect` or `reconnect` fix.
+ * target of a `connect` or `reconnect` fix. `connectionId` tells two MCP servers apart, because
+ * they share one path. `message` is the catalog text of a failure whose fix is `none`: with no
+ * action in `fix`, only the text says what to do and which service failed.
  */
 export interface CodeRunRefusalFact {
   path: string;
   refused: string;
   fix: Fix["kind"];
   integration?: IntegrationSlug;
+  connectionId?: string;
+  message?: string;
 }
 
 interface ReadCounts {
@@ -283,17 +288,29 @@ function refusalFactsOf(ledger: readonly HostCallEntry[]): CodeRunRefusalFact[] 
       continue;
     }
 
+    const connectionId = mcpConnectionIdOf(entry);
+
     facts.push({
       path: entry.path,
       refused: entry.code ?? entry.kind,
       fix: entry.fix,
       ...(entry.integration ? { integration: entry.integration } : {}),
+      ...(connectionId ? { connectionId } : {}),
+      // Only a coded refusal has catalog text. Any other message can hold text from outside.
+      ...(entry.fix === "none" && entry.code && entry.message ? { message: entry.message } : {}),
     });
 
     if (facts.length >= MAX_REFUSAL_FACTS) break;
   }
 
   return facts;
+}
+
+/** The MCP connection of a nested `mcp.call`. Undefined for every other read. */
+function mcpConnectionIdOf({ call }: HostCallEntry): string | undefined {
+  if (call?.toolName !== "mcp.call") return undefined;
+
+  return mcpCallInput.safeParse(call.input).data?.connectionId;
 }
 
 /** The oldest `version` of a stored result that a load delivered: its ISO fetch time. */

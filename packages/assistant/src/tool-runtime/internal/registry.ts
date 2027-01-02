@@ -290,6 +290,12 @@ export interface ToolExecuteContext {
    * the tool's own deadline applies.
    */
   abortSignal?: AbortSignal | undefined;
+  /**
+   * Set only by dispatch, on a read of a `system.code_run` script: aborts when the script has
+   * ended. Apart from `abortSignal`, because a tool drops its own deadline when it gets that one.
+   * It stops a second send only, never a request in flight.
+   */
+  scriptSignal?: AbortSignal | undefined;
 }
 
 /** One read that a `system.code_run` script asks for (ADR-0124). */
@@ -301,6 +307,8 @@ export interface HostReadRequest {
    * not: a restart can give the same position to a different request (see `dispatchHostRead`).
    */
   requestIndex: number;
+  /** Aborts when the script has ended. */
+  scriptSignal: AbortSignal;
 }
 
 /**

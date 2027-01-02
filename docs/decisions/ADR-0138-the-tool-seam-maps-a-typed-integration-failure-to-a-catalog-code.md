@@ -20,7 +20,7 @@ Extends: [ADR-0072](./ADR-0072-chat-failure-taxonomy-is-structured-not-sniffed.m
 3. **Three catalog entries, each with an `integration` param:** `connection_required` (fix `connect`), `reauth_required` (fix `reconnect`), and `scope_required` (fix `reconnect`). The param is the integration of the tool that failed, because the user reconnects what the tool reads. The message states the fact only. The `fix` carries the repair.
 4. **A direct call that fails with a `connect` or `reconnect` fix carries the connect nudge.** `connectNudgesFromDispatch` reads the `fix` of a `failed` result as well as the floor's refusal code. So on a direct call, the Reconnect offer comes on the turn where the failure happened. *Changed 2026-12-07:* a read inside `system.code_run` gets the offer from the ledger of the run (amendment decision 2).
 5. **The credential boundary keeps each state.** The token read returns `token`, `absent`, `needs_reauth`, or `missing_scope`, and the client throws `GoogleCredentialSelectionError` with `connection_required`, `reauth_required`, or `scope_required`. Account selection gives `reauth_required` when each candidate row is `needs_reauth`. A refresh that finds the row already `needs_reauth` (another worker was refused first) throws `GoogleReauthRequiredError`. So a row that changes between selection and the token read keeps its own repair.
-6. **`contacts.search` keeps the cause when each source fails.** If a source failed with a class in `KNOWN_TOOL_FAILURES`, the tool rethrows the first such throw in source order, and the dispatcher maps it to its code. Otherwise the result is `integration_unavailable`.
+6. **`contacts.search` keeps the cause when each source fails.** *Changed 2027-01-02:* a source failure with any code of its own also keeps its cause (see the amendment of that date). If a source failed with a class in `KNOWN_TOOL_FAILURES`, the tool rethrows the first such throw in source order, and the dispatcher maps it to its code. Otherwise the result is `integration_unavailable`.
 7. **A reload keeps the card of a call that ran.** The stored tool call and `syncedChatToolCallSchema` carry `nonExecution`. The web hides the card only for a refusal before the call ran (`nonExecution: true`) that carries a nudge. A call that ran and failed shows its card and its offer, as it did live.
 8. **A live offer refetches connection status.** The web hides an offer for an integration that reads as connected. A `chat.tool` frame with a nudge invalidates the status query, so a cached "connected" from before the failure does not hide the offer.
 9. **One test proves the seam, and only the seam.** The owner agreed to this test (`packages/assistant/test/tool-runtime/dispatch/tool-failure.test.ts`). It proves this sequence: a fast-path tool throws a real `GoogleReauthRequiredError`, `dispatchToolCall` returns `reauth_required` with a `reconnect` fix, and `completedToolCall` derives the Reconnect nudge. It does not prove the production `contacts.*` route, the staged catch site, the persisted chat row, or the web offer. The acceptance check for this ADR is a direct `contacts.get` call in chat with a revoked Google refresh token: the same turn shows the failed card and the Reconnect offer, and a reload shows both.
@@ -83,3 +83,30 @@ The owner decided items 1 to 5 in one review. A second owner review of the same 
 - The authorization tab shows the generic return screen after a success. The original tab refreshes the offer on focus, so the user goes back to it.
 - While the deploy runs, the old server can still write `connectNudge` after migration `0192` ran. Those turns lose their offer on a reload. Their cards stay.
 - The owner agreed to three tests, and each one uses stubs for its reads. `repair-check.test.ts` (assistant) proves the four check states, the account match, an `anyOf` scope need, and `unknown` for a failed alert read. `google-callback.test.ts` (http) proves that a canceled consent and another account write nothing and end on the return path. It also proves `failedCallbackUrl` and `returnToSearch`. `github-routes.test.ts` proves that the update callback passes `returnTo` on. No test proves the SQL reads, the route wiring, the signed state, or how the web shows the error. The type check and the schemas at the route boundaries carry that proof.
+
+## Amendment 2027-01-02 — a rate limit has its own code
+
+### Why
+
+Many Gmail searches ran at the same time, and the Gmail MCP server answered HTTP 429. The model read "The tool failed unexpectedly. Please try again." It called again at once, and each call failed.
+
+### Decisions
+
+1. **HTTP 429 gives `upstream_rate_limited`, with no fix.** The code reads the status, never the words of the error. The message states the status and names the integration when Alfred knows it. It does not say when the limit clears, or whether the call had an effect, because the status does not say so.
+2. **The status answers one question: why the request failed.** It does not prove that a write had no effect. A tool can apply one step and then meet a limit. So an MCP write that gets a 429 stays ambiguous, and the barrier of [ADR-0126](./ADR-0126-the-model-uses-google-workspace-through-the-google-mcp-servers.md) blocks the same write until its outcome is known.
+3. **One confirmed MCP read repeats one time.** Only the `tools/call` of a confirmed read waits (10 to 15 seconds, with a random part) and runs again. A handshake, a `tools/list`, a health read, and a write do not repeat. The code that builds the broker states the retry or `"none"`.
+4. **The second send needs its own authority.** After the wait, the broker reads the scope, the live descriptor, and the owner's review again. A changed review stops the retry. The retry also stops when the script has ended or the caller has stopped.
+5. **A connection that failed on a limit does not offer a reconnect.** Its repair is `none_by_user` ([ADR-0100](./ADR-0100-a-delivery-alert-is-a-banner-and-one-email.md), amendment 2026-12-12).
+6. **`contacts.search` also keeps a cause that has its own code.** When each source fails, a repair comes first. Then comes the first failure with a code other than `account_read_failed`.
+7. **The `code_run` result keeps the message of a failure with no fix.** A script can omit the failure, and a fix of `none` tells the model nothing. The fact of a nested MCP read also names its connection, because all MCP servers share one path.
+
+### Across sources
+
+The rule reads the HTTP status, so it covers each MCP server and each service that Alfred calls through `HttpError`. It has no list of servers. `integrations.vercel.request` returns the HTTP status to the model as a value, as before.
+
+### Residual risk
+
+- The owner must settle a write that got a 429, also when the server applied nothing.
+- The broker does not read the approval rules again after the wait. It does not read them before a first delivery either.
+- The wait comes from one measurement of the Gmail MCP server. Another server can need a longer wait, and then the second send fails too.
+- The MCP SDK error has no response headers, so Alfred does not read `Retry-After`.

@@ -57,9 +57,9 @@ export type McpRefusedTool = z.infer<typeof mcpRefusedToolSchema>;
 
 /**
  * What repairs a broken MCP connection (ADR-0100 amendment 2026-12-12). `reconnect`: a new
- * sign-in or a reopen can fix it. `none_by_user`: the server's tool list breaks a rule in
- * Alfred's client, so a reconnect lists the same tools and fails again. Only a change to Alfred
- * (or to the server) repairs it, and no surface offers a reconnect.
+ * sign-in or a reopen can fix it. `none_by_user`: a reconnect cannot, so no surface offers one.
+ * Either the server's tool list breaks a rule in Alfred's client, and only a change to Alfred (or
+ * to the server) repairs it, or the server is at its rate limit, and time repairs it.
  */
 export const mcpConnectionRepairValues = ["reconnect", "none_by_user"] as const;
 

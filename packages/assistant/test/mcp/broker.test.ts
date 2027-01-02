@@ -204,7 +204,7 @@ function brokerWith(protocol: FakeProtocol): McpExecutionBroker {
       }),
   });
 
-  return new McpExecutionBroker(manager, { rateLimitWaitMs: 1 });
+  return new McpExecutionBroker(manager, { readRateLimitRetry: { waitMs: 1, spreadMs: 0 } });
 }
 
 /** Resolve the live catalog revision for a connection by connecting once. */
@@ -696,15 +696,15 @@ describe("mcp execution broker (DB-backed, offline)", { skip: SKIP }, () => {
     assert.equal(protocol.calls, 2, "one retry, and no more");
   });
 
-  test("a write that a 429 refused is not repeated, and it does not block the same write", async () => {
+  test("a write that got a 429 is ambiguous, and it blocks the same write", async () => {
     const { protocol, call } = await seedRateLimited("unreviewed");
 
-    await assert.rejects(call(), isRateLimited);
+    assert.equal((await call()).status, "ambiguous", "a 429 does not prove that nothing happened");
     assert.equal(protocol.calls, 1, "a write never repeats by itself");
 
     protocol.behavior = { kind: "ok" };
-    assert.equal((await call()).status, "completed");
-    assert.equal(protocol.calls, 2);
+    assert.equal((await call()).status, "blocked");
+    assert.equal(protocol.calls, 1);
   });
 
   // A session that expires after `tools/call` went out is a possibly-delivered write.

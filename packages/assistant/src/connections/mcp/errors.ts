@@ -51,7 +51,9 @@ const isMcpClientErrorCode = enumGuard(MCP_CLIENT_ERROR_CODES);
  * them. `catalog_required`, `unknown_tool`, `invalid_arguments`, `arguments_rejected`,
  * `invalid_output`, `descriptor_mismatch`, `admission_full`, and `outside_scope` are faults of
  * one call, and no writer stores them. They map to `reconnect`, the repair before the column
- * existed.
+ * existed. `rate_limited` reaches the row from a failed open or a failed listing. The credential
+ * is sound, so a reconnect cannot help. The limit clears with time, and the failed-row sweep tries
+ * again.
  */
 const MCP_ERROR_REPAIR = {
   not_connected: "reconnect",
@@ -74,7 +76,7 @@ const MCP_ERROR_REPAIR = {
   authorization_unavailable: "reconnect",
   token_rejected: "reconnect",
   admission_full: "reconnect",
-  rate_limited: "reconnect",
+  rate_limited: "none_by_user",
   outside_scope: "reconnect",
 } as const satisfies Record<McpClientErrorCode, McpConnectionRepair>;
 
@@ -114,9 +116,10 @@ export function mcpConnectionRepair(row: {
 /**
  * Codes that prove the call never reached the remote tool, so a retry is safe.
  * `insufficient_scope` is a 403 before the tool ran. `authorization_unavailable` is a
- * failed token refresh, which runs before any request. `rate_limited` is a 429, so the
- * server refused the request and did not process it. A code missing here counts as possibly
- * delivered, which over-blocks instead of re-sending.
+ * failed token refresh, which runs before any request. A code missing here counts as possibly
+ * delivered, which over-blocks instead of re-sending. `rate_limited` is missing on purpose: the
+ * tool can apply one step and then meet a limit, and a 429 makes no promise about effects
+ * (RFC 6585 section 4, RFC 9110 section 9.2.2).
  */
 const MCP_PRE_DELIVERY_ERROR_CODES: ReadonlySet<McpClientErrorCode> = new Set([
   "not_connected",
@@ -129,7 +132,6 @@ const MCP_PRE_DELIVERY_ERROR_CODES: ReadonlySet<McpClientErrorCode> = new Set([
   "insufficient_scope",
   "authorization_unavailable",
   "admission_full",
-  "rate_limited",
   "outside_scope",
 ]);
 
@@ -167,11 +169,6 @@ export function isMcpAuthorizationChallenge(err: unknown): boolean {
     (link) =>
       UnauthorizedError.isInstance(link) || (link instanceof SdkHttpError && link.status === 401),
   );
-}
-
-/** The server refused the request because of its limit on the number of calls (HTTP 429). */
-export function isMcpRateLimit(err: unknown): boolean {
-  return causeChain(err).some((link) => link instanceof SdkHttpError && link.status === 429);
 }
 
 /** Retry only socket and fetch failures, never a remote authorization or protocol answer. */
@@ -243,4 +240,20 @@ export class McpClientError extends Error {
 
     if (options?.requiredScopes?.length) this.requiredScopes = [...options.requiredScopes];
   }
+}
+
+/**
+ * The coded error for an HTTP 429 from the server, or `null` for any other failure. The status
+ * says why the request failed. It does not say whether the tool had an effect.
+ */
+export function mcpRateLimitError(err: unknown): McpClientError | null {
+  const limited = causeChain(err).some(
+    (link) => link instanceof SdkHttpError && link.status === 429,
+  );
+
+  return limited
+    ? new McpClientError("rate_limited", "The MCP server answered HTTP 429 (too many requests)", {
+        cause: err,
+      })
+    : null;
 }

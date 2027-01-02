@@ -56,6 +56,7 @@ export const contactsTools: readonly RegisteredTool[] = [
 
       const contacts: ContactSummary[] = [];
       const failures: Array<{ source: ContactSource } & PublicAppError> = [];
+      const unnamed = publicAppError("account_read_failed", { integration: "contacts" });
 
       // One source can fail alone (a scope unchecked at consent); keep the other's results.
       const thrown = await Promise.all(
@@ -72,11 +73,7 @@ export const contactsTools: readonly RegisteredTool[] = [
 
             return undefined;
           } catch (err) {
-            const failure = classifyToolFailure(
-              err,
-              "contacts",
-              publicAppError("account_read_failed", { integration: "contacts" }),
-            );
+            const failure = classifyToolFailure(err, "contacts", unnamed);
 
             logger.error(
               { err, event: "contacts_source_read_failed", source, userId: ctx.userId },
@@ -84,17 +81,20 @@ export const contactsTools: readonly RegisteredTool[] = [
             );
             failures.push({ source, ...failure });
 
-            return err;
+            return { err, code: failure.code };
           }
         }),
       );
 
       if (failures.length === sources.length) {
-        // Keep the cause when a source names a repair: the dispatcher maps the same throw to the
-        // same code. Source order picks one, so the same failures give the same result.
-        const repair = thrown.find(isKnownToolFailure);
+        // Keep the cause when a source has its own code: a repair first, then another named cause
+        // such as a rate limit. The dispatcher maps the same throw to the same code. Source order
+        // picks one, so the same failures give the same result.
+        const named =
+          thrown.find((failure) => isKnownToolFailure(failure?.err)) ??
+          thrown.find((failure) => failure !== undefined && failure.code !== unnamed.code);
 
-        if (repair !== undefined) throw repair;
+        if (named !== undefined) throw named.err;
 
         throw new AppError("integration_unavailable", { integration: "contacts" });
       }

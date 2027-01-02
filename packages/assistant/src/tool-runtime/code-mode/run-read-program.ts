@@ -51,7 +51,12 @@ interface HostReadBinding {
    * not list them, and the ledger records `path`.
    */
   legacyPaths?: readonly string[];
-  read: (args: readonly unknown[], requestIndex: number) => Promise<HostReadOutcome>;
+  /** `scriptSignal` aborts when the script has ended, so a read that waits does not send again. */
+  read: (
+    args: readonly unknown[],
+    requestIndex: number,
+    scriptSignal: AbortSignal,
+  ) => Promise<HostReadOutcome>;
 }
 
 interface HostValueBinding {
@@ -130,8 +135,8 @@ export async function runReadProgram(args: {
   const slots = new HostReadSlots(HOST_READS_IN_FLIGHT);
 
   // After `run` returns, no queued read may start: the script that asked for it has ended.
-  // A read in flight at that time stays `unfinished`: dispatch takes no abort signal, so it runs
-  // to its own deadline, and the frozen ledger ignores its late settlement.
+  // A read in flight at that time stays `unfinished`: it runs to its own deadline, and the frozen
+  // ledger ignores its late settlement. `slots.signal` stops only a second send of that read.
   const onAbort = args.signal ? () => slots.close() : undefined;
 
   if (args.signal && onAbort) args.signal.addEventListener("abort", onAbort, { once: true });
@@ -252,7 +257,7 @@ function hostMember(
     const { requestIndex } = getHostFunctionContext();
     const settle = ledger.begin(requestIndex, binding.path);
 
-    return slots.run(() => callHost(binding, guestArgs, requestIndex, settle));
+    return slots.run(() => callHost(binding, guestArgs, requestIndex, slots.signal, settle));
   };
 }
 
@@ -353,15 +358,20 @@ function nodeSource(node: GuestNode): string {
  */
 class HostReadSlots {
   #free: number;
-  #closed = false;
+  readonly #ended = new AbortController();
   readonly #waiting: { start: () => void; refuse: (error: RunError) => void }[] = [];
 
   constructor(size: number) {
     this.#free = size;
   }
 
+  /** Aborts on `close`: the script has ended. */
+  get signal(): AbortSignal {
+    return this.#ended.signal;
+  }
+
   async run<T>(read: () => Promise<T>): Promise<T> {
-    if (this.#closed) throw scriptEnded();
+    if (this.signal.aborted) throw scriptEnded();
 
     if (this.#free > 0) this.#free -= 1;
     else {
@@ -380,7 +390,7 @@ class HostReadSlots {
   }
 
   close(): void {
-    this.#closed = true;
+    this.#ended.abort();
 
     for (const waiter of this.#waiting.splice(0)) waiter.refuse(scriptEnded());
   }
@@ -395,12 +405,13 @@ async function callHost(
   binding: HostReadBinding,
   guestArgs: readonly unknown[],
   requestIndex: number,
+  scriptSignal: AbortSignal,
   settle: (settlement: HostCallSettlement) => void,
 ): Promise<JsonValue> {
   let outcome: HostReadOutcome;
 
   try {
-    outcome = await binding.read(guestArgs, requestIndex);
+    outcome = await binding.read(guestArgs, requestIndex, scriptSignal);
   } catch (error) {
     // A dispatch fault, not a reader outcome. The record keeps the call as failed, with no
     // call facts. The guest gets "Host function failed." (measured on run@2.1.13).

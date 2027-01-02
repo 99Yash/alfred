@@ -309,7 +309,7 @@ function McpToolPolicyForm({ initial, pending, onSave, onClear }: McpToolPolicyF
         <form.Field name="retryContract">
           {(field) => (
             <AppSelect
-              label="Retry"
+              label="Retry a write"
               value={field.state.value}
               options={RETRY_CONTRACT_OPTIONS}
               disabled={pending}
