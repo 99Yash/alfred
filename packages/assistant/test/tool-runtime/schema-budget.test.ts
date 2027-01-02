@@ -49,7 +49,9 @@ const KERNEL_SCHEMA_TOKENS_CEILING = 3_300;
 // 2026-12-21: 17,154 B / ~4,290 tok with alfred.activity.list and alfred.outputs.list.
 // 2026-12-30: 20,536 B, from 18,007 B, with alfred.notes.find, get, and list. The two short reads give
 // pages with no citations; get gives the full keys, the citations, and the history.
-const CODE_RUN_FIRST_STEP_BYTES_CEILING = 21_600;
+// 2027-01-02: 22,027 B with alfred.things.match, kinds, list, and get. The index now declares a type
+// that more than one read returns only once, which removed 1,333 B.
+const CODE_RUN_FIRST_STEP_BYTES_CEILING = 23_100;
 
 /** The context of a Code Mode chat turn (`chat-turn.ts` `chatToolRunIdentity`). */
 const CODE_RUN_CHAT_CONTEXT = {

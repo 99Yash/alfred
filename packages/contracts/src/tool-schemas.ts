@@ -27,6 +27,7 @@ import {
 } from "./artifacts";
 import { contextSearchRequestSchema } from "./context-search";
 import { isRecord } from "./guards";
+import { OBJECT_STATE_CATEGORIES, type StateCategory } from "./integration-objects";
 import { LOADABLE_INTEGRATION_SLUGS } from "./integrations/slugs";
 import { safeJsonParse } from "./json";
 import { mcpCallInput, mcpToolInspectInputSchema, mcpToolSearchInputSchema } from "./mcp";
@@ -1016,6 +1017,114 @@ export type GetNoteResult =
   | { status: "not_found" }
   | { status: "unknown_cursor"; message: string };
 
+/** The most things that one list gives. `total` states what a cut hides. */
+const THINGS_MAX_LIMIT = 100;
+
+const THINGS_DEFAULT_LIMIT = 20;
+
+/** A `kind` of `alfred.things.kinds`. Open text, because the kinds are data (memory.md section 6.2). */
+const thingWordSchema = z.string().trim().min(1).max(100);
+
+export const matchThingsInputSchema = z.object({
+  query: z
+    .string()
+    .trim()
+    .min(1)
+    .max(NOTES_QUERY_MAX_CHARS)
+    .describe("A name, or the sentence that holds it."),
+});
+
+export type MatchThingsInput = z.infer<typeof matchThingsInputSchema>;
+
+export const thingKindsInputSchema = z.object({}).strict();
+
+export const listThingsInputSchema = z.object({
+  source: thingWordSchema.optional(),
+  kind: thingWordSchema.optional().describe("A `kind` from `alfred.things.kinds`."),
+  state: z.enum(OBJECT_STATE_CATEGORIES).optional(),
+  repository: thingWordSchema.optional().describe("`owner/repo`"),
+  limit: z.coerce.number().int().min(1).max(THINGS_MAX_LIMIT).default(THINGS_DEFAULT_LIMIT),
+});
+
+export type ListThingsInput = z.infer<typeof listThingsInputSchema>;
+
+export const getThingInputSchema = z.object({
+  ref: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2_048)
+    .describe("A `ref` from another call, or a key: a URL, `owner/repo`, `owner/repo#12`, a sha."),
+});
+
+export type GetThingInput = z.infer<typeof getThingInputSchema>;
+
+/**
+ * A thing (docs/theory/run-surface.md section 6). The ref is `source:kind:identity`. A source owns
+ * the state of a `provider` thing. A `none` thing has no lifecycle, and its Note holds what Alfred
+ * knows about it.
+ */
+export type ThingOutput = {
+  ref: string;
+  source: string;
+  kind: string;
+  /** Text from the source, or the title of the Note. */
+  name: string | null;
+  /** The newest stored fact, or the time of the Note version. Not the time of a live read. */
+  happenedAt: string | null;
+} & (
+  | {
+      owner: "provider";
+      author: "source";
+      /** Null: Alfred stores no state for this kind, so read the source. */
+      state: { category: StateCategory; native: string | null } | null;
+      repository?: string;
+      url?: string;
+    }
+  | { owner: "none"; author: "alfred"; noteRef: string }
+);
+
+/** How many things of one source and kind exist, when a read gives only some of them. */
+interface ThingCut {
+  source: string;
+  kind: string;
+  total: number;
+}
+
+export interface ThingMatches {
+  /**
+   * `exact`: the query holds the full name. `part`: the name holds the query. `similar`: a spelling
+   * that is near.
+   */
+  items: Array<{ match: "exact" | "part" | "similar"; thing: ThingOutput }>;
+  cut: ThingCut[];
+}
+
+export interface ThingKindLine {
+  source: string;
+  kind: string;
+  count: number;
+  /** The count that `alfred.things.match` can find. The others have no name from the source. */
+  named: number;
+  newestFactAt: string | null;
+}
+
+export interface ThingList {
+  items: ThingOutput[];
+  total: number;
+}
+
+export type GetThingResult =
+  | {
+      status: "found";
+      thing: ThingOutput;
+      keys: string[];
+      /** For a repository: the stored things in it. */
+      holds?: Array<{ source: string; kind: string; state: StateCategory; count: number }>;
+    }
+  | { status: "ambiguous"; refs: string[] }
+  | { status: "not_found" };
+
 export const listOutputsInputSchema = z.object({
   kind: z.literal("briefing"),
   limit: z.coerce
@@ -1624,6 +1733,10 @@ export const TOOL_INPUT_SCHEMAS = {
   "alfred.notes.find": findNotesInputSchema,
   "alfred.notes.get": getNoteInputSchema,
   "alfred.notes.list": listNotesInputSchema,
+  "alfred.things.match": matchThingsInputSchema,
+  "alfred.things.kinds": thingKindsInputSchema,
+  "alfred.things.list": listThingsInputSchema,
+  "alfred.things.get": getThingInputSchema,
   "alfred.outputs.list": listOutputsInputSchema,
   "alfred.activity.list": listActivityInputSchema,
   "alfred.record.find": recordFindInput,

@@ -925,6 +925,26 @@ export const TOOL_LABELS = {
     done: "Reviewed what I know",
     title: "review Notes",
   },
+  "alfred.things.match": {
+    running: "Finding what you mean",
+    done: "Found what you mean",
+    title: "find a thing by name",
+  },
+  "alfred.things.kinds": {
+    running: "Checking what I track",
+    done: "Checked what I track",
+    title: "check what Alfred tracks",
+  },
+  "alfred.things.list": {
+    running: "Reviewing what I track",
+    done: "Reviewed what I track",
+    title: "review what Alfred tracks",
+  },
+  "alfred.things.get": {
+    running: "Looking it up",
+    done: "Looked it up",
+    title: "look up a thing",
+  },
   "alfred.outputs.list": {
     running: "Reading past briefings",
     done: "Read past briefings",
@@ -1069,6 +1089,10 @@ export const TOOL_CATEGORIES = {
   "alfred.notes.find": "source",
   "alfred.notes.get": "source",
   "alfred.notes.list": "source",
+  "alfred.things.match": "source",
+  "alfred.things.kinds": "source",
+  "alfred.things.list": "source",
+  "alfred.things.get": "source",
   "alfred.outputs.list": "source",
   "alfred.activity.list": "source",
   "alfred.record.find": "source",
