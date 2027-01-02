@@ -290,8 +290,16 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
     at: Date;
     eventTime?: Date | null;
     attemptId?: string;
+    targetName?: string | undefined;
   }) {
-    const { projectId, status, at, eventTime = at, attemptId = `deploy-${projectId}` } = args;
+    const {
+      projectId,
+      status,
+      at,
+      targetName,
+      eventTime = at,
+      attemptId = `deploy-${projectId}`,
+    } = args;
 
     return objectStateStore.applyEvent({
       userId,
@@ -311,6 +319,7 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
             attemptId,
             url: null,
             attemptCreatedAt: eventTime,
+            targetName,
           },
         },
       },
@@ -399,6 +408,33 @@ describe("objectStateStore contract (DB-backed)", { skip: SKIP }, () => {
     });
 
     assert.equal(candidates.length, 2);
+  });
+
+  test("a deployment target keeps its name when a later read gives none", async () => {
+    const named = { projectId: "project-named", targetName: "storefront" };
+
+    await foldVercel({ ...named, status: "failure", at: T1, attemptId: "named-1" });
+    await foldVercel({
+      ...named,
+      targetName: undefined,
+      status: "success",
+      at: T2,
+      attemptId: "named-2",
+    });
+
+    const rows = (await objectStateStore.list(userId, "vercel")).filter(({ thing }) =>
+      thing?.key.startsWith("project-named#"),
+    );
+
+    const target = rows.find(({ kind }) => kind === "deployment_target");
+
+    assert.equal(target?.title, "storefront");
+    assert.equal(target.nativeState, "success");
+    // An attempt is history, so the name must not find it.
+    assert.deepEqual(
+      rows.filter(({ title }) => title !== null).map(({ kind }) => kind),
+      ["deployment_target"],
+    );
   });
 
   test("concurrent health reads keep one MCP row and the latest state", async () => {

@@ -283,7 +283,7 @@ function noteOutput(
 }
 
 /** The current Notes of the user. A Note with no statement to give is not one of them. */
-const currentNotesOf = (userId: string): SQL | undefined =>
+export const currentNotesOf = (userId: string): SQL | undefined =>
   and(
     eq(notes.userId, userId),
     isNull(notes.supersededAt),

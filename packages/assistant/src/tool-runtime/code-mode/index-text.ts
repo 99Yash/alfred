@@ -1,6 +1,7 @@
 /**
  * The `system.code_run` description: how to write a safe script (ADR-0124 decision 7), and the
- * index of host functions (decision 3). Each index line has the tool's first sentence, its input
+ * index of host functions (decision 3). Each index line has the tool's first sentence (or its full
+ * description, `codeModeDescription`), its input
  * from the model-facing schema, and its output from the compiler (`guest-index.generated.ts`).
  */
 
@@ -8,7 +9,11 @@ import { collapseWhitespace, MODEL_RESULT_MAX_BYTES } from "@alfred/contracts";
 import { CALL_DIRECTLY_FIX } from "@alfred/contracts/app-errors";
 import { z } from "zod";
 import type { RegisteredTool } from "../internal/registry";
-import { GUEST_OUTPUT_TYPES, GUEST_REFUSAL_TYPE } from "./guest-index.generated";
+import {
+  GUEST_OUTPUT_TYPES,
+  GUEST_REFUSAL_TYPE,
+  GUEST_SHARED_TYPES,
+} from "./guest-index.generated";
 import { MCP_READ_PATH, RUN_NOW_PATH } from "./host-bindings";
 import { HOST_READ_DELIVERY_MAX_BYTES } from "./result-budget";
 import { RESULT_HANDLE_TTL_DAYS } from "../result-handle-store";
@@ -66,7 +71,9 @@ export function codeRunDescription(
     .map((tool) =>
       indexLine(
         tool.name,
-        firstSentence(tool.description),
+        tool.codeModeDescription === "full"
+          ? collapseWhitespace(tool.description)
+          : firstSentence(tool.description),
         inputParam(tool),
         outputType(tool.name),
       ),
@@ -119,6 +126,7 @@ export function codeRunDescription(
     // Compiler-printed from `GuestRefusal` (`codegen/code-mode-guest-index.ts`), so the
     // declaration cannot drift from what `guestRefusal` returns (ADR-0124 decision 3).
     `type Refusal = ${GUEST_REFUSAL_TYPE};`,
+    ...sharedTypes([...declared].filter(isListed)),
     "",
     ...lines,
   ].join("\n");
@@ -132,6 +140,15 @@ function outputType(path: string): string {
   // SAFETY: `codeRunDescription` checked that every path it renders is a key of the index.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- key checked against the index above
   return GUEST_OUTPUT_TYPES[path as GuestPath];
+}
+
+/** The declarations of the shared types that the listed functions return. */
+function sharedTypes(listed: readonly string[]): string[] {
+  const outputs = listed.map(outputType);
+
+  return Object.entries(GUEST_SHARED_TYPES)
+    .filter(([name]) => outputs.some((output) => new RegExp(`\\b${name}\\b`).test(output)))
+    .map(([name, type]) => `type ${name} = ${type};`);
 }
 
 /** The first sentence, at most 200 characters, so a long tool description stays one line. */

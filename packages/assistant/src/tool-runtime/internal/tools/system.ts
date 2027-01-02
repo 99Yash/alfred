@@ -79,6 +79,7 @@ import {
   webSearchEvidence,
 } from "./system-read-evidence";
 import { historyTools } from "./history";
+import { thingTools } from "./things";
 import {
   liveTool,
   outwardToolsForSubAgent,
@@ -144,6 +145,7 @@ export type ReadScratchResult =
 
 export const systemTools: readonly RegisteredTool[] = [
   ...historyTools,
+  ...thingTools,
   liveTool({
     integration: "system",
     name: "system.search_tools",

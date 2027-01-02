@@ -102,6 +102,8 @@ export {
   readUserNoteGrounding,
 } from "./note-reads";
 
+export { getThing, listThings, matchThings, thingKinds } from "./thing-reads";
+
 // The acts of the user on a statement, from the memory page.
 export {
   editNoteStatement,
