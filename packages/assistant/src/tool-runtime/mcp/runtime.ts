@@ -5,12 +5,14 @@
  */
 
 import { getMcpConnectionManager } from "@alfred/assistant/connections/mcp";
-import { McpExecutionBroker } from "./broker";
+import { McpExecutionBroker, READ_RATE_LIMIT_RETRY } from "./broker";
 
 let broker: McpExecutionBroker | undefined;
 
 export function getMcpExecutionBroker(): McpExecutionBroker {
-  return (broker ??= new McpExecutionBroker(getMcpConnectionManager()));
+  return (broker ??= new McpExecutionBroker(getMcpConnectionManager(), {
+    readRateLimitRetry: READ_RATE_LIMIT_RETRY,
+  }));
 }
 
 /** Test-only: replace or clear the singleton. */

@@ -507,7 +507,7 @@ describe("dispatch → mcp seam (DB-backed)", { skip: SKIP }, () => {
       retryContract: "never",
     });
 
-    const broker = new McpExecutionBroker(manager);
+    const broker = new McpExecutionBroker(manager, { readRateLimitRetry: "none" });
     _setMcpExecutionBrokerForTests(broker);
     const toolCallId = `tc_${randomUUID().slice(0, 8)}`;
 
@@ -669,7 +669,7 @@ describe("dispatch → mcp seam (DB-backed)", { skip: SKIP }, () => {
       retryContract: "never",
     });
 
-    const broker = new McpExecutionBroker(manager);
+    const broker = new McpExecutionBroker(manager, { readRateLimitRetry: "none" });
     _setMcpExecutionBrokerForTests(broker);
     const toolCallId = `tc_${randomUUID().slice(0, 8)}`;
 
@@ -855,7 +855,7 @@ describe("dispatch → mcp seam (DB-backed)", { skip: SKIP }, () => {
       },
     });
 
-    _setMcpExecutionBrokerForTests(new McpExecutionBroker(manager));
+    _setMcpExecutionBrokerForTests(new McpExecutionBroker(manager, { readRateLimitRetry: "none" }));
 
     const { userId, runId } = await seedUserAndRun();
     const remoteTool: Tool = { name: "search", inputSchema: { type: "object" } };

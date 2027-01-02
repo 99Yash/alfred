@@ -36,6 +36,7 @@ import {
   boundedMcpErrorText,
   isMcpAuthorizationChallenge,
   McpClientError,
+  mcpRateLimitError,
   type McpClientErrorCode,
 } from "./errors";
 import type {
@@ -638,7 +639,7 @@ export class McpRawClient {
 
       // oxlint-disable-next-line alfred/no-swallowed-catch -- best-effort close after a failed handshake; the handshake fault is rethrown below
       await this.#closeGeneration(generation, false).catch(() => undefined);
-      throw renewal ?? err;
+      throw renewal ?? mcpRateLimitError(err) ?? err;
     }
 
     this.#generation = generation;
@@ -1347,6 +1348,10 @@ export class McpRawClient {
       await this.#options.onAuthorizationRequired?.();
       throw generation.authorizationBlocked;
     }
+
+    const rateLimited = mcpRateLimitError(err);
+
+    if (rateLimited) throw rateLimited;
 
     if (isMcpDescriptorMismatchError(err)) {
       this.#announceCatalogInvalidated();

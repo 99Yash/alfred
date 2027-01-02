@@ -271,6 +271,14 @@ export const APP_ERROR_REGISTRY = defineFailureCatalog({
       fix: (): Fix => ({ kind: "correct_input" }),
     },
   ),
+  upstream_rate_limited: withParams(z.object({ integration: integrationSlug.optional() }), {
+    message: ({ integration }) =>
+      `${integration ? label(integration) : "The service"} answered HTTP 429: it got too many requests. ` +
+      "Do not call it again in this turn. Answer from what you already have, and tell the user that " +
+      "the service is at its limit.",
+    why: "The provider or the MCP server answered HTTP 429. The status does not say when the limit clears, or whether a write had an effect, so the message claims neither.",
+    fix: (): Fix => ({ kind: "none" }),
+  }),
   web_search_quota_exhausted: {
     message:
       "Web search is unavailable: the search provider's quota is used up. Do not call web search again in this turn; answer from other sources or tell the user.",
@@ -405,7 +413,7 @@ function asErrorOptions(value: unknown): AppErrorOptions | undefined {
 /**
  * An `AppError` keeps its shape. Anything else becomes `fallback`, except a
  * per-input `HttpError` (400/413/422): `retry` would make the model resend a call
- * that cannot pass, so it gets `correct_input`.
+ * that cannot pass, so it gets `correct_input`. A 429 gets its own code for the same reason.
  */
 export function toPublicAppError(
   err: unknown,
@@ -413,12 +421,15 @@ export function toPublicAppError(
 ): PublicAppError {
   if (err instanceof AppError) return err.public;
 
-  if (isHttpError(err) && err.perInputPermanent) {
-    return publicAppError("upstream_rejected_input", {
-      // A provider that is not a slug, such as an embedding vendor, gets generic wording.
-      ...(isIntegrationSlug(err.provider) ? { integration: err.provider } : {}),
-      status: err.status,
-    });
+  if (!isHttpError(err)) return fallback;
+
+  // A provider that is not a slug, such as an embedding vendor, gets generic wording.
+  const source = isIntegrationSlug(err.provider) ? { integration: err.provider } : {};
+
+  if (err.status === 429) return publicAppError("upstream_rate_limited", source);
+
+  if (err.perInputPermanent) {
+    return publicAppError("upstream_rejected_input", { ...source, status: err.status });
   }
 
   return fallback;

@@ -206,6 +206,7 @@ describe("the page budget of a run (DB-backed)", { skip: SKIP }, () => {
             toolName: "integrations.web.fetch",
             input: { url },
             requestIndex: 1,
+            scriptSignal: new AbortController().signal,
           });
 
           return { nested: read?.kind === "executed" ? read.value : read?.kind };

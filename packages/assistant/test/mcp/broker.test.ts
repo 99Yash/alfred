@@ -204,7 +204,7 @@ function brokerWith(protocol: FakeProtocol): McpExecutionBroker {
       }),
   });
 
-  return new McpExecutionBroker(manager);
+  return new McpExecutionBroker(manager, { readRateLimitRetry: { waitMs: 1, spreadMs: 0 } });
 }
 
 /** Resolve the live catalog revision for a connection by connecting once. */
@@ -628,6 +628,104 @@ describe("mcp execution broker (DB-backed, offline)", { skip: SKIP }, () => {
       0,
       "a call that provably never left the host earns no barrier",
     );
+  });
+
+  /** HTTP 429: the server refused the call for its rate limit. */
+  const rateLimited = (): CallBehavior => ({
+    kind: "throw",
+    error: new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, "Quota exceeded", {
+      status: 429,
+    }),
+  });
+
+  async function seedRateLimited(effectClass: "read" | "unreviewed") {
+    const userId = await seedUser();
+    const connId = await seedConnection(userId);
+    const protocol = new FakeProtocol([tool("search")]);
+    const revision = await liveRevision(protocol, connId);
+
+    const review = (reviewed: "read" | "write") =>
+      upsertToolPolicy({
+        userId,
+        connectionId: connId,
+        remoteName: "search",
+        descriptorHash: descriptorHash(tool("search")),
+        riskTier: "low",
+        effectClass: reviewed,
+        retryContract: "never",
+      });
+
+    if (effectClass === "read") await review("read");
+
+    protocol.behavior = rateLimited();
+    const broker = brokerWith(protocol);
+
+    const call = async (retrySignal?: AbortSignal) =>
+      broker.callTool({
+        userId,
+        stagingId: await seedStaging(userId),
+        ref: {
+          kind: "mcp",
+          connectionId: connId,
+          remoteName: "search",
+          catalogRevision: revision,
+        },
+        arguments: { q: "refund" },
+        serverScope: null,
+        ...(retrySignal ? { retrySignal } : {}),
+      });
+
+    return { protocol, call, review };
+  }
+
+  const isRateLimited = (err: unknown): boolean =>
+    err instanceof McpClientError && err.code === "rate_limited";
+
+  test("a read that a 429 refused runs one more time and completes", async () => {
+    const { protocol, call } = await seedRateLimited("read");
+    protocol.beforeReturn = async () => {
+      if (protocol.calls === 2) protocol.behavior = { kind: "ok" };
+    };
+
+    assert.equal((await call()).status, "completed");
+    assert.equal(protocol.calls, 2);
+  });
+
+  test("a read that a 429 refused two times fails as rate limited", async () => {
+    const { protocol, call } = await seedRateLimited("read");
+
+    await assert.rejects(call(), isRateLimited);
+    assert.equal(protocol.calls, 2, "one retry, and no more");
+  });
+
+  test("a read that the owner reviews as a write during the wait is not sent again", async () => {
+    const { protocol, call, review } = await seedRateLimited("read");
+    protocol.beforeReturn = async () => {
+      await review("write");
+    };
+
+    await assert.rejects(call(), isRateLimited);
+    assert.equal(protocol.calls, 1);
+  });
+
+  test("a rate-limited read is not sent again when nobody waits for it", async () => {
+    const { protocol, call } = await seedRateLimited("read");
+    const ended = new AbortController();
+    protocol.beforeReturn = async () => ended.abort();
+
+    await assert.rejects(call(ended.signal), isRateLimited);
+    assert.equal(protocol.calls, 1);
+  });
+
+  test("a write that got a 429 is ambiguous, and it blocks the same write", async () => {
+    const { protocol, call } = await seedRateLimited("unreviewed");
+
+    assert.equal((await call()).status, "ambiguous", "a 429 does not prove that nothing happened");
+    assert.equal(protocol.calls, 1, "a write never repeats by itself");
+
+    protocol.behavior = { kind: "ok" };
+    assert.equal((await call()).status, "blocked");
+    assert.equal(protocol.calls, 1);
   });
 
   // A session that expires after `tools/call` went out is a possibly-delivered write.

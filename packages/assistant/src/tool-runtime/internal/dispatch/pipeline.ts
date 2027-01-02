@@ -788,6 +788,7 @@ function dispatchContext(resolved: ResolvedDispatch): ToolExecuteContext {
     hostRead: hostReadDispatcher(args),
     hostCalls: newHostCallLedger(),
     abortSignal: args.signal,
+    scriptSignal: args.scriptSignal,
   });
 }
 
@@ -865,6 +866,7 @@ async function dispatchHostRead(
       toolCallId,
       toolName: request.toolName,
       input: request.input,
+      scriptSignal: request.scriptSignal,
       // The script's host functions are its surface, so the read is active inside it.
       activeTools: [...parent.activeTools, request.toolName],
     },

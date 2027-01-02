@@ -263,7 +263,7 @@ export const BROKEN_CONNECTION_GUIDANCE = [
   "- Missing scopes mean that the grant is narrower than the tools need. Say what the missing access covers in plain words; name a scope only when it helps the user choose the right box on the consent screen.",
   "- A saved sign-in that does not open means you lost the key on your side. The user's account is fine, and one new sign-in fixes it.",
   "- A last error is the connection's own record. Explain in plain words what it tells you; do not quote it.",
-  "- `repair: none by user` means a reconnect cannot fix it: the server gives the same answer each time, and that answer fails a check on your side. The cause can be on your side or on the server's side; the last error tells which, when it can. You retry on your own, so a fix on the server's side heals without the user. Do not ask the user to reconnect or sign in.",
+  "- `repair: none by user` means a reconnect cannot fix it. Either the server's answer fails a check on your side, or the server refuses requests because it got too many. The cause can be on your side or on the server's side; the last error tells which, when it can. You retry on your own, so a fix on the server's side heals without the user. Do not ask the user to reconnect or sign in.",
   "Do not write a URL, a button, or a sign-off, and do not mention the link or the email. When a repair link exists, it appears after your words.",
 ].join("\n");
 

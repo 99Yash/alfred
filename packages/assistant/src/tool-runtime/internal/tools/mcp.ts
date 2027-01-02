@@ -327,6 +327,7 @@ export const mcpTools: readonly RegisteredTool[] = [
       }
 
       const scriptRead = ctx.runContext.readPath === "code_run_host";
+      const retrySignal = ctx.scriptSignal ?? ctx.abortSignal;
 
       // The server bound no revision: the connection had no published catalog when the call was
       // proposed. Execution never selects a descriptor on its own, so the call does not run.
@@ -357,6 +358,7 @@ export const mcpTools: readonly RegisteredTool[] = [
           serverScope: await mcpServerIdsAdmittedBy(ctx.userId, ctx.allowedIntegrations),
           // A script read: the broker checks the live descriptor and review again (ADR-0124).
           ...(scriptRead ? { requireScriptRead: ctx.runContext.interaction } : {}),
+          ...(retrySignal ? { retrySignal } : {}),
           // The broker copies correlation ids from the staging row, so they cannot drift.
         });
       } catch (error) {
@@ -382,6 +384,14 @@ export const mcpTools: readonly RegisteredTool[] = [
 
           if (error.code === "arguments_rejected") {
             throw new AppError("mcp_arguments_rejected", { cause: error });
+          }
+
+          if (error.code === "rate_limited") {
+            const integration = await integrationOfMcpConnection(ctx.userId, input.connectionId);
+
+            throw new AppError("upstream_rate_limited", integration ? { integration } : {}, {
+              cause: error,
+            });
           }
 
           if (error.code === "outside_scope") {

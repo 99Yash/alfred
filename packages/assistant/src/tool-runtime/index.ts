@@ -175,6 +175,8 @@ interface ToolCallRunBase {
    * caller with no signal keeps the tool's own timeout.
    */
   signal?: AbortSignal | undefined;
+  /** Set only by dispatch, on a script's read (see `ToolExecuteContext.scriptSignal`). */
+  scriptSignal?: AbortSignal | undefined;
 }
 
 /** Who proposes the calls: the boss, or one sub-agent with its matching run context. */
