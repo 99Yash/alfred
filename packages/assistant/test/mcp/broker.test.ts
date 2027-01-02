@@ -644,22 +644,23 @@ describe("mcp execution broker (DB-backed, offline)", { skip: SKIP }, () => {
     const protocol = new FakeProtocol([tool("search")]);
     const revision = await liveRevision(protocol, connId);
 
-    if (effectClass === "read") {
-      await upsertToolPolicy({
+    const review = (reviewed: "read" | "write") =>
+      upsertToolPolicy({
         userId,
         connectionId: connId,
         remoteName: "search",
         descriptorHash: descriptorHash(tool("search")),
         riskTier: "low",
-        effectClass: "read",
+        effectClass: reviewed,
         retryContract: "never",
       });
-    }
+
+    if (effectClass === "read") await review("read");
 
     protocol.behavior = rateLimited();
     const broker = brokerWith(protocol);
 
-    const call = async () =>
+    const call = async (retrySignal?: AbortSignal) =>
       broker.callTool({
         userId,
         stagingId: await seedStaging(userId),
@@ -671,9 +672,10 @@ describe("mcp execution broker (DB-backed, offline)", { skip: SKIP }, () => {
         },
         arguments: { q: "refund" },
         serverScope: null,
+        ...(retrySignal ? { retrySignal } : {}),
       });
 
-    return { protocol, call };
+    return { protocol, call, review };
   }
 
   const isRateLimited = (err: unknown): boolean =>
@@ -694,6 +696,25 @@ describe("mcp execution broker (DB-backed, offline)", { skip: SKIP }, () => {
 
     await assert.rejects(call(), isRateLimited);
     assert.equal(protocol.calls, 2, "one retry, and no more");
+  });
+
+  test("a read that the owner reviews as a write during the wait is not sent again", async () => {
+    const { protocol, call, review } = await seedRateLimited("read");
+    protocol.beforeReturn = async () => {
+      await review("write");
+    };
+
+    await assert.rejects(call(), isRateLimited);
+    assert.equal(protocol.calls, 1);
+  });
+
+  test("a rate-limited read is not sent again when nobody waits for it", async () => {
+    const { protocol, call } = await seedRateLimited("read");
+    const ended = new AbortController();
+    protocol.beforeReturn = async () => ended.abort();
+
+    await assert.rejects(call(ended.signal), isRateLimited);
+    assert.equal(protocol.calls, 1);
   });
 
   test("a write that got a 429 is ambiguous, and it blocks the same write", async () => {

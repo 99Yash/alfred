@@ -125,4 +125,28 @@ describe("Code Mode guest paths", () => {
       (error: Error) => error.message.includes("collides"),
     );
   });
+
+  test("a read in flight learns that its script has ended", async () => {
+    let scriptSignal: AbortSignal | undefined;
+
+    const slowRead: HostBinding = {
+      path: "mcp.read",
+      read: (_args, _requestIndex, signal) => {
+        scriptSignal = signal;
+        assert.equal(signal.aborted, false);
+
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("the script ended")));
+        });
+      },
+    };
+
+    const outcome = await run(
+      "mcp.read({}, {}).catch(() => null); await integrations.contacts.search('ada'); return 1;",
+      [slowRead, contactsSearch],
+    );
+
+    assert.equal(outcome.status, "unawaited_call");
+    assert.equal(scriptSignal?.aborted, true);
+  });
 });
