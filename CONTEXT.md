@@ -468,7 +468,7 @@ _Avoid_: claim, fact (a statement from the source that owns a thing, ADR-0122), 
 **Front.** The statements of the user Note that fit in the prompt of a run, in a strict order. One more line counts the current statements that are not shown. The Note keeps every statement. A run **freezes** the front: its prompt keeps the text that it started with. The user **pins** a statement: the statement then keeps a place in the front. memory.md section 6.1.
 _Avoid_: summary, pin (for what a run does)
 
-**Matter.** A kind of Note: something that goes on in the user's life, short term or long term, for example a dispute or a new phone. It is open or closed, asked (the user asked Alfred to watch it) or noticed, and it can carry a lookout. Its header keeps the user's own words for it. A matter from chat with no thing is a matter, not a loop (ADR-0122 decision 3d).
+**Matter.** A kind of Note: something that goes on in the user's life, short term or long term, for example a dispute or a new phone. It is open or closed, and it can carry a lookout. Alfred notices it from evidence; no matter comes from a request to watch something (ADR-0137). Its header keeps the user's own words for it. A matter from chat with no thing is a matter, not a loop (ADR-0122 decision 3d).
 _Avoid_: journal entry, episode, open matter, condition
 
 **Instruction.** A rule from the user to Alfred, in the user's words. The user is the authority: Alfred never infers one, never rewrites one, and never asks to confirm one. ADR-0137 moves instructions to their own table; today they are the _Standing instruction_ rows of `user_facts`.
@@ -480,7 +480,7 @@ _Avoid_: chat capture, extractor, classifier
 **Nightly pass.** The writer that runs one time each day over the day's record from every integration. It edits Notes, opens and closes matters, matches lookouts, checks citations, and writes remark records and P.S. candidates. It runs on the escalation model of the harness, by owner choice. It replaces the extraction cron, the pre-briefing pass, the check job, and the reconciliation sweep.
 _Avoid_: extraction, dreaming, check job, pre-briefing pass, reconciliation sweep
 
-**Lookout.** The part of a matter that says, in the model's words, what would move the matter forward. The nightly pass matches new mail and activity against the open lookouts. A lookout lives 90 days from the last mention or hit. An item-opened lookout that the user never mentioned lives 30 days. An asked lookout goes first under the cap, and Alfred asks before it ends.
+**Lookout.** The part of a matter that says, in the model's words, what would move the matter forward. The nightly pass matches new mail and activity against the open lookouts. A lookout lives 90 days from the last mention or hit. An item-opened lookout that the user never mentioned lives 30 days.
 _Avoid_: cue (ADR-0113 uses it for a hard fact that code reads), watch, trigger, standing query
 
 **Remark.** A short sentence or question in which Alfred connects a new item to a past talk. It quotes both, and it never acts. It is the one stored record of what Alfred told the user, and it counts as delivered only when its surface sent it. A yes or no action lives in its proposal. At most 3 each day.
