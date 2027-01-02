@@ -16,6 +16,7 @@ const PARAMLESS_TOOLS = new Set([
   "integrations.calendar.refresh",
   "integrations.weather.forecast",
   "integrations.weather.warnings",
+  "alfred.things.kinds",
 ]);
 
 /**

@@ -145,7 +145,7 @@ const EVIDENCE_MAP = defineEvidenceMap([
     store: "Object state",
     tables: [integrationObjects],
     reach: "from each integration connect",
-    gaps: "lookup by exact id only",
+    gaps: "`alfred.things` finds a row by its name or its key. A Railway row has no name, so read it with `alfred.things.list`. The state is from the newest stored fact, not from a live read",
     answers: ["did", "names"],
   },
   {

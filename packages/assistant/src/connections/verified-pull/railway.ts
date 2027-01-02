@@ -263,8 +263,16 @@ function parseProviderInstant(value: string | null): Date | null {
 function mintRailwayPullReceipt(
   target: RailwayPullTarget,
   reading: VerifiedPullReading,
+  names: RailwayTargetNames | null,
 ): RailwayPullEvent {
-  return { provider: "railway", eventType: VERIFIED_PULL_EVENT_TYPE, payload: { target, reading } };
+  return {
+    provider: "railway",
+    eventType: VERIFIED_PULL_EVENT_TYPE,
+    payload: {
+      target,
+      reading: names ? { ...reading, targetName: targetNameOf(names) } : reading,
+    },
+  };
 }
 
 /** Display names by target id. A failure gives an empty map, and titles show ids. */
@@ -373,9 +381,12 @@ export async function readRailwayMcpReadiness(
 }
 
 /** Two projects can each have an `api` service, so the name holds the project. */
+const targetNameOf = ({ project, service }: RailwayTargetNames): string =>
+  `${project} / ${service}`;
+
 function railwayTargetLabel(target: RailwayPullTarget, names: RailwayTargetNames | null) {
   return names
-    ? { name: `${names.project} / ${names.service}`, environment: names.environment }
+    ? { name: targetNameOf(names), environment: names.environment }
     : { name: canonicalizeRailwayTargetId(target) ?? "unknown target", environment: null };
 }
 

@@ -10,7 +10,7 @@ import type { ObjectStateDelta } from "./store";
  */
 export const RAILWAY_STATE_REDUCER = {
   name: "railway-object-state",
-  version: 2,
+  version: 3,
 } as const satisfies FactHandler;
 
 /**
@@ -77,6 +77,8 @@ export function reduceRailwayEvent({
     deltas.push({
       thing: targetThing,
       kind: "deployment_target",
+      // Only the target has the name. An attempt is history, so the name does not find it.
+      title: reading.targetName,
       externalId: targetId,
       nativeState: token,
       closureSource: "verified_pull",

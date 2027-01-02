@@ -17,6 +17,11 @@ import type {
   GetNoteResult,
   JsonValue,
   NotePage,
+  GetThingResult,
+  ThingKindLine,
+  ThingList,
+  ThingMatches,
+  ThingOutput,
   PassthroughResult,
 } from "@alfred/contracts";
 import type { z } from "zod";
@@ -57,7 +62,22 @@ import type {
  * before each string literal, a `"§"?: never` key in each object, and `"§JsonValue"` for the
  * recursive `JsonValue`, which the printer would elide.
  */
-type Guest<T> = unknown extends T
+type Guest<T> = [SharedName<T>] extends [never] ? GuestShape<T> : `§$${SharedName<T>}`;
+
+/**
+ * The types that more than one read returns. The index declares each one once and names it in the
+ * lines, so a prompt does not carry the same fields again. The marker of a name is `§$`.
+ */
+interface SharedTypes {
+  NotePage: NotePage;
+  Thing: ThingOutput;
+}
+
+type SharedName<T> = {
+  [K in keyof SharedTypes]: [T, SharedTypes[K]] extends [SharedTypes[K], T] ? K : never;
+}[keyof SharedTypes];
+
+type GuestShape<T> = unknown extends T
   ? unknown
   : [JsonValue] extends [T]
     ? "§JsonValue"
@@ -90,6 +110,8 @@ type Guest<T> = unknown extends T
 
 declare function guest<T>(): Guest<T>;
 
+declare function shape<T>(): GuestShape<T>;
+
 /**
  * One entry per host path: a `codeModeRead` tool name, `mcp.read`, or `alfred.run.now`.
  * `codeRunDescription` checks the keys against the registered read tools at boot.
@@ -109,6 +131,10 @@ export const GUEST_OUTPUTS = {
   "alfred.notes.find": guest<NotePage>(),
   "alfred.notes.get": guest<GetNoteResult>(),
   "alfred.notes.list": guest<NotePage>(),
+  "alfred.things.match": guest<ThingMatches>(),
+  "alfred.things.kinds": guest<ThingKindLine[]>(),
+  "alfred.things.list": guest<ThingList>(),
+  "alfred.things.get": guest<GetThingResult>(),
   "alfred.outputs.list": guest<BriefingOutput[]>(),
   "alfred.activity.list": guest<ActivityList>(),
   "alfred.record.find": guest<RecordFindResult>(),
@@ -123,6 +149,12 @@ export const GUEST_OUTPUTS = {
   "mcp.read": guest<McpBrokerToolResult>(),
   "alfred.run.now": guest<ReturnType<typeof currentTimeSnapshot>>(),
 };
+
+/** The body of each shared type. */
+export const GUEST_SHARED = {
+  NotePage: shape<NotePage>(),
+  Thing: shape<ThingOutput>(),
+} satisfies { [K in keyof SharedTypes]: GuestShape<SharedTypes[K]> };
 
 /**
  * The refusal that any read can return instead of its value (run-surface.md §4 rule 4). The

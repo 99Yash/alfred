@@ -287,7 +287,7 @@ function deploymentTargetVerifier<E extends VerifiedPullEvent, Target, Session, 
         if (!provesState(reading)) continue;
 
         reads.set(id, {
-          fact: provider.mintReceipt(target, reading),
+          fact: provider.mintReceipt(target, reading, null),
           source: provider.source,
           account: opened.account,
           identity,

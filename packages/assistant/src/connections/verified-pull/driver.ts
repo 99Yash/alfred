@@ -151,7 +151,7 @@ export interface VerifiedPullProvider<E extends VerifiedPullEvent, Target, Sessi
   /** Display names only, never identity. */
   resolveNames(session: Session): Promise<Map<string, Names>>;
   readStatus(session: Session, target: Target): Promise<VerifiedPullRead<PullReadingOf<E>>>;
-  mintReceipt(target: Target, reading: PullReadingOf<E>): E;
+  mintReceipt(target: Target, reading: PullReadingOf<E>, names: Names | null): E;
   labelOf(target: Target, names: Names | null): DeployTargetLabel;
   toActivityItem(result: VerifiedPullResult<Target, Names>): IntegrationActivityItem;
 }
@@ -389,7 +389,7 @@ async function pullVerifiedTargets<E extends VerifiedPullEvent, Target, Session,
 
     await objectStateStore.applyEvent({
       userId,
-      event: source.mintReceipt(target, reading),
+      event: source.mintReceipt(target, reading, result.names),
       source: source.source,
       account: opened.account,
       // Each provider reads its API with no stored receipt (ADR-0141 slice 3).
