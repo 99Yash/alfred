@@ -161,13 +161,21 @@ function repoRelative(fp) {
 
 // ---- session-start: a short pointer, not the index -------------------------
 if (mode === "session-start") {
-  const count = listLessonFiles().length;
+  const files = listLessonFiles();
+  const count = files.length;
 
   if (!count) process.exit(0);
+
+  // A lesson with no one-line `keywords: [...]` never matches a prompt by keyword, and
+  // nothing else shows that. Name it here.
+  const unreadable = files.filter((f) => !toArr(parseLesson(f).fm.keywords).length);
   emit(
     `Repo lessons: ${count} files in .lessons/ (index: .lessons/INDEX.md). ` +
-      `Hooks name the matching lessons before a prompt or an edit; open a file only when it applies. ` +
-      `\`/recall <topic>\` searches them, \`/learn\` adds one.`,
+      `Hooks name the matching lessons before a prompt or an edit; open a file only when it applies.` +
+      (unreadable.length
+        ? ` ${unreadable.length} lessons have no one-line \`keywords: [...]\`, so no keyword can match them: ` +
+          `${unreadable.slice(0, 5).map(basename).join(", ")}. Repair them.`
+        : ""),
   );
 }
 
@@ -184,7 +192,8 @@ if (mode === "prompt") {
 
   const prompt = (input.prompt || "").toLowerCase();
 
-  if (!prompt) process.exit(0);
+  // A background-task notice arrives as a prompt, but the owner did not write it.
+  if (!prompt || prompt.includes("<task-notification>")) process.exit(0);
 
   const words = new Set(
     prompt
@@ -252,12 +261,24 @@ if (mode === "pre-edit") {
     const lesson = parseLesson(f);
     const globs = toArr(lesson.fm.globs);
 
-    if (globs.some((g) => globMatch(g, rel) || globMatch(g, base))) matches.push(lesson);
+    // The literal length of the best glob. `packages/db/src/schema/runs.ts` beats `**/*.ts`.
+    const score = Math.max(
+      0,
+      ...globs
+        .filter((g) => globMatch(g, rel) || globMatch(g, base))
+        .map((g) => String(g).replaceAll("*", "").length),
+    );
+
+    if (score) matches.push({ lesson, score });
   }
 
   if (!matches.length) process.exit(0);
+  matches.sort((a, b) => b.score - a.score);
   emit(
     `Repo lessons for ${rel} (open a file only if it applies):\n` +
-      matches.slice(0, 3).map(pointerLine).join("\n"),
+      matches
+        .slice(0, 3)
+        .map(({ lesson }) => pointerLine(lesson))
+        .join("\n"),
   );
 }
