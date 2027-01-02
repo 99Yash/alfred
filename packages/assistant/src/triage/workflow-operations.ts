@@ -91,6 +91,8 @@ export const emailTriageStateSchema = z.object({
   rationale: z.string().nullable().optional(),
   senderContext: senderContextSchema.optional(),
   force: z.boolean().optional(),
+  /** Failed classify calls so far; indexes `CLASSIFY_RETRY_DELAYS_MS`. */
+  classifyRetries: z.number().int().min(0).optional(),
   /** Whole-thread closure, read by `classify` on reply runs only, used by `close-loop-todos`. */
   userAlreadyReplied: z.boolean().optional(),
   /** The ask `classify` proposed for this message, opened by `open-document-ask`. */
@@ -116,6 +118,18 @@ const CLASSIFY_SKIP_SUMMARIES = {
 } as const;
 
 type ClassifySkipReason = keyof typeof CLASSIFY_SKIP_SUMMARIES;
+
+/**
+ * Defer delays for a failed classify call, about 7.5 hours in total, so a provider outage ends
+ * before the last one. Past it, the mail gets `DEFAULT_TRIAGE_CATEGORY`.
+ */
+const CLASSIFY_RETRY_DELAYS_MS = [
+  60_000,
+  5 * 60_000,
+  20 * 60_000,
+  60 * 60_000,
+  6 * 60 * 60_000,
+] as const;
 
 export async function runEmailTriageClassify<State extends EmailTriageOperationState>(
   ctx: StepContext<State>,
@@ -335,11 +349,37 @@ export async function runEmailTriageClassify<State extends EmailTriageOperationS
       audit = result.audit;
       modelVerdict = result.modelVerdict;
     } catch (err) {
-      // A low-confidence label beats none. The error goes in `rationale` so the row
-      // says why. The row never teaches a prior: triage does not learn from its own
-      // labels (theory principle 5).
       const errMsg = toMessage(err);
-      await ctx.log(`classify failed; falling through to default: ${errMsg}`);
+      const retries = ctx.state.classifyRetries ?? 0;
+      const delay = CLASSIFY_RETRY_DELAYS_MS[retries];
+
+      // No row yet: a default label would say that triage read the mail. A retry runs the whole
+      // step again, so a newer message that took the thread ends it.
+      if (delay !== undefined) {
+        await ctx.log(`classify failed (retry ${retries + 1}): ${errMsg}`);
+
+        return {
+          kind: "defer",
+          state: { ...ctx.state, classifyRetries: retries + 1 },
+          retryAt: new Date(Date.now() + delay),
+          reason: "retry_scheduled",
+        };
+      }
+
+      // After the last retry, a low-confidence label beats none. The error goes in `rationale`
+      // so the row says why. The row never teaches a prior: triage does not learn from its own
+      // labels (theory principle 5).
+      logger.warn(
+        {
+          classifyError: safeErrorDiagnostic(err),
+          event: "triage_classify_fallback",
+          runId: ctx.runId,
+          documentId: ctx.state.documentId,
+          retries,
+        },
+        "triage: default label after the last classify retry",
+      );
+      await ctx.log(`classify failed after ${retries} retries; default applied: ${errMsg}`);
       classification = {
         category: DEFAULT_TRIAGE_CATEGORY,
         confidence: 0.5,
