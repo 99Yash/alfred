@@ -40,5 +40,7 @@
   "tailwindCSS.classAttributes": ["class", "className", ".*ClassName"],
   // `cn()` is the only class helper this repo uses (474 calls). Without this,
   // module-level `const X = cn("...")` gets no completions or lint.
-  "tailwindCSS.classFunctions": ["cn"]
+  "tailwindCSS.classFunctions": [
+    "cn"
+  ]
 }
