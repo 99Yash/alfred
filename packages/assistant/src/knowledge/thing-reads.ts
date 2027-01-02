@@ -1,35 +1,54 @@
-import { untrustedText } from "@alfred/ai";
 import {
-  canonicalizeGithubPullRequestUrl,
+  deliveryInstantOf,
+  findObjectsByKey,
+  keyedObjectsOf,
+  keysOfObjects,
+  newestObjectFirst,
+  objectColumns,
+  objectKeyForms,
+  type DeliveryInstant,
+  type ObjectRow,
+} from "@alfred/assistant/connections";
+import {
   canonicalizeGithubRepoFullName,
   enumGuard,
+  formatThingCursor,
   getObjectDef,
+  isObjectVocabulary,
   OBJECT_STATE_CATEGORIES,
-  OBJECT_VOCABULARIES,
+  objectVocabularyOf,
+  parseEmailAddress,
   parseGithubPullRequestUrl,
+  parseThingCursor,
   type GetThingResult,
   type ListThingsInput,
   type StateCategory,
+  type ThingCursor,
+  type ThingKeyOutput,
   type ThingKindLine,
   type ThingList,
   type ThingMatches,
   type ThingOutput,
 } from "@alfred/contracts";
-import { thingKey } from "@alfred/contracts/thing-key";
 import { db } from "@alfred/db";
-import { integrationObjectKeys, integrationObjects, notes, type Note } from "@alfred/db/schemas";
-import { and, desc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
+import { integrationObjects, notes, type Note } from "@alfred/db/schemas";
+import { and, desc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import { currentNotesOf } from "./note-reads";
+import { formatThingRef, parseThingRef, type ThingRefParts } from "./thing-ref";
 
 /**
  * The readers of things (docs/theory/run-surface.md section 6, memory.md section 6.2). They read two
  * stores: the provider objects, and the header of each Note about a thing with no owner.
  *
  * - A kind is data. It comes from the row, not from the registry.
+ * - The `source` of a thing owns it. It comes from the domain of the key, so it does not change.
+ *   `factSource` is the source of the newest fact, and a later fact can change it.
  * - A repository has no row. It is the `repo` of the rows in it, so its state is null.
  * - An MCP health row has no thing key, so it is not a thing (ADR-0141 decision 11).
  * - A Note about a thing that a source owns has no kind. No writer makes one yet, and no reader here
  *   gives it.
+ * - A name goes out as the source wrote it. A tool result has its own boundary (untrusted-text.md
+ *   section 2 rule 6).
  */
 
 /** The most candidates of one source and kind in a match. `cut` gives the total. */
@@ -41,61 +60,28 @@ const MATCHES_PER_KIND = 5;
  */
 const NEAR_SPELLING = 0.4;
 
+const GITHUB_DOMAIN = "github.com";
+
 const REPOSITORY = { source: "github", kind: "repository" } as const;
 
 const isStateCategory = enumGuard(OBJECT_STATE_CATEGORIES);
 
-/** The vocabulary of a row, from the domain of its key. An unknown domain names itself. */
-const objectSource: SQL<string> = sql`case ${sql.join(
-  OBJECT_VOCABULARIES.flatMap((vocabulary) =>
-    getObjectDef(vocabulary).thingDomains.map(
-      (domain) => sql`when ${integrationObjects.domain} = ${domain} then ${vocabulary}`,
-    ),
-  ),
-  sql` `,
-)} else ${integrationObjects.domain} end`;
+/** Who owns a row, from the domain of its key. An unknown domain names itself. */
+function ownerOf({ domain, kind }: Pick<ObjectRow, "domain" | "kind">): string {
+  const owner = objectVocabularyOf({ domain, kind }) ?? domain;
 
-/** The name that the source gives. Vercel names the project of a deployment. */
-const objectName = sql<
-  string | null
->`coalesce(${integrationObjects.title}, ${integrationObjects.attributes} ->> 'project_name')`;
+  // The CHECK `integration_objects_thing_key_pair` gives each row with a key a domain.
+  if (owner === null) throw new Error("[things] a row with a key has no domain");
 
-const objectFields = {
-  id: integrationObjects.id,
-  source: objectSource.as("source"),
-  kind: integrationObjects.kind,
-  key: integrationObjects.key,
-  name: objectName.as("name"),
-  stateCategory: integrationObjects.stateCategory,
-  nativeState: integrationObjects.nativeState,
-  repo: integrationObjects.repo,
-  url: integrationObjects.url,
-  happenedAt: integrationObjects.stateDeliveredAt,
-};
-
-interface ObjectFields {
-  source: string;
-  kind: string;
-  key: string | null;
-  name: string | null;
-  stateCategory: string;
-  nativeState: string | null;
-  repo: string | null;
-  url: string | null;
-  happenedAt: Date | null;
+  return owner;
 }
 
-const objectsOf = (userId: string): SQL | undefined =>
-  and(eq(integrationObjects.userId, userId), isNotNull(integrationObjects.key));
-
-/** A row with no time comes last. Postgres puts it first in a plain `desc`. */
-const newestFirst = [
-  sql`${integrationObjects.stateDeliveredAt} desc nulls last`,
-  desc(integrationObjects.id),
-];
-
-const refOf = (source: string, kind: string, identity: string): string =>
-  `${source}:${kind}:${identity}`;
+/** The rows that {@link ownerOf} gives to `source`. */
+const ownedBy = (source: string): SQL =>
+  inArray(
+    integrationObjects.domain,
+    isObjectVocabulary(source) ? [...getObjectDef(source).thingDomains] : [source],
+  );
 
 /** The key in the form that a person reads: `owner/repo#12`, or the URL with no scheme. */
 function identityOf(key: string): string {
@@ -104,40 +90,44 @@ function identityOf(key: string): string {
   return pull ? `${pull.repoFullName}#${pull.number}` : key.replace(/^https:\/\//, "");
 }
 
-const sourceText = (text: string): string =>
-  untrustedText({ source: "integration", field: "thing_name" }, text);
-
 function categoryOf(value: string): StateCategory {
   if (!isStateCategory(value)) throw new Error(`[things] unknown state category "${value}"`);
 
   return value;
 }
 
-function objectThing(row: ObjectFields): ThingOutput {
+function objectThing(row: ObjectRow): ThingOutput {
+  const source = ownerOf(row);
+
   return {
-    ref: refOf(row.source, row.kind, identityOf(row.key ?? "")),
-    source: row.source,
+    ref: formatThingRef({ source, kind: row.kind, identity: identityOf(row.key ?? "") }),
+    source,
     kind: row.kind,
-    name: row.name === null ? null : sourceText(row.name),
-    happenedAt: row.happenedAt?.toISOString() ?? null,
+    name: row.title,
+    happenedAt: row.stateDeliveredAt?.toISOString() ?? null,
     owner: "provider",
     author: "source",
     state: { category: categoryOf(row.stateCategory), native: row.nativeState },
+    factSource: row.source,
     ...(row.repo === null ? {} : { repository: row.repo }),
     ...(row.url === null ? {} : { url: row.url }),
   };
 }
 
 const repositoryThing = (fullName: string, happenedAt: Date | null): ThingOutput => ({
-  ref: refOf(REPOSITORY.source, REPOSITORY.kind, fullName),
+  ref: formatThingRef({ ...REPOSITORY, identity: fullName }),
   ...REPOSITORY,
-  name: sourceText(fullName),
+  name: fullName,
   happenedAt: happenedAt?.toISOString() ?? null,
   owner: "provider",
   author: "source",
   state: null,
+  factSource: null,
   url: `https://github.com/${fullName}`,
 });
+
+const repositoryKeys = (fullName: string): ThingKeyOutput[] =>
+  [`https://github.com/${fullName}`, fullName].map((key) => ({ domain: GITHUB_DOMAIN, key }));
 
 /**
  * The newest stored fact of a group. `max` has no column type, so the column decodes the text of the
@@ -153,39 +143,38 @@ const repositoriesOf = (userId: string) =>
     .select({
       fullName: sql<string>`lower(${integrationObjects.repo})`.as("full_name"),
       happenedAt: newestFact.as("happened_at"),
+      at: deliveryInstantOf(sql`max(${integrationObjects.stateDeliveredAt})`).as("at"),
     })
     .from(integrationObjects)
-    .where(and(objectsOf(userId), isNotNull(integrationObjects.repo)))
+    .where(and(keyedObjectsOf(userId), isNotNull(integrationObjects.repo)))
     .groupBy(sql`lower(${integrationObjects.repo})`);
 
 type NoteKeyColumn = Note["thingKeys"][number];
 
-interface NoteIdentity {
-  source: string;
-  identity: string;
-}
-
 /** The scope and the identity of a Note key. The scope of the user's own words is `user`. */
-function noteIdentity({ domain, key }: NoteKeyColumn): NoteIdentity {
+function noteIdentity({ domain, key }: NoteKeyColumn): Omit<ThingRefParts, "kind"> {
   if (domain === null) return { source: "user", identity: key.replace(/^words:/, "") };
 
-  return key.includes("@") ? { source: "mail", identity: key } : { source: domain, identity: key };
+  return { source: parseEmailAddress(key) === null ? domain : "mail", identity: key };
 }
 
-type ThingNote = Pick<Note, "noteId" | "title" | "names" | "thingKeys" | "createdAt"> & {
+type ThingNote = Pick<Note, "id" | "noteId" | "title" | "names" | "thingKeys" | "createdAt"> & {
   kind: string;
+  at: DeliveryInstant | null;
 };
 
 /** The current Notes about a thing with no owner. There are few, so each read takes them all. */
 async function thingNotesOf(userId: string): Promise<ThingNote[]> {
   const rows = await db()
     .select({
+      id: notes.id,
       noteId: notes.noteId,
       title: notes.title,
       names: notes.names,
       thingKeys: notes.thingKeys,
       createdAt: notes.createdAt,
       kind: notes.thingKind,
+      at: deliveryInstantOf(notes.createdAt),
     })
     .from(notes)
     .where(and(currentNotesOf(userId), eq(notes.subject, "thing")))
@@ -203,7 +192,7 @@ function noteThing(note: ThingNote): ThingOutput {
     : { source: "user", identity: note.title };
 
   return {
-    ref: refOf(source, note.kind, identity),
+    ref: formatThingRef({ source, kind: note.kind, identity }),
     source,
     kind: note.kind,
     name: note.title,
@@ -231,7 +220,11 @@ interface CandidateName {
   name: string;
 }
 
-/** The best names of each group for the query, with the count of each group. */
+/**
+ * The best names of each group for the query, with the count of each group. In one rank, the name that
+ * covers more of the query comes first. Thus `acme/web` puts `acme/web` before each other repository
+ * with the short name `web`. The newest comes first only after that.
+ */
 async function rankNames(names: readonly CandidateName[], query: string) {
   const { rows } = await db().execute<{
     candidate: number;
@@ -249,12 +242,12 @@ async function rankNames(names: readonly CandidateName[], query: string) {
                when position(' ' || asked || ' ' in ' ' || words || ' ') > 0 then 1
                when strict_word_similarity(words, asked) >= ${NEAR_SPELLING} then 0
              end) as rank,
-             max(strict_word_similarity(words, asked)) as near
+             max(similarity(words, asked)) as near
         from said
        where words <> '' and asked <> ''
        group by candidate, "group"
     ), placed as (
-      select candidate, "group", rank,
+      select candidate, "group", rank, near,
              (row_number() over (partition by "group" order by rank desc, near desc, candidate))::int as place,
              (count(*) over (partition by "group"))::int as total
         from ranked
@@ -262,7 +255,7 @@ async function rankNames(names: readonly CandidateName[], query: string) {
     )
     select candidate, "group", rank, total from placed
      where place <= ${MATCHES_PER_KIND}
-     order by rank desc, place, "group"
+     order by rank desc, near desc, candidate
   `);
 
   return rows;
@@ -276,17 +269,19 @@ async function rankNames(names: readonly CandidateName[], query: string) {
 export async function matchThings(userId: string, query: string): Promise<ThingMatches> {
   const [objects, repositories, thingNotes] = await Promise.all([
     db()
-      .select(objectFields)
+      .select(objectColumns)
       .from(integrationObjects)
-      .where(and(objectsOf(userId), isNotNull(objectName)))
-      .orderBy(...newestFirst),
+      .where(and(keyedObjectsOf(userId), isNotNull(integrationObjects.title)))
+      .orderBy(...newestObjectFirst),
     repositoriesOf(userId).orderBy(sql`happened_at desc nulls last`),
     thingNotesOf(userId),
   ]);
 
   const candidates = [
     ...repositories.map(({ fullName, happenedAt }) => ({
-      thing: () => repositoryThing(fullName, happenedAt),
+      thing: repositoryThing(fullName, happenedAt),
+      keys: repositoryKeys(fullName),
+      rowId: null,
       ...REPOSITORY,
       names: [fullName, fullName.split("/").at(-1) ?? fullName],
     })),
@@ -294,7 +289,9 @@ export async function matchThings(userId: string, query: string): Promise<ThingM
       const thing = noteThing(note);
 
       return {
-        thing: () => thing,
+        thing,
+        keys: note.thingKeys,
+        rowId: null,
         source: thing.source,
         kind: thing.kind,
         names: [
@@ -305,10 +302,12 @@ export async function matchThings(userId: string, query: string): Promise<ThingM
       };
     }),
     ...objects.map((row) => ({
-      thing: () => objectThing(row),
-      source: row.source,
+      thing: objectThing(row),
+      keys: [],
+      rowId: row.id,
+      source: ownerOf(row),
       kind: row.kind,
-      names: row.name === null ? [] : [row.name],
+      names: row.title === null ? [] : [row.title],
     })),
   ];
 
@@ -317,6 +316,11 @@ export async function matchThings(userId: string, query: string): Promise<ThingM
       names.map((name) => ({ candidate, group: `${source}:${kind}`, name })),
     ),
     query,
+  );
+
+  const objectKeys = await keysOfObjects(
+    userId,
+    ranked.flatMap(({ candidate }) => candidates[candidate]?.rowId ?? []),
   );
 
   const totals = new Map<string, ThingMatches["cut"][number]>();
@@ -331,7 +335,9 @@ export async function matchThings(userId: string, query: string): Promise<ThingM
       totals.set(group, { source: found.source, kind: found.kind, total });
     }
 
-    return [{ match, thing: found.thing() }];
+    const keys = found.rowId === null ? found.keys : (objectKeys.get(found.rowId) ?? []);
+
+    return [{ match, thing: found.thing, keys }];
   });
 
   return { items, cut: [...totals.values()] };
@@ -346,69 +352,104 @@ export async function thingKinds(userId: string): Promise<ThingKindLine[]> {
   const [objects, repositories, thingNotes] = await Promise.all([
     db()
       .select({
-        source: objectSource.as("source"),
+        domain: integrationObjects.domain,
         kind: integrationObjects.kind,
         count: sql<number>`count(*)::int`,
-        named: sql<number>`count(${objectName})::int`,
+        named: sql<number>`count(${integrationObjects.title})::int`,
         newest: newestFact,
       })
       .from(integrationObjects)
-      .where(objectsOf(userId))
-      .groupBy(sql`1`, integrationObjects.kind)
-      .orderBy(sql`1`, integrationObjects.kind),
-    repositoriesOf(userId).orderBy(sql`happened_at desc nulls last`),
+      .where(keyedObjectsOf(userId))
+      .groupBy(integrationObjects.domain, integrationObjects.kind),
+    repositoriesOf(userId),
     thingNotesOf(userId),
   ]);
 
-  const lines: ThingKindLine[] = objects.map(({ newest, ...line }) => ({
-    ...line,
-    newestFactAt: newest?.toISOString() ?? null,
-  }));
-
-  if (repositories.length > 0) {
-    lines.push({
+  const counts = [
+    ...objects.map((row) => ({ ...row, source: ownerOf(row) })),
+    ...repositories.map(({ happenedAt }) => ({
       ...REPOSITORY,
-      count: repositories.length,
-      named: repositories.length,
-      newestFactAt: repositories[0]?.happenedAt?.toISOString() ?? null,
+      count: 1,
+      named: 1,
+      newest: happenedAt,
+    })),
+    ...thingNotes.map((note) => ({
+      source: noteThing(note).source,
+      kind: note.kind,
+      count: 1,
+      named: 1,
+      newest: note.createdAt,
+    })),
+  ];
+
+  // One source can have more than one domain (`vercel.com` and `vercel.app`).
+  const lines = new Map<string, ThingKindLine>();
+
+  for (const { source, kind, count, named, newest } of counts) {
+    const id = JSON.stringify([source, kind]);
+    const line = lines.get(id);
+    const times = [line?.newestFactAt, newest?.toISOString()].filter((at) => at != null);
+
+    lines.set(id, {
+      source,
+      kind,
+      count: (line?.count ?? 0) + count,
+      named: (line?.named ?? 0) + named,
+      newestFactAt: times.toSorted().at(-1) ?? null,
     });
   }
 
-  // The newest Note comes first, so the first one of a kind gives its time.
-  const noteLines = new Map<string, ThingKindLine>();
-
-  for (const { source, kind, happenedAt } of thingNotes.map(noteThing)) {
-    const line = noteLines.get(`${source}:${kind}`);
-
-    if (line) {
-      line.count += 1;
-      line.named += 1;
-    } else {
-      noteLines.set(`${source}:${kind}`, {
-        source,
-        kind,
-        count: 1,
-        named: 1,
-        newestFactAt: happenedAt,
-      });
-    }
-  }
-
-  return [...lines, ...noteLines.values()];
+  return [...lines.values()].toSorted(
+    (a, b) => a.source.localeCompare(b.source) || a.kind.localeCompare(b.kind),
+  );
 }
 
 // ---------------------------------------------------------------------------
 // list
 // ---------------------------------------------------------------------------
 
-/** The things that pass each filter, the newest first. `total` counts the ones that the limit cuts. */
+/** One thing with its place in a list: the exact instant, then the id. */
+interface PlacedThing {
+  place: ThingCursor;
+  thing: ThingOutput;
+}
+
+/** The order of a list: the newest first, a thing with no time last, then the id from the end. */
+function comparePlaces(a: ThingCursor, b: ThingCursor): number {
+  if (a.at !== b.at) {
+    if (a.at === null) return 1;
+
+    if (b.at === null) return -1;
+
+    return a.at > b.at ? -1 : 1;
+  }
+
+  return a.id === b.id ? 0 : a.id > b.id ? -1 : 1;
+}
+
+/** {@link comparePlaces} in SQL: the rows after the cursor. */
+function rowsAfter({ at, id }: ThingCursor): SQL {
+  const time = integrationObjects.stateDeliveredAt;
+  const later = sql`${integrationObjects.id} collate "C" < ${id}`;
+
+  return at === null
+    ? sql`(${time} is null and ${later})`
+    : sql`(${time} is null or ${time} < ${at}::timestamptz or (${time} = ${at}::timestamptz and ${later}))`;
+}
+
+/**
+ * One page of the things that pass each filter, the newest first. A thing that gets a new fact
+ * between two pages moves to the start, so the next page does not have it.
+ */
 export async function listThings(
   userId: string,
-  { source, kind, state, repository, limit }: ListThingsInput,
+  { source, kind, state, repository, limit, cursor }: ListThingsInput,
 ): Promise<ThingList> {
-  const where = and(
-    objectsOf(userId),
-    source ? sql`${objectSource} = ${source}` : undefined,
+  const after = cursor === undefined ? null : parseThingCursor(cursor);
+
+  const filter = and(
+    keyedObjectsOf(userId),
+    source ? ownedBy(source) : undefined,
     kind ? eq(integrationObjects.kind, kind) : undefined,
     state ? eq(integrationObjects.stateCategory, state) : undefined,
     repository ? sql`lower(${integrationObjects.repo}) = ${repository.toLowerCase()}` : undefined,
@@ -419,36 +460,46 @@ export async function listThings(
 
   const [objects, counted, repositories, thingNotes] = await Promise.all([
     db()
-      .select(objectFields)
+      .select({ ...objectColumns, at: deliveryInstantOf(integrationObjects.stateDeliveredAt) })
       .from(integrationObjects)
-      .where(where)
-      .orderBy(...newestFirst)
-      .limit(limit),
+      .where(and(filter, after ? rowsAfter(after) : undefined))
+      .orderBy(...newestObjectFirst)
+      .limit(limit + 1),
     db()
       .select({ count: sql<number>`count(*)::int` })
       .from(integrationObjects)
-      .where(where),
+      .where(filter),
     stateless ? repositoriesOf(userId) : [],
     stateless ? thingNotesOf(userId) : [],
   ]);
 
-  const others = [
-    ...repositories.map(({ fullName, happenedAt }) => repositoryThing(fullName, happenedAt)),
-    ...thingNotes.map(noteThing),
+  const others: PlacedThing[] = [
+    ...repositories.map(({ fullName, happenedAt, at }) => ({
+      place: { at, id: fullName },
+      thing: repositoryThing(fullName, happenedAt),
+    })),
+    ...thingNotes.map((note) => ({
+      place: { at: note.at, id: note.id },
+      thing: noteThing(note),
+    })),
   ].filter(
-    (thing) =>
+    ({ thing }) =>
       (source === undefined || thing.source === source) &&
       (kind === undefined || thing.kind === kind),
   );
 
-  const newest = ({ happenedAt }: ThingOutput): number =>
-    happenedAt === null ? 0 : Date.parse(happenedAt);
+  const left = [
+    ...objects.map(({ at, ...row }) => ({ place: { at, id: row.id }, thing: objectThing(row) })),
+    ...others.filter(({ place }) => after === null || comparePlaces(place, after) > 0),
+  ].toSorted((a, b) => comparePlaces(a.place, b.place));
+
+  const page = left.slice(0, limit);
+  const last = page.at(-1);
 
   return {
-    items: [...objects.map(objectThing), ...others]
-      .toSorted((a, b) => newest(b) - newest(a))
-      .slice(0, limit),
+    items: page.map(({ thing }) => thing),
     total: (counted[0]?.count ?? 0) + others.length,
+    next: left.length > limit && last ? formatThingCursor(last.place) : null,
   };
 }
 
@@ -456,38 +507,8 @@ export async function listThings(
 // get
 // ---------------------------------------------------------------------------
 
-/** The most refs that an ambiguous key gives. */
-const AMBIGUOUS_REFS = 10;
-
-interface ParsedRef {
-  source?: string;
-  kind?: string;
-  identity: string;
-}
-
-/** `source:kind:identity`, or a key with no source and no kind. */
-function parseRef(ref: string): ParsedRef {
-  // The kind of an open thing can be `other: landlord`, so it can hold one more colon.
-  const parts = /^([^:/\s]+):((?:other: )?[^:/]+):(.+)$/s.exec(ref);
-
-  if (!parts?.[1] || !parts[2] || !parts[3]) return { identity: ref };
-
-  return { source: parts[1], kind: parts[2], identity: parts[3] };
-}
-
-/** The stored forms that an identity can have: as written, as a URL, and as a pull request. */
-function keyForms(identity: string): string[] {
-  const [, repoFullName, number] = /^([^#\s]+\/[^#\s]+)#(\d+)$/.exec(identity) ?? [];
-
-  const pull =
-    repoFullName && number
-      ? canonicalizeGithubPullRequestUrl({ repoFullName, number: Number(number) })
-      : null;
-
-  const url = thingKey({ url: /^https?:\/\//i.test(identity) ? identity : `https://${identity}` });
-
-  return [identity, url?.key, pull].flatMap((form) => (form ? [form.toLowerCase()] : []));
-}
+/** The most candidates that a shared key gives. `total` counts all of them. */
+const AMBIGUOUS_CANDIDATES = 10;
 
 /** The `owner/repo` that an identity names, as a name or as a GitHub URL. */
 const repositoryName = (identity: string): string | null =>
@@ -495,116 +516,152 @@ const repositoryName = (identity: string): string | null =>
     identity.replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\//i, "").replace(/\/+$/, ""),
   );
 
-/** One thing by its ref, or by any of its keys. Two things can share a key, such as a sha. */
-export async function getThing(userId: string, ref: string): Promise<GetThingResult> {
-  const { source, kind, identity } = parseRef(ref);
-
-  const isAsked = (thing: { source: string; kind: string }): boolean =>
-    (source === undefined || source === thing.source) &&
-    (kind === undefined || kind === thing.kind);
-
-  const forms = sql`(${sql.join(
-    keyForms(identity).map((form) => sql`${form}`),
-    sql`, `,
-  )})`;
-
-  const [objects, thingNotes] = await Promise.all([
-    db()
-      .select(objectFields)
-      .from(integrationObjects)
-      .where(
-        and(
-          objectsOf(userId),
-          source ? sql`${objectSource} = ${source}` : undefined,
-          kind ? eq(integrationObjects.kind, kind) : undefined,
-          sql`(lower(${integrationObjects.key}) in ${forms} or lower(${integrationObjects.externalId}) in ${forms} or exists (
-            select 1 from ${integrationObjectKeys}
-             where ${integrationObjectKeys.objectId} = ${integrationObjects.id}
-               and lower(${integrationObjectKeys.keyValue}) in ${forms}
-          ))`,
-        ),
-      )
-      .orderBy(...newestFirst)
-      .limit(AMBIGUOUS_REFS),
-    thingNotesOf(userId),
-  ]);
-
-  const foundNotes = thingNotes.filter((note) =>
-    note.thingKeys.some((key) => {
-      const own = noteIdentity(key);
-
-      return (
-        isAsked({ source: own.source, kind: note.kind }) &&
-        own.identity.toLowerCase() === identity.toLowerCase()
-      );
-    }),
+/** The user's own words name a thing in any case. Each other key is exact. */
+const isOwnWords = ({ domain, key }: NoteKeyColumn, text: string): boolean =>
+  domain === null &&
+  [key, noteIdentity({ domain, key }).identity].some(
+    (words) => words.toLowerCase() === text.toLowerCase(),
   );
 
-  const fullName = isAsked(REPOSITORY) ? repositoryName(identity) : null;
+/** What one text names: the rows, the Notes, and the repository. */
+interface Named {
+  objects: ObjectRow[];
+  /** Counts each row, also the ones after the limit. */
+  objectTotal: number;
+  thingNotes: ThingNote[];
+  repository: { fullName: string; holds: Awaited<ReturnType<typeof repositoryHolds>> } | null;
+}
+
+const countOf = ({ objectTotal, thingNotes, repository }: Named): number =>
+  objectTotal + thingNotes.length + (repository ? 1 : 0);
+
+async function repositoryOf(userId: string, text: string): Promise<Named["repository"]> {
+  const fullName = repositoryName(text);
   const holds = fullName === null ? [] : await repositoryHolds(userId, fullName);
 
-  const refs = [
-    ...objects.map((row) => objectThing(row).ref),
-    ...foundNotes.map((note) => noteThing(note).ref),
-    ...(holds.length > 0 && fullName ? [refOf(REPOSITORY.source, REPOSITORY.kind, fullName)] : []),
-  ];
+  return fullName === null || holds.length === 0 ? null : { fullName, holds };
+}
 
-  if (refs.length > 1) return { status: "ambiguous", refs };
-
-  const [row] = objects;
-
-  if (row) {
-    const keys = await db()
-      .select({ value: integrationObjectKeys.keyValue })
-      .from(integrationObjectKeys)
-      .where(eq(integrationObjectKeys.objectId, row.id))
-      .orderBy(integrationObjectKeys.keyValue);
-
-    return {
-      status: "found",
-      thing: objectThing(row),
-      keys: [...new Set([row.key ?? "", ...keys.map(({ value }) => value)])],
-    };
-  }
-
-  const [note] = foundNotes;
-
-  if (note) {
-    return {
-      status: "found",
-      thing: noteThing(note),
-      keys: note.thingKeys.map((key) => noteIdentity(key).identity),
-    };
-  }
-
-  if (fullName === null || holds.length === 0) return { status: "not_found" };
-
-  const newest = holds.map(({ newestAt }) => newestAt).filter((at) => at !== null);
+/** The thing of a ref. The kind and the source must fit, and only the key of the thing counts. */
+async function namedByRef(
+  userId: string,
+  { source, kind, identity }: ThingRefParts,
+): Promise<Named> {
+  const [objects, allNotes, repository] = await Promise.all([
+    findObjectsByKey(userId, objectKeyForms(identity), {
+      by: "thing_key",
+      where: and(ownedBy(source), eq(integrationObjects.kind, kind)),
+      limit: AMBIGUOUS_CANDIDATES,
+    }),
+    thingNotesOf(userId),
+    source === REPOSITORY.source && kind === REPOSITORY.kind
+      ? repositoryOf(userId, identity)
+      : null,
+  ]);
 
   return {
-    status: "found",
-    thing: repositoryThing(
-      fullName,
-      newest.length ? new Date(Math.max(...newest.map((at) => at.getTime()))) : null,
+    objects: objects.rows,
+    objectTotal: objects.total,
+    thingNotes: allNotes.filter(
+      (note) =>
+        note.kind === kind &&
+        note.thingKeys.some((key) => {
+          const own = noteIdentity(key);
+
+          return own.source === source && own.identity === identity;
+        }),
     ),
-    keys: [`https://github.com/${fullName}`, fullName],
-    holds: holds.map(({ newestAt: _newestAt, state, ...line }) => ({
+    repository,
+  };
+}
+
+/** Each thing that has the text as one of its keys. */
+async function namedByKey(userId: string, text: string): Promise<Named> {
+  const forms = objectKeyForms(text);
+
+  const [objects, allNotes, repository] = await Promise.all([
+    findObjectsByKey(userId, forms, { by: "any", limit: AMBIGUOUS_CANDIDATES }),
+    thingNotesOf(userId),
+    repositoryOf(userId, text),
+  ]);
+
+  return {
+    objects: objects.rows,
+    objectTotal: objects.total,
+    thingNotes: allNotes.filter((note) =>
+      note.thingKeys.some((key) => forms.includes(key.key) || isOwnWords(key, text)),
+    ),
+    repository,
+  };
+}
+
+/**
+ * One thing by its ref, or by any of its keys. An exact ref comes first, so a key that has the form of
+ * a ref never hides one. Things can share a key, such as a sha, and then each one is a candidate.
+ */
+export async function getThing(userId: string, ref: string): Promise<GetThingResult> {
+  const parts = parseThingRef(ref);
+  const byRef = parts ? await namedByRef(userId, parts) : null;
+  const named = byRef && countOf(byRef) > 0 ? byRef : await namedByKey(userId, ref);
+  const total = countOf(named);
+  const { objects, thingNotes, repository } = named;
+
+  const inRepository = repository && {
+    thing: repositoryThing(
+      repository.fullName,
+      repository.holds.reduce<Date | null>(
+        (newest, { newestAt }) =>
+          newest === null || (newestAt !== null && newestAt > newest) ? newestAt : newest,
+        null,
+      ),
+    ),
+    keys: repositoryKeys(repository.fullName),
+    holds: repository.holds.map(({ newestAt: _newestAt, domain, state, ...line }) => ({
+      source: ownerOf({ domain, kind: line.kind }),
       ...line,
       state: categoryOf(state),
     })),
+  };
+
+  if (total > 1) {
+    return {
+      status: "ambiguous",
+      candidates: [
+        ...(inRepository ? [inRepository.thing] : []),
+        ...thingNotes.map(noteThing),
+        ...objects.map(objectThing),
+      ].slice(0, AMBIGUOUS_CANDIDATES),
+      total,
+    };
+  }
+
+  if (inRepository) return { status: "found", ...inRepository };
+
+  const [note] = thingNotes;
+
+  if (note) return { status: "found", thing: noteThing(note), keys: note.thingKeys };
+
+  const [row] = objects;
+
+  if (!row) return { status: "not_found" };
+
+  return {
+    status: "found",
+    thing: objectThing(row),
+    keys: (await keysOfObjects(userId, [row.id])).get(row.id) ?? [],
   };
 }
 
 const repositoryHolds = (userId: string, fullName: string) =>
   db()
     .select({
-      source: objectSource.as("source"),
+      domain: integrationObjects.domain,
       kind: integrationObjects.kind,
       state: integrationObjects.stateCategory,
       count: sql<number>`count(*)::int`,
       newestAt: newestFact,
     })
     .from(integrationObjects)
-    .where(and(objectsOf(userId), sql`lower(${integrationObjects.repo}) = ${fullName}`))
-    .groupBy(sql`1`, integrationObjects.kind, integrationObjects.stateCategory)
-    .orderBy(sql`1`, integrationObjects.kind, integrationObjects.stateCategory);
+    .where(and(keyedObjectsOf(userId), sql`lower(${integrationObjects.repo}) = ${fullName}`))
+    .groupBy(integrationObjects.domain, integrationObjects.kind, integrationObjects.stateCategory)
+    .orderBy(integrationObjects.domain, integrationObjects.kind, integrationObjects.stateCategory);

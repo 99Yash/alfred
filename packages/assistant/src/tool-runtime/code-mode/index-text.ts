@@ -1,6 +1,7 @@
 /**
  * The `system.code_run` description: how to write a safe script (ADR-0124 decision 7), and the
- * index of host functions (decision 3). Each index line has the tool's first sentence, its input
+ * index of host functions (decision 3). Each index line has the tool's first sentence (or its full
+ * description, `codeModeDescription`), its input
  * from the model-facing schema, and its output from the compiler (`guest-index.generated.ts`).
  */
 
@@ -70,7 +71,9 @@ export function codeRunDescription(
     .map((tool) =>
       indexLine(
         tool.name,
-        firstSentence(tool.description),
+        tool.codeModeDescription === "full"
+          ? collapseWhitespace(tool.description)
+          : firstSentence(tool.description),
         inputParam(tool),
         outputType(tool.name),
       ),

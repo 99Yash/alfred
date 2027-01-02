@@ -6,6 +6,16 @@ export {
   type DeliveryInstant,
 } from "./delivery-instant";
 
+export {
+  findObjectsByKey,
+  keyedObjectsOf,
+  keysOfObjects,
+  newestObjectFirst,
+  objectColumns,
+  objectKeyForms,
+  type ObjectRow,
+} from "./key-lookup";
+
 export { objectStateStore, type ObjectState, type ObjectStateStore } from "./store";
 
 export {

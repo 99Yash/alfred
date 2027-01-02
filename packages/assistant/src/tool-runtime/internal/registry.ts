@@ -582,6 +582,11 @@ export interface ToolArgsCommon<
    */
   codeModeRead?: ToolReadClass;
   /**
+   * The Code Mode index prints only the first sentence of a description. `full` prints all of it,
+   * for a read whose other sentences are rules that the model must follow. Requires `codeModeRead`.
+   */
+  codeModeDescription?: "full";
+  /**
    * The result of a read holds text from outside Alfred and the model: a connected service, the
    * web, or the user's synced data. Only such a stored result is a source of a URL for
    * `integrations.web.fetch` (ADR-0130 decision 3). Leave it out for a read of what Alfred or the
@@ -820,6 +825,8 @@ export interface RegisteredTool {
   codeModeRead: boolean;
   /** The class of a `codeModeRead` tool, else `undefined`. See {@link ToolArgsCommon.codeModeRead}. */
   readClass: ToolReadClass | undefined;
+  /** See {@link ToolArgsCommon.codeModeDescription}. */
+  codeModeDescription?: "full" | undefined;
   /**
    * See {@link ToolArgsCommon.outsideText}. `by_input`: {@link BoundToolCall.outsideText} decides
    * for each call.
@@ -1280,6 +1287,11 @@ export function liveTool<
     throw new Error(`[tools] '${name}' declares bindServerFields without a modelInputSchema`);
   }
 
+  // No index prints another tool, so its rules would be silently absent from a script run.
+  if (args.codeModeDescription !== undefined && args.codeModeRead === undefined) {
+    throw new Error(`[tools] '${name}' declares codeModeDescription, but not codeModeRead`);
+  }
+
   // Only a read result can be outside text. A write result can echo the model's own input.
   if (args.outsideText !== undefined && args.codeModeRead === undefined && !resolveReadFacts) {
     throw new Error(`[tools] '${name}' declares outsideText, but it is not a declared read`);
@@ -1311,6 +1323,7 @@ export function liveTool<
     resolvesDescriptorConfirmed: resolveDescriptorConfirmed !== undefined,
     codeModeRead: args.codeModeRead !== undefined,
     readClass: args.codeModeRead,
+    codeModeDescription: args.codeModeDescription,
     outsideText: resolvedOutsideText(args.outsideText),
     executionLane: args.executionLane,
     artifactStream: args.artifactStream,

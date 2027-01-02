@@ -51,6 +51,8 @@ const KERNEL_SCHEMA_TOKENS_CEILING = 3_300;
 // pages with no citations; get gives the full keys, the citations, and the history.
 // 2027-01-02: 22,027 B with alfred.things.match, kinds, list, and get. The index now declares a type
 // that more than one read returns only once, which removed 1,333 B.
+// 2027-01-02: 22,832 B. The index prints the full description of the four reads of things, because
+// the rule to ask when more than one thing fits is not in the first sentence.
 const CODE_RUN_FIRST_STEP_BYTES_CEILING = 23_100;
 
 /** The context of a Code Mode chat turn (`chat-turn.ts` `chatToolRunIdentity`). */

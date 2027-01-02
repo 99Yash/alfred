@@ -8,6 +8,7 @@
  */
 
 import { parseNoteCursor } from "./note-cursor";
+import { parseThingCursor } from "./thing-cursor";
 import { MATTER_STATUSES, NOTE_SUBJECTS, type MatterStatus, type NoteSubject } from "./note-kinds";
 import { z } from "zod";
 import {
@@ -27,7 +28,11 @@ import {
 } from "./artifacts";
 import { contextSearchRequestSchema } from "./context-search";
 import { isRecord } from "./guards";
-import { OBJECT_STATE_CATEGORIES, type StateCategory } from "./integration-objects";
+import {
+  canonicalizeGithubRepoFullName,
+  OBJECT_STATE_CATEGORIES,
+  type StateCategory,
+} from "./integration-objects";
 import { LOADABLE_INTEGRATION_SLUGS } from "./integrations/slugs";
 import { safeJsonParse } from "./json";
 import { mcpCallInput, mcpToolInspectInputSchema, mcpToolSearchInputSchema } from "./mcp";
@@ -957,7 +962,7 @@ export type NotePage =
   | { status: "unknown_cursor"; message: string };
 
 /** One end of a link, or one key of a thing. A null domain is the user's own scope. */
-interface NoteKeyOutput {
+export interface ThingKeyOutput {
   domain: string | null;
   key: string;
 }
@@ -981,7 +986,7 @@ export interface NoteDetailOutput extends Omit<
   NoteOutput,
   "statements" | "statementsCurrent" | "statementsMatched" | "keys"
 > {
-  keys: NoteKeyOutput[];
+  keys: ThingKeyOutput[];
   /** The count of the statements on all the pages, with the ones that no longer hold. */
   statementsTotal: number;
   /** What a thing is. Null when a source owns the thing. */
@@ -1004,7 +1009,7 @@ export interface NoteDetailOutput extends Omit<
     trueFrom: string | null;
     trueUntil: string | null;
     citations: NoteCitationOutput[];
-    link?: { from: NoteKeyOutput; to: NoteKeyOutput; kind: string };
+    link?: { from: ThingKeyOutput; to: ThingKeyOutput; kind: string };
   }>;
 }
 
@@ -1017,7 +1022,7 @@ export type GetNoteResult =
   | { status: "not_found" }
   | { status: "unknown_cursor"; message: string };
 
-/** The most things that one list gives. `total` states what a cut hides. */
+/** The most things on one page. `next` continues the list. */
 const THINGS_MAX_LIMIT = 100;
 
 const THINGS_DEFAULT_LIMIT = 20;
@@ -1025,37 +1030,59 @@ const THINGS_DEFAULT_LIMIT = 20;
 /** A `kind` of `alfred.things.kinds`. Open text, because the kinds are data (memory.md section 6.2). */
 const thingWordSchema = z.string().trim().min(1).max(100);
 
-export const matchThingsInputSchema = z.object({
-  query: z
-    .string()
-    .trim()
-    .min(1)
-    .max(NOTES_QUERY_MAX_CHARS)
-    .describe("A name, or the sentence that holds it."),
-});
+/** Each input is strict: a filter that no reader applies must not give a wider result. */
+export const matchThingsInputSchema = z
+  .object({
+    query: z
+      .string()
+      .trim()
+      .min(1)
+      .max(NOTES_QUERY_MAX_CHARS)
+      .describe("A name, or the sentence that holds it."),
+  })
+  .strict();
 
 export type MatchThingsInput = z.infer<typeof matchThingsInputSchema>;
 
 export const thingKindsInputSchema = z.object({}).strict();
 
-export const listThingsInputSchema = z.object({
-  source: thingWordSchema.optional(),
-  kind: thingWordSchema.optional().describe("A `kind` from `alfred.things.kinds`."),
-  state: z.enum(OBJECT_STATE_CATEGORIES).optional(),
-  repository: thingWordSchema.optional().describe("`owner/repo`"),
-  limit: z.coerce.number().int().min(1).max(THINGS_MAX_LIMIT).default(THINGS_DEFAULT_LIMIT),
-});
+export const listThingsInputSchema = z
+  .object({
+    source: thingWordSchema.optional().describe("A `source` from `alfred.things.kinds`."),
+    kind: thingWordSchema.optional().describe("A `kind` from `alfred.things.kinds`."),
+    state: z.enum(OBJECT_STATE_CATEGORIES).optional(),
+    repository: z
+      .string()
+      .trim()
+      .max(200)
+      .refine((name) => canonicalizeGithubRepoFullName(name) !== null, {
+        error: "not `owner/repo`",
+      })
+      .optional()
+      .describe("`owner/repo`"),
+    limit: z.coerce.number().int().min(1).max(THINGS_MAX_LIMIT).default(THINGS_DEFAULT_LIMIT),
+    cursor: z
+      .string()
+      .refine((raw) => parseThingCursor(raw) !== null, { error: "not a cursor of a list" })
+      .optional()
+      .describe("The `next` of the previous page. Send it with the same other fields."),
+  })
+  .strict();
 
 export type ListThingsInput = z.infer<typeof listThingsInputSchema>;
 
-export const getThingInputSchema = z.object({
-  ref: z
-    .string()
-    .trim()
-    .min(1)
-    .max(2_048)
-    .describe("A `ref` from another call, or a key: a URL, `owner/repo`, `owner/repo#12`, a sha."),
-});
+export const getThingInputSchema = z
+  .object({
+    ref: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2_048)
+      .describe(
+        "A `ref` from another call, or a key: a URL, `owner/repo`, `owner/repo#12`, a full sha.",
+      ),
+  })
+  .strict();
 
 export type GetThingInput = z.infer<typeof getThingInputSchema>;
 
@@ -1066,6 +1093,7 @@ export type GetThingInput = z.infer<typeof getThingInputSchema>;
  */
 export type ThingOutput = {
   ref: string;
+  /** Who owns the thing. It is the first part of the ref. */
   source: string;
   kind: string;
   /** Text from the source, or the title of the Note. */
@@ -1078,6 +1106,8 @@ export type ThingOutput = {
       author: "source";
       /** Null: Alfred stores no state for this kind, so read the source. */
       state: { category: StateCategory; native: string | null } | null;
+      /** Who gave the newest fact. Null for a repository, which has no fact of its own. */
+      factSource: string | null;
       repository?: string;
       url?: string;
     }
@@ -1096,7 +1126,7 @@ export interface ThingMatches {
    * `exact`: the query holds the full name. `part`: the name holds the query. `similar`: a spelling
    * that is near.
    */
-  items: Array<{ match: "exact" | "part" | "similar"; thing: ThingOutput }>;
+  items: Array<{ match: "exact" | "part" | "similar"; thing: ThingOutput; keys: ThingKeyOutput[] }>;
   cut: ThingCut[];
 }
 
@@ -1109,20 +1139,24 @@ export interface ThingKindLine {
   newestFactAt: string | null;
 }
 
+/** One page. `total` counts every page, and `next` is null on the last one. */
 export interface ThingList {
   items: ThingOutput[];
   total: number;
+  next: string | null;
 }
 
 export type GetThingResult =
   | {
       status: "found";
       thing: ThingOutput;
-      keys: string[];
+      /** Each one opens the thing. A key that things share gives `ambiguous`. */
+      keys: ThingKeyOutput[];
       /** For a repository: the stored things in it. */
       holds?: Array<{ source: string; kind: string; state: StateCategory; count: number }>;
     }
-  | { status: "ambiguous"; refs: string[] }
+  /** `total` counts every thing with the key. `candidates` gives only the first ones. */
+  | { status: "ambiguous"; candidates: ThingOutput[]; total: number }
   | { status: "not_found" };
 
 export const listOutputsInputSchema = z.object({

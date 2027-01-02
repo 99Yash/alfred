@@ -926,8 +926,8 @@ export const TOOL_LABELS = {
     title: "review Notes",
   },
   "alfred.things.match": {
-    running: "Finding what you mean",
-    done: "Found what you mean",
+    running: "Checking for matches",
+    done: "Checked for matches",
     title: "find a thing by name",
   },
   "alfred.things.kinds": {

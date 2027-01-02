@@ -33,12 +33,12 @@ export const GUEST_OUTPUT_TYPES = {
     '{ status: "found"; note: { ref: string; source: "notes"; author: "alfred"; happenedAt: string; happenedAtLocal: string; kind: "matter" | "thing" | "user"; title: string; names: string[]; matterStatus: "closed" | "open" | null; keys: { domain: string | null; key: string }[]; statementsTotal: number; thingKind: string | null; matterOrigin: "asked" | "noticed" | null; matterWords: string | null; statements: { id: string; text: string; mark: "confirmed_by_user" | "said_by_user" | "unconfirmed"; status: "active" | "rejected" | "retired" | "superseded"; supersededBy?: string; retired?: { reason: string; at: string }; rejection?: { kind: string; id?: string; quote?: string; action?: string; at?: string }; trueFrom: string | null; trueUntil: string | null; citations: { kind: string; id?: string; quote?: string; action?: string; at?: string }[]; link?: { from: { domain: string | null; key: string }; to: { domain: string | null; key: string }; kind: string } }[] }; next: string | null } | { status: "not_found" } | { status: "unknown_cursor"; message: string }',
   "alfred.notes.list": "NotePage",
   "alfred.things.match":
-    '{ items: { match: "exact" | "part" | "similar"; thing: Thing }[]; cut: { source: string; kind: string; total: number }[] }',
+    '{ items: { match: "exact" | "part" | "similar"; thing: Thing; keys: { domain: string | null; key: string }[] }[]; cut: { source: string; kind: string; total: number }[] }',
   "alfred.things.kinds":
     "{ source: string; kind: string; count: number; named: number; newestFactAt: string | null }[]",
-  "alfred.things.list": "{ items: Thing[]; total: number }",
+  "alfred.things.list": "{ items: Thing[]; total: number; next: string | null }",
   "alfred.things.get":
-    '{ status: "found"; thing: Thing; keys: string[]; holds?: { source: string; kind: string; state: "abandoned" | "active" | "failed" | "resolved"; count: number }[] } | { status: "ambiguous"; refs: string[] } | { status: "not_found" }',
+    '{ status: "found"; thing: Thing; keys: { domain: string | null; key: string }[]; holds?: { source: string; kind: string; state: "abandoned" | "active" | "failed" | "resolved"; count: number }[] } | { status: "ambiguous"; candidates: Thing[]; total: number } | { status: "not_found" }',
   "alfred.outputs.list":
     '{ ref: string; source: "briefing"; status: "sent" | "suppressed"; author: "alfred"; happenedAt: string; id: string; slot: string; briefingDate: string; runAt: string; subject: string | null; bodyText: string | null; connectionFactsAtRun: string[] }[]',
   "alfred.activity.list":
@@ -72,7 +72,7 @@ export const GUEST_SHARED_TYPES = {
   NotePage:
     '{ status: "listed"; items: { ref: string; source: "notes"; author: "alfred"; happenedAt: string; happenedAtLocal: string; kind: "matter" | "thing" | "user"; title: string; names: string[]; keys: string[]; matterStatus: "closed" | "open" | null; statementsCurrent: number; statementsMatched?: number; statements: { id: string; text: string; mark: "confirmed_by_user" | "said_by_user" | "unconfirmed"; trueFrom?: string; trueUntil?: string }[] }[]; next: string | null } | { status: "unknown_cursor"; message: string }',
   Thing:
-    '{ ref: string; source: string; kind: string; name: string | null; happenedAt: string | null; owner: "provider"; author: "source"; state: { category: "abandoned" | "active" | "failed" | "resolved"; native: string | null } | null; repository?: string; url?: string } | { ref: string; source: string; kind: string; name: string | null; happenedAt: string | null; owner: "none"; author: "alfred"; noteRef: string }',
+    '{ ref: string; source: string; kind: string; name: string | null; happenedAt: string | null; owner: "provider"; author: "source"; state: { category: "abandoned" | "active" | "failed" | "resolved"; native: string | null } | null; factSource: string | null; repository?: string; url?: string } | { ref: string; source: string; kind: string; name: string | null; happenedAt: string | null; owner: "none"; author: "alfred"; noteRef: string }',
 } as const;
 
 /**
