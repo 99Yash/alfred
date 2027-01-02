@@ -18,6 +18,7 @@ import {
   parseIanaTimezone,
   sanitizeErrorMessage,
   sanitizeToolResult,
+  toMessage,
   type GmailDocumentMetadata,
   type TodoDecisionOutcome,
   type TriageModelVerdict,
@@ -747,6 +748,35 @@ export function normalizeClassifierOutput<O extends TriageClassification>(output
 
 /** Failure-path category, so no message is left untriaged. */
 export const DEFAULT_TRIAGE_CATEGORY: TriageCategory = "fyi";
+
+const CLASSIFIER_ERROR_MAX_CHARS = 500;
+
+export interface UnjudgedClassification {
+  classification: TriageClassification;
+  /** The security check decided the category, so no retry can change it. */
+  settledByFloor: boolean;
+}
+
+/**
+ * The classification of a mail that no model judged. The floors still run, because the security
+ * check is a guarantee of code (theory principle 4) and must not depend on a model that answers.
+ */
+export function classifyWithoutModel(
+  document: ClassifyEmailArgs["document"],
+  err: unknown,
+): UnjudgedClassification {
+  const { classification, audits } = applyFloors(
+    {
+      category: DEFAULT_TRIAGE_CATEGORY,
+      confidence: 0.5,
+      // Poison in a provider error would fail the row write (ADR-0070).
+      rationale: `No model judged this mail, because the classifier failed. err=${sanitizeErrorMessage(toMessage(err), CLASSIFIER_ERROR_MAX_CHARS)}`,
+    },
+    { signalText: floorSignalText(document) },
+  );
+
+  return { classification, settledByFloor: audits.override.matched };
+}
 
 /** The prompt constants of this file, for the hash of the built-in revision (`definitionPrompts`). */
 export const TRIAGE_CLASSIFY_PROMPTS: readonly string[] = [SYSTEM_PROMPT, UNTRUSTED_TEXT_RULE];

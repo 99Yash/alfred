@@ -12,6 +12,7 @@ describe("isQuietMorning", () => {
     brokenConnectionCount: 0,
     activityGapCount: 0,
     officialWarningCount: 0,
+    unjudgedEmailCount: 0,
   };
 
   test("no demanding email + no activity + no meetings ⇒ quiet (suppress)", () => {
@@ -28,6 +29,10 @@ describe("isQuietMorning", () => {
 
   test("a calendar event alone keeps it awake", () => {
     assert.equal(isQuietMorning({ ...base, demandingEmailCount: 0, meetingCount: 1 }), false);
+  });
+
+  test("an email that no model judged keeps it awake: its default label proves nothing", () => {
+    assert.equal(isQuietMorning({ ...base, demandingEmailCount: 0, unjudgedEmailCount: 1 }), false);
   });
 
   test("signal unavailable falls back to the raw email count — errs toward sending", () => {

@@ -18,6 +18,7 @@ import {
   DAY_SHAPE_CI_TARGETS_MAX,
   mailboxLabel,
   parseGmailDocumentMetadata,
+  TRIAGE_FALLBACK_MODEL,
 } from "@alfred/contracts";
 import { db } from "@alfred/db";
 import { documents, emailTriage } from "@alfred/db/schemas";
@@ -155,6 +156,8 @@ export interface BriefingDigest {
    */
   demandItems: BriefingItem[];
   suppressedCounts: Record<SuppressedCategory, number>;
+  /** Mails of the window that no model judged (`TRIAGE_FALLBACK_MODEL`). Their label proves nothing. */
+  unjudgedCount: number;
   /**
    * Verified-pull outcomes, one per pull (#1094, #1192). The pull runs before reconciliation, so
    * a failure mail reconciles against the target's state as of this gather.
@@ -274,6 +277,7 @@ export async function gatherBriefingDigest(
         category: emailTriage.category,
         confidence: emailTriage.confidence,
         rationale: emailTriage.rationale,
+        model: emailTriage.model,
         title: documents.title,
         authoredAt: documents.authoredAt,
         sourceThreadId: documents.sourceThreadId,
@@ -484,6 +488,7 @@ export async function gatherBriefingDigest(
     buckets,
     demandItems,
     suppressedCounts,
+    unjudgedCount: rows.filter((row) => row.model === TRIAGE_FALLBACK_MODEL).length,
     verifiedPull,
     githubMerged,
     footprintVerdicts,
@@ -701,6 +706,7 @@ export async function gatherBriefing(args: GatherBriefingArgs): Promise<GatherBr
         ...dayShape,
         demandingEmailCount: emailDemand.demandingCount,
         topEmailBand: emailDemand.topBand,
+        unjudgedEmailCount: digest.unjudgedCount,
       },
       broken_connections: brokenConnections.integrations,
       broken_mcp_connections: brokenConnections.mcp,

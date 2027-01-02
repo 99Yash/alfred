@@ -1,6 +1,7 @@
 import {
   isReplyExpectedTriageCategory,
   REPLY_DRAFT_MIN_TRIAGE_CONFIDENCE,
+  TRIAGE_FALLBACK_MODEL,
   type EffectiveAuthor,
   type ReplyDraftInvocation,
   type ReplyDraftProvenance,
@@ -85,7 +86,7 @@ export function decideReplyWorthiness(input: ReplyWorthinessInput): ReplyWorthin
 
   const triage = input.triage;
 
-  if (triage.model === "fallback") return declined("classifier_fallback");
+  if (triage.model === TRIAGE_FALLBACK_MODEL) return declined("classifier_fallback");
 
   if (!isReplyExpectedTriageCategory(triage.category)) {
     return declined("category_not_reply_expected", triage.category);

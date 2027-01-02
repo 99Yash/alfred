@@ -451,6 +451,8 @@ function isDemandingPayment(item: PriorityEmailDemandItem): boolean {
  * city does not count: `sendableOfficialWarningCount` gives the count. An activity source that the
  * gather could not see is not quiet either (ADR-0118 decision 4): a suppressed morning moves the
  * watermark past its acts, and they reach no briefing. The briefing goes out and names the gap.
+ * An email that no model judged is not quiet either: its default label does not say that it can
+ * wait, and the suppressed watermark would pass it before the retry gives a verdict.
  * With no attention signal, fall back to the raw email count: a false send is better than a silent
  * suppression (ADR-0048).
  */
@@ -470,6 +472,8 @@ export function isQuietMorning(args: {
   activityGapCount: number;
   /** Official warnings that may send a morning: `sendableOfficialWarningCount`. */
   officialWarningCount: number;
+  /** Emails of the window whose classifier failed (`DayShape.unjudgedEmailCount`). */
+  unjudgedEmailCount: number;
 }): boolean {
   if (
     args.officialWarningCount > 0 ||
@@ -477,7 +481,8 @@ export function isQuietMorning(args: {
     args.meetingCount > 0 ||
     (args.githubMergedTotal ?? 0) > 0 ||
     args.brokenConnectionCount > 0 ||
-    args.activityGapCount > 0
+    args.activityGapCount > 0 ||
+    args.unjudgedEmailCount > 0
   ) {
     return false;
   }
