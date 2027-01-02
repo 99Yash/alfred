@@ -6,6 +6,7 @@ import {
   newestObjectFirst,
   objectColumns,
   objectKeyForms,
+  objectKeyGaps,
   type DeliveryInstant,
   type ObjectRow,
 } from "@alfred/assistant/connections";
@@ -602,7 +603,17 @@ async function namedByKey(userId: string, text: string): Promise<Named> {
 export async function getThing(userId: string, ref: string): Promise<GetThingResult> {
   const parts = parseThingRef(ref);
   const byRef = parts ? await namedByRef(userId, parts) : null;
-  const named = byRef && countOf(byRef) > 0 ? byRef : await namedByKey(userId, ref);
+
+  if (byRef && countOf(byRef) > 0) return openNamed(userId, byRef);
+
+  const opened = await openNamed(userId, await namedByKey(userId, ref));
+  const gaps = objectKeyGaps(ref);
+
+  return gaps.length ? { ...opened, gaps } : opened;
+}
+
+/** The one thing, or each candidate. */
+async function openNamed(userId: string, named: Named): Promise<GetThingResult> {
   const total = countOf(named);
   const { objects, thingNotes, repository } = named;
 

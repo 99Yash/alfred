@@ -38,7 +38,7 @@ export const GUEST_OUTPUT_TYPES = {
     "{ source: string; kind: string; count: number; named: number; newestFactAt: string | null }[]",
   "alfred.things.list": "{ items: Thing[]; total: number; next: string | null }",
   "alfred.things.get":
-    '{ status: "found"; thing: Thing; keys: { domain: string | null; key: string }[]; holds?: { source: string; kind: string; state: "abandoned" | "active" | "failed" | "resolved"; count: number }[] } | { status: "ambiguous"; candidates: Thing[]; total: number } | { status: "not_found" }',
+    '{ status: "found"; thing: Thing; keys: { domain: string | null; key: string }[]; holds?: { source: string; kind: string; state: "abandoned" | "active" | "failed" | "resolved"; count: number }[]; gaps?: string[] } | { status: "ambiguous"; candidates: Thing[]; total: number; gaps?: string[] } | { status: "not_found"; gaps?: string[] }',
   "alfred.outputs.list":
     '{ ref: string; source: "briefing"; status: "sent" | "suppressed"; author: "alfred"; happenedAt: string; id: string; slot: string; briefingDate: string; runAt: string; subject: string | null; bodyText: string | null; connectionFactsAtRun: string[] }[]',
   "alfred.activity.list":

@@ -99,6 +99,7 @@ export {
   newestObjectFirst,
   objectColumns,
   objectKeyForms,
+  objectKeyGaps,
   type ObjectRow,
   deliveryInstantSchema,
   identityProbeFromGatedLinks,

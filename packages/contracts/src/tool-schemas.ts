@@ -1146,7 +1146,7 @@ export interface ThingList {
   next: string | null;
 }
 
-export type GetThingResult =
+export type GetThingResult = (
   | {
       status: "found";
       thing: ThingOutput;
@@ -1157,7 +1157,11 @@ export type GetThingResult =
     }
   /** `total` counts every thing with the key. `candidates` gives only the first ones. */
   | { status: "ambiguous"; candidates: ThingOutput[]; total: number }
-  | { status: "not_found" };
+  | { status: "not_found" }
+) & {
+  /** What the stored facts cannot prove about the key, and where to read it. */
+  gaps?: string[];
+};
 
 export const listOutputsInputSchema = z.object({
   kind: z.literal("briefing"),

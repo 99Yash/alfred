@@ -48,6 +48,18 @@ export function objectKeyForms(written: string): string[] {
 const headShaOfPull: SQL<string | null> =
   sql`case when ${integrationObjects.kind} = 'pull_request' then ${integrationObjects.attributes} ->> 'head_sha' end`;
 
+/**
+ * What the rows cannot prove about a key. The store keeps the head commits of a pull request only, and
+ * one pull request for an old head. GitHub has the full answer, so the reader asks it at run time.
+ */
+export function objectKeyGaps(written: string): string[] {
+  return /^[0-9a-f]{40}$/i.test(written.trim())
+    ? [
+        "Alfred does not store each pull request of a commit. Search the pull requests at GitHub for this sha before you say which ones have it.",
+      ]
+    : [];
+}
+
 /** The columns that state one thing. */
 export const objectColumns = {
   id: integrationObjects.id,

@@ -43,13 +43,18 @@ const partOf = (returned: number, total: number): ReadCoverage | undefined =>
   returned < total ? { truncated: true, returned, total } : undefined;
 
 function getEvidence(output: GetThingResult) {
+  const gaps = output.gaps ? { gaps: output.gaps } : undefined;
+
   switch (output.status) {
     case "found":
-      return itemEvidence([thingItem(output.thing, output, "body")]);
+      return itemEvidence([thingItem(output.thing, output, "body")], gaps);
     case "ambiguous":
-      return itemEvidence(hits(output.candidates), partOf(output.candidates.length, output.total));
+      return itemEvidence(hits(output.candidates), {
+        ...partOf(output.candidates.length, output.total),
+        ...gaps,
+      });
     case "not_found":
-      return itemEvidence([]);
+      return itemEvidence([], gaps);
     default:
       return assertNever(output, "thing result");
   }

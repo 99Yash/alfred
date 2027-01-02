@@ -13,6 +13,7 @@ export {
   newestObjectFirst,
   objectColumns,
   objectKeyForms,
+  objectKeyGaps,
   type ObjectRow,
 } from "./key-lookup";
 
