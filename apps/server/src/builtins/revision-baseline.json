@@ -8,12 +8,12 @@
     "contentHash": "sha256:1969d78674af94aa4129987cc3ed0a1262a7f9ae756dec53844b4fb12894293c"
   },
   "email-triage": {
-    "definitionVersion": 1,
-    "contentHash": "sha256:5f068bfe96bfb46248c923a55b13411fe905ac02174fefd5b23e72a943329d2b"
+    "definitionVersion": 2,
+    "contentHash": "sha256:aaaf7ad68416e3ecb1f78d646ed4e5b46240d4627ca9cde3981a2a88f64aa244"
   },
   "evening-recap": {
-    "definitionVersion": 8,
-    "contentHash": "sha256:0ecec394972a892585b2da7aba23e301844a44b36152b962299b7943ecafb154"
+    "definitionVersion": 9,
+    "contentHash": "sha256:c4f915f8b5d0ae2553deedc59ef7cf06d2bc2332bf31ef6a872934a541583fec"
   },
   "learn-skill": {
     "definitionVersion": 1,
@@ -24,8 +24,8 @@
     "contentHash": "sha256:8ff641d2086ce4b2f5d3b8f6e904d4ba1f30db85628fc704b92d3eec28b1dfbf"
   },
   "morning-briefing": {
-    "definitionVersion": 8,
-    "contentHash": "sha256:5a9a5cd954dc2fbed24dfac43d701fa65f0f3f7fa4fc4d64d60b9ef186a0a5e3"
+    "definitionVersion": 9,
+    "contentHash": "sha256:b060d233501f8e1e75f5d7ac1d96c704b0c4a84a60258c3e502a747dac072fb6"
   },
   "reply-drafting": {
     "definitionVersion": 1,

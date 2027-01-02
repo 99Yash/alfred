@@ -3,6 +3,7 @@ import {
   publishEvent,
   type EmailTriageClassifiedPayload,
 } from "@alfred/assistant/triggers";
+import { isQuotaOrBillingError } from "@alfred/ai";
 import {
   documentAskReducer,
   gmailMessageLocatorSchema,
@@ -24,7 +25,7 @@ import {
 } from "@alfred/assistant/tasks";
 import {
   classifyEmail,
-  DEFAULT_TRIAGE_CATEGORY,
+  classifyWithoutModel,
   type ClassifyAudit,
   type ClassifyEmailArgs,
   type TriageClassification,
@@ -56,6 +57,7 @@ import {
   isSentGmailMetadata,
   parseGmailDocumentMetadata,
   policyAuthority,
+  TRIAGE_FALLBACK_MODEL,
   senderContextSchema,
   triageCategorySchema,
   type AccountPersona,
@@ -91,6 +93,10 @@ export const emailTriageStateSchema = z.object({
   rationale: z.string().nullable().optional(),
   senderContext: senderContextSchema.optional(),
   force: z.boolean().optional(),
+  /** Failed classify calls so far; indexes `CLASSIFY_RETRY_DELAYS_MS`. */
+  classifyRetries: z.number().int().min(0).optional(),
+  /** The run that owned the thread row when this run began to wait. Another owner ends the wait. */
+  classifyWaitRowRunId: z.string().nullable().optional(),
   /** Whole-thread closure, read by `classify` on reply runs only, used by `close-loop-todos`. */
   userAlreadyReplied: z.boolean().optional(),
   /** The ask `classify` proposed for this message, opened by `open-document-ask`. */
@@ -113,9 +119,23 @@ const CLASSIFY_SKIP_SUMMARIES = {
   "out-of-scope":
     "Skipped: triage does not label this mail (spam, outside the inbox, the Social, Promotions, or Forums tab, or mail to yourself)",
   "thread-already-tagged": "Skipped: the thread is tagged and this message is not newer",
+  "superseded-while-waiting": "Skipped: another run judged the thread while this one waited",
 } as const;
 
 type ClassifySkipReason = keyof typeof CLASSIFY_SKIP_SUMMARIES;
+
+/**
+ * Defer delays for a failed classify call. The first three cover a short provider fault. The last
+ * two cover an outage that a person must end, such as empty gateway credit, up to one night. Past
+ * the last one, the default label stays.
+ */
+const CLASSIFY_RETRY_DELAYS_MS = [
+  60_000,
+  5 * 60_000,
+  20 * 60_000,
+  60 * 60_000,
+  6 * 60 * 60_000,
+] as const;
 
 export async function runEmailTriageClassify<State extends EmailTriageOperationState>(
   ctx: StepContext<State>,
@@ -197,9 +217,22 @@ export async function runEmailTriageClassify<State extends EmailTriageOperationS
     return skip("document-not-found");
   }
 
+  const classifyRetries = ctx.state.classifyRetries ?? 0;
+  let scopeFacts = mailFacts;
+
+  // The stored labels are from ingest. A wait can last hours, so a retry asks Gmail again: the
+  // source owns its state (theory principle 8).
+  if (classifyRetries > 0) {
+    const live = await readLiveLabels(ctx, ctxData);
+
+    if (live.kind === "missing") return skip("source-message-not-found");
+
+    if (live.kind === "read") scopeFacts = { ...mailFacts, labelIds: live.labelIds };
+  }
+
   // Before any model call: the Gmail labels decide the scope (docs/theory/triage.md § What triage
   // tags). The briefing reads this mail and says where it is.
-  const outOfScope = triageOutOfScope(mailFacts);
+  const outOfScope = triageOutOfScope(scopeFacts);
 
   if (outOfScope) {
     await ctx.log(`classify: doc=${ctx.state.documentId} out of scope (${outOfScope}) — skipping`);
@@ -210,8 +243,21 @@ export async function runEmailTriageClassify<State extends EmailTriageOperationS
   const senderContextResult = mailFacts.sender.parse;
   const senderContext = senderContextResult.context;
 
-  // A row from THIS run is reused, so a retry does not re-bill the model.
   const existing = await getTriage(ctx.userId, sourceThreadId);
+
+  // Another run took the thread row while this one waited. That run judged newer evidence, or it
+  // waits itself, so this one must not judge over it, also when it is forced.
+  if (
+    classifyRetries > 0 &&
+    existing &&
+    existing.runId !== (ctx.state.classifyWaitRowRunId ?? null)
+  ) {
+    await ctx.log(
+      `classify: thread=${sourceThreadId} was judged by run=${existing.runId ?? "none"} during the wait — skipping`,
+    );
+
+    return skip("superseded-while-waiting", { category: existing.category });
+  }
 
   // Skip a labelled thread only when this message is provably not newer
   // (re-delivered push, out-of-order ingest). Unknown order re-classifies:
@@ -249,13 +295,20 @@ export async function runEmailTriageClassify<State extends EmailTriageOperationS
   let observations: Observations | null = null;
   // Null on the fallback path: no verdict.
   let modelVerdict: TriageModelVerdict | null = null;
+  // Set when the model failed and a later attempt can still judge this mail.
+  let retryAt: Date | null = null;
   // This run owns the row. Gates the side effects below on both paths (#157).
   let written = false;
   // The proactive draft gate still reads the old triage snapshot (ADR-0098).
   let draftSenderIsCold: boolean | null = null;
   // Before the row write on both paths, so the stored trace holds the facts the side effects use.
   let todo: TriageTodoDecision;
-  const reusedExistingRow = Boolean(existing && existing.runId === ctx.runId);
+
+  // A verdict from THIS run is reused, so a re-entry does not re-bill the model. A fallback row is
+  // not a verdict, so the model gets another call.
+  const reusedExistingRow = Boolean(
+    existing && existing.runId === ctx.runId && existing.model !== TRIAGE_FALLBACK_MODEL,
+  );
 
   const decideTodo = () =>
     decideTriageTodo({
@@ -335,17 +388,37 @@ export async function runEmailTriageClassify<State extends EmailTriageOperationS
       audit = result.audit;
       modelVerdict = result.modelVerdict;
     } catch (err) {
-      // A low-confidence label beats none. The error goes in `rationale` so the row
-      // says why. The row never teaches a prior: triage does not learn from its own
-      // labels (theory principle 5).
-      const errMsg = toMessage(err);
-      await ctx.log(`classify failed; falling through to default: ${errMsg}`);
-      classification = {
-        category: DEFAULT_TRIAGE_CATEGORY,
-        confidence: 0.5,
-        rationale: `Classifier failed; default applied. err=${errMsg.slice(0, 500)}`,
-      };
-      model = "fallback";
+      // A low-confidence label beats none, so the row gets one at the first failure. Without it, the
+      // readers give this message the verdict of an older message in the thread. The row never
+      // teaches a prior: triage does not learn from its own labels (theory principle 5).
+      const unjudged = classifyWithoutModel(ctxData.document, err);
+      const delay = unjudged.settledByFloor ? undefined : CLASSIFY_RETRY_DELAYS_MS[classifyRetries];
+
+      // A person must add credit; no retry clears this fault by itself.
+      const billing = isQuotaOrBillingError(err);
+
+      classification = unjudged.classification;
+      model = TRIAGE_FALLBACK_MODEL;
+      retryAt = delay === undefined ? null : new Date(Date.now() + delay);
+
+      logger.warn(
+        {
+          classifyError: safeErrorDiagnostic(err),
+          event: retryAt ? "triage_classify_retry" : "triage_classify_fallback",
+          billing,
+          runId: ctx.runId,
+          documentId: ctx.state.documentId,
+          failedCalls: classifyRetries + 1,
+          retryAt,
+        },
+        retryAt
+          ? "triage: classify failed; it tries again"
+          : "triage: classify failed; no more retries",
+      );
+      await ctx.log(
+        `classify failed (call ${classifyRetries + 1}), selected ${classification.category}, ` +
+          `${retryAt ? `next try at ${retryAt.toISOString()}` : "no more retries"}: ${toMessage(err)}`,
+      );
     }
 
     todo = await decideTodo();
@@ -392,6 +465,35 @@ export async function runEmailTriageClassify<State extends EmailTriageOperationS
     written = upserted.written;
 
     if (upserted.written) ctx.trace("triage.classification", decisionTrace);
+
+    // The default label is in the row, so the rail and the briefing see the mail. The Gmail label,
+    // the links, and the `classified` event wait for the verdict: each is keyed per run or per
+    // message, so an early one would block the real one.
+    if (retryAt) {
+      if (written) await publishInboxUpdated(ctx);
+
+      return {
+        kind: "defer",
+        state: {
+          ...ctx.state,
+          classifyRetries: classifyRetries + 1,
+          classifyWaitRowRunId: upserted.row.runId,
+        },
+        retryAt,
+        reason: "retry_scheduled",
+      };
+    }
+
+    // The last call of a forced run failed, and this mail already had a verdict. That verdict
+    // stands, so the run state and the links must carry it, not the default label.
+    if (
+      model === TRIAGE_FALLBACK_MODEL &&
+      !written &&
+      upserted.row.documentId === ctx.state.documentId
+    ) {
+      const { category, confidence, rationale } = upserted.row;
+      classification = { category, confidence, rationale: rationale ?? "" };
+    }
   }
 
   // Side effects run on both paths (#157). Each is idempotent, so a re-entry is safe.
@@ -403,7 +505,7 @@ export async function runEmailTriageClassify<State extends EmailTriageOperationS
   // non-fatal. A failed resolve loses the link and the todo object ref. A failed append loses only
   // the link, because the todo ref reads the resolution in memory. The backfill rewrites a lost link.
   // A failed classify stores `DEFAULT_TRIAGE_CATEGORY` (`fyi`). It is not a priority category, so
-  // a fallback verdict puts no thing in the slice 2 verify set.
+  // a fallback puts no thing in the slice 2 verify set, unless the security check made it `urgent`.
   const links = await proposeMailObjectLinks({
     document: ctxData.document,
     sender: ctxData.document.metadata.from ?? null,
@@ -425,19 +527,7 @@ export async function runEmailTriageClassify<State extends EmailTriageOperationS
     await ctx.log(`object links: no_sender resolved=${links.resolved.length}`);
   }
 
-  // Best-effort and outside the row transaction. The 5-minute rail poll recovers a lost frame.
-  if (written) {
-    try {
-      await publishEvent({
-        untransacted: true,
-        userId: ctx.userId,
-        kind: "inbox.updated",
-        payload: { reason: "triaged", count: 1 },
-      });
-    } catch (err) {
-      await ctx.log(`inbox.updated publish failed: ${toMessage(err)}`);
-    }
-  }
+  if (written) await publishInboxUpdated(ctx);
 
   // ADR-0098: consumers decide from this snapshot, so triage imports none of them.
   // Best-effort: a failure is logged, not thrown.
@@ -589,6 +679,45 @@ export async function runEmailTriageClassify<State extends EmailTriageOperationS
     },
     nextStep: EMAIL_TRIAGE_EDGES.classify,
   };
+}
+
+/** Best-effort and outside the row transaction. The 5-minute rail poll recovers a lost frame. */
+async function publishInboxUpdated(ctx: StepContext<EmailTriageOperationState>): Promise<void> {
+  try {
+    await publishEvent({
+      untransacted: true,
+      userId: ctx.userId,
+      kind: "inbox.updated",
+      payload: { reason: "triaged", count: 1 },
+    });
+  } catch (err) {
+    await ctx.log(`inbox.updated publish failed: ${toMessage(err)}`);
+  }
+}
+
+type LiveLabels =
+  | { kind: "read"; labelIds: string[] }
+  | { kind: "missing" }
+  | { kind: "read_failed" };
+
+/** The Gmail labels now. A failed read is not a reason to lose the retry: the stored labels apply. */
+async function readLiveLabels(
+  ctx: StepContext<EmailTriageOperationState>,
+  ctxData: TriageDocumentContext,
+): Promise<LiveLabels> {
+  try {
+    const message = await gmailMailbox({ credentialId: ctxData.credentialId }).getMessage({
+      id: ctxData.document.sourceId,
+      format: "minimal",
+    });
+
+    return { kind: "read", labelIds: message.labelIds ?? [] };
+  } catch (err) {
+    if (isHttpError(err) && err.status === 404) return { kind: "missing" };
+    await ctx.log(`classify: live label read failed; stored labels apply: ${toMessage(err)}`);
+
+    return { kind: "read_failed" };
+  }
 }
 
 /**

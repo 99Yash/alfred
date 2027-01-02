@@ -353,7 +353,8 @@ export async function runDailyBriefingGather<State extends DailyBriefingOperatio
 
   const counts = gatherCounts(gather);
   // Quiet means no `demanding` email, no activity, no meetings, no read-proven merges, no
-  // official warning for the user's place, and no activity source that the gather could not see
+  // official warning for the user's place, no email that the classifier failed to judge, and no
+  // activity source that the gather could not see
   // (ADR-0064; ADR-0062 amendment 2026-10-27; ADR-0117; ADR-0118). `shippedTotal` is the read's
   // full merge count, and is absent when the read failed, so the gate then behaves as before. With
   // no demand signal, fall back to the raw email count. A warning for the time-zone default city
@@ -370,6 +371,8 @@ export async function runDailyBriefingGather<State extends DailyBriefingOperatio
     demotesBroadcast(weigh.verdict),
   ).length;
 
+  const unjudgedEmailCount = gather.day_shape?.unjudgedEmailCount ?? 0;
+
   const quietDay = isQuietMorning({
     demandingEmailCount,
     emailCount: counts.email,
@@ -379,6 +382,7 @@ export async function runDailyBriefingGather<State extends DailyBriefingOperatio
     brokenConnectionCount,
     activityGapCount,
     officialWarningCount: sendableOfficialWarnings,
+    unjudgedEmailCount,
   });
 
   await ctx.log(
@@ -386,7 +390,7 @@ export async function runDailyBriefingGather<State extends DailyBriefingOperatio
       `since=${since ? since.toISOString() : "(first run)"} until=${until.toISOString()} ` +
       `activity_since=${activityWindow.start.toISOString()} ` +
       `email=${counts.email} demanding=${demandingEmailCount ?? "n/a"} topBand=${gather.day_shape?.topEmailBand ?? "n/a"} ` +
-      `activity=${counts.activity} meetings=${counts.meetings} official_warnings=${counts.officialWarnings} sendable_official_warnings=${sendableOfficialWarnings} broken=${brokenConnectionCount} activity_gaps=${activityGapCount} ` +
+      `activity=${counts.activity} meetings=${counts.meetings} official_warnings=${counts.officialWarnings} sendable_official_warnings=${sendableOfficialWarnings} broken=${brokenConnectionCount} activity_gaps=${activityGapCount} unjudged=${unjudgedEmailCount} ` +
       `broadcasts_demoted=${demotedBroadcastCount} quiet=${quietDay}`,
   );
 

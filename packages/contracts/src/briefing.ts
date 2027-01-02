@@ -308,6 +308,8 @@ export const dayShapeSchema = z.object({
   demandingEmailCount: z.number().int().nonnegative().optional(),
   /** Highest email band (`muted` when none), so a suppressed morning can log why. */
   topEmailBand: attentionBandSchema.optional(),
+  /** Emails that no model judged, because the classifier failed. Absent on old rows. */
+  unjudgedEmailCount: z.number().int().nonnegative().optional(),
 });
 
 export type DayShape = z.infer<typeof dayShapeSchema>;

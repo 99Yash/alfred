@@ -57,6 +57,12 @@ export function migrateTriageCategory(value: string): TriageCategory | null {
 
 export type TriageCategory = (typeof TRIAGE_CATEGORIES)[number];
 
+/**
+ * The `email_triage.model` value of a row that no model judged: each classify call failed so far.
+ * Its category is the default label, or the one that the security check forces.
+ */
+export const TRIAGE_FALLBACK_MODEL = "fallback";
+
 export const TRIAGE_RAIL_SUPPRESSED_CATEGORIES = [
   "news",
   "promo",

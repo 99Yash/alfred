@@ -4,7 +4,7 @@ import { after, before, describe, test } from "node:test";
 
 import { closeConnections, db } from "@alfred/db";
 import { documents, emailTriage, user } from "@alfred/db/schemas";
-import { ianaTimezoneSchema, type TriageCategory } from "@alfred/contracts";
+import { ianaTimezoneSchema, TRIAGE_FALLBACK_MODEL, type TriageCategory } from "@alfred/contracts";
 import { inArray, like } from "drizzle-orm";
 
 import { closeReplicachePokeBridge } from "@alfred/assistant/realtime";
@@ -48,6 +48,7 @@ async function seedEmail(args: {
   category: TriageCategory;
   snippet?: string;
   ingestedAt?: Date;
+  model?: string;
 }): Promise<string> {
   const threadId = `thread_${randomUUID().slice(0, 12)}`;
   const docId = `doc_${randomUUID().slice(0, 12)}`;
@@ -67,14 +68,16 @@ async function seedEmail(args: {
       ingestedAt: at,
       metadata: { from: args.from, snippet: args.snippet ?? args.subject },
     });
-  await db().insert(emailTriage).values({
-    userId: args.userId,
-    sourceThreadId: threadId,
-    category: args.category,
-    confidence: 0.9,
-    model: "test",
-    documentId: docId,
-  });
+  await db()
+    .insert(emailTriage)
+    .values({
+      userId: args.userId,
+      sourceThreadId: threadId,
+      category: args.category,
+      confidence: 0.9,
+      model: args.model ?? "test",
+      documentId: docId,
+    });
 
   return docId;
 }
@@ -109,6 +112,7 @@ async function gateFor(userId: string): Promise<{
     brokenConnectionCount: 0,
     activityGapCount: 0,
     officialWarningCount: 0,
+    unjudgedEmailCount: gather.day_shape?.unjudgedEmailCount ?? 0,
   });
 
   return { demandingCount, emailCount, quiet };
@@ -157,6 +161,21 @@ describe("morning suppression gate over gathered rows (DB-backed)", { skip: SKIP
     assert.equal(gate.emailCount, 2);
     assert.equal(gate.demandingCount, 0);
     assert.equal(gate.quiet, true);
+  });
+
+  test("a mail that the classifier failed to judge wakes the morning", async () => {
+    const userId = await seedUser();
+    await seedEmail({
+      userId,
+      from: "Colleague <colleague@acme.com>",
+      subject: "Production is down",
+      category: "fyi",
+      model: TRIAGE_FALLBACK_MODEL,
+    });
+
+    const gate = await gateFor(userId);
+    assert.equal(gate.demandingCount, 0);
+    assert.equal(gate.quiet, false);
   });
 
   test("a payment failure wakes the morning instead of being silently suppressed", async () => {

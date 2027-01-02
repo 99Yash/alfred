@@ -11,6 +11,7 @@ import {
   documentAskProposalSchema,
   parseGmailDocumentMetadata,
   sanitizeToolResult,
+  TRIAGE_FALLBACK_MODEL,
   triageInstructionEvaluationSchema,
   triageModelVerdictSchema,
 } from "@alfred/contracts";
@@ -126,15 +127,18 @@ export interface UpsertTriageArgs {
   authoredAt: Date | null;
 }
 
-/** `written` is false when a newer stored row or a pinned re-run won. Gate side effects on it. */
+/**
+ * `written` is false when the stored row won: a newer message, a pinned re-run, or a verdict that a
+ * default label must not replace. Gate side effects on it.
+ */
 export type UpsertTriageResult = { row: TriageRow; written: boolean };
 
 /**
- * Upsert under the thread lock. An older message, or a re-run of the message a user override
- * pinned, is a no-op (`written: false`). A newer message on a pinned row writes its evaluation
- * and keeps the user's `category`, `source`, `overriddenAt` and `appliedLabelId`. On an `auto`
- * row, `appliedLabelId` resets to null unless given, so it only marks the current row as
- * reconciled.
+ * Upsert under the thread lock. An older message, a re-run of the message a user override
+ * pinned, or a default label over a verdict on the same message is a no-op (`written: false`).
+ * A newer message on a pinned row writes its evaluation and keeps the user's `category`, `source`,
+ * `overriddenAt` and `appliedLabelId`. On an `auto` row, `appliedLabelId` resets to null unless
+ * given, so it only marks the current row as reconciled.
  */
 export async function upsertTriage(args: UpsertTriageArgs): Promise<UpsertTriageResult> {
   const documentAsk = args.documentAsk ? documentAskProposalSchema.parse(args.documentAsk) : null;
@@ -154,6 +158,15 @@ export async function upsertTriage(args: UpsertTriageArgs): Promise<UpsertTriage
     // A user override pins the tag of the message it was made on. A re-run of that message
     // writes nothing; a newer message still writes its evaluation below (SM-09).
     if (pinned && existing.documentId === args.documentId) {
+      return { row: rowToTriage(existing), written: false };
+    }
+
+    // A default label must not replace a verdict on the same message, whichever run is older.
+    if (
+      args.model === TRIAGE_FALLBACK_MODEL &&
+      existing?.documentId === args.documentId &&
+      existing.model !== TRIAGE_FALLBACK_MODEL
+    ) {
       return { row: rowToTriage(existing), written: false };
     }
 
